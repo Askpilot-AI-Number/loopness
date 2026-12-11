@@ -16,6 +16,7 @@
 #   program       The program that loopness looks for on the PATH.
 #   version_args  The arguments that make the program show its version.
 #   need          "required" (loopness cannot work with no such tool) or "optional".
+#   min_version   Optional. The oldest version that loopness works with.
 #   url           The install page. loopness shows it when no manager on the PATH has the tool.
 #   install       The install command for each manager key.
 #   ready         Optional. A command that tells if the tool can do its work now.
@@ -66,6 +67,9 @@ label = "tmux"
 program = "tmux"
 version_args = ["-V"]
 need = "required"
+# tmux 3.2 added `new-session -e`, the format arithmetic `#{e|+:...}`, `pane-border-lines` and
+# `extended-keys` (the CHANGES file of tmux, read on 2026-12-11).
+min_version = "3.2"
 url = "https://github.com/tmux/tmux/wiki/Installing"
 [tools.install]
 brew = "brew install tmux"

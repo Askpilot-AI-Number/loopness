@@ -19,3 +19,9 @@
 - `loopness hook <cli>` and `loopness statusline <cli>`: they set the state, the number of prompts, the wait mark and the model of an agent pane, in about 5 ms.
 - The hook files of Grok Build, Mistral Vibe and Antigravity CLI. `update` and `init` write them, keep the hooks of the person, and add them to `.git/info/exclude`.
 - `loopness model AGENT`, and the model and effort questions of `init`. Each agent can have its own CLI, model and effort.
+- `loopness`: it starts the tmux session of the project with the Architect pane, or attaches to it. `--project NAME`, `--no-attach` and `--stop`. 2 projects have 2 sessions on the same loopness tmux server.
+- The title line of each pane: the agent, its CLI and its model.
+- At the first run of a project, loopness types `/loopness-init` into the Architect pane after the input line of its CLI shows. It types nothing while the CLI asks a question. The skill comes in S7.
+- `loopness pane open|close|list`. The pane of an agent runs its AI agent CLI. A new pane goes to a new column at the right, or to the bottom of the column with the fewest panes. The other panes keep the ratio of their sizes.
+- `loopness position` and `loopness grid save|show|apply|undo`.
+- loopness needs tmux 3.2 or newer. `doctor` shows a `fail` line for an older tmux.

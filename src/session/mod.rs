@@ -1,0 +1,341 @@
+//! The session of a project: the launcher, the panes, the layout, the positions and the grid
+//! (`docs/scenarios/session.md`, `panes.md`, `layout.md`).
+//!
+//! loopness runs its own tmux server (decision D4). The session of a project has the name of the
+//! project and 1 window. Each pane runs the AI agent CLI of its agent as its pane command.
+
+pub mod grid;
+pub mod layout;
+pub mod panes;
+pub mod position;
+
+use crate::agentcli::label::pane_label;
+use crate::agentcli::screen::{InputState, input_state, shows_dialog};
+use crate::agentcli::start::start_command;
+use crate::agentcli::{AGENT, CLI, MODEL, TITLE};
+use crate::catalog::{self, Cli, Clis};
+use crate::config::registry::{self, Registry};
+use crate::config::{self, Config};
+use crate::detect::program::version_at_least;
+use crate::init::ask::{self, Asker};
+use crate::mux::{Mux, PaneId, PaneSpec, Scope, Tmux};
+use crate::project::agent_folder;
+use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The name of the window of the agents.
+pub const WINDOW: &str = "agents";
+/// The oldest tmux version that the session works with (`docs/scenarios/session.md`, SC99).
+pub const MIN_TMUX: &str = "3.2";
+/// The file that `/loopness-init` writes when it ran (session S7).
+pub const INITIALIZED: &str = ".loopness/state/initialized";
+/// The time that the first run waits for the input line of the Architect.
+const FIRST_RUN_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// The title line of each pane: its title and the label of its model.
+const BORDER_FORMAT: &str =
+    "#[bold] #{@loopness-title}#[nobold]#{?@loopness-model, (#{@loopness-model}),} ";
+
+/// A project with its root and its config.
+pub struct Project {
+    pub root: PathBuf,
+    pub config: Config,
+}
+
+impl Project {
+    /// The name of the tmux session of the project.
+    pub fn session(&self) -> &str {
+        &self.config.project.name
+    }
+}
+
+/// The project of the folder `cwd`, or the project `name` of the registry. With neither, a choice
+/// from the registry in a terminal, else an error with the list of the projects.
+pub fn project(cwd: &Path, name: Option<&str>) -> Result<Project> {
+    let root = match name {
+        Some(name) => registry_root(name)?,
+        None => match config::find_root(cwd) {
+            Some(root) => root,
+            None => choose_project(cwd)?,
+        },
+    };
+    let config = config::load(&root)?;
+    Ok(Project { root, config })
+}
+
+fn registry_root(name: &str) -> Result<PathBuf> {
+    let registry = Registry::load(&registry::path()?)?;
+    match registry.projects.iter().find(|entry| entry.name == name) {
+        Some(entry) => Ok(entry.root.clone()),
+        None => {
+            let names: Vec<_> = registry
+                .projects
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect();
+            bail!(
+                "no project `{name}` in the registry. The projects: {}",
+                list_or_none(&names)
+            )
+        }
+    }
+}
+
+fn choose_project(cwd: &Path) -> Result<PathBuf> {
+    let registry = Registry::load(&registry::path()?)?;
+    let names: Vec<String> = registry
+        .projects
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect();
+    let message = format!(
+        "no project: no {} in {} or a parent folder. The projects: {}. Give 1 with `loopness --project NAME`.",
+        config::CONFIG_FILE,
+        cwd.display(),
+        list_or_none(&names.iter().map(String::as_str).collect::<Vec<_>>())
+    );
+    if names.is_empty() || !ask::terminal() {
+        bail!(message);
+    }
+    let index = Asker::new(true).choice("Which project?", &names, 0);
+    Ok(registry.projects[index].root.clone())
+}
+
+fn list_or_none(names: &[&str]) -> String {
+    if names.is_empty() {
+        "none".to_string()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// The loopness tmux server, after a check of its version.
+pub fn server() -> Result<Tmux> {
+    let tmux = Tmux::loopness();
+    let version = tmux.version()?;
+    if !version_at_least(&version, MIN_TMUX) {
+        bail!("tmux {version} is too old: loopness needs tmux {MIN_TMUX} or newer");
+    }
+    Ok(tmux)
+}
+
+/// The program of the pane of `agent`, with its runtime and its CLI.
+pub fn agent_pane<'a>(
+    tmux: &Tmux,
+    project: &Project,
+    clis: &'a Clis,
+    agent: &str,
+) -> Result<(PaneSpec, config::Runtime, &'a Cli)> {
+    let Some(folder) = agent_folder(&project.root, &project.config, agent) else {
+        bail!(
+            "no agent `{agent}`. The agents: {}",
+            agent_names(&project.config).join(", ")
+        );
+    };
+    if !folder.is_dir() {
+        bail!(
+            "the folder of `{agent}` does not exist: {}",
+            folder.display()
+        );
+    }
+    let runtime = project.config.runtime(agent, clis)?;
+    let cli = clis
+        .get(&runtime.cli)
+        .context("the runtime has a CLI of the catalog")?;
+    let start = start_command(cli, &runtime, &folder, agent, None);
+    let mut env = start.env;
+    env.extend(tmux.pane_environment());
+    let mut command = vec![start.program];
+    command.extend(start.args);
+    Ok((
+        PaneSpec {
+            dir: folder,
+            command,
+            env,
+        },
+        runtime,
+        cli,
+    ))
+}
+
+/// The names of the agents of the config: the Architect, the reviewers, then the services.
+pub fn agent_names(config: &Config) -> Vec<&str> {
+    let mut names: Vec<&str> = config::AGENTS.to_vec();
+    names.extend(config.services.iter().map(|service| service.name.as_str()));
+    names
+}
+
+/// Set the pane options of the pane of `agent`.
+pub fn set_agent_options(
+    tmux: &Tmux,
+    pane: &PaneId,
+    agent: &str,
+    runtime: &config::Runtime,
+    cli: &Cli,
+) -> Result<()> {
+    tmux.set_pane_option(pane, AGENT, agent)?;
+    tmux.set_pane_option(pane, CLI, &cli.key)?;
+    tmux.set_pane_option(pane, TITLE, &format!("{agent} · {}", cli.label))?;
+    tmux.set_pane_option(pane, MODEL, &pane_label(&runtime.model, &runtime.effort))
+}
+
+/// `loopness`: start the session of the project, or attach to it. `stop` stops it.
+pub fn start(cwd: &Path, name: Option<&str>, attach: bool, stop: bool) -> Result<()> {
+    let project = project(cwd, name)?;
+    let tmux = server()?;
+    let session = project.session().to_string();
+    let runs = tmux.has_session(&session)?;
+    if stop {
+        if runs {
+            tmux.kill_session(&session)?;
+            println!("The session {session} stopped.");
+        } else {
+            println!("The session {session} does not run.");
+        }
+        return Ok(());
+    }
+    if !runs {
+        make(&tmux, &project)?;
+    }
+    if !attach {
+        println!("The session {session} runs. `loopness` in the project attaches to it.");
+        return Ok(());
+    }
+    tmux.attach(&session)
+}
+
+/// Make the session of the project with the Architect pane.
+fn make(tmux: &Tmux, project: &Project) -> Result<()> {
+    let clis = catalog::clis()?;
+    let session = project.session();
+    let (spec, runtime, cli) = agent_pane(tmux, project, &clis, "architect")?;
+    let pane = tmux.create_session(session, WINDOW, &spec)?;
+    let window = format!("={session}:{WINDOW}");
+    tmux.set_option(Scope::Session(session), "mouse", "on")?;
+    tmux.set_option(Scope::Session(session), "status", "off")?;
+    tmux.set_option(Scope::Window(&window), "pane-border-status", "top")?;
+    tmux.set_option(Scope::Window(&window), "pane-border-lines", "double")?;
+    tmux.set_option(Scope::Window(&window), "pane-border-format", BORDER_FORMAT)?;
+    tmux.set_option(Scope::Window(&window), "remain-on-exit", "on")?;
+    // Shift+Enter makes a new line in an AI agent CLI only with extended keys on (tmux 3.2).
+    tmux.set_option(Scope::Server, "extended-keys", "on")?;
+    set_agent_options(tmux, &pane, "architect", &runtime, cli)?;
+    if !project.root.join(INITIALIZED).is_file() {
+        let program = std::env::current_exe().context("cannot find the loopness program")?;
+        let command = format!(
+            "{} first-run --pane {} --cli {}",
+            shell_quote(&program.to_string_lossy()),
+            pane.0,
+            shell_quote(&cli.key)
+        );
+        tmux.run_background(&command)?;
+    }
+    Ok(())
+}
+
+/// `text` in single quotes for `sh`.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// The hidden command `first-run`: wait until the input line of the CLI of `pane` shows, then
+/// type the call of `/loopness-init`. Type nothing while a dialog shows. Stop when the pane ends.
+pub fn first_run(pane: &str, cli: &str) -> Result<()> {
+    let tmux = Tmux::loopness();
+    let clis = catalog::clis()?;
+    let Some(entry) = clis.get(cli) else {
+        bail!("no CLI `{cli}` in the catalog");
+    };
+    let pane = PaneId(pane.to_string());
+    let text = entry.skill_call.replace("<skill>", "loopness-init");
+    let start = Instant::now();
+    while start.elapsed() < FIRST_RUN_TIMEOUT {
+        std::thread::sleep(Duration::from_millis(500));
+        let Ok(screen) = tmux.capture(&pane) else {
+            return Ok(());
+        };
+        if shows_dialog(&entry.screen, &screen) {
+            continue;
+        }
+        if input_state(&entry.screen, &screen) == InputState::Submitted {
+            tmux.send_text(&pane, &text)?;
+            std::thread::sleep(Duration::from_millis(300));
+            return tmux.send_enter(&pane);
+        }
+    }
+    Ok(())
+}
+
+/// The window of the agents of a session, and the panes in it, in the order of the window.
+pub fn agent_window(tmux: &Tmux, session: &str) -> Result<(String, Vec<crate::mux::PaneInfo>)> {
+    let panes = tmux.panes(
+        session,
+        &[AGENT, crate::agentcli::STATE, crate::agentcli::WAITING, CLI],
+    )?;
+    let Some(window) = panes
+        .iter()
+        .find(|pane| !pane.options[0].is_empty())
+        .map(|pane| pane.window.clone())
+    else {
+        bail!("the session {session} has no agent pane");
+    };
+    let panes = panes
+        .into_iter()
+        .filter(|pane| pane.window == window)
+        .collect();
+    Ok((window, panes))
+}
+
+/// Give the window the layout of `tree`, scaled to the window. The tree must hold each pane of the
+/// window. tmux gives the cells to the panes in the order of the window, so the panes get the order
+/// of the tree first.
+pub fn apply_tree(
+    tmux: &Tmux,
+    window: &str,
+    tree: &mut layout::Node,
+    width: usize,
+    height: usize,
+) -> Result<()> {
+    layout::place(tree, 0, 0, width, height)?;
+    let wanted = layout::panes(tree);
+    let session_panes = tmux.panes(window, &[])?;
+    let mut order: Vec<u32> = session_panes
+        .iter()
+        .filter(|pane| pane.window == window)
+        .filter_map(|pane| pane.id.0.trim_start_matches('%').parse().ok())
+        .collect();
+    let (mut have, mut want) = (order.clone(), wanted.clone());
+    have.sort_unstable();
+    want.sort_unstable();
+    if have != want {
+        bail!("the panes of the window changed during the command");
+    }
+    for index in 0..wanted.len() {
+        if order[index] != wanted[index] {
+            tmux.swap(
+                &PaneId(format!("%{}", wanted[index])),
+                &PaneId(format!("%{}", order[index])),
+            )?;
+            let other = order
+                .iter()
+                .position(|id| *id == wanted[index])
+                .unwrap_or(index);
+            order.swap(index, other);
+        }
+    }
+    tmux.select_layout(window, &layout::text(tree))
+}
+
+/// The project of `cwd` and the server, with a check that the session runs.
+pub fn running(cwd: &Path) -> Result<(Project, Tmux)> {
+    let project = project(cwd, None)?;
+    let tmux = server()?;
+    if !tmux.has_session(project.session())? {
+        bail!(
+            "the session {} does not run. `loopness` starts it.",
+            project.session()
+        );
+    }
+    Ok((project, tmux))
+}

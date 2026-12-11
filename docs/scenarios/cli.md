@@ -20,12 +20,12 @@ Then the output has the line `Usage: loopness`
 And the output names the option `--version`
 And the exit code is 0
 
-### SC3 — No argument
+### SC3 — No argument outside a project
 
-With no argument, version 0.0.1 has nothing to do. From session S4, `loopness` with no argument starts the session of the project, and this scenario changes.
+From session S4, `loopness` with no argument starts the session of the project (`docs/scenarios/session.md`).
 
-Given the `loopness` binary
+Given a folder with no project, and a registry with no project
 When a person runs `loopness` with no argument
-Then the error output has the line `Usage: loopness`
+Then the error output starts with `loopness: no project`
 And the standard output is empty
 And the exit code is 2

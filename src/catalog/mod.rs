@@ -21,6 +21,8 @@ pub struct Program {
     #[serde(default)]
     pub need: Need,
     pub url: String,
+    /// The oldest version that loopness works with.
+    pub min_version: Option<String>,
     /// The install command for each package manager key, and `script` for an installer that works
     /// on macOS and Linux.
     #[serde(default)]
@@ -97,6 +99,7 @@ pub struct Cli {
     pub default_model: String,
     pub default_effort: String,
     pub skills_dir: String,
+    pub skill_call: String,
     pub start: Start,
     pub settings: Option<Settings>,
     pub hooks: Hooks,
@@ -260,6 +263,7 @@ impl Cli {
             version_args: self.version_args.clone(),
             need: Need::Optional,
             url: self.url.clone(),
+            min_version: None,
             install: self.install.clone(),
             ready: None,
         }

@@ -10,6 +10,12 @@ pub mod screen;
 pub mod start;
 pub mod statusline;
 
+/// The pane options that the launcher sets: the name of the agent, the key of its CLI, and the
+/// title of the pane (`<agent> · <CLI label>`).
+pub const AGENT: &str = "@loopness-agent";
+pub const CLI: &str = "@loopness-cli";
+pub const TITLE: &str = "@loopness-title";
+
 /// The pane options of an agent pane (design rule 3).
 pub const STATE: &str = "@loopness-state";
 pub const PROMPTS: &str = "@loopness-prompts";
