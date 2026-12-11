@@ -41,6 +41,7 @@ mod unix {
     /// socket file goes: tmux 3.7c keeps the socket file after `kill-server`.
     pub struct TmuxServer {
         pub tmux: Tmux,
+        pub name: String,
         socket: PathBuf,
     }
 
@@ -61,7 +62,66 @@ mod unix {
             TmuxServer {
                 tmux: Tmux::new(&name, Some(Path::new("/dev/null"))),
                 socket: base.join(format!("tmux-{uid}")).join(&name),
+                name,
             }
+        }
+
+        /// Run tmux on this server with `args`, and give its output.
+        pub fn raw(&self, args: &[&str]) -> String {
+            let output = Command::new("tmux")
+                .args(["-L", &self.name, "-f", "/dev/null"])
+                .args(args)
+                .output()
+                .expect("run tmux");
+            String::from_utf8_lossy(&output.stdout)
+                .trim_end()
+                .to_string()
+        }
+
+        /// The agent panes of the session as columns of agent names, from left to right.
+        pub fn columns(&self, session: &str) -> Vec<Vec<String>> {
+            let panes = self
+                .tmux
+                .panes(session, &["@loopness-agent"])
+                .expect("list the panes");
+            let cells: Vec<(u32, usize, usize)> = panes
+                .iter()
+                .map(|pane| {
+                    (
+                        pane.id.0.trim_start_matches('%').parse().unwrap(),
+                        pane.left,
+                        pane.top,
+                    )
+                })
+                .collect();
+            loopness::session::layout::columns(&cells)
+                .into_iter()
+                .map(|column| {
+                    column
+                        .into_iter()
+                        .map(|id| {
+                            let pane = panes
+                                .iter()
+                                .find(|pane| pane.id.0 == format!("%{id}"))
+                                .unwrap();
+                            pane.options[0].clone()
+                        })
+                        .collect()
+                })
+                .collect()
+        }
+
+        /// The width and the height of the pane of `agent` in the session.
+        pub fn size(&self, session: &str, agent: &str) -> (usize, usize) {
+            let panes = self
+                .tmux
+                .panes(session, &["@loopness-agent"])
+                .expect("list the panes");
+            let pane = panes
+                .iter()
+                .find(|pane| pane.options[0] == agent)
+                .expect("a pane of the agent");
+            (pane.width, pane.height)
         }
     }
 
@@ -164,6 +224,8 @@ esac"#;
         /// Put the program `name` into `bin/`: a shell script with the body `body`.
         pub fn fake(&self, name: &str, body: &str) {
             let path = self.path(&format!("bin/{name}"));
+            // A link to a real program goes first: a write through it changes the real program.
+            let _ = fs::remove_file(&path);
             write(&path, &format!("#!/bin/sh\n{body}\n"));
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
                 .expect("make the program executable");
@@ -230,6 +292,68 @@ esac"#;
                 .tmux
                 .new_session("loopness", &self.path(folder), &command)
                 .expect("start loopness in a terminal")
+        }
+
+        /// Put the real program `name` into `bin/`, in place of a fake.
+        pub fn link(&self, name: &str) {
+            let path = self.path(&format!("bin/{name}"));
+            let _ = fs::remove_file(&path);
+            let real =
+                program::find(name).unwrap_or_else(|| panic!("the tests need {name} on the PATH"));
+            symlink(real, path).expect("link the program");
+        }
+
+        /// A project `name` in `work/<name>` with the Architect on Claude Code and the services
+        /// `services`, each with its folder. The fake Claude Code of the tests takes the place of
+        /// Claude Code, and the project is in the registry.
+        pub fn project(&self, name: &str, services: &[&str]) {
+            let mut config = format!(
+                "schema = 1\n\n[project]\nname = \"{name}\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+                 [agents]\ncli = \"claude\"\n"
+            );
+            for service in services {
+                config.push_str(&format!(
+                    "\n[[services]]\nname = \"{service}\"\npath = \"{service}\"\nexec = \"host\"\n"
+                ));
+                fs::create_dir_all(self.path(&format!("work/{name}/{service}")))
+                    .expect("make the service folder");
+            }
+            write(
+                &self.path(&format!("work/{name}/.loopness/loopness.toml")),
+                &config,
+            );
+            for folder in ["the-architect", "codereview"] {
+                fs::create_dir_all(self.path(&format!("work/{name}/.loopness/{folder}")))
+                    .expect("make the folder");
+            }
+            let fake = format!(
+                "{}/tests/fixtures/fake-claude.sh",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            write(
+                &self.path("home/.config/loopness/clis.toml"),
+                &format!("[[clis]]\nkey = \"claude\"\nprogram = \"{fake}\"\n"),
+            );
+            let registry = self.path("home/.config/loopness/projects.toml");
+            let mut text = fs::read_to_string(&registry).unwrap_or_default();
+            text.push_str(&format!(
+                "\n[[projects]]\nname = \"{name}\"\nroot = \"{}\"\n",
+                self.real(&format!("work/{name}")).display()
+            ));
+            write(&registry, &text);
+            self.link("tmux");
+        }
+
+        /// Run loopness with `args` in `folder`, on the private tmux server `server`.
+        pub fn session(&self, server: &TmuxServer, folder: &str, args: &[&str]) -> Output {
+            self.command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(self.path(folder))
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                .args(args)
+                .stdin(Stdio::null())
+                .output()
+                .expect("run loopness")
         }
 
         /// Make `folder` a new git repository.

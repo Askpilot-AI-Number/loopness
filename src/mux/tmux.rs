@@ -3,7 +3,7 @@
 //!
 //! The flags were checked with tmux 3.7c on 2026-12-11.
 
-use super::{Mux, PaneId, PaneOption};
+use super::{Mux, PaneId, PaneInfo, PaneOption, PaneSpec, Scope};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -36,6 +36,9 @@ impl Tmux {
 
     fn run(&self, args: &[&str]) -> Result<Output> {
         let mut command = Command::new("tmux");
+        // With no UTF-8 locale, tmux prints a tab of a format as `_` and a character such as `·`
+        // as an escape. `-u` stops that (tmux 3.7c).
+        command.arg("-u");
         if let Some(socket) = &self.socket {
             command.arg("-L").arg(socket);
         }
@@ -47,6 +50,59 @@ impl Tmux {
             .stdin(Stdio::null())
             .output()
             .context("cannot start tmux. Is tmux on the PATH?")
+    }
+
+    /// The loopness server: `LOOPNESS_TMUX_SOCKET` (the default is `loopness`), with the
+    /// `tmux.conf` of the person, or the file of `LOOPNESS_TMUX_CONFIG`.
+    pub fn loopness() -> Tmux {
+        let socket =
+            std::env::var("LOOPNESS_TMUX_SOCKET").unwrap_or_else(|_| "loopness".to_string());
+        let config = std::env::var_os("LOOPNESS_TMUX_CONFIG").map(PathBuf::from);
+        Tmux {
+            socket: Some(socket),
+            config,
+        }
+    }
+
+    /// The environment of a pane of this server: the 2 variables of [`Tmux::loopness`], so that a
+    /// command in the pane uses the same server.
+    pub fn pane_environment(&self) -> Vec<(String, String)> {
+        let mut env = Vec::new();
+        if let Some(socket) = &self.socket {
+            env.push(("LOOPNESS_TMUX_SOCKET".to_string(), socket.clone()));
+        }
+        if let Some(config) = &self.config {
+            env.push((
+                "LOOPNESS_TMUX_CONFIG".to_string(),
+                config.to_string_lossy().into_owned(),
+            ));
+        }
+        env
+    }
+
+    /// The arguments of the folder, the environment and the command of a new pane.
+    fn spec_args(spec: &PaneSpec) -> Result<Vec<String>> {
+        let dir = spec
+            .dir
+            .to_str()
+            .context("the folder of a pane must be UTF-8")?;
+        let mut args = vec!["-c".to_string(), dir.to_string()];
+        for (name, value) in &spec.env {
+            args.push("-e".to_string());
+            args.push(format!("{name}={value}"));
+        }
+        Ok(args)
+    }
+
+    /// Run tmux with `head`, the arguments of `spec`, `tail`, then `--` and the command of `spec`.
+    fn ok_spec(&self, head: &[&str], spec: &PaneSpec, tail: &[&str]) -> Result<String> {
+        let spec_args = Tmux::spec_args(spec)?;
+        let mut args: Vec<&str> = head.to_vec();
+        args.extend(spec_args.iter().map(String::as_str));
+        args.extend_from_slice(tail);
+        args.push("--");
+        args.extend(spec.command.iter().map(String::as_str));
+        self.ok(&args)
     }
 
     /// Run tmux, and give its output. An exit code that is not 0 is an error.
@@ -159,5 +215,170 @@ impl Mux for Tmux {
 
     fn kill_server(&self) -> Result<()> {
         self.ok(&["kill-server"]).map(drop)
+    }
+
+    fn version(&self) -> Result<String> {
+        // `tmux -V` needs no server.
+        let text = self.ok(&["-V"])?;
+        let version = text.split_whitespace().nth(1).unwrap_or_default();
+        Ok(version.to_string())
+    }
+
+    fn create_session(&self, name: &str, window: &str, spec: &PaneSpec) -> Result<PaneId> {
+        let id = self.ok_spec(
+            &["new-session", "-d", "-s", name, "-n", window],
+            spec,
+            &["-P", "-F", "#{pane_id}"],
+        )?;
+        Ok(PaneId(id.trim().to_string()))
+    }
+
+    fn split(&self, target: &PaneId, side: bool, spec: &PaneSpec) -> Result<PaneId> {
+        let direction = if side { "-h" } else { "-v" };
+        let id = self.ok_spec(
+            &["split-window", "-d", direction, "-t", &target.0],
+            spec,
+            &["-P", "-F", "#{pane_id}"],
+        )?;
+        Ok(PaneId(id.trim().to_string()))
+    }
+
+    fn respawn(&self, pane: &PaneId, spec: &PaneSpec) -> Result<()> {
+        self.ok_spec(&["respawn-pane", "-k", "-t", &pane.0], spec, &[])
+            .map(drop)
+    }
+
+    fn kill_pane(&self, pane: &PaneId) -> Result<()> {
+        self.ok(&["kill-pane", "-t", &pane.0]).map(drop)
+    }
+
+    fn kill_session(&self, name: &str) -> Result<()> {
+        self.ok(&["kill-session", "-t", &format!("={name}")])
+            .map(drop)
+    }
+
+    fn panes(&self, session: &str, options: &[&str]) -> Result<Vec<PaneInfo>> {
+        let mut format = String::from(
+            "#{pane_id}\t#{window_id}\t#{pane_left}\t#{pane_top}\t#{pane_width}\t#{pane_height}\t#{pane_dead}",
+        );
+        for option in options {
+            format.push_str(&format!("\t#{{{option}}}"));
+        }
+        // A window ID (`@3`) gives the panes of that window, and a name the panes of the session.
+        let text = if session.starts_with('@') {
+            self.ok(&["list-panes", "-t", session, "-F", &format])?
+        } else {
+            self.ok(&[
+                "list-panes",
+                "-s",
+                "-t",
+                &format!("={session}"),
+                "-F",
+                &format,
+            ])?
+        };
+        let mut panes = Vec::new();
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let number = |index: usize| {
+                fields
+                    .get(index)
+                    .and_then(|field| field.parse().ok())
+                    .unwrap_or_default()
+            };
+            panes.push(PaneInfo {
+                id: PaneId(fields[0].to_string()),
+                window: fields.get(1).copied().unwrap_or_default().to_string(),
+                left: number(2),
+                top: number(3),
+                width: number(4),
+                height: number(5),
+                dead: fields.get(6) == Some(&"1"),
+                options: (0..options.len())
+                    .map(|i| fields.get(7 + i).copied().unwrap_or_default().to_string())
+                    .collect(),
+            });
+        }
+        Ok(panes)
+    }
+
+    fn layout(&self, window: &str) -> Result<(String, usize, usize)> {
+        let text = self.ok(&[
+            "display-message",
+            "-p",
+            "-t",
+            window,
+            "#{window_layout}\t#{window_width}\t#{window_height}",
+        ])?;
+        let fields: Vec<&str> = text.trim_end().split('\t').collect();
+        let [layout, width, height] = fields[..] else {
+            bail!("tmux gave no layout for the window {window}");
+        };
+        Ok((layout.to_string(), width.parse()?, height.parse()?))
+    }
+
+    fn select_layout(&self, window: &str, text: &str) -> Result<()> {
+        self.ok(&["select-layout", "-t", window, text]).map(drop)
+    }
+
+    fn swap(&self, a: &PaneId, b: &PaneId) -> Result<()> {
+        self.ok(&["swap-pane", "-d", "-s", &a.0, "-t", &b.0])
+            .map(drop)
+    }
+
+    fn set_option(&self, scope: Scope, name: &str, value: &str) -> Result<()> {
+        match scope {
+            Scope::Server => self.ok(&["set-option", "-s", name, value]),
+            // `set-option -t` reads a pane target: `=shop` alone finds no session, `=shop:` does
+            // (tmux 3.7c).
+            Scope::Session(session) => {
+                self.ok(&["set-option", "-t", &format!("={session}:"), name, value])
+            }
+            Scope::Window(window) => self.ok(&["set-option", "-w", "-t", window, name, value]),
+        }
+        .map(drop)
+    }
+
+    fn run_background(&self, command: &str) -> Result<()> {
+        self.ok(&["run-shell", "-b", command]).map(drop)
+    }
+
+    fn attach(&self, name: &str) -> Result<()> {
+        let target = format!("={name}");
+        // In a pane of this server: change the session of the client.
+        let ours = self
+            .ok(&["display-message", "-p", "#{socket_path}"])
+            .unwrap_or_default();
+        let current = std::env::var("TMUX").unwrap_or_default();
+        if !ours.trim().is_empty() && current.split(',').next() == Some(ours.trim()) {
+            return self.ok(&["switch-client", "-t", &target]).map(drop);
+        }
+        let mut command = Command::new("tmux");
+        if let Some(socket) = &self.socket {
+            command.arg("-L").arg(socket);
+        }
+        if let Some(config) = &self.config {
+            command.arg("-f").arg(config);
+        }
+        // With no $TMUX, a start in a pane of a different tmux server works: a nested client.
+        command
+            .args(["attach-session", "-t", &target])
+            .env_remove("TMUX");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let error = command.exec();
+            Err(error).context("cannot start tmux attach-session")
+        }
+        #[cfg(not(unix))]
+        {
+            let status = command
+                .status()
+                .context("cannot start tmux attach-session")?;
+            if !status.success() {
+                bail!("tmux attach-session failed");
+            }
+            Ok(())
+        }
     }
 }

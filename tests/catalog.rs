@@ -164,7 +164,7 @@ fn vibe_like(key: &str) -> String {
     format!(
         "[[clis]]\nkey = \"{key}\"\nlabel = \"My CLI\"\nprogram = \"{key}\"\nversion_args = [\"--version\"]\n\
          url = \"https://example.org\"\nmodels = [{{ id = \"m1\" }}]\nefforts = [\"low\"]\ndefault_model = \"m1\"\n\
-         default_effort = \"low\"\nskills_dir = \".agents/skills\"\n[clis.start]\nmodel = [\"--model\", \"<model>\"]\n\
+         default_effort = \"low\"\nskills_dir = \".agents/skills\"\nskill_call = \"/<skill>\"\n[clis.start]\nmodel = [\"--model\", \"<model>\"]\n\
          [clis.hooks]\ndelivery = \"vibe-toml\"\nfile = \".mycli/hooks.toml\"\nevent_key = \"event\"\n\
          [clis.screen]\ninput = \"line\"\nprompt_mark = \">\"\n"
     )

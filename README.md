@@ -80,7 +80,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 ## Requirements
 
 - macOS or Linux. On Windows, loopness runs in WSL2.
-- git and tmux.
+- git, and tmux 3.2 or newer.
 - 1 or more of the supported AI agent CLIs, with your own account for it.
 - Optional: the GitHub CLI (`gh`) and Docker.
 
@@ -156,7 +156,8 @@ my-project/
 - The Architect pane is at the left, with the board next to it. Each service pane opens when the work needs it: you click the service in the board, or the Architect opens it.
 - The title line of each pane shows the name of the agent, its CLI, its model and its effort level.
 - The buttons of a title line: red closes the pane, yellow makes it small, green makes it fill the window, blue moves it to a different position.
-- You can save your pane positions. Each new session then uses them.
+- `loopness position` moves a pane. `loopness grid save` saves your pane positions, and each new session then uses them.
+- A new pane goes to a new column at the right when each column keeps 60 characters. Else it goes to the bottom of the column with the fewest panes. The other panes keep the ratio of their sizes.
 
 ## The board
 
@@ -193,12 +194,12 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info` and `where`.
+This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position` and `grid`.
 
 | Command | What it does |
 |---|---|
 | `loopness init` | Set up a project in the current folder. |
-| `loopness` | Start the session of the project, or attach to it. |
+| `loopness` | Start the session of the project, or attach to it. `--no-attach` only starts it. `--stop` stops it. |
 | `loopness --work NAME` | Start a work, or attach to it. `--close` ends it. |
 | `loopness doctor` | Check the tools and the project. It changes nothing. |
 | `loopness update` | Bring the skills and the rules of the installed version to the project. |
@@ -211,6 +212,8 @@ This is the design of version 0.1.0. Version 0.0.1 has `init`, `doctor`, `update
 | `loopness send AGENT TEXT` | Send a message to the pane of an agent. |
 | `loopness capture AGENT` | Print the screen of the pane of an agent. |
 | `loopness pane open\|close\|list` | Open, close or list the agent panes. |
+| `loopness position` | Show the grid of the panes. `position A B` swaps 2 panes. `position A COLUMN ROW` moves 1 pane. |
+| `loopness grid save\|show\|apply\|undo` | Save your grid of the panes. Each new session then uses it. |
 | `loopness reviewer open\|close\|list` | Open, close or list the reviewers. |
 | `loopness board ...` | Add, change and show the tasks of the board. |
 | `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. |

@@ -78,6 +78,29 @@ pub fn version_in(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// True when the version `have` (for example `3.7c`) is `want` (for example `3.2`) or newer. The
+/// numbers count, and a letter after them does not. The version is the first number of the text:
+/// a tmux built from its git source gives `next-3.9`. A text with no number is a version that
+/// loopness cannot compare, and it passes.
+pub fn version_at_least(have: &str, want: &str) -> bool {
+    let Some(start) = have.find(|c: char| c.is_ascii_digit()) else {
+        return true;
+    };
+    let have = &have[start..];
+    let numbers = |text: &str| -> Vec<u32> {
+        text.split('.')
+            .map(|part| {
+                part.chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse()
+                    .unwrap_or(0)
+            })
+            .collect()
+    };
+    numbers(have) >= numbers(want)
+}
+
 /// The install command of `program`: the command of the first manager in `managers` that has
 /// it, else the installer script. None if the catalog has neither.
 pub fn install_command<'a>(program: &'a Program, managers: &[&Manager]) -> Option<&'a str> {

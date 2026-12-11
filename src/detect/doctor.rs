@@ -97,7 +97,16 @@ pub fn run(cwd: &Path) -> Result<u8> {
             tool.label,
             item.version.as_deref().unwrap_or("(version unknown)")
         );
+        let old = match (&tool.min_version, &item.version) {
+            (Some(min), Some(version)) if !program::version_at_least(version, min) => Some(min),
+            _ => None,
+        };
         match &tool.ready {
+            _ if old.is_some() => report.fail(&format!(
+                "{line}: loopness needs {} or newer. {}",
+                old.map(String::as_str).unwrap_or_default(),
+                program::install_hint(tool, &managers)
+            )),
             Some(ready) if program::ready(&item.path, ready) => {
                 report.ok(&format!("{line}: {}", ready.ok))
             }

@@ -6,11 +6,43 @@ pub mod tmux;
 pub use tmux::Tmux;
 
 use anyhow::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The ID of a pane, for example `%3` in tmux.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneId(pub String);
+
+/// The program of a new pane: its folder, its command (the program, then its arguments) and the
+/// environment variables that it gets in addition to the environment of the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneSpec {
+    pub dir: PathBuf,
+    pub command: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// 1 pane of a session, with its position in its window and the values of some pane options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneInfo {
+    pub id: PaneId,
+    pub window: String,
+    pub left: usize,
+    pub top: usize,
+    pub width: usize,
+    pub height: usize,
+    /// The program of the pane ended, and the pane stays (`remain-on-exit`).
+    pub dead: bool,
+    /// The value of each option that the caller asked for, in its order. Empty: not set.
+    pub options: Vec<String>,
+}
+
+/// The owner of an option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope<'a> {
+    Server,
+    Session(&'a str),
+    Window(&'a str),
+}
 
 /// A change of a pane option.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,4 +84,43 @@ pub trait Mux {
 
     /// Stop the server and each session on it.
     fn kill_server(&self) -> Result<()>;
+
+    /// The version of the multiplexer program, for example `3.7c`.
+    fn version(&self) -> Result<String>;
+
+    /// Make the session `name` with 1 window `window` and 1 pane that runs `spec`.
+    fn create_session(&self, name: &str, window: &str, spec: &PaneSpec) -> Result<PaneId>;
+
+    /// Make a new pane from a part of `target`: at its right (`side`) or below it. The focus does
+    /// not change.
+    fn split(&self, target: &PaneId, side: bool, spec: &PaneSpec) -> Result<PaneId>;
+
+    /// Start `spec` again in a pane whose program ended.
+    fn respawn(&self, pane: &PaneId, spec: &PaneSpec) -> Result<()>;
+
+    fn kill_pane(&self, pane: &PaneId) -> Result<()>;
+
+    fn kill_session(&self, name: &str) -> Result<()>;
+
+    /// Each pane of the session `session` (or of the window, for a window ID such as `@3`), with the
+    /// values of the pane options `options`.
+    fn panes(&self, session: &str, options: &[&str]) -> Result<Vec<PaneInfo>>;
+
+    /// The layout text of the window, with its width and its height.
+    fn layout(&self, window: &str) -> Result<(String, usize, usize)>;
+
+    /// Give the window the layout `text`: a checksum, a comma and the layout of the cells.
+    fn select_layout(&self, window: &str, text: &str) -> Result<()>;
+
+    /// The 2 panes change places. The focus does not change.
+    fn swap(&self, a: &PaneId, b: &PaneId) -> Result<()>;
+
+    fn set_option(&self, scope: Scope, name: &str, value: &str) -> Result<()>;
+
+    /// Run a shell command in the background, in the server.
+    fn run_background(&self, command: &str) -> Result<()>;
+
+    /// Show the session `name` in the terminal of this process. In a pane of the same server, the
+    /// client changes its session. On success, this function does not return on Linux and macOS.
+    fn attach(&self, name: &str) -> Result<()>;
 }

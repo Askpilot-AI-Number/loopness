@@ -13,17 +13,26 @@ use std::path::PathBuf;
     // the program file, which is `loopness.exe` on Windows (clap 4.6.10).
     bin_name = "loopness",
     version,
-    // With no argument, this version has nothing to do: show the help. clap prints it on the
-    // error output with the exit code 2.
-    arg_required_else_help = true,
+    // The flags of the session go only with no command.
+    args_conflicts_with_subcommands = true,
     about = "Run a plan, build and review loop of AI coding agents in tmux.",
     long_about = "loopness runs a plan, build and review loop of AI coding agents in tmux.\n\n\
-                  The commands of this version set up and check a project. See the roadmap:\n\
+                  With no command, loopness starts the session of the project, or attaches to it.\n\
+                  See the roadmap:\n\
                   https://github.com/Askpilot-AI-Number/loopness/blob/main/docs/ROADMAP.md"
 )]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
+    /// The project of the registry, for a start in a folder of a different project.
+    #[arg(long, value_name = "NAME")]
+    pub project: Option<String>,
+    /// Make the session, and do not attach to it.
+    #[arg(long)]
+    pub no_attach: bool,
+    /// Stop the session of the project.
+    #[arg(long)]
+    pub stop: bool,
 }
 
 /// The commands of loopness.
@@ -80,6 +89,59 @@ pub enum Command {
         /// The name of the agent.
         agent: String,
     },
+    /// Open, close or list the panes of the agents in the session.
+    Pane {
+        #[command(subcommand)]
+        action: PaneAction,
+    },
+    /// Show the grid of the panes, swap 2 panes (AGENT AGENT), or move 1 pane (AGENT COLUMN ROW).
+    Position {
+        /// No argument, 2 agents, or an agent, a column and a row (each from 1).
+        args: Vec<String>,
+    },
+    /// Save, show, apply or undo your grid of the panes.
+    Grid {
+        #[command(subcommand)]
+        action: GridAction,
+    },
+    /// The first run of a session: type the call of /loopness-init into the Architect pane.
+    #[command(hide = true)]
+    FirstRun {
+        #[arg(long)]
+        pane: String,
+        #[arg(long)]
+        cli: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PaneAction {
+    /// Open the pane of each agent, and start its AI agent CLI.
+    Open {
+        #[arg(required = true)]
+        agents: Vec<String>,
+    },
+    /// Close the pane of an agent.
+    Close {
+        agent: String,
+        /// Close a pane that works now.
+        #[arg(long)]
+        force: bool,
+    },
+    /// List the agents and their panes.
+    List,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum GridAction {
+    /// Save the grid of the session as your grid.
+    Save,
+    /// Show your saved grid.
+    Show,
+    /// Give the session your saved grid.
+    Apply,
+    /// Make the grid from before the last save your grid again.
+    Undo,
 }
 
 /// The decision for a managed file that a person changed.

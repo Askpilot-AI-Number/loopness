@@ -34,11 +34,17 @@ fn sc2_help_prints_the_usage() {
 }
 
 #[test]
-fn sc3_no_argument_prints_the_help_as_an_error() {
-    let output = loopness().output().expect("loopness must start");
+fn sc3_no_argument_outside_a_project() {
+    let home = tempfile::TempDir::new().unwrap();
+    let output = loopness()
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .output()
+        .expect("loopness must start");
 
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let text = String::from_utf8_lossy(&output.stderr);
-    assert!(text.contains("Usage: loopness"), "no usage line in: {text}");
+    assert!(text.starts_with("loopness: no project"), "{text}");
 }

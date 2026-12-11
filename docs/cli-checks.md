@@ -33,6 +33,7 @@ The checks sent about 10 short prompts, for example "Reply with the word OK." an
 | The busy screen has "esc to interrupt". The input line is `❯` under a rule of `─`. | live |
 | The status line input has `model.id`, `model.display_name` and `effort.level`. | live |
 | Claude Code reads the skills of `.claude/skills`, also when it is a link to `.agents/skills`. It does not read `.agents/skills`. | live |
+| A skill starts with `/<name>`: the `/` menu shows `/skill-probe … (project)` for a skill of `.claude/skills`. | live |
 | The model IDs of the Claude 5 family: `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. | help (full model names), live (haiku) |
 
 ## Codex 0.172.0
@@ -69,6 +70,7 @@ Grok Build was not signed in on the computer of the check. So no prompt was poss
 | The approval dialog: "Always allow:", "Tab:next option", "e:edit pattern". | devkit |
 | The input box: `╭`, `│ ❯ <text> │`, `╰`. Busy marks: "Thinking…", "Responding…", "Running…", "Ctrl+c:cancel". Trust question: "Do you trust the contents of this directory". | devkit |
 | Grok Build reads the skills of `.agents/skills`. | live (`grok inspect`) |
+| A skill starts with `/<name>`: the `/` menu shows `/skill-probe` for a skill of `.agents/skills`. | live (1.0.106) |
 | Efforts: low, medium, high, xhigh. | devkit |
 
 ## Mistral Vibe 3.1.5
@@ -87,6 +89,7 @@ Grok Build was not signed in on the computer of the check. So no prompt was poss
 | The input line: `>` under a rule that ends with the model and the mode. The busy screen has "Esc/Ctrl+C to interrupt)". | live |
 | Models and thinking levels (`~/.vibe/model_catalog_cache.json`): `mistral-large-4-0` (low, medium, high), `mistral-medium-latest` (none, high), `zai-glm-5-3` (low, high, max), `zai-glm-5-3-flash` (low, high, max), `deepseek-v4-1-flash-1017` (none, low, high, max). | cache |
 | Vibe reads the skills of `.agents/skills`. | live |
+| A skill starts with `/<name>`. The file `vibe/app_server/_skill_invocation.py` of the installed package starts with "User-invoked skills: a leading ``/name`` command". | program text |
 
 ## Antigravity CLI 1.5.29
 
@@ -106,3 +109,4 @@ Antigravity CLI updated itself from 1.5.20 to 1.5.29 between 2026-12-11 morning 
 | The input line: `>` under a rule. An empty input line can show "(shift+tab to cycle)". The busy screen has "Generating...". | live |
 | The trust question of a folder: "Do you trust the contents of this project?", "↑/↓ Navigate · enter Confirm". | devkit (1.5.20) |
 | Antigravity CLI reads the skills of `.agents/skills`. | live |
+| A skill starts with `/<name>`. The program has `SkillsManager.GetCachedSlashSkills` and "The user has explicitly invoked the (%s) skill". The live check stopped at the trust question of a new folder: loopness does not answer it for the person. | program text |

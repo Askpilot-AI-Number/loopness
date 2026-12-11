@@ -13,6 +13,7 @@ pub mod init;
 pub mod mux;
 pub mod output;
 pub mod project;
+pub mod session;
 pub mod vcs;
 
 /// The version of loopness, from `Cargo.toml`.

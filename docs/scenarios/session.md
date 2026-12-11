@@ -1,0 +1,63 @@
+# Scenarios: the session of a project
+
+Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
+The tests are in `tests/session.rs`. They run on Linux and macOS, with tmux 3.2 or newer.
+
+- loopness runs its own tmux server: `tmux -L loopness` (decision D4). The server reads the `~/.tmux.conf` of the person, then loopness sets its own options.
+- `LOOPNESS_TMUX_SOCKET` and `LOOPNESS_TMUX_CONFIG` give a different server name and a different config file. Each test uses them for a private server with no config.
+- A fake AI agent CLI (`tests/fixtures/fake-claude.sh`) takes the place of Claude Code: a local CLI catalog in the HOME of the test points `claude` to it. It draws the input box of Claude Code and shows `got: <line>` for each line.
+- `--no-attach` makes the session, and does not attach to it.
+
+## Scenarios
+
+### SC93 — The session of a project
+
+Given a project `shop` with the Architect on Claude Code
+When a person runs `loopness --no-attach` in the project
+Then the server has the session `shop` with 1 window `agents` and 1 pane
+And the pane runs the start command of the Architect in `.loopness/the-architect`, with `LOOPNESS_CLI=claude` and `LOOPNESS_AGENT=architect`
+And the pane has `@loopness-agent = architect` and `@loopness-model = Opus 5.5 / high`
+And the session has `mouse on` and `status off`, and the window has the title line on top and `remain-on-exit on`
+
+### SC94 — The session runs already
+
+Given the session `shop` runs
+When a person runs `loopness --no-attach` again
+Then the server still has 1 session `shop` with 1 pane
+
+### SC95 — The project from the registry
+
+Given the projects `shop` and `blog` in the registry
+When a person runs `loopness --project blog --no-attach` in a folder with no project
+Then the server has the session `blog`
+And with no `--project` and no terminal, the error names `shop` and `blog`
+
+### SC96 — The first run
+
+`/loopness-init` (session S7) reads the repositories of the project. Until it ran, the project has no `.loopness/state/initialized`.
+
+Given a project with no `.loopness/state/initialized`
+When a person runs `loopness --no-attach`
+Then the Architect pane gets the text `/loopness-init` and Enter, after its input line shows
+And while the pane shows a dialog (for example the trust question), loopness types nothing
+And with `.loopness/state/initialized`, the Architect pane gets no text
+
+### SC97 — Stop the session
+
+Given the session `shop` runs
+When a person runs `loopness --stop` in the project
+Then the server has no session `shop`
+
+### SC98 — 2 projects
+
+Given the session `shop` runs
+When a person runs `loopness --no-attach` in the project `blog`
+Then the server has the 2 sessions `shop` and `blog`
+
+### SC99 — An old tmux
+
+Given a tmux that gives `tmux 3.1` for `tmux -V`
+When a person runs `loopness --no-attach` in a project
+Then the error names the version 3.2 that loopness needs, and the exit code is 2
+And `loopness doctor` shows a `fail` line for tmux with the version 3.2
+And a tmux that gives `tmux next-3.9` (a build of the git source of tmux) works

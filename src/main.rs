@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Parser;
 use loopness::assets::sync::Decision;
-use loopness::cli::{Cli, Command, OnConflict, ServiceAction};
+use loopness::cli::{Cli, Command, GridAction, OnConflict, PaneAction, ServiceAction};
 use loopness::{init, project};
 use std::path::Path;
 use std::process::ExitCode;
@@ -22,10 +22,16 @@ fn main() -> ExitCode {
         _ => {}
     }
     let cli = Cli::parse();
-    match std::env::current_dir()
+    let result = std::env::current_dir()
         .map_err(anyhow::Error::from)
-        .and_then(|cwd| run(cli.command, &cwd))
-    {
+        .and_then(|cwd| match cli.command {
+            Some(command) => run(command, &cwd),
+            None => {
+                loopness::session::start(&cwd, cli.project.as_deref(), !cli.no_attach, cli.stop)
+                    .map(|()| 0)
+            }
+        });
+    match result {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("loopness: {error:#}");
@@ -66,6 +72,21 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
         },
         Command::Info => project::info(cwd)?,
         Command::Where { agent } => project::where_agent(cwd, &agent)?,
+        Command::Pane { action } => match action {
+            PaneAction::Open { agents } => loopness::session::panes::open(cwd, &agents)?,
+            PaneAction::Close { agent, force } => {
+                loopness::session::panes::close(cwd, &agent, force)?
+            }
+            PaneAction::List => loopness::session::panes::list(cwd)?,
+        },
+        Command::Position { args } => loopness::session::position::run(cwd, &args)?,
+        Command::Grid { action } => match action {
+            GridAction::Save => loopness::session::grid::save(cwd)?,
+            GridAction::Show => loopness::session::grid::show(cwd)?,
+            GridAction::Apply => loopness::session::grid::apply(cwd)?,
+            GridAction::Undo => loopness::session::grid::undo(cwd)?,
+        },
+        Command::FirstRun { pane, cli } => loopness::session::first_run(&pane, &cli)?,
         Command::Model {
             agent,
             cli,
