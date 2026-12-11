@@ -1,0 +1,59 @@
+# Scenarios: `info`, `where` and `service`
+
+Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
+The tests are in `tests/project.rs`. They run on Linux and macOS.
+
+An agent gets the facts and the paths of the project at run time from `loopness info` and `loopness where` (decision D8). So an installed skill has no absolute path.
+
+## Scenarios
+
+### SC65 — info
+
+Given the project `shop` with the integration flow, the GitHub owner `octo`, the CLI `claude`, and the services `api` (`host`) and `web` (`compose-run`, container `web`)
+When a person runs `loopness info` in the project
+Then the output has 1 line for each fact: the project, the root, the git flow with its 2 branches, the GitHub owner, the CLI, and each service with its absolute folder and its exec mode
+
+### SC66 — where
+
+Given the project `shop` with the service `api` in the folder `services/api`
+When a person runs `loopness where architect`, `loopness where codereview` and `loopness where api` in the folder `services/api/src`
+Then the outputs are the absolute paths of `.loopness/the-architect`, `.loopness/codereview` and `services/api`
+And `loopness where nobody` gives an error that names the 3 agents, and the exit code is 2
+
+### SC67 — service add
+
+Given a project, and the folder `worker` with a `Dockerfile`
+When a person runs `loopness service add worker`
+Then the config has the service `worker` with the path `worker`, `exec = "docker-exec"` and `container = "worker"`
+And `loopness service add worker` a second time gives an error, because the name exists
+And `loopness service add worker --name jobs --exec compose-run --container queue` adds the service `jobs` with these values
+And `loopness service add .` adds the project root with the name of the project
+
+### SC68 — service list
+
+Given a project with the services `api` (`host`) and `web` (`compose-run`, container `web`)
+When a person runs `loopness service list`
+Then the output has 1 line for each service, with its name, its path and its exec mode
+
+### SC69 — service remove
+
+Given a project with the services `api` and `web`
+When a person runs `loopness service remove web`
+Then the config has only the service `api`
+And the folder `web` is still there
+And `loopness service remove nobody` gives an error that names the services
+
+### SC75 — A list of services in 1 line
+
+TOML permits the services as 1 inline list: `services = [{ name = "api", ... }]`. loopness writes only `[[services]]` tables, and a change of the other form can lose a service or a comment.
+
+Given a project with `services = [{ name = "api", path = "api", exec = "host" }]` and a comment of the person
+When a person runs `loopness service add worker`
+Then the command fails with the exit code 2, and the error tells the person to write `[[services]]` tables
+And the config does not change
+
+### SC70 — The root comes from the current folder
+
+Given a project in the folder `a`
+When a person moves the folder `a` to `b`, and runs `loopness where api` in `b`
+Then the output is the path of `api` in `b`

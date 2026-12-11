@@ -10,6 +10,10 @@ use common::{
 use loopness::catalog;
 use loopness::detect::{git, program};
 
+/// A valid config with no service.
+const SHOP: &str = "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+                    [agents]\ncli = \"claude\"\n";
+
 /// `line` is a line of `output`.
 fn assert_line(output: &str, line: &str) {
     assert!(
@@ -191,8 +195,10 @@ fn sc31_the_services_of_the_project() {
     let sandbox = Sandbox::complete();
     write(
         &sandbox.path("work/.loopness/loopness.toml"),
-        "schema = 1\n\n[project]\nname = \"shop\"\n\n[[services]]\nname = \"api\"\npath = \"api\"\n\n\
-         [[services]]\nname = \"web\"\npath = \"web\"\n",
+        &format!(
+            "{SHOP}\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n\
+             [[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\n"
+        ),
     );
     write(&sandbox.path("work/api/src/main.rs"), "fn main() {}\n");
     write(&sandbox.path("work/api/src/lib.rs"), "\n");
@@ -274,10 +280,7 @@ fn sc33_no_project_or_a_config_or_a_lock_file_that_is_not_valid() {
     );
     assert_eq!(code, 1);
 
-    write(
-        &sandbox.path("work/.loopness/loopness.toml"),
-        "schema = 1\n\n[project]\nname = \"shop\"\n",
-    );
+    write(&sandbox.path("work/.loopness/loopness.toml"), SHOP);
     write(
         &sandbox.path("work/.loopness/loopness.lock"),
         "colour = 1\n",

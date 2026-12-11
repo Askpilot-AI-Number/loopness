@@ -6,6 +6,10 @@
 #   key        The name of the manager in the `install` table of a tool.
 #   program    The program of the manager on the PATH.
 #
+# [docker]     The files that tell that a service folder uses Docker (decision D12).
+#   compose_files  The names of a compose file: `loopness init` gives the exec mode compose-run.
+#   dockerfiles    The names of a Dockerfile: `loopness init` gives the exec mode docker-exec.
+#
 # [[tools]]
 #   key           The name of the tool in loopness.
 #   label         The name of the tool for a person.
@@ -20,6 +24,12 @@
 # The install commands are from these pages, read on 2026-12-11:
 # https://github.com/tmux/tmux/wiki/Installing, https://github.com/cli/cli#installation,
 # https://github.com/cli/cli/blob/trunk/docs/install_linux.md, the Homebrew formulae and casks.
+
+# Docker Compose v5.5.1 (Docker 29.8.0) reads each of these 4 compose file names: checked on
+# 2026-12-11 with `docker compose config` in a folder with only that file.
+[docker]
+compose_files = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"]
+dockerfiles = ["Dockerfile"]
 
 [[managers]]
 key = "brew"

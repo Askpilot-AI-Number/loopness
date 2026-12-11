@@ -34,3 +34,52 @@ Given a `.loopness/loopness.toml` with `schema = 2` and a key that this version 
 When loopness reads the config
 Then the read fails
 And the error tells the person to update loopness
+
+## The keys of S2
+
+The S2 keys: `[git]` (`flow`, `release`, `integration`), `[vcs]` (`host`, `owner`), `[agents]` (`cli`), and for each service `exec` and `container`. `[vcs]` is optional. Each other key is required.
+
+### SC40 — Read the S2 keys
+
+Given a config with `flow = "integration"`, `release = "main"`, `integration = "develop"`, the GitHub owner `octo`, the CLI `claude`, the service `api` with `exec = "host"`, and the service `web` with `exec = "compose-run"` and `container = "web"`
+When loopness reads the config
+Then it has each of these values
+
+### SC41 — A name that is not valid
+
+tmux 3.7c cannot find a session or a pane with a `.` in its name. The names `architect` and `codereview` are the names of the 2 agents of each project.
+
+Given a config with the project name `my.shop`
+When loopness reads the config
+Then the read fails, and the error names the key `project.name`
+And the read also fails for the project name `Shop`, for the service name `architect`, and for 2 services with the same name
+
+### SC42 — A service path outside the project
+
+The sync writes files into the folder of each service, and the lock file has paths relative to the project root.
+
+Given a config with the service path `../api`
+When loopness reads the config
+Then the read fails, and the error names the path
+And the read also fails for an absolute path
+And the path `.` (the project root) is valid
+
+### SC43 — A key that the other keys do not permit
+
+Given a config with `flow = "trunk"` and `integration = "develop"`
+When loopness reads the config
+Then the read fails, and the error names the key `git.integration`
+And the read also fails for `flow = "integration"` with no `integration`, for `exec = "host"` with a `container`, and for `exec = "docker-exec"` with no `container`
+
+### SC44 — An AI agent CLI that the catalog does not have
+
+Given a config with `cli = "cursor"` in `[agents]`
+When loopness reads the config
+Then the read fails, and the error names `agents.cli` and the CLIs of the catalog
+
+### SC45 — An edit keeps the text of the person
+
+Given a config with a comment of the person on its own line, and a comment at the end of the line of the service `api`
+When `loopness service add` adds a service
+Then the config has the new service
+And both comments of the person are in the config, at the same places

@@ -3,5 +3,4 @@
 
 pub mod doctor;
 pub mod git;
-pub mod github;
 pub mod program;

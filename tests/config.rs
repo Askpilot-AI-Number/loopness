@@ -3,7 +3,7 @@
 mod common;
 
 use common::write;
-use loopness::config;
+use loopness::config::{self, Exec, Flow, Git, Host, Vcs};
 use std::path::PathBuf;
 use tempfile::TempDir;
 
@@ -12,13 +12,22 @@ const SHOP: &str = r#"schema = 1
 [project]
 name = "shop"
 
+[git]
+flow = "trunk"
+release = "main"
+
+[agents]
+cli = "claude"
+
 [[services]]
 name = "api"
 path = "api"
+exec = "host"
 
 [[services]]
 name = "web"
 path = "apps/web"
+exec = "host"
 "#;
 
 #[test]
@@ -88,5 +97,161 @@ fn sc7_a_config_of_a_newer_loopness_asks_for_an_update() {
     assert!(
         error.contains("Update loopness"),
         "no update text in: {error}"
+    );
+}
+
+/// A valid config with the keys of S2. `extra` goes at the end.
+fn config_with(extra: &str) -> String {
+    format!(
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+         [agents]\ncli = \"claude\"\n\n{extra}"
+    )
+}
+
+/// The error of the config `text`, with its causes.
+fn error_of(text: &str) -> String {
+    let root = TempDir::new().unwrap();
+    write(&root.path().join(".loopness/loopness.toml"), text);
+    format!("{:#}", config::load(root.path()).unwrap_err())
+}
+
+#[test]
+fn sc40_read_the_s2_keys() {
+    let root = TempDir::new().unwrap();
+    write(
+        &root.path().join(".loopness/loopness.toml"),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"integration\"\nrelease = \"main\"\n\
+         integration = \"develop\"\n\n[vcs]\nhost = \"github\"\nowner = \"octo\"\n\n[agents]\ncli = \"claude\"\n\n\
+         [[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n\
+         [[services]]\nname = \"web\"\npath = \"web\"\nexec = \"compose-run\"\ncontainer = \"web\"\n",
+    );
+
+    let config = config::load(root.path()).unwrap();
+
+    assert_eq!(
+        config.git,
+        Git {
+            flow: Flow::Integration,
+            release: "main".into(),
+            integration: Some("develop".into())
+        }
+    );
+    assert_eq!(
+        config.vcs,
+        Some(Vcs {
+            host: Host::Github,
+            owner: "octo".into()
+        })
+    );
+    assert_eq!(config.agents.cli, "claude");
+    assert_eq!(config.services[0].exec, Exec::Host);
+    assert_eq!(config.services[0].container, None);
+    assert_eq!(config.services[1].exec, Exec::ComposeRun);
+    assert_eq!(config.services[1].container.as_deref(), Some("web"));
+}
+
+#[test]
+fn sc41_a_name_that_is_not_valid() {
+    let named =
+        |name: &str| config_with("").replace("name = \"shop\"", &format!("name = \"{name}\""));
+    let error = error_of(&named("my.shop"));
+    assert!(error.contains("project.name"), "{error}");
+    let error = error_of(&named("Shop"));
+    assert!(error.contains("project.name"), "{error}");
+
+    let service = |name: &str| {
+        format!("[[services]]\nname = \"{name}\"\npath = \"api\"\nexec = \"host\"\n\n")
+    };
+    let error = error_of(&config_with(&service("architect")));
+    assert!(error.contains("services[0].name"), "{error}");
+    let error = error_of(&config_with(&(service("api") + &service("api"))));
+    assert!(error.contains("services[1].name"), "{error}");
+}
+
+#[test]
+fn sc42_a_service_path_outside_the_project() {
+    let service = |path: &str| {
+        config_with(&format!(
+            "[[services]]\nname = \"api\"\npath = \"{path}\"\nexec = \"host\"\n"
+        ))
+    };
+
+    let error = error_of(&service("../api"));
+    assert!(
+        error.contains("services[0].path") && error.contains("../api"),
+        "{error}"
+    );
+    let error = error_of(&service("/srv/api"));
+    assert!(error.contains("services[0].path"), "{error}");
+
+    let root = TempDir::new().unwrap();
+    write(&root.path().join(".loopness/loopness.toml"), &service("."));
+    assert_eq!(
+        config::load(root.path()).unwrap().services[0].path,
+        PathBuf::from(".")
+    );
+}
+
+#[test]
+fn sc43_a_key_that_the_other_keys_do_not_permit() {
+    let error = error_of(&config_with("").replace(
+        "release = \"main\"",
+        "release = \"main\"\nintegration = \"develop\"",
+    ));
+    assert!(error.contains("git.integration"), "{error}");
+    let error = error_of(&config_with("").replace("flow = \"trunk\"", "flow = \"integration\""));
+    assert!(error.contains("git.integration"), "{error}");
+
+    let service = |lines: &str| {
+        config_with(&format!(
+            "[[services]]\nname = \"api\"\npath = \"api\"\n{lines}"
+        ))
+    };
+    let error = error_of(&service("exec = \"host\"\ncontainer = \"api\"\n"));
+    assert!(error.contains("services[0].container"), "{error}");
+    let error = error_of(&service("exec = \"docker-exec\"\n"));
+    assert!(error.contains("services[0].container"), "{error}");
+}
+
+#[test]
+fn sc44_an_ai_agent_cli_that_the_catalog_does_not_have() {
+    let error = error_of(&config_with("").replace("cli = \"claude\"", "cli = \"cursor\""));
+
+    assert!(error.contains("agents.cli"), "{error}");
+    assert!(
+        error.contains("claude, codex, grok, vibe, antigravity"),
+        "{error}"
+    );
+}
+
+#[test]
+fn sc45_an_edit_keeps_the_text_of_the_person() {
+    let root = TempDir::new().unwrap();
+    let path = root.path().join(".loopness/loopness.toml");
+    let before = config_with(
+        "# My services: keep api first.\n[[services]]\nname = \"api\" # the public API\npath = \"api\"\nexec = \"host\"\n",
+    );
+    write(&path, &before);
+    std::fs::create_dir_all(root.path().join("worker")).unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_loopness"))
+        .current_dir(root.path())
+        .args(["service", "add", "worker"])
+        .output()
+        .expect("run loopness");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let after = common::read(&path);
+    assert!(
+        after.starts_with(&before),
+        "the text of the person changed:\n{after}"
+    );
+    assert!(
+        after.contains("name = \"worker\""),
+        "no new service in:\n{after}"
     );
 }

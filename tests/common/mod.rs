@@ -31,7 +31,7 @@ mod unix {
     use loopness::mux::{Mux, PaneId, Tmux};
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
-    use std::process::Command;
+    use std::process::{Command, Output, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
     use std::{env, fs, thread};
@@ -136,8 +136,9 @@ esac"#;
 esac"#;
 
     impl Sandbox {
-        /// A sandbox with only the required parts: the real git, a fake tmux, a fake Claude Code
-        /// and a git user. No package manager, no gh and no Docker.
+        /// A sandbox with only the required parts: the real git and sh, a fake tmux, a fake Claude
+        /// Code and a git user. No package manager, no gh and no Docker. `init` runs an install
+        /// command with sh.
         pub fn complete() -> Sandbox {
             let sandbox = Sandbox {
                 dir: TempDir::new().expect("make a temporary folder"),
@@ -147,6 +148,8 @@ esac"#;
             }
             let git = program::find("git").expect("the tests need git on the PATH");
             symlink(git, sandbox.path("bin/git")).expect("link git");
+            let sh = program::find("sh").expect("the tests need sh on the PATH");
+            symlink(sh, sandbox.path("bin/sh")).expect("link sh");
             sandbox.fake("tmux", "printf 'tmux 3.7c\\n'");
             sandbox.fake("claude", "printf '2.1.345 (Claude Code)\\n'");
             sandbox.git_config("[user]\n\tname = Test Person\n\temail = test-person@localhost\n");
@@ -164,6 +167,75 @@ esac"#;
             write(&path, &format!("#!/bin/sh\n{body}\n"));
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
                 .expect("make the program executable");
+        }
+
+        /// Put the program `name` into `bin/`: a shell script that writes its arguments as 1 line
+        /// into `calls/<name>.log`, then runs `body`.
+        pub fn recorder(&self, name: &str, body: &str) {
+            let log = self.path(&format!("calls/{name}.log"));
+            fs::create_dir_all(log.parent().expect("the log has a folder"))
+                .expect("make the folder");
+            self.fake(
+                name,
+                &format!("printf '%s\\n' \"$*\" >> '{}'\n{body}", log.display()),
+            );
+        }
+
+        /// The argument lines of each run of the recorder `name`.
+        pub fn calls(&self, name: &str) -> Vec<String> {
+            fs::read_to_string(self.path(&format!("calls/{name}.log")))
+                .map(|text| text.lines().map(str::to_string).collect())
+                .unwrap_or_default()
+        }
+
+        /// The absolute path of `relative` with no symbolic link in it. loopness gets its current
+        /// folder in this form: on macOS, `/var` is a link to `/private/var`.
+        pub fn real(&self, relative: &str) -> PathBuf {
+            fs::canonicalize(self.path(relative)).expect("the path exists")
+        }
+
+        /// Run loopness with `args` in `folder` of the sandbox, with no terminal.
+        pub fn loopness(&self, folder: &str, args: &[&str]) -> Output {
+            self.command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(self.path(folder))
+                .args(args)
+                .stdin(Stdio::null())
+                .output()
+                .expect("run loopness")
+        }
+
+        /// Start `loopness ARGS` in a terminal of `server`, in `folder` of the sandbox, with only the
+        /// environment of the sandbox. After loopness ends, the pane shows `exit=<code>`.
+        pub fn terminal(&self, server: &TmuxServer, folder: &str, args: &[&str]) -> PaneId {
+            let script = format!(
+                "{} {}; printf 'exit=%s\\n' \"$?\"; /bin/sleep 600",
+                env!("CARGO_BIN_EXE_loopness"),
+                args.join(" ")
+            );
+            let environment = [
+                format!("PATH={}", self.path("bin").display()),
+                format!("HOME={}", self.path("home").display()),
+                format!("GIT_CONFIG_GLOBAL={}", self.path("gitconfig").display()),
+            ];
+            let mut command = vec!["/usr/bin/env", "-i"];
+            command.extend(environment.iter().map(String::as_str));
+            command.extend([
+                "GIT_CONFIG_NOSYSTEM=1",
+                "TERM=xterm",
+                "/bin/sh",
+                "-c",
+                &script,
+            ]);
+            server
+                .tmux
+                .new_session("loopness", &self.path(folder), &command)
+                .expect("start loopness in a terminal")
+        }
+
+        /// Make `folder` a new git repository.
+        pub fn repository(&self, folder: &str) {
+            fs::create_dir_all(self.path(folder)).expect("make the folder");
+            self.git(folder, &["init", "--quiet"]);
         }
 
         /// Remove the program `name` from `bin/`.

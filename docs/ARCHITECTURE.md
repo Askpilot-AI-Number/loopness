@@ -32,13 +32,15 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/main.rs` | S0, S3 | The fast path for `hook` and `statusline`, then the command line |
 | `src/cli.rs` | S0 | The definition of the command line (clap) |
 | `build.rs` | S1 | Puts each file of `assets/` into the binary |
-| `src/config/` | S1, S2 | `loopness.toml` and the lock file (S1), the global project registry (S2) |
+| `src/config/` | S1, S2 | `loopness.toml` and the lock file (S1); the edit that keeps the comments of the person, and the global project registry (S2) |
 | `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3) |
 | `src/detect/` | S1 | The system, the tools, the git user, the GitHub account and its organizations, the AI agent CLIs, the languages, Docker; `doctor` |
 | `src/assets/` | S1 | The embedded skills and templates, the render of a template, the sync with the lock file |
 | `src/mux/` | S1 | The `Mux` trait and the tmux backend |
-| `src/init/` | S2 | The questions, the plan and the apply step of `init`; `update` |
-| `src/vcs/` | S2 | git, and the `VcsHost` trait with the GitHub backend. S1 reads the GitHub account in `src/detect/github.rs`. |
+| `src/init/` | S2 | The questions, the plan and the apply step of `init`; the managed files; `update` and `diff` |
+| `src/project.rs` | S2 | `info`, `where`, `projects`, `service add\|list\|remove` |
+| `src/output.rs` | S2 | The lines that the commands show to a person |
+| `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
 | `src/agentcli/` | S3 | The runtime adapter and the setup adapter of each AI agent CLI; `model` |
 | `src/session/` | S4, S8, S9 | The launcher, the layout, the panes, the reviewers, the works |
 | `src/ui/` | S4 | The title-line buttons and the popups |
@@ -52,18 +54,38 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 
 ## The files of loopness
 
-`.loopness/loopness.toml`, the keys of S1. Each later session adds its keys. A key that loopness does not know is an error. A `schema` that is higher than the schema of the installed loopness tells the person to update loopness.
+`.loopness/loopness.toml`, the keys of S1 and S2. Each later session adds its keys. A key that loopness does not know is an error. A `schema` that is higher than the schema of the installed loopness tells the person to update loopness. The project owns the file: loopness writes it with `toml_edit`, so the comments of the person stay.
 
 ```toml
 schema = 1
 
 [project]
-name = "my-project"
+name = "my-project"       # lower case letters, digits and `-`
+
+[git]                     # decision D13
+flow = "integration"      # "trunk" or "integration"
+release = "main"          # the release branch; in the trunk flow, the only branch
+integration = "develop"   # only with flow = "integration"
+
+[vcs]                     # decision D14; only when gh has an account
+host = "github"
+owner = "my-account"      # the account or an organization of a new repository
+
+[agents]
+cli = "claude"            # a key of assets/catalog/clis.toml
 
 [[services]]
-name = "api"
-path = "api"          # relative to the project root, the folder that holds .loopness/
+name = "api"              # not `architect` or `codereview`
+path = "api"              # `.` or a relative path with no `..`
+exec = "compose-run"      # decision D12: "host", "docker-exec" or "compose-run"
+container = "api"         # only with docker-exec (the container) or compose-run (the compose service)
 ```
+
+The registry `$XDG_CONFIG_HOME/loopness/projects.toml`, else `~/.config/loopness/projects.toml`, has the name and the absolute root of each project on the computer. A name belongs to 1 root.
+
+The answers file of `loopness init --answers FILE` has the keys of `loopness.toml` that the person gives, and an `[init]` table: `install` (the keys of the tools and CLIs to install), `new_services`, `github` and `visibility`.
+
+`init` changes nothing before it checks its plan. The installs, the new folders, the GitHub repositories and the files are steps of the apply step. If `gh repo create` fails, `init` removes the new folder and writes no config.
 
 `.loopness/loopness.lock`. loopness writes it at each sync. Git keeps it, so it has no absolute path. The paths are relative to the project root, with `/`, in path order. The hash is SHA-256.
 

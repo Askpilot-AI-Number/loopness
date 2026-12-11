@@ -1,0 +1,4 @@
+# loopness writes this file. `loopness update` replaces it.
+# The state of the sessions and the works of this computer: git does not keep them.
+state/
+works/
