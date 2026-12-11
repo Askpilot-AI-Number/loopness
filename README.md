@@ -4,7 +4,7 @@ loopness runs a team of AI coding agents in 1 terminal window. An Architect agen
 
 loopness works with each AI agent CLI, each programming language and each project.
 
-> **Status: early development.** Version 0.0.1 has only `loopness --version` and `loopness --help`. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
+> **Status: early development.** Version 0.0.1 has only `loopness --version`, `loopness --help` and `loopness doctor`. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
 
 ## Contents
 
@@ -60,6 +60,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | planned (S3) |
 | CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | planned (S6) |
 | Each programming language | loopness finds the main language of each repository. It installs a language pack: the patterns, the test rules and the tool commands of that language. | planned (S7) |
+| `loopness doctor` | Checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing. | done (S1) |
 | `loopness init` | Finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs. Asks for your services, and it can make a new service with its git repository. | planned (S2) |
 | Missing tools | init shows each missing tool with its install command, and it asks before it installs. | planned (S2) |
 | AI init | The first run of a project starts `/loopness-init` in the Architect pane. The Architect reads your repositories and writes the facts of each service: commands, rules and scope. | planned (S7) |
@@ -189,7 +190,7 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has only `--version` and `--help`.
+This is the design of version 0.1.0. Version 0.0.1 has only `--version`, `--help` and `doctor`.
 
 | Command | What it does |
 |---|---|

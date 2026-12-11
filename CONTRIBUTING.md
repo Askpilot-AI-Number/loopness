@@ -4,7 +4,7 @@ Thank you for your interest in loopness. The tool is in early development: read 
 
 ## Build and test
 
-You need the stable Rust toolchain. The tests of the later sessions also need git and tmux.
+You need the stable Rust toolchain, git and tmux. The tests that need tmux run on Linux and macOS. Each of them starts its own tmux server, so your tmux sessions do not change.
 
 ```sh
 cargo build

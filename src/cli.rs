@@ -1,11 +1,10 @@
 //! The command line of loopness.
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 
 /// The arguments of the `loopness` command.
 ///
-/// Version 0.0.1 has only `--version` and `--help`. Each session of `docs/ROADMAP.md` adds its
-/// commands here.
+/// Each session of `docs/ROADMAP.md` adds its commands here.
 #[derive(Debug, Parser)]
 #[command(
     name = "loopness",
@@ -18,10 +17,20 @@ use clap::Parser;
     arg_required_else_help = true,
     about = "Run a plan, build and review loop of AI coding agents in tmux.",
     long_about = "loopness runs a plan, build and review loop of AI coding agents in tmux.\n\n\
-                  This version has no commands. See the roadmap:\n\
+                  This version has 1 command: doctor. See the roadmap:\n\
                   https://github.com/Askpilot-AI-Number/loopness/blob/main/docs/ROADMAP.md"
 )]
-pub struct Cli {}
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// The commands of loopness.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Check the system, the tools, the AI agent CLIs and the project. It changes nothing.
+    Doctor,
+}
 
 #[cfg(test)]
 mod tests {

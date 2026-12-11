@@ -1,0 +1,239 @@
+//! `loopness doctor`: check the system, the tools, the git user, the GitHub account, the AI agent
+//! CLIs and the project. It changes nothing.
+
+use crate::catalog::{self, Need};
+use crate::config::{self, lock};
+use crate::detect::git;
+use crate::detect::github::{self, Account};
+use crate::detect::program::{self, Found};
+use anyhow::Result;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::thread;
+
+/// The lines of the report. Each line goes to the output at once, so a person sees the progress.
+#[derive(Default)]
+struct Report {
+    problems: usize,
+}
+
+impl Report {
+    fn section(&self, title: &str) {
+        println!("\n{title}");
+    }
+
+    fn ok(&self, text: &str) {
+        line("ok", text);
+    }
+
+    fn note(&self, text: &str) {
+        line("note", text);
+    }
+
+    fn fail(&mut self, text: &str) {
+        self.problems += 1;
+        line("fail", text);
+    }
+}
+
+/// 1 line of the report. A text with more than 1 line, for example a TOML error, gets the same indent
+/// on each line.
+fn line(mark: &str, text: &str) {
+    let mut lines = text.trim_end().lines();
+    println!("  {mark:<4}  {}", lines.next().unwrap_or_default());
+    for next in lines {
+        println!("        {next}");
+    }
+}
+
+/// Run the checks in the folder `cwd`. The result is the exit code: 0 with no problem, else 1.
+pub fn run(cwd: &Path) -> Result<u8> {
+    let tools = catalog::tools()?;
+    let clis = catalog::clis()?;
+    let languages = catalog::languages()?;
+    let mut report = Report::default();
+    println!("loopness {}", crate::VERSION);
+    // The GitHub check goes through the network, and it takes the most time. So it runs in a second
+    // thread, at the same time as the other checks.
+    let account = tools
+        .tools
+        .iter()
+        .find(|tool| tool.key == "gh")
+        .and_then(|tool| program::find(&tool.program))
+        .map(|gh| thread::spawn(move || github::account(&gh)));
+
+    report.section("System");
+    report.ok(&format!(
+        "{} {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    ));
+    let managers: Vec<_> = tools
+        .managers
+        .iter()
+        .filter(|manager| program::find(&manager.program).is_some())
+        .collect();
+    match managers.first() {
+        Some(manager) => report.ok(&format!("package manager: {}", manager.key)),
+        None => {
+            let names: Vec<_> = tools
+                .managers
+                .iter()
+                .map(|manager| manager.program.as_str())
+                .collect();
+            report.note(&format!("no package manager found ({})", names.join(", ")));
+        }
+    }
+
+    report.section("Tools");
+    let mut found: BTreeMap<&str, Found> = BTreeMap::new();
+    for tool in &tools.tools {
+        let Some(item) = program::probe(tool) else {
+            let text = format!(
+                "{}: not found. {}",
+                tool.label,
+                program::install_hint(tool, &managers)
+            );
+            match tool.need {
+                Need::Required => report.fail(&text),
+                Need::Optional => report.note(&format!("{text} It is optional.")),
+            }
+            continue;
+        };
+        let line = format!(
+            "{} {}",
+            tool.label,
+            item.version.as_deref().unwrap_or("(version unknown)")
+        );
+        match &tool.ready {
+            Some(ready) if program::ready(&item.path, ready) => {
+                report.ok(&format!("{line}: {}", ready.ok))
+            }
+            Some(ready) => report.note(&format!("{line}: {}", ready.fail)),
+            None => report.ok(&line),
+        }
+        found.insert(&tool.key, item);
+    }
+
+    report.section("Git and GitHub");
+    if let Some(git) = found.get("git") {
+        let user = git::user(&git.path);
+        match (&user.name, &user.email) {
+            (Some(name), Some(email)) => report.ok(&format!("git user: {name} <{email}>")),
+            _ => {
+                let missing: Vec<_> = [("user.name", &user.name), ("user.email", &user.email)]
+                    .into_iter()
+                    .filter(|(_, value)| value.is_none())
+                    .map(|(key, _)| key)
+                    .collect();
+                report.fail(&format!(
+                    "git user: the git config has no {}. Set it with: git config --global <key> <value>",
+                    missing.join(" and no ")
+                ));
+            }
+        }
+    }
+    if let Some(account) = account {
+        match account.join().expect("the GitHub check does not panic") {
+            Account::SignedIn {
+                login,
+                organizations,
+            } if organizations.is_empty() => {
+                report.ok(&format!("GitHub account: {login} (no organization)"));
+            }
+            Account::SignedIn {
+                login,
+                organizations,
+            } => {
+                report.ok(&format!(
+                    "GitHub account: {login} (organizations: {})",
+                    organizations.join(", ")
+                ));
+            }
+            Account::SignedOut => report.note("GitHub: gh is not signed in. Run: gh auth login"),
+            Account::Error(error) => report.note(&format!("GitHub: gh failed: {error}")),
+        }
+    }
+
+    report.section("AI agent CLIs");
+    let mut count = 0;
+    for cli in &clis.clis {
+        match program::probe(cli) {
+            Some(item) => {
+                count += 1;
+                report.ok(&format!(
+                    "{} {}",
+                    cli.label,
+                    item.version.as_deref().unwrap_or("(version unknown)")
+                ));
+            }
+            None => report.note(&format!(
+                "{} ({}): not found. {}",
+                cli.label,
+                cli.program,
+                program::install_hint(cli, &managers)
+            )),
+        }
+    }
+    if count == 0 {
+        report.fail("no AI agent CLI found. loopness needs 1 or more.");
+    }
+
+    report.section("Project");
+    match config::find_root(cwd) {
+        None => report.note(&format!(
+            "no project: no {} in this folder or a parent folder",
+            config::CONFIG_FILE
+        )),
+        Some(root) => project(&mut report, &root, found.get("git"), &languages),
+    }
+
+    println!();
+    match report.problems {
+        0 => println!("No problem."),
+        1 => println!("1 problem."),
+        count => println!("{count} problems."),
+    }
+    Ok(if report.problems == 0 { 0 } else { 1 })
+}
+
+fn project(report: &mut Report, root: &Path, git: Option<&Found>, languages: &catalog::Languages) {
+    let config = match config::load(root) {
+        Ok(config) => config,
+        Err(error) => return report.fail(&format!("{error:#}")),
+    };
+    report.ok(&format!(
+        "project {}: {}",
+        config.project.name,
+        root.display()
+    ));
+    if root.join(lock::LOCK_FILE).is_file() {
+        match lock::Lock::load(root) {
+            Ok(lock) => report.ok(&format!(
+                "lock file: {} files and {} blocks",
+                lock.files.len(),
+                lock.blocks.len()
+            )),
+            Err(error) => report.fail(&format!("{error:#}")),
+        }
+    }
+    for service in &config.services {
+        let folder = root.join(&service.path);
+        let name = format!("service {} ({})", service.name, service.path.display());
+        if !folder.is_dir() {
+            report.fail(&format!("{name}: the folder does not exist"));
+            continue;
+        }
+        let Some(git) = git else {
+            report.ok(&name);
+            continue;
+        };
+        match git::languages(&git.path, &folder, languages) {
+            Ok(found) => match found.first() {
+                Some((language, _)) => report.ok(&format!("{name}: {}", language.label)),
+                None => report.note(&format!("{name}: no language found")),
+            },
+            Err(error) => report.note(&format!("{name}: no language: {error:#}")),
+        }
+    }
+}

@@ -3,7 +3,12 @@
 //! This crate is the library of the `loopness` binary. `docs/ARCHITECTURE.md` gives the modules
 //! that each session of `docs/ROADMAP.md` adds.
 
+pub mod assets;
+pub mod catalog;
 pub mod cli;
+pub mod config;
+pub mod detect;
+pub mod mux;
 
 /// The version of loopness, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

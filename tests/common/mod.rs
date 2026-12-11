@@ -1,0 +1,216 @@
+//! The test harness: files in a temporary folder, a private tmux server with the fake agent CLI,
+//! and a sandbox with fake programs for `loopness doctor`.
+
+// Each test file uses a different part of the harness.
+#![allow(dead_code)]
+
+use std::fs;
+use std::path::Path;
+
+/// Write `text` into `path`, and make its parent folders.
+pub fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().expect("a file has a parent folder"))
+        .expect("make the folder");
+    fs::write(path, text).expect("write the file");
+}
+
+/// The text of the file at `path`.
+pub fn read(path: &Path) -> String {
+    fs::read_to_string(path).expect("read the file")
+}
+
+// The test files with no tmux and no sandbox do not use this part.
+#[cfg(unix)]
+#[allow(unused_imports)]
+pub use unix::*;
+
+#[cfg(unix)]
+mod unix {
+    use super::write;
+    use loopness::detect::program;
+    use loopness::mux::{Mux, PaneId, Tmux};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+    use std::{env, fs, thread};
+    use tempfile::TempDir;
+
+    /// A private tmux server. It reads no `tmux.conf`. When the test ends, the server stops and its
+    /// socket file goes: tmux 3.7c keeps the socket file after `kill-server`.
+    pub struct TmuxServer {
+        pub tmux: Tmux,
+        socket: PathBuf,
+    }
+
+    impl TmuxServer {
+        pub fn new() -> TmuxServer {
+            static COUNT: AtomicUsize = AtomicUsize::new(0);
+            let name = format!(
+                "loopness-test-{}-{}",
+                std::process::id(),
+                COUNT.fetch_add(1, Ordering::SeqCst)
+            );
+            let uid = Command::new("id").arg("-u").output().expect("run id -u");
+            let uid = String::from_utf8_lossy(&uid.stdout).trim().to_string();
+            // The socket folder of tmux: $TMUX_TMPDIR/tmux-<uid>, or /tmp/tmux-<uid>.
+            let base = env::var_os("TMUX_TMPDIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/tmp"));
+            TmuxServer {
+                tmux: Tmux::new(&name, Some(Path::new("/dev/null"))),
+                socket: base.join(format!("tmux-{uid}")).join(&name),
+            }
+        }
+    }
+
+    impl Drop for TmuxServer {
+        fn drop(&mut self) {
+            let _ = self.tmux.kill_server();
+            let _ = fs::remove_file(&self.socket);
+        }
+    }
+
+    /// The fake AI agent CLI of `docs/scenarios/mux.md`.
+    pub fn fake_agent() -> String {
+        format!(
+            "{}/tests/fixtures/fake-agent.sh",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    }
+
+    /// Wait until the screen of the pane shows `text`, and give the screen. Stop the test after 10
+    /// seconds.
+    pub fn wait_for(mux: &impl Mux, pane: &PaneId, text: &str) -> String {
+        let start = Instant::now();
+        loop {
+            let screen = mux.capture(pane).expect("capture the pane");
+            if screen.contains(text) {
+                return screen;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "no `{text}` on the screen:\n{screen}"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// A temporary folder with `bin/` (the only folder of the `PATH`), `home/` (the home folder),
+    /// `gitconfig` (the global git config) and `work/` (the current folder of loopness).
+    pub struct Sandbox {
+        dir: TempDir,
+    }
+
+    /// A fake gh that is signed in to the account `octo`, with 2 organizations.
+    pub const GH_SIGNED_IN: &str = r#"case "$*" in
+  --version) printf 'gh version 2.100.0 (2026-09-03)\n' ;;
+  "api user --jq .login") printf 'octo\n' ;;
+  "api --paginate user/orgs --jq .[].login") printf 'org-a\norg-b\n' ;;
+  *) exit 1 ;;
+esac"#;
+
+    /// A fake gh with no account: gh 2.100.0 gives the exit code 4.
+    pub const GH_SIGNED_OUT: &str = r#"case "$*" in
+  --version) printf 'gh version 2.100.0 (2026-09-03)\n' ;;
+  *) printf 'To get started with GitHub CLI, please run:  gh auth login\n' >&2; exit 4 ;;
+esac"#;
+
+    /// A fake gh that cannot get to GitHub.
+    pub const GH_NO_NETWORK: &str = r#"case "$*" in
+  --version) printf 'gh version 2.100.0 (2026-09-03)\n' ;;
+  *) printf 'error connecting to api.github.com\ncheck your internet connection\n' >&2; exit 1 ;;
+esac"#;
+
+    /// A fake Docker with a server that runs.
+    pub const DOCKER_RUNS: &str = r#"case "$1" in
+  --version) printf 'Docker version 29.8.0, build 88096ef\n' ;;
+  version) printf '29.8.0\n' ;;
+esac"#;
+
+    /// A fake Docker with a server that does not run.
+    pub const DOCKER_STOPPED: &str = r#"case "$1" in
+  --version) printf 'Docker version 29.8.0, build 88096ef\n' ;;
+  version) printf 'Cannot connect to the Docker daemon\n' >&2; exit 1 ;;
+esac"#;
+
+    impl Sandbox {
+        /// A sandbox with only the required parts: the real git, a fake tmux, a fake Claude Code
+        /// and a git user. No package manager, no gh and no Docker.
+        pub fn complete() -> Sandbox {
+            let sandbox = Sandbox {
+                dir: TempDir::new().expect("make a temporary folder"),
+            };
+            for folder in ["bin", "home", "work"] {
+                fs::create_dir_all(sandbox.path(folder)).expect("make a folder");
+            }
+            let git = program::find("git").expect("the tests need git on the PATH");
+            symlink(git, sandbox.path("bin/git")).expect("link git");
+            sandbox.fake("tmux", "printf 'tmux 3.7c\\n'");
+            sandbox.fake("claude", "printf '2.1.345 (Claude Code)\\n'");
+            sandbox.git_config("[user]\n\tname = Test Person\n\temail = test-person@localhost\n");
+            sandbox
+        }
+
+        /// The path of `relative` in the sandbox.
+        pub fn path(&self, relative: &str) -> PathBuf {
+            self.dir.path().join(relative)
+        }
+
+        /// Put the program `name` into `bin/`: a shell script with the body `body`.
+        pub fn fake(&self, name: &str, body: &str) {
+            let path = self.path(&format!("bin/{name}"));
+            write(&path, &format!("#!/bin/sh\n{body}\n"));
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                .expect("make the program executable");
+        }
+
+        /// Remove the program `name` from `bin/`.
+        pub fn remove(&self, name: &str) {
+            fs::remove_file(self.path(&format!("bin/{name}"))).expect("remove the program");
+        }
+
+        pub fn git_config(&self, text: &str) {
+            write(&self.path("gitconfig"), text);
+        }
+
+        /// A command with only the environment of the sandbox.
+        pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
+            let mut command = Command::new(program);
+            command
+                .env_clear()
+                .env("PATH", self.path("bin"))
+                .env("HOME", self.path("home"))
+                .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
+                .env("GIT_CONFIG_NOSYSTEM", "1");
+            command
+        }
+
+        /// Run git in `folder` of the sandbox.
+        pub fn git(&self, folder: &str, args: &[&str]) {
+            let status = self
+                .command(self.path("bin/git"))
+                .current_dir(self.path(folder))
+                .args(args)
+                .status()
+                .expect("run git");
+            assert!(status.success(), "git {args:?} failed");
+        }
+
+        /// Run `loopness doctor` in `folder` of the sandbox. The result is the output and the exit code.
+        pub fn doctor(&self, folder: &str) -> (String, i32) {
+            let output = self
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(self.path(folder))
+                .arg("doctor")
+                .output()
+                .expect("run loopness doctor");
+            let text = String::from_utf8_lossy(&output.stdout).into_owned();
+            (
+                text,
+                output.status.code().expect("loopness has an exit code"),
+            )
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Architecture
 
-This file describes the design of version 0.1.0. Version 0.0.1 has only `src/main.rs`, `src/lib.rs` and `src/cli.rs`. Each session of [ROADMAP.md](ROADMAP.md) adds its modules. When a session changes the design, it changes this file in the same pull request.
+This file describes the design of version 0.1.0. The column "Session" of [The modules](#the-modules) tells which session of [ROADMAP.md](ROADMAP.md) adds each module. When a session changes the design, it changes this file in the same pull request.
 
 ## The 3 roles
 
@@ -31,13 +31,14 @@ This file describes the design of version 0.1.0. Version 0.0.1 has only `src/mai
 |---|---|---|
 | `src/main.rs` | S0, S3 | The fast path for `hook` and `statusline`, then the command line |
 | `src/cli.rs` | S0 | The definition of the command line (clap) |
-| `src/config/` | S1 | `loopness.toml`, the global project registry, the lock file |
-| `src/catalog/` | S1 | The CLIs, the tools and the languages: embedded TOML files, and the local files of the person |
-| `src/detect/` | S1 | The system, the tools, the git and GitHub identity, the languages, Docker; `doctor` |
+| `build.rs` | S1 | Puts each file of `assets/` into the binary |
+| `src/config/` | S1, S2 | `loopness.toml` and the lock file (S1), the global project registry (S2) |
+| `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3) |
+| `src/detect/` | S1 | The system, the tools, the git user, the GitHub account and its organizations, the AI agent CLIs, the languages, Docker; `doctor` |
 | `src/assets/` | S1 | The embedded skills and templates, the render of a template, the sync with the lock file |
 | `src/mux/` | S1 | The `Mux` trait and the tmux backend |
 | `src/init/` | S2 | The questions, the plan and the apply step of `init`; `update` |
-| `src/vcs/` | S2 | git, and the `VcsHost` trait with the GitHub backend |
+| `src/vcs/` | S2 | git, and the `VcsHost` trait with the GitHub backend. S1 reads the GitHub account in `src/detect/github.rs`. |
 | `src/agentcli/` | S3 | The runtime adapter and the setup adapter of each AI agent CLI; `model` |
 | `src/session/` | S4, S8, S9 | The launcher, the layout, the panes, the reviewers, the works |
 | `src/ui/` | S4 | The title-line buttons and the popups |
@@ -47,11 +48,41 @@ This file describes the design of version 0.1.0. Version 0.0.1 has only `src/mai
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
 | `assets/skills/` | S7, S8, S10 | The skills of the Architect, of a service and of a reviewer; the language packs; the optional packs |
 | `assets/templates/` | S7 | The `AGENTS.md` blocks |
-| `assets/catalog/` | S1 | `clis.toml`, `tools.toml`, `languages.toml` |
+| `assets/catalog/` | S1, S3, S7 | `clis.toml`, `tools.toml`, `languages.toml`. In S1, `clis.toml` has only the data of `doctor`. S3 adds the models, the effort levels, the flags, the screen marks and the hook events. S7 adds the rows of the CLI table. |
+
+## The files of loopness
+
+`.loopness/loopness.toml`, the keys of S1. Each later session adds its keys. A key that loopness does not know is an error. A `schema` that is higher than the schema of the installed loopness tells the person to update loopness.
+
+```toml
+schema = 1
+
+[project]
+name = "my-project"
+
+[[services]]
+name = "api"
+path = "api"          # relative to the project root, the folder that holds .loopness/
+```
+
+`.loopness/loopness.lock`. loopness writes it at each sync. Git keeps it, so it has no absolute path. The paths are relative to the project root, with `/`, in path order. The hash is SHA-256.
+
+```toml
+# loopness writes this file. Do not change it.
+loopness = "0.0.1"   # the version of the last sync
+
+[files]
+"the-architect/.agents/skills/teamwork/SKILL.md" = "<sha256>"
+
+[blocks]
+"api/AGENTS.md" = "<sha256>"   # the managed block in the file, not the full file
+```
+
+The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with the project and changes nothing. `apply` writes the files and the lock entries. For a changed target, the caller gives the decision: keep or replace. A lock path must be relative, with no `..`: git keeps the lock file, and the sync deletes the files that the package removed. A file with a block that is not complete stops the plan. A template token is `{{loopness:name}}`.
 
 ## Design rules
 
-1. **The multiplexer is behind a trait.** Only `src/mux/` runs `tmux`. Each other module uses the `Mux` trait. loopness runs its own tmux server (`tmux -L loopness`).
+1. **The multiplexer is behind a trait.** Only `src/mux/` controls a tmux server. Each other module uses the `Mux` trait. (`doctor` runs `tmux -V` only to read the version.) loopness runs its own tmux server (`tmux -L loopness`).
 2. **An AI agent CLI is data first.** `assets/catalog/clis.toml` holds the program, the flags for the model and the effort, the models, the effort levels, the skills folder, the marks of its screen and its hook events. An adapter has code only for a behavior that data cannot describe.
 3. **A pane has its state in tmux pane options.** The hook of each CLI sets them: the state (busy or idle), the number of prompts, and a mark when the CLI waits for a person. No command reads a state file for them.
 4. **A message has a delivery check.** `send` looks at the pane before it types. It types nothing into a pane that waits for a person. After Enter, it makes sure that the CLI took the message. The exit code tells the result.
