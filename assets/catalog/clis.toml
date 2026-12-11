@@ -1,0 +1,60 @@
+# The AI agent CLIs that loopness can start in a pane (decision D5).
+# This version has only the data that `loopness doctor` needs. Session S3 adds the models, the
+# effort levels, the start flags, the screen marks and the hook events, after its live checks.
+#
+# [[clis]]
+#   key           The name of the CLI in loopness and in loopness.toml.
+#   label         The name of the CLI for a person.
+#   program       The program that loopness looks for on the PATH.
+#   version_args  The arguments that make the program show its version.
+#   url           The install page of the vendor.
+#   install       The install command. "script" is an installer that works on macOS and Linux.
+#
+# The install commands are from the vendor pages below, read on 2026-12-11. The version lines were
+# checked with Claude Code 2.1.345, Codex 0.172.0, Grok Build 1.0.92, Mistral Vibe 3.1.5 and
+# Antigravity CLI 1.5.20.
+
+[[clis]]
+key = "claude"
+label = "Claude Code"
+program = "claude"
+version_args = ["--version"]
+url = "https://code.claude.com/docs/en/setup"
+[clis.install]
+script = "curl -fsSL https://claude.ai/install.sh | bash"
+
+[[clis]]
+key = "codex"
+label = "Codex"
+program = "codex"
+version_args = ["--version"]
+url = "https://github.com/openai/codex"
+[clis.install]
+script = "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+
+[[clis]]
+key = "grok"
+label = "Grok Build"
+program = "grok"
+version_args = ["--version"]
+url = "https://x.ai/cli"
+[clis.install]
+script = "curl -fsSL https://x.ai/cli/install.sh | bash"
+
+[[clis]]
+key = "vibe"
+label = "Mistral Vibe"
+program = "vibe"
+version_args = ["--version"]
+url = "https://github.com/mistralai/mistral-vibe"
+[clis.install]
+script = "curl -LsSf https://mistral.ai/vibe/install.sh | bash"
+
+[[clis]]
+key = "antigravity"
+label = "Antigravity CLI"
+program = "agy"
+version_args = ["--version"]
+url = "https://antigravity.google/docs/getting-started/"
+[clis.install]
+script = "curl -fsSL https://antigravity.google/cli/install.sh | bash"

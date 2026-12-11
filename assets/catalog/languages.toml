@@ -1,0 +1,199 @@
+# The programming languages that loopness finds in a repository (decision D10).
+# loopness counts the files of `git ls-files` by their extension. The language with the most files
+# is the main language. A file with an extension that is not in this file does not count.
+# For the same number of files, the language that comes first in this file wins.
+#
+# [[languages]]
+#   key         The name of the language in loopness.
+#   label       The name of the language for a person.
+#   extensions  The file extensions, in lower case, with no dot. Each extension is in 1 language only.
+
+[[languages]]
+key = "python"
+label = "Python"
+extensions = ["py", "pyi"]
+
+[[languages]]
+key = "typescript"
+label = "TypeScript"
+extensions = ["ts", "tsx", "mts", "cts"]
+
+[[languages]]
+key = "javascript"
+label = "JavaScript"
+extensions = ["js", "jsx", "mjs", "cjs"]
+
+[[languages]]
+key = "rust"
+label = "Rust"
+extensions = ["rs"]
+
+[[languages]]
+key = "go"
+label = "Go"
+extensions = ["go"]
+
+[[languages]]
+key = "java"
+label = "Java"
+extensions = ["java"]
+
+[[languages]]
+key = "kotlin"
+label = "Kotlin"
+extensions = ["kt", "kts"]
+
+[[languages]]
+key = "scala"
+label = "Scala"
+extensions = ["scala", "sc"]
+
+[[languages]]
+key = "groovy"
+label = "Groovy"
+extensions = ["groovy", "gradle"]
+
+[[languages]]
+key = "c"
+label = "C"
+extensions = ["c", "h"]
+
+[[languages]]
+key = "cpp"
+label = "C++"
+extensions = ["cc", "cpp", "cxx", "hh", "hpp", "hxx"]
+
+[[languages]]
+key = "csharp"
+label = "C#"
+extensions = ["cs"]
+
+[[languages]]
+key = "fsharp"
+label = "F#"
+extensions = ["fs", "fsi", "fsx"]
+
+[[languages]]
+key = "swift"
+label = "Swift"
+extensions = ["swift"]
+
+[[languages]]
+key = "objective-c"
+label = "Objective-C"
+extensions = ["m", "mm"]
+
+[[languages]]
+key = "ruby"
+label = "Ruby"
+extensions = ["rb"]
+
+[[languages]]
+key = "php"
+label = "PHP"
+extensions = ["php"]
+
+[[languages]]
+key = "perl"
+label = "Perl"
+extensions = ["pl", "pm"]
+
+[[languages]]
+key = "lua"
+label = "Lua"
+extensions = ["lua"]
+
+[[languages]]
+key = "r"
+label = "R"
+extensions = ["r"]
+
+[[languages]]
+key = "julia"
+label = "Julia"
+extensions = ["jl"]
+
+[[languages]]
+key = "dart"
+label = "Dart"
+extensions = ["dart"]
+
+[[languages]]
+key = "elixir"
+label = "Elixir"
+extensions = ["ex", "exs"]
+
+[[languages]]
+key = "erlang"
+label = "Erlang"
+extensions = ["erl", "hrl"]
+
+[[languages]]
+key = "gleam"
+label = "Gleam"
+extensions = ["gleam"]
+
+[[languages]]
+key = "haskell"
+label = "Haskell"
+extensions = ["hs"]
+
+[[languages]]
+key = "ocaml"
+label = "OCaml"
+extensions = ["ml", "mli"]
+
+[[languages]]
+key = "clojure"
+label = "Clojure"
+extensions = ["clj", "cljs", "cljc"]
+
+[[languages]]
+key = "elm"
+label = "Elm"
+extensions = ["elm"]
+
+[[languages]]
+key = "zig"
+label = "Zig"
+extensions = ["zig"]
+
+[[languages]]
+key = "nim"
+label = "Nim"
+extensions = ["nim"]
+
+[[languages]]
+key = "crystal"
+label = "Crystal"
+extensions = ["cr"]
+
+[[languages]]
+key = "solidity"
+label = "Solidity"
+extensions = ["sol"]
+
+[[languages]]
+key = "vue"
+label = "Vue"
+extensions = ["vue"]
+
+[[languages]]
+key = "svelte"
+label = "Svelte"
+extensions = ["svelte"]
+
+[[languages]]
+key = "hcl"
+label = "HCL"
+extensions = ["tf", "hcl"]
+
+[[languages]]
+key = "shell"
+label = "Shell"
+extensions = ["sh", "bash", "zsh"]
+
+[[languages]]
+key = "powershell"
+label = "PowerShell"
+extensions = ["ps1", "psm1"]

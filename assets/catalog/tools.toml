@@ -1,0 +1,92 @@
+# The package managers and the tools that loopness looks for (decision D15).
+# `loopness doctor` reads this file. It shows the install command of a missing tool.
+#
+# [[managers]] The package managers, in the order of the search. The install command of a tool is
+#              the command of the first manager that is on the PATH and that the tool has.
+#   key        The name of the manager in the `install` table of a tool.
+#   program    The program of the manager on the PATH.
+#
+# [[tools]]
+#   key           The name of the tool in loopness.
+#   label         The name of the tool for a person.
+#   program       The program that loopness looks for on the PATH.
+#   version_args  The arguments that make the program show its version.
+#   need          "required" (loopness cannot work with no such tool) or "optional".
+#   url           The install page. loopness shows it when no manager on the PATH has the tool.
+#   install       The install command for each manager key.
+#   ready         Optional. A command that tells if the tool can do its work now.
+#                 args: the arguments; ok: the text when the exit code is 0; fail: the text if not.
+#
+# The install commands are from these pages, read on 2026-12-11:
+# https://github.com/tmux/tmux/wiki/Installing, https://github.com/cli/cli#installation,
+# https://github.com/cli/cli/blob/trunk/docs/install_linux.md, the Homebrew formulae and casks.
+
+[[managers]]
+key = "brew"
+program = "brew"
+
+[[managers]]
+key = "apt"
+program = "apt-get"
+
+[[managers]]
+key = "dnf"
+program = "dnf"
+
+[[managers]]
+key = "pacman"
+program = "pacman"
+
+[[tools]]
+key = "git"
+label = "git"
+program = "git"
+version_args = ["--version"]
+need = "required"
+url = "https://git-scm.com/downloads"
+[tools.install]
+brew = "brew install git"
+apt = "sudo apt-get install git"
+dnf = "sudo dnf install git"
+pacman = "sudo pacman -S git"
+
+[[tools]]
+key = "tmux"
+label = "tmux"
+program = "tmux"
+version_args = ["-V"]
+need = "required"
+url = "https://github.com/tmux/tmux/wiki/Installing"
+[tools.install]
+brew = "brew install tmux"
+apt = "sudo apt-get install tmux"
+dnf = "sudo dnf install tmux"
+pacman = "sudo pacman -S tmux"
+
+# The apt package of gh needs the apt repository of GitHub first: the URL tells how.
+[[tools]]
+key = "gh"
+label = "GitHub CLI"
+program = "gh"
+version_args = ["--version"]
+need = "optional"
+url = "https://github.com/cli/cli#installation"
+[tools.install]
+brew = "brew install gh"
+dnf = "sudo dnf install gh"
+pacman = "sudo pacman -S github-cli"
+
+[[tools]]
+key = "docker"
+label = "Docker"
+program = "docker"
+version_args = ["--version"]
+need = "optional"
+url = "https://docs.docker.com/get-started/get-docker/"
+[tools.install]
+brew = "brew install --cask docker-desktop"
+# Docker 29.8.0: the exit code is 0 only when the Docker server answers.
+[tools.ready]
+args = ["version", "--format", "{{.Server.Version}}"]
+ok = "the Docker server runs"
+fail = "the Docker server does not run. Start Docker."

@@ -22,7 +22,7 @@ And the exit code is 0
 
 ### SC3 — No argument
 
-Version 0.0.1 has no command. From session S4, `loopness` with no argument starts the session of the project, and this scenario changes.
+With no argument, version 0.0.1 has nothing to do. From session S4, `loopness` with no argument starts the session of the project, and this scenario changes.
 
 Given the `loopness` binary
 When a person runs `loopness` with no argument
