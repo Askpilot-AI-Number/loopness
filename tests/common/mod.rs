@@ -466,13 +466,32 @@ esac"#;
             ));
             write(&registry, &text);
             self.link("tmux");
-            // The program in a popup sets its terminal with stty.
-            self.link("stty");
+            // The program in a popup sets its terminal with stty. The fake AI agent CLI also uses
+            // stty, dd and tr.
+            for program in ["stty", "dd", "tr"] {
+                self.link(program);
+            }
         }
 
         /// Run loopness with `args` in `folder`, on the private tmux server `server`.
         pub fn session(&self, server: &TmuxServer, folder: &str, args: &[&str]) -> Output {
-            self.command(env!("CARGO_BIN_EXE_loopness"))
+            self.session_as(server, folder, "", args)
+        }
+
+        /// Run loopness as the agent `agent` (`LOOPNESS_AGENT`, as in its pane), with `args` in
+        /// `folder`, on the private tmux server `server`. An empty agent is a person.
+        pub fn session_as(
+            &self,
+            server: &TmuxServer,
+            folder: &str,
+            agent: &str,
+            args: &[&str],
+        ) -> Output {
+            let mut command = self.command(env!("CARGO_BIN_EXE_loopness"));
+            if !agent.is_empty() {
+                command.env("LOOPNESS_AGENT", agent);
+            }
+            command
                 .current_dir(self.path(folder))
                 .env("LOOPNESS_TMUX_SOCKET", &server.name)
                 .env("LOOPNESS_TMUX_CONFIG", "/dev/null")

@@ -44,7 +44,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/agentcli/` | S3 | The start command, `hook` and `statusline`, the screen of a pane, the hook files, the model label, `model` |
 | `src/session/` | S4, S8, S9 | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewers (S8); the works (S9) |
 | `src/ui/` | S4b | The title-line buttons (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the program in a popup and the call of a popup (`mod.rs`) |
-| `src/messaging/` | S5 | `send`, `broadcast`, `capture`, the loop log |
+| `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
 | `src/board/` | S6 | The board model, its commands and its pane |
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |

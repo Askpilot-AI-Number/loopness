@@ -180,19 +180,19 @@ impl Popup {
 
     /// The answer in the input, and the rest of the input that can be the start of a sequence.
     pub fn answer(&self, input: &[u8], areas: &[(i32, Area)]) -> (Option<i32>, Vec<u8>) {
-        let (presses, keys, rest) = read_input(input);
-        for (x, y) in presses {
-            if let Some((answer, _)) = areas.iter().find(|(_, (left, right, top, bottom))| {
-                (*left..=*right).contains(&x) && (*top..=*bottom).contains(&y)
-            }) {
-                return (Some(*answer), Vec::new());
+        let (events, rest) = events(input);
+        for event in &events {
+            if let Event::Press(x, y) = event {
+                if let Some(answer) = area_at(areas, *x, *y) {
+                    return (Some(answer), Vec::new());
+                }
             }
         }
-        for key in keys {
-            let answer = match (self, key) {
-                (Popup::Question { .. }, b'y' | b'Y') => Some(YES),
-                (Popup::Question { .. }, b'n' | b'N') => Some(NO),
-                (Popup::Refusal { .. }, b'\r' | b'\n' | b'o' | b'O') => Some(OK),
+        for event in events {
+            let answer = match (self, event) {
+                (Popup::Question { .. }, Event::Key(b'y' | b'Y')) => Some(YES),
+                (Popup::Question { .. }, Event::Key(b'n' | b'N')) => Some(NO),
+                (Popup::Refusal { .. }, Event::Key(b'\r' | b'\n' | b'o' | b'O')) => Some(OK),
                 _ => None,
             };
             if answer.is_some() {
@@ -230,12 +230,22 @@ fn text_lines(
     (first, second)
 }
 
-/// The words of `text` in lines of `width` characters or fewer. A longer word is cut.
+/// The words of `text` in lines of `width` characters or fewer. A longer word continues on the
+/// next lines.
 fn wrap(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
+    let mut words: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
-        let word: String = word.chars().take(width).collect();
+        let chars: Vec<char> = word.chars().collect();
+        words.extend(
+            chars
+                .chunks(width)
+                .map(|part| part.iter().collect::<String>()),
+        );
+    }
+    for word in words {
         let length = line.chars().count();
         if length > 0 && length + 1 + word.chars().count() > width {
             lines.push(std::mem::take(&mut line));
@@ -474,28 +484,51 @@ fn map_rows(map: &MoveMap, width: usize) -> (Vec<String>, Vec<(i32, Area)>) {
     (rows, areas)
 }
 
-/// The input of the popup: the positions of the presses of the left mouse button, the keys, and
-/// the rest of the input that can be the start of a sequence. The keys have no byte of a sequence
-/// (an arrow key, a mouse event, a report of the terminal), and no lone Escape.
-fn read_input(input: &[u8]) -> (Vec<(usize, usize)>, Vec<u8>, Vec<u8>) {
-    let (mut presses, mut keys) = (Vec::new(), Vec::new());
+/// An event of the input of a popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Event {
+    /// A press of the left mouse button at a column and a row (from 1).
+    Press(usize, usize),
+    /// A key that is not part of a sequence.
+    Key(u8),
+    /// A wheel turn or a scroll key.
+    Scroll(Scroll),
+}
+
+/// A change of the view of the log popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scroll {
+    Rows(i64),
+    PageUp,
+    PageDown,
+    Home,
+    End,
+}
+
+/// The rows of 1 turn of the mouse wheel.
+const WHEEL_ROWS: i64 = 3;
+
+/// The events of the input, and the rest of the input that can be the start of a sequence. A
+/// lone Escape, a report of the terminal and an unknown sequence give no event.
+fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
+    let mut events = Vec::new();
     let mut at = 0;
     while at < input.len() {
         if input[at] != 0x1b {
-            keys.push(input[at]);
+            events.push(Event::Key(input[at]));
             at += 1;
             continue;
         }
         match input.get(at + 1) {
             // A lone Escape at the end can be the start of a sequence: keep it for the next read.
-            None => return (presses, keys, input[at..].to_vec()),
+            None => return (events, input[at..].to_vec()),
             Some(b'[') => {
                 let mut end = at + 2;
                 while end < input.len() && (0x20..=0x3f).contains(&input[end]) {
                     end += 1;
                 }
                 if end >= input.len() {
-                    return (presses, keys, input[at..].to_vec());
+                    return (events, input[at..].to_vec());
                 }
                 let body = &input[at + 2..end];
                 let last = input[end];
@@ -504,16 +537,202 @@ fn read_input(input: &[u8]) -> (Vec<(usize, usize)>, Vec<u8>, Vec<u8>) {
                         .split(';')
                         .filter_map(|field| field.parse().ok())
                         .collect();
-                    if last == b'M' && fields.len() == 3 && fields[0] == 0 {
-                        presses.push((fields[1], fields[2]));
+                    match (last, fields.as_slice()) {
+                        (b'M', [0, x, y]) => events.push(Event::Press(*x, *y)),
+                        (b'M', [64, _, _]) => events.push(Event::Scroll(Scroll::Rows(-WHEEL_ROWS))),
+                        (b'M', [65, _, _]) => events.push(Event::Scroll(Scroll::Rows(WHEEL_ROWS))),
+                        _ => {}
                     }
+                } else {
+                    let scroll = match (body, last) {
+                        (b"", b'A') => Some(Scroll::Rows(-1)),
+                        (b"", b'B') => Some(Scroll::Rows(1)),
+                        (b"5", b'~') => Some(Scroll::PageUp),
+                        (b"6", b'~') => Some(Scroll::PageDown),
+                        (b"", b'H') | (b"1", b'~') => Some(Scroll::Home),
+                        (b"", b'F') | (b"4", b'~') => Some(Scroll::End),
+                        _ => None,
+                    };
+                    events.extend(scroll.map(Event::Scroll));
                 }
                 at = end + 1;
             }
-            Some(b'O') => at += 3,
+            Some(b'O') => {
+                let Some(key) = input.get(at + 2) else {
+                    return (events, input[at..].to_vec());
+                };
+                let scroll = match key {
+                    b'A' => Some(Scroll::Rows(-1)),
+                    b'B' => Some(Scroll::Rows(1)),
+                    b'H' => Some(Scroll::Home),
+                    b'F' => Some(Scroll::End),
+                    _ => None,
+                };
+                events.extend(scroll.map(Event::Scroll));
+                at += 3;
+            }
             // Escape and a key: Escape does nothing.
             Some(_) => at += 1,
         }
     }
-    (presses, keys, Vec::new())
+    (events, Vec::new())
+}
+
+/// The answer of the area at the column `x` and the row `y`.
+fn area_at(areas: &[(i32, Area)], x: usize, y: usize) -> Option<i32> {
+    areas
+        .iter()
+        .find(|(_, (left, right, top, bottom))| {
+            (*left..=*right).contains(&x) && (*top..=*bottom).contains(&y)
+        })
+        .map(|(answer, _)| *answer)
+}
+
+/// The answer of the log popup: Close.
+pub const CLOSE: i32 = 100;
+/// The width of the time of a line (`2026-12-11 23:15:03`) and the cells after it.
+const TIME_WIDTH: usize = 19;
+const TIME_GAP: usize = 2;
+const LOG_TIME: &str = "38;5;245;48;2;0;0;0";
+/// The dotted line between 2 lines of the log.
+const SEPARATOR: &str = "┈";
+const SEPARATOR_COLOR: &str = "38;5;240;48;2;0;0;0";
+/// The scroll bar: a dark grey track and a light grey thumb.
+const TRACK: &str = "38;5;238;48;2;0;0;0";
+const THUMB: &str = "38;5;250;48;2;0;0;0";
+const EMPTY_LOG: &str = "The loop log has no lines yet.";
+/// The rows of the heading of the log popup, and the empty row above its footer.
+const LOG_HEAD_ROWS: usize = 3 + HEADING_GAP;
+const LOG_FOOT_ROWS: usize = 1 + FOOTER_ROWS;
+
+/// The popup of the loop log: its lines (the local time and the text) and the place of the view.
+/// `first` is the first row of the log that the view shows. None is the bottom: the view follows
+/// the new lines.
+#[derive(Debug, Clone, Default)]
+pub struct LogView {
+    entries: Vec<(String, String)>,
+    first: Option<usize>,
+    rows: usize,
+    total: usize,
+}
+
+impl LogView {
+    /// The width and the height that the log popup needs: the screen gives less.
+    pub const SIZE: (usize, usize) = (140, 50);
+
+    pub fn new(entries: Vec<(String, String)>) -> LogView {
+        LogView {
+            entries,
+            ..LogView::default()
+        }
+    }
+
+    /// New lines of the log. The view stays where it is.
+    pub fn set_entries(&mut self, entries: Vec<(String, String)>) {
+        self.entries = entries;
+    }
+
+    /// The rows of the popup for `width` x `height` cells, and the area of Close.
+    pub fn frame(&mut self, width: usize, height: usize) -> Frame {
+        self.rows = height.saturating_sub(LOG_HEAD_ROWS + LOG_FOOT_ROWS).max(1);
+        // 1 cell at the left, the time, the gap, the text, 1 cell, the bar.
+        let text_width = width.saturating_sub(1 + TIME_WIDTH + TIME_GAP + 2).max(10);
+        let mut lines: Vec<Option<(String, String)>> = Vec::new();
+        for (index, (time, text)) in self.entries.iter().enumerate() {
+            if index > 0 {
+                lines.push(None);
+            }
+            let mut parts = wrap(text, text_width).into_iter();
+            lines.push(Some((time.clone(), parts.next().unwrap_or_default())));
+            lines.extend(parts.map(|part| Some((String::new(), part))));
+        }
+        self.total = lines.len();
+        let last = self.total.saturating_sub(self.rows);
+        let first = self.first.unwrap_or(last).min(last);
+        let mut bar = vec![""; self.rows];
+        if self.total > self.rows {
+            let size = (self.rows * self.rows / self.total).max(1);
+            let top = ((self.rows - size) * first).checked_div(last).unwrap_or(0);
+            for (index, cell) in bar.iter_mut().enumerate() {
+                *cell = if (top..top + size).contains(&index) {
+                    "█"
+                } else {
+                    "│"
+                };
+            }
+        }
+        let count = format!("LOOP LOG · {} lines", self.entries.len());
+        let mut body = heading(&[count], width);
+        for (index, cell) in bar.iter().enumerate() {
+            let mut parts: Vec<(String, &str)> = match lines.get(first + index) {
+                Some(None) => vec![
+                    (" ".to_string(), BASE),
+                    (
+                        SEPARATOR.repeat(TIME_WIDTH + TIME_GAP + text_width),
+                        SEPARATOR_COLOR,
+                    ),
+                ],
+                Some(Some((time, text))) => vec![
+                    (" ".to_string(), BASE),
+                    (format!("{time:<TIME_WIDTH$}"), LOG_TIME),
+                    (" ".repeat(TIME_GAP), BASE),
+                    (format!("{text:<text_width$}"), BASE),
+                ],
+                None if lines.is_empty() && index == self.rows / 2 => {
+                    vec![(center(EMPTY_LOG, width.saturating_sub(2)), TEXT)]
+                }
+                None => Vec::new(),
+            };
+            if !cell.is_empty() {
+                let used: usize = parts.iter().map(|(text, _)| text.chars().count()).sum();
+                parts.push((" ".repeat(width.saturating_sub(1 + used)), BASE));
+                parts.push((cell.to_string(), if *cell == "█" { THUMB } else { TRACK }));
+            }
+            body.push(row(&parts));
+        }
+        body.push(row(&[]));
+        fit(body, Vec::new(), &[(CLOSE, "Close")], &[], width, height)
+    }
+
+    /// Close for a press on Close and for Enter. A wheel turn or a scroll key moves the view.
+    pub fn answer(&mut self, input: &[u8], areas: &[(i32, Area)]) -> (Option<i32>, Vec<u8>) {
+        let (events, rest) = events(input);
+        for event in events {
+            match event {
+                Event::Press(x, y) if area_at(areas, x, y) == Some(CLOSE) => {
+                    return (Some(CLOSE), Vec::new());
+                }
+                Event::Key(b'\r' | b'\n') => return (Some(CLOSE), Vec::new()),
+                Event::Scroll(scroll) => self.scroll(scroll),
+                _ => {}
+            }
+        }
+        (None, rest)
+    }
+
+    /// The first row of the log that the view shows.
+    pub fn first_row(&self) -> usize {
+        let last = self.total.saturating_sub(self.rows);
+        self.first.unwrap_or(last).min(last)
+    }
+
+    fn scroll(&mut self, change: Scroll) {
+        let last = self.total.saturating_sub(self.rows) as i64;
+        let now = self.first_row() as i64;
+        let page = (self.rows as i64 - 1).max(1);
+        let now = match change {
+            Scroll::Rows(rows) => now + rows,
+            Scroll::PageUp => now - page,
+            Scroll::PageDown => now + page,
+            Scroll::Home => 0,
+            Scroll::End => last,
+        }
+        .clamp(0, last);
+        // At the bottom, the view follows the new lines.
+        self.first = if now >= last {
+            None
+        } else {
+            Some(now as usize)
+        };
+    }
 }

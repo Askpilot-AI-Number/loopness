@@ -100,6 +100,13 @@ pub struct Cli {
     pub default_effort: String,
     pub skills_dir: String,
     pub skill_call: String,
+    /// True when a second Enter is safe: `send` presses Enter again when the text stays in the
+    /// input line. In a CLI with no such check, a second Enter can change or stop a running turn.
+    #[serde(default)]
+    pub second_enter: bool,
+    /// The wait before the Enter of a message, in milliseconds: a base time, a time for each 1000
+    /// characters of the message, and a most time. The CLI must read the paste first.
+    pub paste_wait_ms: [u64; 3],
     pub start: Start,
     pub settings: Option<Settings>,
     pub hooks: Hooks,

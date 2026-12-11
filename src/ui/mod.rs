@@ -8,29 +8,54 @@
 pub mod buttons;
 pub mod dialog;
 
+use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
 use anyhow::{Context, Result, bail};
-use dialog::Popup;
+use dialog::{LogView, Popup};
+use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// The data of the program in a popup: a dialog, or the loop log of a file.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Data {
+    Dialog(Popup),
+    Log { log: PathBuf },
+}
 
 /// Show the popup on the screen of the client, and wait for the answer.
 pub fn ask(tmux: &Tmux, client: &str, popup: &Popup) -> Result<i32> {
+    open(tmux, client, &Data::Dialog(popup.clone()), popup.size())
+}
+
+/// Show the loop log of the file in a popup, and wait until the person closes it.
+pub fn show_log(tmux: &Tmux, client: &str, file: &Path) -> Result<()> {
+    let data = Data::Log {
+        log: file.to_path_buf(),
+    };
+    open(tmux, client, &data, LogView::SIZE).map(drop)
+}
+
+fn open(tmux: &Tmux, client: &str, data: &Data, size: (usize, usize)) -> Result<i32> {
     let (screen_width, screen_height) = tmux.client_size(client)?;
-    let (width, height) = popup.size();
+    let (width, height) = size;
     // The border of tmux takes 1 cell at each side. tmux shows no popup larger than the screen.
     let width = width.min(screen_width.saturating_sub(2)).max(1) + 2;
     let height = height.min(screen_height.saturating_sub(2)).max(1) + 2;
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     let program = program.to_string_lossy();
-    let data = hex(&serde_json::to_vec(popup)?);
+    let data = hex(&serde_json::to_vec(data)?);
     tmux.popup(client, width, height, &[&program, "popup", &data])
 }
 
 /// The hidden command `popup`: the program in a popup. The result is the answer.
 pub fn run(data: &str) -> Result<u8> {
     let bytes = unhex(data).context("the data of the popup is not valid")?;
-    let popup: Popup =
+    let data: Data =
         serde_json::from_slice(&bytes).context("the data of the popup is not valid")?;
     let saved = stty(&["-g"])?;
     // No line mode, no echo, and no signals: C-c is a byte of the input, and it does nothing. No
@@ -42,7 +67,10 @@ pub fn run(data: &str) -> Result<u8> {
     // Hide the cursor, write no text past the right edge, and ask for the presses of the mouse in
     // the SGR form.
     let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h");
-    let answer = serve(&popup, &mut out);
+    let answer = match &data {
+        Data::Dialog(popup) => serve(popup, &mut out),
+        Data::Log { log } => serve_log(log, &mut out),
+    };
     let _ = write!(out, "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m");
     let _ = out.flush();
     let _ = stty(&[saved.trim()]);
@@ -57,21 +85,8 @@ fn serve(popup: &Popup, out: &mut impl Write) -> i32 {
     loop {
         let (width, height) = terminal_size().unwrap_or((60, 12));
         let frame = popup.frame(width, height);
-        let text: String = frame
-            .rows
-            .iter()
-            .take(height)
-            .enumerate()
-            .map(|(index, row)| format!("\x1b[{};1H{row}", index + 1))
-            .collect();
-        if text != last {
-            if write!(out, "\x1b[0m\x1b[H\x1b[2J{text}")
-                .and_then(|()| out.flush())
-                .is_err()
-            {
-                return popup.gone();
-            }
-            last = text;
+        if !draw(out, &frame.rows, height, &mut last) {
+            return popup.gone();
         }
         let mut buffer = [0u8; 1024];
         match input.read(&mut buffer) {
@@ -86,6 +101,79 @@ fn serve(popup: &Popup, out: &mut impl Write) -> i32 {
             }
         }
     }
+}
+
+/// Show the loop log of the file, and wait until the person closes the popup. A thread reads the
+/// keys, so the popup can show a new line of the log each second.
+fn serve_log(file: &Path, out: &mut impl Write) -> i32 {
+    let offset = log::local_offset();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut input = std::io::stdin();
+        loop {
+            let mut buffer = [0u8; 1024];
+            let chunk = match input.read(&mut buffer) {
+                Ok(0) | Err(_) => None,
+                Ok(count) => Some(buffer[..count].to_vec()),
+            };
+            let end = chunk.is_none();
+            if sender.send(chunk).is_err() || end {
+                return;
+            }
+        }
+    });
+    let mut view = LogView::default();
+    let mut stamp = None;
+    let mut pending = Vec::new();
+    let mut last = String::new();
+    loop {
+        let now = std::fs::metadata(file)
+            .ok()
+            .map(|meta| (meta.len(), meta.modified().ok()));
+        if now != stamp {
+            stamp = now;
+            let entries = log::read(file, 2000)
+                .into_iter()
+                .map(|(time, text)| (log::local_time(time, offset), text))
+                .collect();
+            view.set_entries(entries);
+        }
+        let (width, height) = terminal_size().unwrap_or((60, 12));
+        let frame = view.frame(width, height);
+        if !draw(out, &frame.rows, height, &mut last) {
+            return dialog::NO;
+        }
+        match receiver.recv_timeout(Duration::from_secs(1)) {
+            Ok(Some(chunk)) => {
+                pending.extend_from_slice(&chunk);
+                let (answer, rest) = view.answer(&pending, &frame.areas);
+                if let Some(answer) = answer {
+                    return answer;
+                }
+                pending = rest;
+            }
+            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return dialog::NO,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// Draw the rows when they changed. False when the terminal went away.
+fn draw(out: &mut impl Write, rows: &[String], height: usize, last: &mut String) -> bool {
+    let text: String = rows
+        .iter()
+        .take(height)
+        .enumerate()
+        .map(|(index, row)| format!("\x1b[{};1H{row}", index + 1))
+        .collect();
+    if text == *last {
+        return true;
+    }
+    let ok = write!(out, "\x1b[0m\x1b[H\x1b[2J{text}")
+        .and_then(|()| out.flush())
+        .is_ok();
+    *last = text;
+    ok
 }
 
 /// The width and the height of the terminal of this process.

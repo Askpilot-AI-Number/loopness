@@ -18,6 +18,7 @@ use crate::config::registry::{self, Registry};
 use crate::config::{self, Config};
 use crate::detect::program::version_at_least;
 use crate::init::ask::{self, Asker};
+use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneSpec, Scope, Tmux};
 use crate::project::agent_folder;
 use crate::ui;
@@ -190,6 +191,7 @@ pub fn start(cwd: &Path, name: Option<&str>, attach: bool, stop: bool) -> Result
     if stop {
         if runs {
             tmux.kill_session(&session)?;
+            log::write(&project.root, &format!("the session {session} stopped"));
             println!("The session {session} stopped.");
         } else {
             println!("The session {session} does not run.");
@@ -198,6 +200,7 @@ pub fn start(cwd: &Path, name: Option<&str>, attach: bool, stop: bool) -> Result
     }
     if !runs {
         make(&tmux, &project)?;
+        log::write(&project.root, &format!("the session {session} started"));
     }
     if !attach {
         println!("The session {session} runs. `loopness` in the project attaches to it.");

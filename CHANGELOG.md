@@ -28,3 +28,8 @@
 - The buttons of the title line (tmux 3.7 or newer): close, minimize, zoom and move. The close button of the Architect closes the full session.
 - The popups: a question with Yes and No, a refusal with the reason, and the move map. A popup stays until the person selects a button.
 - `loopness pane minimize AGENT` and `loopness pane zoom AGENT`. With a tmux older than 3.7, these commands and `pane close`, `position` and `--stop` do the actions of the buttons.
+- `loopness send AGENT TEXT`: the message goes as a bracketed paste, and loopness makes sure that the CLI took it. It types nothing into a pane that waits for a person, and the exit code tells the result (0, 3, 4, 5, 6).
+- A first word `/<skill>` becomes the skill call of the CLI of the recipient, for example `$teamwork` for Codex.
+- `loopness broadcast`, `loopness capture` and `loopness focus`.
+- The loop log `.loopness/state/loop.log`: `loopness log` prints it, `loopness log TEXT` adds a line, and `loopness log --popup` shows it in a popup.
+- `loopness exec`: a command for a service, on the computer (`host`), in its container (`docker-exec`), or in a new container of its compose service (`compose-run`).

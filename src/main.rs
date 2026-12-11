@@ -95,6 +95,22 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             client,
         } => loopness::ui::buttons::click(action, &pane, &client),
         Command::Popup { data } => return loopness::ui::run(&data),
+        Command::Send {
+            allow_dirty,
+            agent,
+            text,
+        } => return loopness::messaging::send::send(cwd, &agent, &text, allow_dirty),
+        Command::Broadcast { text } => return loopness::messaging::send::broadcast(cwd, &text),
+        Command::Capture { agent, lines } => {
+            loopness::messaging::send::capture(cwd, &agent, lines)?
+        }
+        Command::Focus { agent } => loopness::messaging::send::focus(cwd, &agent)?,
+        Command::Log { popup, text } => loopness::messaging::log::run(cwd, &text, popup)?,
+        Command::Exec {
+            agent,
+            print,
+            command,
+        } => return loopness::exec::run(cwd, agent.as_deref(), print, &command),
         Command::Model {
             agent,
             cli,

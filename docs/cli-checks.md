@@ -34,6 +34,9 @@ The checks sent about 10 short prompts, for example "Reply with the word OK." an
 | The status line input has `model.id`, `model.display_name` and `effort.level`. | live |
 | Claude Code reads the skills of `.claude/skills`, also when it is a link to `.agents/skills`. It does not read `.agents/skills`. | live |
 | A skill starts with `/<name>`: the `/` menu shows `/skill-probe … (project)` for a skill of `.claude/skills`. | live |
+| A bracketed paste arrives as 1 prompt: the input line shows `[Pasted text #N +K lines]` until Enter. 40 lines of 55 characters gave 1 prompt, and the model counted 40 lines. | live |
+| In a bracketed paste, Claude Code drops each LF, and it keeps each CR as a new line. `alpha one LF bravo two` arrived as `alpha onebravo two`. With CR, each line stayed. | live |
+| A second Enter on an empty input line changes nothing: with Claude Code idle, and with Claude Code busy ("esc to interrupt" on the screen). The turn ended normally, and the prompt count did not change. | live |
 | The model IDs of the Claude 5 family: `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. | help (full model names), live (haiku) |
 
 ## Codex 0.172.0

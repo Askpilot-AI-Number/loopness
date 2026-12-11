@@ -47,7 +47,7 @@ And the key `y` closes the pane
 Given the session `shop` with the Architect and `api`, and `api` is busy
 When a person clicks the close button of the Architect
 Then the popup asks to close the full session `shop`, and it names `api` as busy
-And a click on Yes stops the session
+And a click on Yes stops the session, and the loop log has the line of the close
 
 ### SC123 — Minimize
 
