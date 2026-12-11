@@ -170,12 +170,7 @@ pub fn service_add(
         (_, Some(container)) => Some(container.to_string()),
         (_, None) => Some(name.clone()),
     };
-    let service = Service {
-        name,
-        path: relative,
-        exec,
-        container,
-    };
+    let service = Service::new(name, relative, exec, container);
     let mut document = edit::open(&root)?;
     edit::add_service(&mut document, &service);
     save_checked(&root, &document)?;

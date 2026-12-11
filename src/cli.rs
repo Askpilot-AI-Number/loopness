@@ -60,6 +60,21 @@ pub enum Command {
     },
     /// Show the facts of the project: the agents read them.
     Info,
+    /// Show or set the AI agent CLI, the model and the effort of an agent. A pane gets a new value at
+    /// its next start.
+    Model {
+        /// The name of the agent: architect, codereview or a service.
+        agent: String,
+        /// The key of the CLI. A different CLI removes the own model and effort that you do not give.
+        #[arg(long)]
+        cli: Option<String>,
+        /// The model.
+        #[arg(long)]
+        model: Option<String>,
+        /// The effort.
+        #[arg(long)]
+        effort: Option<String>,
+    },
     /// Show the folder of an agent: architect, codereview or a service.
     Where {
         /// The name of the agent.

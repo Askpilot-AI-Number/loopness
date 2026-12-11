@@ -7,6 +7,20 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // The fast path: the AI agent CLIs run `hook` and `statusline` on each tool call. They get no
+    // parse of the full command line and no load of the project config (rule 11).
+    let mut args = std::env::args();
+    match args.nth(1).as_deref() {
+        Some("hook") => {
+            loopness::agentcli::hook::run(args.next().as_deref());
+            return ExitCode::SUCCESS;
+        }
+        Some("statusline") => {
+            loopness::agentcli::statusline::run(args.next().as_deref());
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
     let cli = Cli::parse();
     match std::env::current_dir()
         .map_err(anyhow::Error::from)
@@ -52,6 +66,19 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
         },
         Command::Info => project::info(cwd)?,
         Command::Where { agent } => project::where_agent(cwd, &agent)?,
+        Command::Model {
+            agent,
+            cli,
+            model,
+            effort,
+        } => {
+            let change = loopness::config::edit::AgentChange {
+                cli: cli.as_deref(),
+                model: model.as_deref(),
+                effort: effort.as_deref(),
+            };
+            loopness::agentcli::model::run(cwd, &agent, &change)?
+        }
     }
     Ok(0)
 }

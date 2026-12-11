@@ -1,0 +1,9 @@
+{"action":"idle","input":{"hook_event_name":"SessionStart","hookEventName":"session_start"}}
+{"action":"prompt","input":{"hook_event_name":"UserPromptSubmit","hookEventName":"user_prompt_submit"}}
+{"action":"busy","input":{"hook_event_name":"PreToolUse","hookEventName":"pre_tool_use","tool_name":"run_terminal_command"}}
+{"action":"wait","input":{"hook_event_name":"Notification","hookEventName":"notification","notification_type":"permission_prompt","notificationType":"permission_prompt"}}
+{"action":"none","input":{"hook_event_name":"Notification","hookEventName":"notification","notification_type":"idle_prompt","notificationType":"idle_prompt"}}
+{"action":"busy","input":{"hook_event_name":"PostToolUse","hookEventName":"post_tool_use","tool_name":"run_terminal_command"}}
+{"action":"idle","input":{"hook_event_name":"Stop","hookEventName":"stop"}}
+{"action":"idle","input":{"hook_event_name":"StopCancelled","hookEventName":"stop_cancelled"}}
+{"action":"clear","input":{"hook_event_name":"SessionEnd","hookEventName":"session_end"}}

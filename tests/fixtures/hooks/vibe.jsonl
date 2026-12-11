@@ -1,0 +1,10 @@
+{"action":"idle","input":{"hook_event_name":"session_start"}}
+{"action":"prompt","input":{"hook_event_name":"pre_agent"}}
+{"action":"busy","input":{"hook_event_name":"pre_llm"}}
+{"action":"busy","input":{"hook_event_name":"post_llm"}}
+{"action":"busy","input":{"hook_event_name":"pre_tool","tool_name":"file_system.bash"}}
+{"action":"wait","input":{"hook_event_name":"notification","notification_type":"approval_requested","tool_name":"file_system.bash"}}
+{"action":"busy","input":{"hook_event_name":"post_tool","tool_name":"file_system.bash"}}
+{"action":"idle","input":{"hook_event_name":"post_agent"}}
+{"action":"idle","input":{"hook_event_name":"notification","notification_type":"turn_completed"}}
+{"action":"none","input":{"hook_event_name":"notification","notification_type":"other"}}

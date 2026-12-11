@@ -1,0 +1,10 @@
+{"action":"idle","input":{"hook_event_name":"SessionStart","source":"startup","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"prompt","input":{"hook_event_name":"UserPromptSubmit","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"none","input":{"hook_event_name":"UserPromptSubmit","transcript_path":null}}
+{"action":"busy","input":{"hook_event_name":"PreToolUse","tool_name":"Bash","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"wait","input":{"hook_event_name":"PermissionRequest","tool_name":"Bash","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"busy","input":{"hook_event_name":"PostToolUse","tool_name":"Bash","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"idle","input":{"hook_event_name":"Stop","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"none","input":{"hook_event_name":"Stop","transcript_path":null}}
+{"action":"idle","input":{"hook_event_name":"Interrupt","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"clear","input":{"hook_event_name":"SessionEnd","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}

@@ -149,8 +149,8 @@ pub fn run(cwd: &Path) -> Result<u8> {
 
     report.section("AI agent CLIs");
     let mut count = 0;
-    for cli in &clis.clis {
-        match program::probe(cli) {
+    for cli in clis.clis.iter().map(catalog::Cli::program) {
+        match program::probe(&cli) {
             Some(item) => {
                 count += 1;
                 report.ok(&format!(
@@ -163,7 +163,7 @@ pub fn run(cwd: &Path) -> Result<u8> {
                 "{} ({}): not found. {}",
                 cli.label,
                 cli.program,
-                program::install_hint(cli, &managers)
+                program::install_hint(&cli, &managers)
             )),
         }
     }

@@ -84,6 +84,34 @@ pub enum Host {
 pub struct Agents {
     /// The AI agent CLI of each agent that has no CLI of its own: a key of the CLI catalog.
     pub cli: String,
+    /// The model of an agent that has no model of its own and uses `cli`.
+    pub model: Option<String>,
+    /// The effort of an agent that has no effort of its own and uses `cli`.
+    pub effort: Option<String>,
+    /// The values of the Architect.
+    pub architect: Option<AgentSettings>,
+    /// The values of the reviewers.
+    pub codereview: Option<AgentSettings>,
+}
+
+/// The CLI, the model and the effort of 1 agent. A value that is not there comes from `[agents]`.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSettings {
+    pub cli: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// The runtime of an agent: its CLI, its model and its effort, each with the key that gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Runtime {
+    pub cli: String,
+    pub model: String,
+    pub effort: String,
+    /// The key that gave the CLI, the model and the effort: for example `services[0].cli`,
+    /// `agents.model`, or `the catalog`.
+    pub sources: [String; 3],
 }
 
 /// A folder with code that 1 service agent works in.
@@ -97,6 +125,10 @@ pub struct Service {
     pub exec: Exec,
     /// The container (`docker-exec`) or the compose service (`compose-run`).
     pub container: Option<String>,
+    /// The AI agent CLI, the model and the effort of the agent of the service.
+    pub cli: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -149,6 +181,19 @@ impl Flow {
 }
 
 impl Service {
+    /// A service with no CLI, model or effort of its own.
+    pub fn new(name: String, path: PathBuf, exec: Exec, container: Option<String>) -> Service {
+        Service {
+            name,
+            path,
+            exec,
+            container,
+            cli: None,
+            model: None,
+            effort: None,
+        }
+    }
+
     /// The path with `/`, as the config has it.
     pub fn path_text(&self) -> String {
         path_text(&self.path)
@@ -257,13 +302,14 @@ impl Config {
             _ => {}
         }
         let clis = crate::catalog::clis()?;
-        if !clis.clis.iter().any(|cli| cli.key == self.agents.cli) {
-            let keys: Vec<_> = clis.clis.iter().map(|cli| cli.key.as_str()).collect();
-            bail!(
-                "agents.cli: `{}` is not in the CLI catalog. The CLIs: {}",
-                self.agents.cli,
-                keys.join(", ")
-            );
+        // The defaults, then each agent: each runtime must be valid.
+        self.runtime_of(&AgentSettings::default(), "agents", &clis)?;
+        for agent in AGENTS
+            .iter()
+            .copied()
+            .chain(self.services.iter().map(|s| s.name.as_str()))
+        {
+            self.runtime(agent, &clis)?;
         }
         let mut names = HashSet::new();
         for (index, service) in self.services.iter().enumerate() {
@@ -298,6 +344,94 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// The runtime of the agent `agent`: `architect`, `codereview` or a service. The CLI is the
+    /// agent's own CLI, else `[agents] cli`. The model and the effort come from the agent, then from
+    /// `[agents]` only if it has the same CLI, then from the defaults of the CLI in the catalog.
+    pub fn runtime(&self, agent: &str, clis: &crate::catalog::Clis) -> Result<Runtime> {
+        let (settings, key) = match agent {
+            "architect" | "codereview" => {
+                let settings = if agent == "architect" {
+                    &self.agents.architect
+                } else {
+                    &self.agents.codereview
+                };
+                (
+                    settings.clone().unwrap_or_default(),
+                    format!("agents.{agent}"),
+                )
+            }
+            _ => {
+                let Some(index) = self
+                    .services
+                    .iter()
+                    .position(|service| service.name == agent)
+                else {
+                    bail!("no agent `{agent}`");
+                };
+                let service = &self.services[index];
+                let settings = AgentSettings {
+                    cli: service.cli.clone(),
+                    model: service.model.clone(),
+                    effort: service.effort.clone(),
+                };
+                (settings, format!("services[{index}]"))
+            }
+        };
+        self.runtime_of(&settings, &key, clis)
+    }
+
+    fn runtime_of(
+        &self,
+        own: &AgentSettings,
+        key: &str,
+        clis: &crate::catalog::Clis,
+    ) -> Result<Runtime> {
+        let defaults = &self.agents;
+        let (cli_key, cli_source) = match &own.cli {
+            Some(cli) => (cli.clone(), format!("{key}.cli")),
+            None => (defaults.cli.clone(), "agents.cli".to_string()),
+        };
+        let Some(cli) = clis.get(&cli_key) else {
+            bail!(
+                "{cli_source}: `{cli_key}` is not in the CLI catalog. The CLIs: {}",
+                clis.keys().join(", ")
+            );
+        };
+        let same = defaults.cli == cli_key;
+        let pick =
+            |mine: &Option<String>, default: &Option<String>, name: &str, catalog: &str| match (
+                mine, default,
+            ) {
+                (Some(value), _) => (value.clone(), format!("{key}.{name}")),
+                (None, Some(value)) if same => (value.clone(), format!("agents.{name}")),
+                _ => (catalog.to_string(), "the catalog".to_string()),
+            };
+        let (model, model_source) = pick(&own.model, &defaults.model, "model", &cli.default_model);
+        let (effort, effort_source) =
+            pick(&own.effort, &defaults.effort, "effort", &cli.default_effort);
+        if cli.model(&model).is_none() {
+            let models: Vec<_> = cli.models.iter().map(|model| model.id.as_str()).collect();
+            bail!(
+                "{model_source}: `{model}` is not a model of {}. The models: {}. A local CLI catalog can add a model.",
+                cli.key,
+                models.join(", ")
+            );
+        }
+        let efforts = cli.efforts_of(&model);
+        if !efforts.contains(&effort) {
+            bail!(
+                "{effort_source}: `{effort}` is not an effort of {model}. The efforts: {}",
+                efforts.join(", ")
+            );
+        }
+        Ok(Runtime {
+            cli: cli_key,
+            model,
+            effort,
+            sources: [cli_source, model_source, effort_source],
+        })
     }
 
     /// The service with the name `name`.

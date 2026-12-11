@@ -1,0 +1,45 @@
+
+    ⢀⠔⠒⠒⡔⢄⠔⡄  Mistral Vibe v3.1.5
+  ⡠⣒⡇  ⠰⣁⡢⣂⡱  Mistral Large 4[low] · Free
+⠐⠭⠕⠹⠤⠤⠤⠭⠦⠵⠬⠆  Type /help for more information
+
+┌─ Warnings ───────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ • tmux has mouse off, so the mouse wheel scrolls the terminal, not this conversation. Add set -g mouse on to         │
+│   ~/.tmux.conf, or scroll with Shift+↑↓. Press Ctrl+X then h to stop showing this.                                   │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────── Mistral Large 4[low] · accept edits ─
+> some text that is not sent
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/work/shop                     usage        0% · ctx        0/400k

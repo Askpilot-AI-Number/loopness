@@ -12,6 +12,17 @@ use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneId(pub String);
 
+/// A change of a pane option.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaneOption {
+    /// Set the option to the value.
+    Set(&'static str, String),
+    /// Set the option to the result of a tmux format, for example a sum.
+    Format(&'static str, String),
+    /// Remove the option.
+    Unset(&'static str),
+}
+
 /// The operations of loopness on a multiplexer server.
 pub trait Mux {
     /// True if the server has a session with the name `name`.
@@ -35,6 +46,9 @@ pub trait Mux {
 
     /// The value of the pane option `name`. None if nobody set it. An empty value counts as not set.
     fn pane_option(&self, pane: &PaneId, name: &str) -> Result<Option<String>>;
+
+    /// Make each change of the pane options of `pane`, in 1 call when the multiplexer permits it.
+    fn update_pane_options(&self, pane: &PaneId, changes: &[PaneOption]) -> Result<()>;
 
     /// Stop the server and each session on it.
     fn kill_server(&self) -> Result<()>;

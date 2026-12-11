@@ -13,7 +13,7 @@ use std::path::Path;
 /// and with no terminal the change of the person stays.
 pub fn update(cwd: &Path, dry_run: bool, on_conflict: Option<Decision>) -> Result<()> {
     let root = config::require_root(cwd)?;
-    config::load(&root)?;
+    let config = config::load(&root)?;
     let mut lock = Lock::load(&root)?;
     let steps = sync::plan(&root, &managed::files(), &lock)?;
     print_steps(&steps);
@@ -28,7 +28,16 @@ pub fn update(cwd: &Path, dry_run: bool, on_conflict: Option<Decision>) -> Resul
         on_conflict,
         &Asker::new(ask::terminal()),
     )?;
+    install_hook_files(&root, &config)?;
     println!("Update done.");
+    Ok(())
+}
+
+/// Write the hook file of each agent whose AI agent CLI needs one, and show each changed file.
+pub fn install_hook_files(root: &Path, config: &config::Config) -> Result<()> {
+    for path in crate::agentcli::files::install(root, config, &crate::catalog::clis()?)? {
+        println!("  {:<9}{path}", "hook");
+    }
     Ok(())
 }
 
