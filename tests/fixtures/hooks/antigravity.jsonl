@@ -1,0 +1,7 @@
+{"action":"busy","input":{"hookEventName":"SessionStart"}}
+{"action":"prompt","input":{"hookEventName":"PreInvocation","invocationNum":0}}
+{"action":"busy","input":{"hookEventName":"PostInvocation","invocationNum":0}}
+{"action":"busy","input":{"hookEventName":"PreInvocation","invocationNum":1}}
+{"action":"busy","input":{"hookEventName":"PreToolUse"}}
+{"action":"busy","input":{"hookEventName":"PostToolUse"}}
+{"action":"idle","input":{"hookEventName":"Stop"}}

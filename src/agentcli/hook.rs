@@ -1,0 +1,99 @@
+//! `loopness hook <cli>`: the hook command of an AI agent CLI in an agent pane.
+//!
+//! The CLI runs it at its hook events, with the event as JSON on the input. The action of the event
+//! changes the pane options of the pane (`docs/scenarios/agentcli.md`). The command runs on each tool
+//! call of the CLI, so it loads no project config, and it makes 1 tmux call (rule 11). It prints
+//! nothing, and its exit code is always 0: a failure here must not show in the CLI or stop a tool.
+
+use crate::agentcli::{ENV_CLI, PROMPTS, STATE, WAITING};
+use crate::catalog::{self, Action, Cli, Hooks};
+use crate::mux::{Mux, PaneId, PaneOption, Tmux};
+use serde_json::Value;
+use std::env;
+use std::io::Read;
+
+/// The tmux format of the number of prompts plus 1.
+const NEXT_PROMPT: &str = "#{e|+:#{?@loopness-prompts,#{@loopness-prompts},0},1}";
+
+/// The action of the hook input `input` of a CLI.
+pub fn action(hooks: &Hooks, input: &Value) -> Action {
+    let Some(data) = input.as_object() else {
+        return Action::None;
+    };
+    if hooks
+        .ignore_null
+        .iter()
+        .any(|key| data.get(key).is_some_and(Value::is_null))
+    {
+        return Action::None;
+    }
+    let Some(event) = data.get(&hooks.event_key).and_then(Value::as_str) else {
+        return Action::None;
+    };
+    for rule in hooks.rules.iter().filter(|rule| rule.event == event) {
+        let Some(field) = &rule.field else {
+            return rule.action;
+        };
+        let value = match data.get(field) {
+            Some(Value::String(text)) => text.clone(),
+            Some(Value::Number(number)) => number.to_string(),
+            Some(Value::Bool(flag)) => flag.to_string(),
+            _ => continue,
+        };
+        if rule.values.contains(&value) {
+            return rule.action;
+        }
+    }
+    hooks.events.get(event).copied().unwrap_or_default()
+}
+
+/// The changes of the pane options for an action.
+pub fn changes(action: Action) -> Vec<PaneOption> {
+    match action {
+        Action::Prompt => vec![
+            PaneOption::Set(STATE, "busy".to_string()),
+            PaneOption::Format(PROMPTS, NEXT_PROMPT.to_string()),
+            PaneOption::Unset(WAITING),
+        ],
+        Action::Busy => vec![
+            PaneOption::Set(STATE, "busy".to_string()),
+            PaneOption::Unset(WAITING),
+        ],
+        Action::Idle => vec![
+            PaneOption::Set(STATE, "idle".to_string()),
+            PaneOption::Unset(WAITING),
+        ],
+        Action::Wait => vec![PaneOption::Set(WAITING, "1".to_string())],
+        Action::Clear => vec![PaneOption::Unset(WAITING)],
+        Action::None => Vec::new(),
+    }
+}
+
+/// The input of the CLI, the pane and the catalog entry of the CLI `cli`. None outside an agent pane
+/// of that CLI: with no `$TMUX_PANE`, or with a `$LOOPNESS_CLI` of a different CLI.
+pub fn context(cli: Option<&str>) -> Option<(String, PaneId, Cli)> {
+    // Read the full input first: the CLI writes to a pipe, and a pipe with no reader fails.
+    let mut input = String::new();
+    let _ = std::io::stdin().read_to_string(&mut input);
+    let cli = cli?;
+    if env::var(ENV_CLI).ok().as_deref() != Some(cli) {
+        return None;
+    }
+    let pane = env::var("TMUX_PANE")
+        .ok()
+        .filter(|pane| pane.starts_with('%'))?;
+    let entry = catalog::clis().ok()?.get(cli)?.clone();
+    Some((input, PaneId(pane), entry))
+}
+
+/// Run `loopness hook <cli>`.
+pub fn run(cli: Option<&str>) {
+    let Some((input, pane, entry)) = context(cli) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&input) else {
+        return;
+    };
+    let changes = changes(action(&entry.hooks, &value));
+    let _ = Tmux::current().update_pane_options(&pane, &changes);
+}

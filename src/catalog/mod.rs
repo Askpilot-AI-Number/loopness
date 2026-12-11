@@ -6,6 +6,8 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 
 /// A program that loopness looks for on the `PATH`: a tool or an AI agent CLI.
 #[derive(Debug, Clone, Deserialize)]
@@ -72,11 +74,218 @@ pub struct Docker {
     pub dockerfiles: Vec<String>,
 }
 
-/// `clis.toml`.
+/// `clis.toml`: the AI agent CLIs. The comment at the start of the file tells each key.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clis {
-    pub clis: Vec<Program>,
+    pub clis: Vec<Cli>,
+}
+
+/// 1 AI agent CLI.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cli {
+    pub key: String,
+    pub label: String,
+    pub program: String,
+    pub version_args: Vec<String>,
+    pub url: String,
+    #[serde(default)]
+    pub install: BTreeMap<String, String>,
+    pub models: Vec<Model>,
+    pub efforts: Vec<String>,
+    pub default_model: String,
+    pub default_effort: String,
+    pub skills_dir: String,
+    pub start: Start,
+    pub settings: Option<Settings>,
+    pub hooks: Hooks,
+    pub statusline: Option<StatusLine>,
+    pub screen: Screen,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Model {
+    pub id: String,
+    /// The efforts of the model. None: the efforts of the CLI.
+    pub efforts: Option<Vec<String>>,
+}
+
+/// The argument templates of the start command.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Start {
+    pub model: Option<Vec<String>>,
+    pub effort: Option<Vec<String>>,
+    pub name: Option<Vec<String>>,
+    pub trust: Option<Vec<String>>,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+/// The JSON of the `<settings>` part of the start command.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    #[serde(default)]
+    pub hooks: bool,
+    #[serde(default)]
+    pub status_line: bool,
+    pub trust_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hooks {
+    pub delivery: Delivery,
+    pub file: Option<String>,
+    pub event_key: String,
+    #[serde(default)]
+    pub events: BTreeMap<String, Action>,
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+    #[serde(default)]
+    pub ignore_null: Vec<String>,
+    #[serde(default)]
+    pub matcher_events: Vec<String>,
+}
+
+/// How a CLI gets the hooks of loopness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Delivery {
+    /// In the `<settings>` JSON of the start command.
+    Settings,
+    /// In the `<hooks-toml>` part of the start command.
+    Config,
+    /// A file of loopness in the form of the Claude Code hooks.
+    ClaudeJson,
+    /// The `[[hooks]]` of a TOML file, merged with the hooks of the person.
+    VibeToml,
+    /// The `loopness` entry of a JSON file, merged with the entries of the person.
+    AntigravityJson,
+}
+
+/// What a hook event changes in the pane options (`docs/scenarios/agentcli.md`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Prompt,
+    Busy,
+    Idle,
+    Wait,
+    Clear,
+    #[default]
+    None,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub event: String,
+    pub field: Option<String>,
+    #[serde(default)]
+    pub values: Vec<String>,
+    pub action: Action,
+}
+
+/// The JSON paths of the model and the effort in the status line input, with `.` between the keys.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusLine {
+    pub model: String,
+    pub effort: Option<String>,
+}
+
+/// The marks of the screen of a pane.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Screen {
+    pub input: Input,
+    pub prompt_mark: String,
+    #[serde(default = "rule")]
+    pub rule_char: String,
+    #[serde(default = "rule")]
+    pub box_top: String,
+    #[serde(default = "rule")]
+    pub box_bottom: String,
+    pub border: Option<String>,
+    #[serde(default)]
+    pub placeholders: Vec<String>,
+    #[serde(default = "rule_min")]
+    pub rule_min: usize,
+    #[serde(default)]
+    pub busy_marks: Vec<String>,
+    #[serde(default)]
+    pub trust_marks: Vec<String>,
+    #[serde(default)]
+    pub dialog_marks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Input {
+    Box,
+    Line,
+}
+
+fn rule() -> String {
+    "─".to_string()
+}
+
+fn rule_min() -> usize {
+    10
+}
+
+impl Clis {
+    /// The CLI with the key `key`.
+    pub fn get(&self, key: &str) -> Option<&Cli> {
+        self.clis.iter().find(|cli| cli.key == key)
+    }
+
+    /// The keys of the CLIs, in the catalog order.
+    pub fn keys(&self) -> Vec<&str> {
+        self.clis.iter().map(|cli| cli.key.as_str()).collect()
+    }
+}
+
+impl Cli {
+    /// The CLI as a program to find on the PATH and to install.
+    pub fn program(&self) -> Program {
+        Program {
+            key: self.key.clone(),
+            label: self.label.clone(),
+            program: self.program.clone(),
+            version_args: self.version_args.clone(),
+            need: Need::Optional,
+            url: self.url.clone(),
+            install: self.install.clone(),
+            ready: None,
+        }
+    }
+
+    pub fn model(&self, id: &str) -> Option<&Model> {
+        self.models.iter().find(|model| model.id == id)
+    }
+
+    /// The efforts of the model `id`: its own efforts, else the efforts of the CLI.
+    pub fn efforts_of(&self, id: &str) -> &[String] {
+        self.model(id)
+            .and_then(|model| model.efforts.as_deref())
+            .unwrap_or(&self.efforts)
+    }
+
+    /// The events that the hooks of loopness listen to: the events of `events` and of the rules.
+    pub fn hook_events(&self) -> Vec<&str> {
+        let mut events: Vec<&str> = self.hooks.events.keys().map(String::as_str).collect();
+        for rule in &self.hooks.rules {
+            if !events.contains(&rule.event.as_str()) {
+                events.push(&rule.event);
+            }
+        }
+        events
+    }
 }
 
 /// `languages.toml`.
@@ -100,9 +309,67 @@ pub fn tools() -> Result<Tools> {
     load("catalog/tools.toml")
 }
 
-/// The AI agent CLI catalog.
+/// The AI agent CLI catalog: the catalog of the binary, with the local catalog of the person.
 pub fn clis() -> Result<Clis> {
-    load("catalog/clis.toml")
+    let local = crate::config::registry::path()?.with_file_name("clis.toml");
+    clis_with(Some(&local))
+}
+
+/// The CLI catalog of the binary, with the local catalog at `local` if the file exists. A local
+/// entry with a new key adds a CLI. A local entry with an existing key changes only the values that
+/// it gives: a table or a list replaces the whole value.
+pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
+    let path = "catalog/clis.toml";
+    let text = asset_text(path)?;
+    let mut base: toml::Table = text
+        .parse()
+        .with_context(|| format!("the asset {path} is not valid"))?;
+    let Some(local) = local.filter(|local| local.is_file()) else {
+        return toml::Value::Table(base)
+            .try_into()
+            .with_context(|| format!("the asset {path} is not valid"));
+    };
+    let context = || format!("the local CLI catalog {} is not valid", local.display());
+    let text =
+        fs::read_to_string(local).with_context(|| format!("cannot read {}", local.display()))?;
+    let mine: toml::Table = text.parse().with_context(context)?;
+    let entries = base
+        .get_mut("clis")
+        .and_then(toml::Value::as_array_mut)
+        .with_context(|| format!("the asset {path} has no clis"))?;
+    for (name, value) in mine {
+        if name != "clis" {
+            return Err(anyhow::anyhow!(
+                "the key `{name}` is not a key of a CLI catalog"
+            ))
+            .with_context(context);
+        }
+        let Some(list) = value.as_array().cloned() else {
+            return Err(anyhow::anyhow!(
+                "`clis` must be a list of `[[clis]]` tables"
+            ))
+            .with_context(context);
+        };
+        for entry in list {
+            let Some(table) = entry.as_table() else {
+                return Err(anyhow::anyhow!("each entry of `clis` must be a table"))
+                    .with_context(context);
+            };
+            let key = table
+                .get("key")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default();
+            match entries
+                .iter_mut()
+                .filter_map(toml::Value::as_table_mut)
+                .find(|base| base.get("key").and_then(toml::Value::as_str) == Some(key))
+            {
+                Some(base) => base.extend(table.clone()),
+                None => entries.push(entry.clone()),
+            }
+        }
+    }
+    toml::Value::Table(base).try_into().with_context(context)
 }
 
 /// The language catalog.
@@ -111,9 +378,11 @@ pub fn languages() -> Result<Languages> {
 }
 
 fn load<T: DeserializeOwned>(path: &str) -> Result<T> {
+    toml::from_str(asset_text(path)?).with_context(|| format!("the asset {path} is not valid"))
+}
+
+fn asset_text(path: &str) -> Result<&'static str> {
     let bytes =
         crate::assets::get(path).with_context(|| format!("the binary has no asset {path}"))?;
-    let text =
-        std::str::from_utf8(bytes).with_context(|| format!("the asset {path} is not UTF-8"))?;
-    toml::from_str(text).with_context(|| format!("the asset {path} is not valid"))
+    std::str::from_utf8(bytes).with_context(|| format!("the asset {path} is not UTF-8"))
 }

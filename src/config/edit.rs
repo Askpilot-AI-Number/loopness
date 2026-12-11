@@ -36,6 +36,29 @@ pub fn open(root: &Path) -> Result<DocumentMut> {
             path.display()
         );
     }
+    // The same for a table in 1 line, for example `agents = { cli = "claude" }`: a change of it can
+    // lose a value or a comment.
+    let agents = document.get("agents").and_then(Item::as_table);
+    let inline = ["project", "git", "vcs", "agents"]
+        .into_iter()
+        .find(|key| document.get(key).is_some_and(|item| !item.is_table()))
+        .map(str::to_string)
+        .or_else(|| {
+            ["architect", "codereview"]
+                .into_iter()
+                .find(|key| {
+                    agents
+                        .and_then(|table| table.get(key))
+                        .is_some_and(|item| !item.is_table())
+                })
+                .map(|key| format!("agents.{key}"))
+        });
+    if let Some(key) = inline {
+        bail!(
+            "{} has `{key}` in 1 line. Write it as a `[{key}]` table, then run loopness again.",
+            path.display()
+        );
+    }
     Ok(document)
 }
 
@@ -81,13 +104,77 @@ pub fn set_vcs(document: &mut DocumentMut, vcs: Option<&Vcs>) {
     set(table, "owner", Some(&vcs.owner));
 }
 
-pub fn set_agents(document: &mut DocumentMut, cli: &str) {
+/// The default CLI, model and effort of the agents.
+pub fn set_agents(document: &mut DocumentMut, cli: &str, model: &str, effort: &str) {
     let table = table(
         document,
         "agents",
-        Some("The AI agent CLI of each agent that has no CLI of its own."),
+        Some("The AI agent CLI, the model and the effort of each agent that has none of its own."),
     );
     set(table, "cli", Some(cli));
+    set(table, "model", Some(model));
+    set(table, "effort", Some(effort));
+}
+
+/// The values that `loopness model` sets for 1 agent. A value that is None does not change. A CLI
+/// that is not the CLI of the agent now removes the own model and effort that the change does not
+/// give: they belong to the old CLI.
+pub struct AgentChange<'a> {
+    pub cli: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+}
+
+/// Set the CLI, the model and the effort of `agent`: in `[agents.architect]`, in
+/// `[agents.codereview]`, or in the table of the service. False if the config has no such service.
+pub fn set_agent(
+    document: &mut DocumentMut,
+    agent: &str,
+    change: &AgentChange,
+    cli_now: &str,
+) -> bool {
+    let table = match agent {
+        "architect" | "codereview" => {
+            let agents = table(document, "agents", None);
+            if !agents.contains_table(agent) {
+                agents.insert(agent, Item::Table(Table::new()));
+            }
+            agents[agent].as_table_mut().expect("the key is a table")
+        }
+        _ => {
+            let Some(services) = document
+                .get_mut("services")
+                .and_then(Item::as_array_of_tables_mut)
+            else {
+                return false;
+            };
+            let Some(table) = services
+                .iter_mut()
+                .find(|table| table.get("name").and_then(Item::as_str) == Some(agent))
+            else {
+                return false;
+            };
+            table
+        }
+    };
+    if let Some(cli) = change.cli {
+        set(table, "cli", Some(cli));
+    }
+    if change.cli.is_some_and(|cli| cli != cli_now) {
+        if change.model.is_none() {
+            table.remove("model");
+        }
+        if change.effort.is_none() {
+            table.remove("effort");
+        }
+    }
+    if change.model.is_some() {
+        set(table, "model", change.model);
+    }
+    if change.effort.is_some() {
+        set(table, "effort", change.effort);
+    }
+    true
 }
 
 /// Make the services of the config equal to `services`. A table of a service that stays keeps its
@@ -159,6 +246,9 @@ fn fill(table: &mut Table, service: &Service) {
     set(table, "path", Some(&service.path_text()));
     set(table, "exec", Some(service.exec.as_str()));
     set(table, "container", service.container.as_deref());
+    set(table, "cli", service.cli.as_deref());
+    set(table, "model", service.model.as_deref());
+    set(table, "effort", service.effort.as_deref());
 }
 
 /// The table `key` of the document. A new table gets `comment` on the line before it.

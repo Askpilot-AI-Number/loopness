@@ -1,0 +1,661 @@
+//! The scenarios of `docs/scenarios/agentcli.md`.
+
+mod common;
+
+use loopness::agentcli::hook::action;
+use loopness::agentcli::label::{model_label, pane_label};
+use loopness::agentcli::screen::{InputState, asks_for_trust, busy, input_state};
+use loopness::agentcli::start::{StartCommand, start_command};
+use loopness::catalog::{self, Action, Clis};
+use loopness::config::{self, Runtime};
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+
+fn clis() -> Clis {
+    catalog::clis_with(None).unwrap()
+}
+
+/// The start command of the agent `api` in `/work/shop/api` with the CLI `key` and its defaults.
+fn start(key: &str) -> StartCommand {
+    let clis = clis();
+    let cli = clis.get(key).unwrap();
+    let runtime = Runtime {
+        cli: key.to_string(),
+        model: cli.default_model.clone(),
+        effort: cli.default_effort.clone(),
+        sources: Default::default(),
+    };
+    start_command(cli, &runtime, Path::new("/work/shop/api"), "api", None)
+}
+
+/// The JSON of the argument after `--settings`.
+fn settings(command: &StartCommand) -> Value {
+    let at = command
+        .args
+        .iter()
+        .position(|arg| arg == "--settings")
+        .expect("a --settings argument");
+    serde_json::from_str(&command.args[at + 1]).expect("the settings are JSON")
+}
+
+#[test]
+fn sc79_the_start_command() {
+    let claude = start("claude");
+    assert_eq!(claude.program, "claude");
+    assert_eq!(
+        claude.args[..5],
+        [
+            "--model",
+            "claude-opus-5-5",
+            "--effort",
+            "high",
+            "--settings"
+        ]
+    );
+    let json = settings(&claude);
+    assert_eq!(json["statusLine"]["command"], "loopness statusline claude");
+    assert_eq!(
+        json["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
+        "loopness hook claude"
+    );
+    assert_eq!(
+        json["hooks"]["Notification"][0]["hooks"][0]["command"],
+        "loopness hook claude"
+    );
+
+    let codex = start("codex");
+    assert_eq!(codex.program, "codex");
+    assert_eq!(
+        codex.args[..8],
+        [
+            "-m",
+            "gpt-6-luna",
+            "-c",
+            "model_reasoning_effort=\"medium\"",
+            "-c",
+            "projects={\"/work/shop/api\"={trust_level=\"trusted\"}}",
+            "-c",
+            "features.hooks=true",
+        ]
+    );
+    assert_eq!(codex.args[8], "-c");
+    let hooks: toml::Table = codex.args[9].parse().expect("the hooks are TOML");
+    assert_eq!(
+        hooks["hooks"]["PermissionRequest"][0]["hooks"][0]["command"].as_str(),
+        Some("loopness hook codex")
+    );
+    assert_eq!(codex.args[10..], ["--no-alt-screen"]);
+
+    let grok = start("grok");
+    assert_eq!(
+        (grok.program.as_str(), &grok.args[..]),
+        (
+            "grok",
+            &[
+                "-m",
+                "grok-4.6",
+                "--effort",
+                "high",
+                "--trust",
+                "--no-alt-screen"
+            ]
+            .map(String::from)[..]
+        )
+    );
+    let vibe = start("vibe");
+    assert_eq!(
+        (vibe.program.as_str(), &vibe.args[..]),
+        (
+            "vibe",
+            &[
+                "--model",
+                "mistral-large-4-0",
+                "--thinking",
+                "high",
+                "--trust"
+            ]
+            .map(String::from)[..]
+        )
+    );
+    let agy = start("antigravity");
+    assert_eq!(agy.program, "agy");
+    assert_eq!(
+        agy.args[..5],
+        [
+            "--model",
+            "gemini-4-hydrogen",
+            "--effort",
+            "high",
+            "--settings"
+        ]
+    );
+    assert_eq!(
+        settings(&agy)["statusLine"]["command"],
+        "loopness statusline antigravity"
+    );
+
+    for key in ["claude", "codex", "grok", "vibe", "antigravity"] {
+        assert_eq!(
+            start(key).env,
+            [
+                ("LOOPNESS_CLI".to_string(), key.to_string()),
+                ("LOOPNESS_AGENT".to_string(), "api".to_string())
+            ]
+        );
+    }
+
+    let clis = clis();
+    let claude = clis.get("claude").unwrap();
+    let runtime = config_of("").unwrap().runtime("architect", &clis).unwrap();
+    let named = start_command(
+        claude,
+        &runtime,
+        Path::new("/work/shop"),
+        "codereview",
+        Some("reviewer"),
+    );
+    let at = named
+        .args
+        .iter()
+        .position(|arg| arg == "-n")
+        .expect("a -n argument");
+    assert_eq!(named.args[at + 1], "reviewer");
+}
+
+/// A config with the defaults of SC80 and the services and tables `extra`.
+fn config_of(extra: &str) -> anyhow::Result<config::Config> {
+    let text = format!(
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+         [agents]\ncli = \"claude\"\nmodel = \"claude-opus-5-5\"\neffort = \"high\"\n\n{extra}"
+    );
+    config::parse(&text, Path::new("loopness.toml"))
+}
+
+#[test]
+fn sc80_the_runtime_of_an_agent() {
+    let config = config_of(
+        "[agents.architect]\nmodel = \"claude-fable-5-2\"\n\n\
+         [[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\ncli = \"codex\"\n\n\
+         [[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\neffort = \"low\"\n",
+    )
+    .unwrap();
+    let clis = clis();
+    let runtime = |agent: &str| {
+        let runtime = config.runtime(agent, &clis).unwrap();
+        (runtime.cli, runtime.model, runtime.effort)
+    };
+    let owned = |cli: &str, model: &str, effort: &str| {
+        (cli.to_string(), model.to_string(), effort.to_string())
+    };
+
+    assert_eq!(runtime("api"), owned("codex", "gpt-6-luna", "medium"));
+    assert_eq!(runtime("web"), owned("claude", "claude-opus-5-5", "low"));
+    assert_eq!(
+        runtime("architect"),
+        owned("claude", "claude-fable-5-2", "high")
+    );
+    assert_eq!(
+        runtime("codereview"),
+        owned("claude", "claude-opus-5-5", "high")
+    );
+    assert_eq!(
+        config.runtime("api", &clis).unwrap().sources[1],
+        "the catalog"
+    );
+}
+
+#[test]
+fn sc81_a_model_or_an_effort_that_is_not_valid() {
+    let error = config_of(
+        "[[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\ncli = \"vibe\"\n\
+         model = \"mistral-medium-latest\"\neffort = \"low\"\n",
+    )
+    .unwrap_err();
+    let error = format!("{error:#}");
+    assert!(
+        error.contains("services[0].effort") && error.contains("none, high"),
+        "{error}"
+    );
+
+    let error = format!(
+        "{:#}",
+        config_of("[[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\nmodel = \"claude-next\"\n").unwrap_err()
+    );
+    assert!(error.contains("services[0].model"), "{error}");
+}
+
+#[test]
+fn sc82_the_action_of_each_hook_event() {
+    let clis = clis();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hooks");
+    for cli in &clis.clis {
+        let text = fs::read_to_string(folder.join(format!("{}.jsonl", cli.key))).unwrap();
+        for line in text.lines().filter(|line| !line.trim().is_empty()) {
+            let case: Value = serde_json::from_str(line).unwrap();
+            let want: Action = serde_json::from_value(case["action"].clone()).unwrap();
+            assert_eq!(
+                action(&cli.hooks, &case["input"]),
+                want,
+                "{}: {line}",
+                cli.key
+            );
+        }
+    }
+}
+
+#[test]
+fn sc87_the_model_label() {
+    assert_eq!(model_label("claude-opus-5-5"), "Opus 5.5");
+    assert_eq!(model_label("claude-sonnet-5-5[1m]"), "Sonnet 5.5 [1m]");
+    assert_eq!(model_label("gpt-6-luna"), "Gpt Luna 6");
+    assert_eq!(model_label("claude-haiku-5-5-20271001"), "Haiku 5.5");
+    assert_eq!(
+        model_label("Gemini 4 Hydrogen (Low)"),
+        "Gemini 4 Hydrogen (Low)"
+    );
+    assert_eq!(pane_label("claude-opus-5-5", "high"), "Opus 5.5 / high");
+}
+
+#[test]
+fn sc88_the_screen_of_a_pane() {
+    let clis = clis();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/screens");
+    let mut count = 0;
+    for cli in &clis.clis {
+        let screen = &cli.screen;
+        for entry in fs::read_dir(folder.join(&cli.key)).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_stem().unwrap().to_str().unwrap().to_string();
+            let text = fs::read_to_string(&path).unwrap();
+            let state = input_state(screen, &text);
+            let what = format!("{}/{name}", cli.key);
+            assert_eq!(
+                asks_for_trust(screen, &text),
+                name == "trust",
+                "{what}: the trust question"
+            );
+            if matches!(name.as_str(), "idle" | "pending" | "busy") {
+                assert_ne!(state, InputState::Dialog, "{what} is a dialog");
+            }
+            match name.as_str() {
+                "idle" => {
+                    assert_eq!(state, InputState::Submitted, "{what}");
+                    assert!(!busy(screen, &text), "{what} is busy");
+                }
+                "pending" => assert_eq!(state, InputState::Pending, "{what}"),
+                "busy" => assert!(busy(screen, &text), "{what} is not busy"),
+                "approval" | "hooks-review" | "update-dialog" => {
+                    assert_eq!(state, InputState::Dialog, "{what}")
+                }
+                "trust" => {
+                    assert_eq!(state, InputState::Dialog, "{what}");
+                    assert!(asks_for_trust(screen, &text), "{what} asks for no trust");
+                }
+                other => panic!("no rule for the screen {other}"),
+            }
+            count += 1;
+        }
+    }
+    assert_eq!(count, 27);
+}
+
+#[test]
+fn sc92_the_trust_of_the_folder() {
+    assert!(
+        start("codex")
+            .args
+            .contains(&"projects={\"/work/shop/api\"={trust_level=\"trusted\"}}".to_string())
+    );
+    assert!(start("grok").args.contains(&"--trust".to_string()));
+    assert!(start("vibe").args.contains(&"--trust".to_string()));
+    assert_eq!(
+        settings(&start("antigravity"))["trustedWorkspaces"],
+        serde_json::json!(["/work/shop/api"])
+    );
+    let claude = start("claude");
+    assert!(
+        !claude.args.iter().any(|arg| arg.contains("/work/shop/api")),
+        "{:?}",
+        claude.args
+    );
+
+    let clis = clis();
+    let codex = clis.get("codex").unwrap();
+    let runtime = config_of("").unwrap().runtime("architect", &clis).unwrap();
+    let runtime = Runtime {
+        cli: "codex".into(),
+        model: "gpt-6-luna".into(),
+        effort: "low".into(),
+        ..runtime
+    };
+    let folder = "/work/it's \"a\" b\\c";
+    let command = start_command(codex, &runtime, Path::new(folder), "api", None);
+    let trust = command
+        .args
+        .iter()
+        .find(|arg| arg.starts_with("projects="))
+        .expect("a trust argument");
+    let table: toml::Table = trust.parse().expect("the trust is valid TOML");
+    assert_eq!(
+        table["projects"][folder]["trust_level"].as_str(),
+        Some("trusted")
+    );
+}
+
+#[cfg(unix)]
+use common::{Sandbox, TmuxServer, wait_for, write};
+#[cfg(unix)]
+use loopness::mux::{Mux, PaneId};
+
+/// A pane with `LOOPNESS_CLI=cli`. For each line that it reads, it runs `loopness <command>`
+/// with the line as the input, and shows `out=[<output>] <n>`.
+#[cfg(unix)]
+fn hook_pane(server: &TmuxServer, cli: &str, command: &str) -> PaneId {
+    let script = format!(
+        "n=0; while IFS= read -r line; do n=$((n+1)); out=$(printf '%s' \"$line\" | {} {command} 2>&1); \
+         printf 'out=[%s] %s\\n' \"$out\" \"$n\"; done",
+        env!("CARGO_BIN_EXE_loopness")
+    );
+    let env = format!("LOOPNESS_CLI={cli}");
+    server
+        .tmux
+        .new_session(
+            "hooks",
+            &std::env::temp_dir(),
+            &["/usr/bin/env", &env, "/bin/sh", "-c", &script],
+        )
+        .unwrap()
+}
+
+/// Send 1 line to the pane, and wait until the command for it ran with no output.
+#[cfg(unix)]
+fn send(server: &TmuxServer, pane: &PaneId, line: &str, n: usize) {
+    server.tmux.send_text(pane, line).unwrap();
+    server.tmux.send_enter(pane).unwrap();
+    wait_for(&server.tmux, pane, &format!("out=[] {n}"));
+}
+
+#[cfg(unix)]
+fn option(server: &TmuxServer, pane: &PaneId, name: &str) -> Option<String> {
+    server.tmux.pane_option(pane, name).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn sc83_the_hook_in_a_pane() {
+    let server = TmuxServer::new();
+    let pane = hook_pane(&server, "claude", "hook claude");
+
+    send(
+        &server,
+        &pane,
+        r#"{"hook_event_name":"UserPromptSubmit"}"#,
+        1,
+    );
+    assert_eq!(
+        option(&server, &pane, "@loopness-state").as_deref(),
+        Some("busy")
+    );
+    assert_eq!(
+        option(&server, &pane, "@loopness-prompts").as_deref(),
+        Some("1")
+    );
+
+    send(
+        &server,
+        &pane,
+        r#"{"hook_event_name":"PermissionRequest","tool_name":"Bash"}"#,
+        2,
+    );
+    assert_eq!(
+        option(&server, &pane, "@loopness-waiting").as_deref(),
+        Some("1")
+    );
+
+    send(&server, &pane, r#"{"hook_event_name":"Stop"}"#, 3);
+    assert_eq!(
+        option(&server, &pane, "@loopness-state").as_deref(),
+        Some("idle")
+    );
+    assert_eq!(option(&server, &pane, "@loopness-waiting"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn sc84_a_hook_for_a_different_cli_or_outside_a_pane() {
+    let server = TmuxServer::new();
+    let pane = hook_pane(&server, "grok", "hook claude");
+    send(
+        &server,
+        &pane,
+        r#"{"hook_event_name":"UserPromptSubmit"}"#,
+        1,
+    );
+    assert_eq!(option(&server, &pane, "@loopness-state"), None);
+    assert_eq!(option(&server, &pane, "@loopness-prompts"), None);
+
+    let sandbox = Sandbox::complete();
+    let mut child = sandbox
+        .command(env!("CARGO_BIN_EXE_loopness"))
+        .args(["hook", "claude"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"hook_event_name":"Stop"}"#)
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn sc85_hook_input_that_is_not_json() {
+    let server = TmuxServer::new();
+    let pane = hook_pane(&server, "claude", "hook claude");
+
+    send(&server, &pane, "not json", 1);
+
+    assert_eq!(option(&server, &pane, "@loopness-state"), None);
+    assert_eq!(option(&server, &pane, "@loopness-waiting"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn sc86_the_status_line() {
+    let server = TmuxServer::new();
+    let pane = hook_pane(&server, "claude", "statusline claude");
+
+    send(
+        &server,
+        &pane,
+        r#"{"model":{"id":"claude-opus-5-5"},"effort":{"level":"high"}}"#,
+        1,
+    );
+
+    assert_eq!(
+        option(&server, &pane, "@loopness-model").as_deref(),
+        Some("Opus 5.5 / high")
+    );
+}
+
+/// A project in `work` (a git repository) with the services `g`, `v` and `a` with Grok Build,
+/// Mistral Vibe and Antigravity CLI.
+#[cfg(unix)]
+fn hook_project(sandbox: &Sandbox) {
+    write(
+        &sandbox.path("work/.loopness/loopness.toml"),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+         [agents]\ncli = \"claude\"\n\n\
+         [[services]]\nname = \"g\"\npath = \"g\"\nexec = \"host\"\ncli = \"grok\"\n\n\
+         [[services]]\nname = \"v\"\npath = \"v\"\nexec = \"host\"\ncli = \"vibe\"\n\n\
+         [[services]]\nname = \"a\"\npath = \"a\"\nexec = \"host\"\ncli = \"antigravity\"\n\n\
+         [[services]]\nname = \"w\"\npath = \"w\"\nexec = \"host\"\ncli = \"vibe\"\n",
+    );
+    fs::create_dir_all(sandbox.path("work/w")).unwrap();
+    sandbox.repository("work");
+    fs::create_dir_all(sandbox.path("work/g")).unwrap();
+    write(
+        &sandbox.path("work/v/.vibe/hooks.toml"),
+        "[[hooks]]\nname = \"mine\"\ntype = \"pre_tool\"\ncommand = \"my-check\"\n",
+    );
+    write(
+        &sandbox.path("work/a/.agents/hooks.json"),
+        "{\n  \"mine\": { \"enabled\": true }\n}\n",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sc89_the_hook_file_of_a_cli() {
+    let sandbox = Sandbox::complete();
+    hook_project(&sandbox);
+
+    let output = sandbox.loopness("work", &["update"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let grok: Value = serde_json::from_str(&common::read(
+        &sandbox.path("work/g/.grok/hooks/loopness.json"),
+    ))
+    .unwrap();
+    assert_eq!(
+        grok["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
+        "loopness hook grok"
+    );
+    let vibe: toml::Table = common::read(&sandbox.path("work/v/.vibe/hooks.toml"))
+        .parse()
+        .unwrap();
+    let names: Vec<_> = vibe["hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names[0], "mine");
+    assert!(names.contains(&"loopness-pre_agent"), "{names:?}");
+    let agy: Value =
+        serde_json::from_str(&common::read(&sandbox.path("work/a/.agents/hooks.json"))).unwrap();
+    let keys: Vec<_> = agy.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(keys, ["mine", "loopness"]);
+    assert_eq!(
+        agy["loopness"]["PreToolUse"][0]["hooks"][0]["command"],
+        "loopness hook antigravity"
+    );
+    let exclude = common::read(&sandbox.path("work/.git/info/exclude"));
+    for pattern in [
+        "/g/.grok/hooks/loopness.json",
+        "/v/.vibe/hooks.toml",
+        "/a/.agents/hooks.json",
+    ] {
+        assert!(
+            exclude.lines().any(|line| line == pattern),
+            "no {pattern} in:\n{exclude}"
+        );
+    }
+
+    let before = common::read(&sandbox.path("work/v/.vibe/hooks.toml"));
+    let before_new = common::read(&sandbox.path("work/w/.vibe/hooks.toml"));
+    let output = sandbox.loopness("work", &["update"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !text
+            .lines()
+            .any(|line| line.trim_start().starts_with("hook ")),
+        "{text}"
+    );
+    assert_eq!(
+        common::read(&sandbox.path("work/v/.vibe/hooks.toml")),
+        before
+    );
+    assert_eq!(
+        common::read(&sandbox.path("work/w/.vibe/hooks.toml")),
+        before_new
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sc90_loopness_model() {
+    let sandbox = Sandbox::complete();
+    write(
+        &sandbox.path("work/.loopness/loopness.toml"),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+         [agents]\ncli = \"claude\"\n\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n",
+    );
+    let run = |args: &[&str]| {
+        let output = sandbox.loopness("work", args);
+        (
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+            output.status.code().unwrap(),
+        )
+    };
+
+    let (output, _, code) = run(&["model", "api"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        output,
+        "agent: api\ncli: claude (agents.cli)\nmodel: claude-opus-5-5 (the catalog)\neffort: high (the catalog)\n"
+    );
+
+    let (_, error, code) = run(&[
+        "model",
+        "api",
+        "--cli",
+        "codex",
+        "--model",
+        "gpt-6-luna",
+        "--effort",
+        "medium",
+    ]);
+    assert_eq!(code, 0, "{error}");
+    let api = config::load(&sandbox.path("work")).unwrap().services[0].clone();
+    assert_eq!(
+        (
+            api.cli.as_deref(),
+            api.model.as_deref(),
+            api.effort.as_deref()
+        ),
+        (Some("codex"), Some("gpt-6-luna"), Some("medium"))
+    );
+
+    let before = common::read(&sandbox.path("work/.loopness/loopness.toml"));
+    let (_, error, code) = run(&["model", "api", "--effort", "ultra"]);
+    assert_eq!(code, 2);
+    assert!(error.contains("low, medium, high, xhigh, max"), "{error}");
+    assert_eq!(
+        common::read(&sandbox.path("work/.loopness/loopness.toml")),
+        before
+    );
+
+    let (_, error, code) = run(&["model", "api", "--cli", "codex", "--effort", "low"]);
+    assert_eq!(code, 0, "{error}");
+    let api = config::load(&sandbox.path("work")).unwrap().services[0].clone();
+    assert_eq!(
+        (api.model.as_deref(), api.effort.as_deref()),
+        (Some("gpt-6-luna"), Some("low"))
+    );
+
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    let text = common::read(&path).replace(
+        "[agents]\n",
+        "[agents]\narchitect = { model = \"claude-fable-5-2\" }\n",
+    );
+    write(&path, &text);
+    let (_, error, code) = run(&["model", "architect", "--effort", "low"]);
+    assert_eq!(code, 2);
+    assert!(error.contains("`agents.architect` in 1 line"), "{error}");
+    assert_eq!(common::read(&path), text);
+}

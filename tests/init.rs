@@ -55,6 +55,13 @@ fn sc49_init_with_an_answers_file() {
     assert!(sandbox.path("work/.loopness/codereview").is_dir());
     let registry = read(&sandbox.path("home/.config/loopness/projects.toml"));
     assert!(registry.contains("name = \"shop\""), "{registry}");
+
+    let sandbox = Sandbox::complete();
+    success(&init(&sandbox, "[agents]\ncli = \"vibe\"\n"));
+    for folder in ["the-architect", "codereview"] {
+        let hooks = read(&sandbox.path(&format!("work/.loopness/{folder}/.vibe/hooks.toml")));
+        assert!(hooks.contains("loopness hook vibe"), "{folder}: {hooks}");
+    }
 }
 
 #[test]
@@ -333,6 +340,8 @@ fn sc59_init_in_a_terminal() {
     answer("Make the GitHub repository octo/billing? [y/N]", "y");
     answer("Who can see it? [1]:", "2");
     answer("Make a new service? Its name, or empty for no:", "");
+    answer("Model? [", "");
+    answer("Effort? [", "");
     answer("Apply this plan? [Y/n]", "");
     wait_for(&server.tmux, &pane, "exit=0");
 
@@ -417,5 +426,31 @@ fn sc74_an_install_runs_only_after_the_check_of_the_plan() {
         sandbox.calls("brew").is_empty(),
         "{:?}",
         sandbox.calls("brew")
+    );
+}
+
+#[test]
+fn sc91_the_model_and_the_effort() {
+    let sandbox = Sandbox::complete();
+    success(&init(
+        &sandbox,
+        "[agents]\ncli = \"claude\"\nmodel = \"claude-sonnet-5-5\"\neffort = \"medium\"\n",
+    ));
+    let agents = config::load(&sandbox.path("work")).unwrap().agents;
+    assert_eq!(
+        (
+            agents.cli.as_str(),
+            agents.model.as_deref(),
+            agents.effort.as_deref()
+        ),
+        ("claude", Some("claude-sonnet-5-5"), Some("medium"))
+    );
+
+    let sandbox = Sandbox::complete();
+    success(&init(&sandbox, "[agents]\ncli = \"claude\"\n"));
+    let agents = config::load(&sandbox.path("work")).unwrap().agents;
+    assert_eq!(
+        (agents.model.as_deref(), agents.effort.as_deref()),
+        (Some("claude-opus-5-5"), Some("high"))
     );
 }

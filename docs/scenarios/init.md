@@ -21,6 +21,7 @@ And it has `.loopness/.gitignore` with the lines `state/` and `works/`, and `.lo
 And it has the folders `.loopness/the-architect/` and `.loopness/codereview/`
 And the registry has the project `shop`
 And the exit code is 0
+And with `[agents] cli = "vibe"` in the answers file, the 2 agent folders also have the hook file `.vibe/hooks.toml`
 
 ### SC50 — A dry run
 
@@ -120,3 +121,10 @@ Given no tmux on the `PATH`, brew on the `PATH`, and an answers file with `name 
 When a person runs `loopness init --answers FILE`
 Then init stops with the exit code 2, and the error names the key `project.name`
 And brew got no command
+
+### SC91 — The model and the effort
+
+Given an answers file with `[agents] cli = "claude"`, `model = "claude-sonnet-5-5"` and `effort = "medium"`
+When a person runs `loopness init --answers FILE`
+Then the config has these 3 values in `[agents]`
+And with an answers file that has only the CLI, the config has the default model and effort of that CLI

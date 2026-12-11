@@ -1,0 +1,14 @@
+{"action":"idle","input":{"hook_event_name":"SessionStart","source":"startup"}}
+{"action":"prompt","input":{"hook_event_name":"UserPromptSubmit","prompt":"Reply with the word OK."}}
+{"action":"busy","input":{"hook_event_name":"PreToolUse","tool_name":"Bash"}}
+{"action":"wait","input":{"hook_event_name":"PermissionRequest","tool_name":"Bash"}}
+{"action":"wait","input":{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}}
+{"action":"none","input":{"hook_event_name":"Notification","notification_type":"idle_prompt"}}
+{"action":"wait","input":{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion"}}
+{"action":"busy","input":{"hook_event_name":"PostToolUse","tool_name":"Bash"}}
+{"action":"busy","input":{"hook_event_name":"PostToolUseFailure","tool_name":"Bash"}}
+{"action":"idle","input":{"hook_event_name":"Interrupt","source":"user","reason":"permission_denied","via":"terminal"}}
+{"action":"idle","input":{"hook_event_name":"Stop","stop_hook_active":false}}
+{"action":"clear","input":{"hook_event_name":"SessionEnd","reason":"clear"}}
+{"action":"idle","input":{"hook_event_name":"SessionStart","source":"clear"}}
+{"action":"none","input":{"hook_event_name":"SubagentStop"}}

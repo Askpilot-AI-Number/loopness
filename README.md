@@ -4,7 +4,7 @@ loopness runs a team of AI coding agents in 1 terminal window. An Architect agen
 
 loopness works with each AI agent CLI, each programming language and each project.
 
-> **Status: early development.** Version 0.0.1 can set up and check a project: `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info` and `where`. It cannot start a session yet. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
+> **Status: early development.** Version 0.0.1 can set up and check a project: `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where` and `model`. It cannot start a session yet. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
 
 ## Contents
 
@@ -57,7 +57,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 
 | Feature | What it does | Status |
 |---|---|---|
-| Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | planned (S3) |
+| Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | in work: the start command, the hooks and `model` are done (S3); the panes come with S4 |
 | CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | planned (S6) |
 | Each programming language | loopness finds the main language of each repository. It installs a language pack: the patterns, the test rules and the tool commands of that language. | planned (S7) |
 | `loopness doctor` | Checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing. | done (S1) |
@@ -144,7 +144,10 @@ my-project/
 
 - Each agent can use a different CLI. For example, the Architect can run 1 CLI, and each reviewer a different one.
 - Each CLI has its own flags for the model and the effort level. loopness knows them, so you only select the values.
-- The models of each CLI are in a catalog file. You can add a model or a full CLI in your own catalog file, and no new loopness version is necessary.
+- The models of each CLI are in a catalog file. You can add a model or a full CLI in your own catalog file `~/.config/loopness/clis.toml`, and no new loopness version is necessary. A local entry with the key of a CLI changes only the values that it gives.
+- Each CLI tells loopness its state (busy or idle) through its hooks, and Claude Code, Codex, Grok Build and Mistral Vibe also tell when they wait for you. Antigravity CLI sends no event when it waits: loopness reads its screen. Claude Code and Codex get the hooks in their start command. Grok Build, Mistral Vibe and Antigravity CLI get a hook file in the agent folder, and loopness adds that file to `.git/info/exclude`.
+- Codex runs a new hook only after you review it. The first Codex pane in a folder shows "Hooks need review": review the loopness hooks 1 time.
+- [docs/cli-checks.md](docs/cli-checks.md) has each fact about each CLI, with its version and the date of the check.
 - A CLI does not have each feature. Each `AGENTS.md` has a table that tells the agent how its CLI does each feature, and what to do when the CLI does not have it.
 
 ## The session

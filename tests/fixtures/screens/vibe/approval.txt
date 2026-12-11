@@ -1,0 +1,45 @@
+
+    ⢀⠔⠒⠒⡔⢄⠔⡄  Mistral Vibe v3.1.5
+  ⡠⣒⡇  ⠰⣁⡢⣂⡱  Mistral Large 4[low] · Free
+⠐⠭⠕⠹⠤⠤⠤⠭⠦⠵⠬⠆  Type /help for more information
+
+
+
+> Reply with the word OK.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+⏵ Thought
+
+  OK
+
+
+> Run the shell command: echo hi > note.txt
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+⏵ Ran 1 command, thought
+
+
+
+
+
+
+
+
+
+
+
+
+
+⠤⠄ Running command… (1s Esc/Ctrl+C to interrupt)
+┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Permission for the file_system.bash tool (shell syntax requiring approval: redirection)                              │
+│ echo hi > note.txt                                                                                                   │
+│                                                                                                                      │
+│   1. Allow once                                                                                                      │
+│   2. Allow for remainder of this session                                                                             │
+│   3. Always allow                                                                                                    │
+│   4. Deny                                                                                                            │
+│                                                                                                                      │
+│ ↑↓/jk navigate  Enter select  Esc reject                                                                             │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+/work/shop                 usage        0% · ctx ▏      10.2k/400k

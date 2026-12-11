@@ -3,7 +3,7 @@
 //!
 //! The flags were checked with tmux 3.7c on 2026-12-11.
 
-use super::{Mux, PaneId};
+use super::{Mux, PaneId, PaneOption};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -11,7 +11,8 @@ use std::process::{Command, Output, Stdio};
 /// 1 tmux server, by the name of its socket.
 #[derive(Debug, Clone)]
 pub struct Tmux {
-    socket: String,
+    /// None: the server of the current pane (`$TMUX`).
+    socket: Option<String>,
     config: Option<PathBuf>,
 }
 
@@ -20,14 +21,24 @@ impl Tmux {
     /// that file in place of the `tmux.conf` of the person (`-f`).
     pub fn new(socket: &str, config: Option<&Path>) -> Tmux {
         Tmux {
-            socket: socket.to_string(),
+            socket: Some(socket.to_string()),
             config: config.map(Path::to_path_buf),
+        }
+    }
+
+    /// The server of the pane that this program runs in. tmux finds it from `$TMUX`.
+    pub fn current() -> Tmux {
+        Tmux {
+            socket: None,
+            config: None,
         }
     }
 
     fn run(&self, args: &[&str]) -> Result<Output> {
         let mut command = Command::new("tmux");
-        command.arg("-L").arg(&self.socket);
+        if let Some(socket) = &self.socket {
+            command.arg("-L").arg(socket);
+        }
         if let Some(config) = &self.config {
             command.arg("-f").arg(config);
         }
@@ -119,6 +130,31 @@ impl Mux for Tmux {
         let value = self.ok(&["show-options", "-p", "-v", "-q", "-t", &pane.0, name])?;
         let value = value.trim_end_matches('\n');
         Ok((!value.is_empty()).then(|| value.to_string()))
+    }
+
+    fn update_pane_options(&self, pane: &PaneId, changes: &[PaneOption]) -> Result<()> {
+        // 1 tmux call: the commands have a `;` argument between them (tmux 3.7c).
+        let mut args: Vec<&str> = Vec::new();
+        for change in changes {
+            if !args.is_empty() {
+                args.push(";");
+            }
+            match change {
+                PaneOption::Set(name, value) => {
+                    args.extend(["set-option", "-p", "-t", &pane.0, name, value])
+                }
+                PaneOption::Format(name, format) => {
+                    args.extend(["set-option", "-p", "-F", "-t", &pane.0, name, format])
+                }
+                PaneOption::Unset(name) => {
+                    args.extend(["set-option", "-p", "-u", "-t", &pane.0, name])
+                }
+            }
+        }
+        if args.is_empty() {
+            return Ok(());
+        }
+        self.ok(&args).map(drop)
     }
 
     fn kill_server(&self) -> Result<()> {

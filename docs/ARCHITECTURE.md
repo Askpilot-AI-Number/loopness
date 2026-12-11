@@ -41,7 +41,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/project.rs` | S2 | `info`, `where`, `projects`, `service add\|list\|remove` |
 | `src/output.rs` | S2 | The lines that the commands show to a person |
 | `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
-| `src/agentcli/` | S3 | The runtime adapter and the setup adapter of each AI agent CLI; `model` |
+| `src/agentcli/` | S3 | The start command, `hook` and `statusline`, the screen of a pane, the hook files, the model label, `model` |
 | `src/session/` | S4, S8, S9 | The launcher, the layout, the panes, the reviewers, the works |
 | `src/ui/` | S4 | The title-line buttons and the popups |
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture`, the loop log |
@@ -50,7 +50,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
 | `assets/skills/` | S7, S8, S10 | The skills of the Architect, of a service and of a reviewer; the language packs; the optional packs |
 | `assets/templates/` | S7 | The `AGENTS.md` blocks |
-| `assets/catalog/` | S1, S3, S7 | `clis.toml`, `tools.toml`, `languages.toml`. In S1, `clis.toml` has only the data of `doctor`. S3 adds the models, the effort levels, the flags, the screen marks and the hook events. S7 adds the rows of the CLI table. |
+| `assets/catalog/` | S1, S3, S7 | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7 adds the rows of the CLI table. |
 
 ## The files of loopness
 
@@ -71,13 +71,19 @@ integration = "develop"   # only with flow = "integration"
 host = "github"
 owner = "my-account"      # the account or an organization of a new repository
 
-[agents]
+[agents]                  # the default of each agent
 cli = "claude"            # a key of assets/catalog/clis.toml
+model = "claude-opus-5-5" # used only by the agents with the same CLI
+effort = "high"
+
+[agents.architect]        # optional; also [agents.codereview]
+model = "claude-fable-5-2"
 
 [[services]]
 name = "api"              # not `architect` or `codereview`
 path = "api"              # `.` or a relative path with no `..`
 exec = "compose-run"      # decision D12: "host", "docker-exec" or "compose-run"
+cli = "codex"             # optional: cli, model and effort of the agent of the service
 container = "api"         # only with docker-exec (the container) or compose-run (the compose service)
 ```
 
@@ -106,13 +112,13 @@ The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with th
 
 1. **The multiplexer is behind a trait.** Only `src/mux/` controls a tmux server. Each other module uses the `Mux` trait. (`doctor` runs `tmux -V` only to read the version.) loopness runs its own tmux server (`tmux -L loopness`).
 2. **An AI agent CLI is data first.** `assets/catalog/clis.toml` holds the program, the flags for the model and the effort, the models, the effort levels, the skills folder, the marks of its screen and its hook events. An adapter has code only for a behavior that data cannot describe.
-3. **A pane has its state in tmux pane options.** The hook of each CLI sets them: the state (busy or idle), the number of prompts, and a mark when the CLI waits for a person. No command reads a state file for them.
+3. **A pane has its state in tmux pane options.** The hook of each CLI sets them: `@loopness-state` (busy or idle), `@loopness-prompts` (the number of prompts), `@loopness-waiting` (1 when the CLI waits for a person). The status line command sets `@loopness-model`. No command reads a state file for them. A hook acts only in a pane with `LOOPNESS_CLI` equal to its CLI, so the hooks of 1 CLI that a different CLI reads change nothing.
 4. **A message has a delivery check.** `send` looks at the pane before it types. It types nothing into a pane that waits for a person. After Enter, it makes sure that the CLI took the message. The exit code tells the result.
 5. **An installed file is the same in each project.** A skill has no absolute path and no value of a session. `loopness info` and `loopness where` give the values at run time. So `loopness update` can replace a skill, and a worktree needs no changed copy.
 6. **The project owns its facts.** The service profile in `loopness.toml` and the `local.md` files hold the commands, the rules and the scope of each service. `loopness update` never changes them.
 7. **The update rule.** `loopness.lock` holds the hash of each installed file. A file that nobody changed gets the new version. A file with a local change stays, and loopness shows the difference and asks.
 8. **No language in the code.** The gate runs the commands of the service profile and reads standard report formats. A language pack is text and data.
-9. **The hot path.** `loopness hook` and `loopness statusline` run on each tool call of a CLI. `main` sends them on a fast path: no full parse of the command line, no load of the project config, 1 tmux call.
+9. **The hot path.** `loopness hook` and `loopness statusline` run on each tool call of a CLI. `main` sends them on a fast path: no full parse of the command line, no load of the project config, 1 tmux call. Measured in S3 (release build, tmux 3.7c, macOS): about 5 ms for each call, with the start of the process and the tmux call.
 
 ## The protocol words
 

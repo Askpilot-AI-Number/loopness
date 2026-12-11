@@ -1,0 +1,108 @@
+# The checks of the AI agent CLIs
+
+This file holds each fact about an AI agent CLI that the code or `assets/catalog/clis.toml` uses, with the version of the CLI, the date and the source. A CLI changes each month: check a fact again before you change the code that uses it (rule 6 of `AGENTS.md`).
+
+Sources:
+
+- **live**: a check on the computer of the maintainer on 2026-12-11, in a private tmux server (`tmux -L loopness-live -f /dev/null`, tmux 3.7c).
+- **help**: the output of `<cli> --help` or of an other command of the CLI that sends no prompt.
+- **program text**: a text in the program file of the CLI (for example the name of a hook event).
+- **cache**: a model list that the CLI keeps in the home folder of the person.
+- **devkit**: a capture or a note of the private tool that loopness came from, made on 2026-11-29. The version is the same as here, except where the row gives a different version. loopness has no copy of these files. The facts are written again here and in `tests/fixtures/`.
+
+The checks sent about 10 short prompts, for example "Reply with the word OK." and "Run the shell command: echo hi > note.txt".
+
+## Claude Code 2.1.345
+
+| Fact | Source |
+|---|---|
+| `--model <model>` takes an alias or a full model name. `claude-haiku-5-5` works. | help, live |
+| `--effort <level>`: low, medium, high, xhigh, max. | help, live |
+| `-n <name>` gives the session a name. | help |
+| `--settings <file-or-json>` adds settings for 1 session. Hooks and `statusLine` in it work. | help, live |
+| The trust question shows in a new folder: "Quick safety check: Is this a project you created or one you trust?", with the footer "enter to confirm · esc to cancel" (lower case; 2.1.332 had "Enter to confirm"). The first option is "No, exit". | live |
+| After a person trusts a folder, its subfolders get no trust question. | live |
+| Hook events of a turn: `SessionStart` (source `startup`), `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`. | live |
+| An approval dialog gives `PermissionRequest` at once, then `Notification` with `notification_type = "permission_prompt"`. | live |
+| Esc in an approval dialog gives `Interrupt` (`reason = "permission_denied"`), and no `Stop`. | live |
+| The events `PostToolUseFailure`, the tool `AskUserQuestion` (its dialog waits for a person), and the notification types `worker_permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog` and `agent_needs_input` exist. | program text |
+| A notification of an other type, for example `idle_prompt`, does not tell that a dialog waits. | live, program text |
+| `/clear` gives `SessionEnd` (reason `clear`), then `SessionStart` (source `clear`). | live |
+| A read-only command such as `date` runs with no approval dialog, also in the manual mode. | live |
+| The approval dialog has "Do you want to proceed?" and the footer "… · esc to cancel". | live |
+| The busy screen has "esc to interrupt". The input line is `❯` under a rule of `─`. | live |
+| The status line input has `model.id`, `model.display_name` and `effort.level`. | live |
+| Claude Code reads the skills of `.claude/skills`, also when it is a link to `.agents/skills`. It does not read `.agents/skills`. | live |
+| The model IDs of the Claude 5 family: `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. | help (full model names), live (haiku) |
+
+## Codex 0.172.0
+
+| Fact | Source |
+|---|---|
+| `-m <model>`, and `-c key=value` with a TOML value. `-c 'model_reasoning_effort="low"'` sets the effort. | help, live |
+| `-c 'projects={"<folder>"={trust_level="trusted"}}'` trusts the folder for 1 session: no trust question. | live |
+| `-c features.hooks=true` with `-c hooks=…` makes Codex find the hooks (it then asks for their review). | live |
+| `--no-alt-screen` keeps the TUI in the normal screen. | help |
+| Hooks from `-c hooks=…` need a review by a person: the screen "Hooks need review" with "1. Review hooks / 2. Trust all and continue / 3. Continue without trusting (hooks won't run)" and the footer "enter confirm · esc skip". loopness never skips this review (the maintainer's rule), and it does not use `--dangerously-bypass-hook-trust`. Not checked: whether Codex keeps the review for the next start. | help, live |
+| The trust question of a folder: "Trust this folder?", "1. Trust and continue", "enter continue · esc back". | devkit |
+| At the start, Codex can show an update dialog ("Update available! … enter continue · esc skip"). A typed text and Enter go into it. | live |
+| `-a` takes `on-request` or `never`. | help |
+| The input line is the last row that starts with `›`. An empty input line shows "Ask Codex to do anything". The busy screen has "esc to interrupt". | live |
+| The models and efforts of the account are in `~/.codex/models_cache.json`: `gpt-6-luna`, `gpt-5.6-terra` (also `ultra`), `gpt-5.6-luna`; efforts low, medium, high, xhigh, max. | cache |
+| Hook events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest` (before the approval dialog), `PostToolUse`, `Stop`, `Interrupt` (Esc or a rejected approval), `SessionEnd`. | devkit |
+| The thread that makes the session title runs the hooks too, with `"transcript_path": null`. | devkit |
+| The approval dialog has "Would you like to run the following command?" and "Press enter to confirm". | devkit |
+| Codex reads the skills of `.agents/skills`. A skill starts with `$<name>`. | live |
+
+## Grok Build 1.0.92
+
+Grok Build was not signed in on the computer of the check. So no prompt was possible, and the facts of a turn come from the devkit captures.
+
+| Fact | Source |
+|---|---|
+| `-m <model>`, `--reasoning-effort` (alias `--effort`), `--no-alt-screen`. | help |
+| `--trust` is accepted, but the help does not show it. After 1 start with `--trust`, `grok inspect` shows "Project trusted: yes", also with no flag. | live |
+| With no account: `grok models` shows `grok-4.6` (the default) and `grok-4.5`. | help |
+| With no account, the TUI shows "Approve in your browser to finish signing in." | live |
+| A project hook file `.grok/hooks/<name>.json` in a trusted folder is found (`grok inspect`). Its form is the form of the Claude Code hooks. | live |
+| Hook events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `StopCancelled`, `SessionEnd`, and `Notification` with `notification_type` `permission_prompt` (an approval) or `idle_prompt`. Each event has `hook_event_name` and `hookEventName`. The devkit also handled `StopFailure`. | devkit |
+| The approval dialog: "Always allow:", "Tab:next option", "e:edit pattern". | devkit |
+| The input box: `╭`, `│ ❯ <text> │`, `╰`. Busy marks: "Thinking…", "Responding…", "Running…", "Ctrl+c:cancel". Trust question: "Do you trust the contents of this directory". | devkit |
+| Grok Build reads the skills of `.agents/skills`. | live (`grok inspect`) |
+| Efforts: low, medium, high, xhigh. | devkit |
+
+## Mistral Vibe 3.1.5
+
+| Fact | Source |
+|---|---|
+| `--model <alias>` and `--thinking <level>` apply to the new session only. The levels: off, low, medium, high, xhigh, max, or a level that the model lists. | help, live |
+| `--trust` trusts the folder for 1 run. The project hooks of `.vibe/hooks.toml` then run. | help, live |
+| At the start, Vibe can show an update dialog ("A new Vibe release is available") with the focus on "Update now". Esc does not close it. | live |
+| Vibe warns when tmux has the mouse off. | live |
+| Hook events of a turn: `session_start`, `pre_agent` (the prompt), `pre_llm`, `post_llm`, `pre_tool`, `post_tool`, `post_agent`, then `notification` with `notification_type = "turn_completed"`. | live |
+| An approval dialog gives `notification` with `notification_type = "approval_requested"`. | live |
+| `session_end` comes at the end of a session, and `turn_failed` after a turn that failed. | devkit |
+| The trust question of a folder: "Trust this folder?", "1. Trust folder", "←→ navigate  Enter select". | devkit |
+| The approval dialog: "Permission for the … tool", "1. Allow once", and the footer "↑↓/jk navigate  Enter select  Esc reject". After Esc, the model can ask again at once. | live |
+| The input line: `>` under a rule that ends with the model and the mode. The busy screen has "Esc/Ctrl+C to interrupt)". | live |
+| Models and thinking levels (`~/.vibe/model_catalog_cache.json`): `mistral-large-4-0` (low, medium, high), `mistral-medium-latest` (none, high), `zai-glm-5-3` (low, high, max), `zai-glm-5-3-flash` (low, high, max), `deepseek-v4-1-flash-1017` (none, low, high, max). | cache |
+| Vibe reads the skills of `.agents/skills`. | live |
+
+## Antigravity CLI 1.5.29
+
+Antigravity CLI updated itself from 1.5.20 to 1.5.29 between 2026-12-11 morning and the checks. The live facts are from 1.5.29.
+
+| Fact | Source |
+|---|---|
+| `--model`, `--effort` (none, low, medium, high, xhigh, max), `--settings <json>` (settings for 1 session, never saved), `--mode` (accept-edits, auto, plan). | help |
+| `--settings '{"trustedWorkspaces":["<folder>"]}'` trusts the folder: no trust question. A `statusLine` in it works. | live |
+| `agy models` lists `gemini-4-hydrogen-high`, `-xhigh`, `-medium`, `-low`. `--model gemini-4-hydrogen --effort low` gives "Gemini 4 Hydrogen (Low)". | help, live |
+| `--effort` with `gemini-3.8-flash` gives the warning "--effort is not supported for model …", and agy uses its default model. | live |
+| The project hook file `.agents/hooks.json`: an object of named entries, each with `enabled` and the events. `PreToolUse` and `PostToolUse` take a list of `{ "matcher": "*", "hooks": [...] }`; the other events take a list of handlers. A handler has `type`, `command` and `timeout`. | live |
+| No hook event comes when agy waits for an approval: only the screen shows it. | live, devkit |
+| Hook events (key `hookEventName`): `SessionStart` (at the first prompt), `PreInvocation` (`invocationNum` 0 = the prompt), `PostInvocation`, `PreToolUse`, `PostToolUse`, `Stop`. After Esc, no `Stop` comes. `/clear` gives no event. | live |
+| The status line input has `model.id` = the display name ("Gemini 4 Hydrogen (Low)") and `model.effort`. At the start, `model` is null. | live |
+| The approval dialog: "Run this command?", "1. Yes, run command", "↑/↓ Navigate", and "esc to cancel". | live |
+| The input line: `>` under a rule. An empty input line can show "(shift+tab to cycle)". The busy screen has "Generating...". | live |
+| The trust question of a folder: "Do you trust the contents of this project?", "↑/↓ Navigate · enter Confirm". | devkit (1.5.20) |
+| Antigravity CLI reads the skills of `.agents/skills`. | live |

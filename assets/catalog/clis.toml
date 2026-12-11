@@ -1,18 +1,57 @@
 # The AI agent CLIs that loopness can start in a pane (decision D5).
-# This version has only the data that `loopness doctor` needs. Session S3 adds the models, the
-# effort levels, the start flags, the screen marks and the hook events, after its live checks.
+# Each fact comes from a check: docs/cli-checks.md has its CLI version, its date and its source.
+# A person can add or change a CLI in the local catalog `~/.config/loopness/clis.toml`.
+# A new key there adds a CLI. An existing key changes only the values that the local entry gives.
 #
 # [[clis]]
-#   key           The name of the CLI in loopness and in loopness.toml.
-#   label         The name of the CLI for a person.
-#   program       The program that loopness looks for on the PATH.
-#   version_args  The arguments that make the program show its version.
-#   url           The install page of the vendor.
-#   install       The install command. "script" is an installer that works on macOS and Linux.
+#   key             The name of the CLI in loopness and in loopness.toml.
+#   label           The name of the CLI for a person.
+#   program         The program on the PATH.
+#   version_args    The arguments that make the program show its version.
+#   url             The install page of the vendor.
+#   install         The install command. "script" is an installer that works on macOS and Linux.
+#   models          The models that a person can select. `efforts` of a model limits the efforts of
+#                   the CLI for that model.
+#   efforts         The effort levels of the CLI.
+#   default_model   The model of an agent that gives no model.
+#   default_effort  The effort of an agent that gives no effort.
+#   skills_dir      The folder of the skills that the CLI reads, in an agent folder.
 #
-# The install commands are from the vendor pages below, read on 2026-12-11. The version lines were
-# checked with Claude Code 2.1.345, Codex 0.172.0, Grok Build 1.0.92, Mistral Vibe 3.1.5 and
-# Antigravity CLI 1.5.20.
+# [clis.start]      The start command. A template is a list of arguments with these parts:
+#                   <model>, <effort>, <name>, <folder>, <folder-toml> (the folder as a TOML string),
+#                   <settings> (the JSON of [clis.settings]) and <hooks-toml> (the hooks of loopness
+#                   as a TOML value, for a CLI with hooks = "config").
+#   model, effort, name, trust   The arguments of each value. No template: the CLI has no such flag.
+#   args            The arguments of each start.
+#
+# [clis.settings]   The JSON of the start flag <settings>, for a CLI with settings for 1 session.
+#   hooks           The hooks of loopness are in it, in the form of Claude Code.
+#   status_line     The status line command of loopness is in it.
+#   trust_key       The key of a list of trusted folders. The folder of the agent goes into it.
+#
+# [clis.hooks]      How the CLI tells loopness its state: `loopness hook <key>` (docs/scenarios/agentcli.md).
+#   delivery        "settings" (in [clis.settings]), "config" (in <hooks-toml>) or a file format:
+#                   "claude-json" (the whole file), "vibe-toml" or "antigravity-json" (merged).
+#   file            The hook file in the agent folder, for a file format.
+#   event_key       The key of the event name in the hook input.
+#   events          The action of each event: prompt, busy, idle, wait, clear or none.
+#   ignore_null     A hook input with 1 of these keys equal to null has no action.
+#   matcher_events  In a hook file of the antigravity-json format: the events with a matcher list.
+#   [[clis.hooks.rules]]  Checked before `events`: for the event `event`, when the value of `field`
+#                   is in `values` (or for each value when there is no `field`), the action `action`.
+#
+# [clis.statusline] The JSON paths of the model and the effort in the status line input.
+#
+# [clis.screen]     The marks of the screen of a pane. loopness reads them with no case difference.
+#   input           "box": the input line is the last row with `prompt_mark` under a row that starts
+#                   with `box_top` and has `rule_min` or more `rule_char`; its text goes down to a row
+#                   that starts with `box_bottom`. "line": the input line is the last row that starts
+#                   with `prompt_mark`.
+#   border          A side border of the box: not text.
+#   placeholders    The text of an empty input line.
+#   busy_marks, trust_marks   A text on the screen that shows that the CLI works, or asks for trust.
+#   dialog_marks    A text in the last 8 rows with text that shows a dialog that waits for a person.
+#                   Never type into a dialog: a key or a text in it can approve a command.
 
 [[clis]]
 key = "claude"
@@ -20,8 +59,52 @@ label = "Claude Code"
 program = "claude"
 version_args = ["--version"]
 url = "https://code.claude.com/docs/en/setup"
+models = [
+  { id = "claude-fable-5-2" },
+  { id = "claude-opus-5-5" },
+  { id = "claude-sonnet-5-5" },
+  { id = "claude-haiku-5-5" },
+]
+efforts = ["low", "medium", "high", "xhigh", "max"]
+default_model = "claude-opus-5-5"
+default_effort = "high"
+skills_dir = ".claude/skills"
 [clis.install]
 script = "curl -fsSL https://claude.ai/install.sh | bash"
+[clis.start]
+model = ["--model", "<model>"]
+effort = ["--effort", "<effort>"]
+name = ["-n", "<name>"]
+args = ["--settings", "<settings>"]
+[clis.settings]
+hooks = true
+status_line = true
+[clis.hooks]
+delivery = "settings"
+event_key = "hook_event_name"
+events = { SessionStart = "idle", UserPromptSubmit = "prompt", PreToolUse = "busy", PermissionRequest = "wait", PostToolUse = "busy", PostToolUseFailure = "busy", Interrupt = "idle", Stop = "idle", SessionEnd = "clear" }
+[[clis.hooks.rules]]
+event = "Notification"
+field = "notification_type"
+values = ["permission_prompt", "worker_permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]
+action = "wait"
+[[clis.hooks.rules]]
+event = "Notification"
+action = "none"
+[[clis.hooks.rules]]
+event = "PreToolUse"
+field = "tool_name"
+values = ["AskUserQuestion"]
+action = "wait"
+[clis.statusline]
+model = "model.id"
+effort = "effort.level"
+[clis.screen]
+input = "box"
+prompt_mark = "❯"
+busy_marks = ["esc to interrupt"]
+trust_marks = ["trust this folder"]
+dialog_marks = ["esc to cancel", "enter to confirm", "Do you want to proceed?"]
 
 [[clis]]
 key = "codex"
@@ -29,8 +112,37 @@ label = "Codex"
 program = "codex"
 version_args = ["--version"]
 url = "https://github.com/openai/codex"
+models = [
+  { id = "gpt-6-luna", efforts = ["low", "medium", "high", "xhigh", "max"] },
+  { id = "gpt-5.6-terra", efforts = ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id = "gpt-5.6-luna", efforts = ["low", "medium", "high", "xhigh", "max"] },
+]
+# `ultra` only for gpt-5.6-terra.
+efforts = ["low", "medium", "high", "xhigh", "max", "ultra"]
+default_model = "gpt-6-luna"
+default_effort = "medium"
+skills_dir = ".agents/skills"
 [clis.install]
 script = "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+[clis.start]
+model = ["-m", "<model>"]
+effort = ["-c", "model_reasoning_effort=\"<effort>\""]
+trust = ["-c", "projects={<folder-toml>={trust_level=\"trusted\"}}"]
+# The hooks of loopness need a review by a person 1 time: Codex shows "Hooks need review".
+args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "--no-alt-screen"]
+[clis.hooks]
+delivery = "config"
+event_key = "hook_event_name"
+# The thread that makes the session title runs the hooks too, with "transcript_path": null.
+ignore_null = ["transcript_path"]
+events = { SessionStart = "idle", UserPromptSubmit = "prompt", PreToolUse = "busy", PermissionRequest = "wait", PostToolUse = "busy", Stop = "idle", Interrupt = "idle", SessionEnd = "clear" }
+[clis.screen]
+input = "line"
+prompt_mark = "›"
+placeholders = ["Ask Codex to do anything"]
+busy_marks = ["esc to interrupt"]
+trust_marks = ["Trust this folder?"]
+dialog_marks = ["Press enter to confirm", "enter confirm ·", "enter continue ·", "esc skip", "Would you like to run the following command?", "Hooks need review"]
 
 [[clis]]
 key = "grok"
@@ -38,8 +150,37 @@ label = "Grok Build"
 program = "grok"
 version_args = ["--version"]
 url = "https://x.ai/cli"
+models = [{ id = "grok-4.6" }, { id = "grok-4.5" }]
+efforts = ["low", "medium", "high", "xhigh"]
+default_model = "grok-4.6"
+default_effort = "high"
+skills_dir = ".agents/skills"
 [clis.install]
 script = "curl -fsSL https://x.ai/cli/install.sh | bash"
+[clis.start]
+model = ["-m", "<model>"]
+effort = ["--effort", "<effort>"]
+trust = ["--trust"]
+args = ["--no-alt-screen"]
+[clis.hooks]
+delivery = "claude-json"
+file = ".grok/hooks/loopness.json"
+event_key = "hook_event_name"
+events = { SessionStart = "idle", UserPromptSubmit = "prompt", PreToolUse = "busy", PostToolUse = "busy", Stop = "idle", StopCancelled = "idle", StopFailure = "idle", SessionEnd = "clear" }
+[[clis.hooks.rules]]
+event = "Notification"
+field = "notification_type"
+values = ["permission_prompt"]
+action = "wait"
+[clis.screen]
+input = "box"
+prompt_mark = "❯"
+box_top = "╭"
+box_bottom = "╰"
+border = "│"
+busy_marks = ["Thinking…", "Responding…", "Running…", "Ctrl+c:cancel"]
+trust_marks = ["Do you trust the contents of this directory"]
+dialog_marks = ["Tab:next option", "e:edit pattern", "Enter:save", "Always allow:", "Do you trust the contents of this directory", "Approve in your browser"]
 
 [[clis]]
 key = "vibe"
@@ -47,8 +188,45 @@ label = "Mistral Vibe"
 program = "vibe"
 version_args = ["--version"]
 url = "https://github.com/mistralai/mistral-vibe"
+models = [
+  { id = "mistral-large-4-0", efforts = ["low", "medium", "high"] },
+  { id = "mistral-medium-latest", efforts = ["none", "high"] },
+  { id = "zai-glm-5-3", efforts = ["low", "high", "max"] },
+  { id = "zai-glm-5-3-flash", efforts = ["low", "high", "max"] },
+  { id = "deepseek-v4-1-flash-1017", efforts = ["none", "low", "high", "max"] },
+]
+# "off" and "none": the thinking levels of the help and of the models of Vibe 3.1.5.
+efforts = ["off", "none", "low", "medium", "high", "xhigh", "max"]
+default_model = "mistral-large-4-0"
+default_effort = "high"
+skills_dir = ".agents/skills"
 [clis.install]
 script = "curl -LsSf https://mistral.ai/vibe/install.sh | bash"
+[clis.start]
+model = ["--model", "<model>"]
+effort = ["--thinking", "<effort>"]
+trust = ["--trust"]
+[clis.hooks]
+delivery = "vibe-toml"
+file = ".vibe/hooks.toml"
+event_key = "hook_event_name"
+events = { session_start = "idle", pre_agent = "prompt", pre_llm = "busy", post_llm = "busy", pre_tool = "busy", post_tool = "busy", post_agent = "idle", session_end = "clear" }
+[[clis.hooks.rules]]
+event = "notification"
+field = "notification_type"
+values = ["approval_requested"]
+action = "wait"
+[[clis.hooks.rules]]
+event = "notification"
+field = "notification_type"
+values = ["turn_completed", "turn_failed"]
+action = "idle"
+[clis.screen]
+input = "box"
+prompt_mark = ">"
+busy_marks = ["to interrupt)"]
+trust_marks = ["Trust this folder?"]
+dialog_marks = ["Enter select", "Esc reject", "Trust this folder?", "↑↓/jk navigate"]
 
 [[clis]]
 key = "antigravity"
@@ -56,5 +234,42 @@ label = "Antigravity CLI"
 program = "agy"
 version_args = ["--version"]
 url = "https://antigravity.google/docs/getting-started/"
+# Give the model family with --effort: `agy models` lists the family with each effort in its ID.
+models = [{ id = "gemini-4-hydrogen", efforts = ["low", "medium", "high", "xhigh"] }]
+efforts = ["none", "low", "medium", "high", "xhigh", "max"]
+default_model = "gemini-4-hydrogen"
+default_effort = "high"
+skills_dir = ".agents/skills"
 [clis.install]
 script = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+[clis.start]
+model = ["--model", "<model>"]
+effort = ["--effort", "<effort>"]
+args = ["--settings", "<settings>"]
+[clis.settings]
+status_line = true
+trust_key = "trustedWorkspaces"
+[clis.hooks]
+delivery = "antigravity-json"
+file = ".agents/hooks.json"
+event_key = "hookEventName"
+matcher_events = ["PreToolUse", "PostToolUse"]
+events = { SessionStart = "busy", PostInvocation = "busy", PreToolUse = "busy", PostToolUse = "busy", Stop = "idle" }
+[[clis.hooks.rules]]
+event = "PreInvocation"
+field = "invocationNum"
+values = ["0"]
+action = "prompt"
+[[clis.hooks.rules]]
+event = "PreInvocation"
+action = "busy"
+[clis.statusline]
+model = "model.id"
+effort = "model.effort"
+[clis.screen]
+input = "box"
+prompt_mark = ">"
+placeholders = ["(shift+tab to cycle)"]
+busy_marks = ["Generating..."]
+trust_marks = ["Do you trust the contents of this project?"]
+dialog_marks = ["↑/↓ Navigate", "Run this command?", "Do you trust the contents of this project?"]

@@ -84,6 +84,8 @@ struct AnswerVcs {
 #[serde(deny_unknown_fields)]
 struct AnswerAgents {
     cli: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -129,7 +131,8 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         None
     };
     let tools = catalog::tools()?;
-    let clis = catalog::clis()?;
+    let catalog = catalog::clis()?;
+    let clis: Vec<Program> = catalog.clis.iter().map(catalog::Cli::program).collect();
     let registry_path = registry::path()?;
     let mut registry = Registry::load(&registry_path)?;
     println!("loopness {}: init in {}", crate::VERSION, root.display());
@@ -154,7 +157,6 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         }
     }
     let on_path: Vec<&Program> = clis
-        .clis
         .iter()
         .filter(|cli| program::find(&cli.program).is_some())
         .collect();
@@ -163,7 +165,6 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     }
     // With no CLI on the PATH, init offers each CLI. Else only the CLIs of the answers file.
     for cli in clis
-        .clis
         .iter()
         .filter(|cli| !on_path.iter().any(|p| p.key == cli.key))
     {
@@ -172,7 +173,6 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         }
     }
     let usable: Vec<&Program> = clis
-        .clis
         .iter()
         .filter(|cli| {
             on_path.iter().any(|p| p.key == cli.key)
@@ -231,7 +231,19 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         &answers.agents.cli,
         current.as_ref(),
         &usable,
-        &clis.clis[0],
+        &clis[0],
+        &ask,
+    );
+    let Some(entry) = catalog.get(&cli) else {
+        bail!(
+            "[agents] cli: `{cli}` is not in the CLI catalog. The CLIs: {}",
+            catalog.keys().join(", ")
+        );
+    };
+    let (model, effort) = model_and_effort(
+        &answers.agents,
+        current.as_ref().map(|c| &c.agents),
+        entry,
         &ask,
     );
 
@@ -240,14 +252,13 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     edit::set_project(&mut document, &name);
     edit::set_git(&mut document, &git);
     edit::set_vcs(&mut document, vcs.as_ref());
-    edit::set_agents(&mut document, &cli);
+    edit::set_agents(&mut document, &cli, &model, &effort);
     let mut all = services.clone();
-    all.extend(new_services.iter().map(|new| Service {
-        name: new.name.clone(),
-        path: PathBuf::from(&new.name),
-        exec: Exec::Host,
-        container: None,
-    }));
+    all.extend(
+        new_services
+            .iter()
+            .map(|new| Service::new(new.name.clone(), PathBuf::from(&new.name), Exec::Host, None)),
+    );
     edit::set_services(&mut document, &all);
     let text = document.to_string();
     let config = config::parse(&text, Path::new("the new config"))?;
@@ -335,6 +346,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
             .with_context(|| format!("cannot make the folder {folder}"))?;
         line("ok", folder);
     }
+    update::install_hook_files(&root, &config)?;
     registry.register(&name, &root)?;
     registry.save(&registry_path)?;
     line("ok", &format!("registry: {}", registry_path.display()));
@@ -637,12 +649,7 @@ fn choose_services(
             .iter()
             .any(|service| service.path == path || service.name == name)
         {
-            candidates.push(Service {
-                name,
-                path,
-                exec: Exec::Host,
-                container: None,
-            });
+            candidates.push(Service::new(name, path, Exec::Host, None));
         }
     }
     let default: Vec<usize> = match current {
@@ -675,12 +682,7 @@ fn choose_services(
             match folder_in(root, Path::new(&path)) {
                 Some(path) => {
                     let name = service_name(&path, project);
-                    services.push(Service {
-                        name,
-                        path,
-                        exec: Exec::Host,
-                        container: None,
-                    });
+                    services.push(Service::new(name, path, Exec::Host, None));
                 }
                 None => println!("  Give a folder in {}.", root.display()),
             }
@@ -851,4 +853,47 @@ fn agent_cli(
         }
         many => many[ask.choice(question, many, 0)].clone(),
     }
+}
+
+/// The default model and effort of the agents: the answers, else a choice from the catalog. The
+/// current values are the defaults when the CLI did not change.
+fn model_and_effort(
+    answers: &AnswerAgents,
+    current: Option<&config::Agents>,
+    cli: &catalog::Cli,
+    ask: &Asker,
+) -> (String, String) {
+    let current = current.filter(|agents| agents.cli == cli.key);
+    let model = match &answers.model {
+        Some(model) => {
+            ask.answered("Model?", model);
+            model.clone()
+        }
+        None => {
+            let ids: Vec<String> = cli.models.iter().map(|model| model.id.clone()).collect();
+            let want = current
+                .and_then(|agents| agents.model.as_deref())
+                .unwrap_or(&cli.default_model);
+            let default = ids.iter().position(|id| id == want).unwrap_or(0);
+            ids[ask.choice("Model?", &ids, default)].clone()
+        }
+    };
+    let effort = match &answers.effort {
+        Some(effort) => {
+            ask.answered("Effort?", effort);
+            effort.clone()
+        }
+        None => {
+            let efforts = cli.efforts_of(&model).to_vec();
+            let want = current
+                .and_then(|agents| agents.effort.as_deref())
+                .unwrap_or(&cli.default_effort);
+            let default = efforts
+                .iter()
+                .position(|effort| effort == want)
+                .unwrap_or(0);
+            efforts[ask.choice("Effort?", &efforts, default)].clone()
+        }
+    };
+    (model, effort)
 }
