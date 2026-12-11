@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run the leak scan before each push. A finding stops the push.
+# Turn this hook on 1 time for each clone:
+#   git config core.hooksPath .githooks
+exec sh "$(git rev-parse --show-toplevel)/scripts/scan.sh"

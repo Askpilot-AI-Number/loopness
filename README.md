@@ -1,0 +1,219 @@
+# loopness
+
+loopness runs a team of AI coding agents in 1 terminal window. An Architect agent makes the plan. 1 coding agent for each service builds it. Review agents review it. You approve the plan, and you commit the result.
+
+loopness works with each AI agent CLI, each programming language and each project.
+
+> **Status: early development.** Version 0.0.1 has only `loopness --version` and `loopness --help`. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
+
+## Contents
+
+- [Why](#why)
+- [The loop](#the-loop)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [The project folder](#the-project-folder)
+- [The AI agent CLIs](#the-ai-agent-clis)
+- [The session](#the-session)
+- [The board](#the-board)
+- [Works: 2 tasks at the same time](#works-2-tasks-at-the-same-time)
+- [The code review](#the-code-review)
+- [Skills and instruction files](#skills-and-instruction-files)
+- [Commands](#commands)
+- [Roadmap, contributions and license](#roadmap-contributions-and-license)
+
+## Why
+
+An AI coding agent does good work on 1 task in 1 repository. A real change frequently needs more: a plan, changes in 2 or 3 services, tests, and a review by a second reader.
+
+loopness gives each of these jobs to its own agent. Each agent has its own context, its own folder and its own rules. A fixed protocol connects the agents, so you always know who does what, and what the state of the work is.
+
+## The loop
+
+```
+ you ── request ──▶ ARCHITECT ── /teamwork ──▶ SERVICE AGENTS
+                        ▲                            │
+                        │                          DONE
+                        │                            ▼
+ you ◀── SHIP ──── ARCHITECT ◀── REVIEW COMPLETE ── REVIEWER ◀─┐
+                                                     │         │
+                                                  findings   FIXED
+                                                     ▼         │
+                                               SERVICE AGENTS ─┘
+```
+
+1. You tell the Architect what you want.
+2. The Architect writes the plan and the scenarios (Given / When / Then). You approve the plan.
+3. The Architect writes 1 task file for each service, and it sends the work to the service agents.
+4. Each service agent builds its part, with 1 test for each scenario. It reports `DONE`.
+5. The Architect opens a reviewer for the change. The reviewer runs the tool checks first, then it reads the change.
+6. The reviewer sends its findings to the service agents. They correct them and report `FIXED`. This step repeats until the reviewer has no open finding.
+7. The reviewer reports `REVIEW COMPLETE` with a verdict: `SHIP` or `DO NOT SHIP`.
+8. You look at the result, and you commit it. An agent never commits work that the Architect sent.
+
+## Features
+
+| Feature | What it does | Status |
+|---|---|---|
+| Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | planned (S3) |
+| CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | planned (S6) |
+| Each programming language | loopness finds the main language of each repository. It installs a language pack: the patterns, the test rules and the tool commands of that language. | planned (S7) |
+| `loopness init` | Finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs. Asks for your services, and it can make a new service with its git repository. | planned (S2) |
+| Missing tools | init shows each missing tool with its install command, and it asks before it installs. | planned (S2) |
+| AI init | The first run of a project starts `/loopness-init` in the Architect pane. The Architect reads your repositories and writes the facts of each service: commands, rules and scope. | planned (S7) |
+| The session | 1 tmux window with a pane for each agent. Each pane has a title line with buttons: close, minimize, zoom and move. | planned (S4) |
+| The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | planned (S6) |
+| Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | planned (S5) |
+| Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | planned (S9) |
+| The code review | 1 reviewer for each review, with a clean context. A large change gets 4 review parts: correctness, scenarios, tests and security. | planned (S8) |
+| The quality gate | The tool checks of a review, with no AI: lint, format, types, tests and coverage. It reports only the problems on the changed lines. | planned (S8) |
+| Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | planned (S7) |
+| Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | planned (S2, S7) |
+| Docker | If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. | planned (S5) |
+| More than 1 project | Each project has its own sessions. You can run the sessions of 2 projects at the same time. | planned (S4) |
+| Optional packs | Sentry fix, LangSmith fix, Linear tasks and release status. Each pack is off until you turn it on. | planned (S10) |
+| 1 fast binary | loopness is 1 Rust program. It has no runtime that you must install. | in work |
+
+## Requirements
+
+- macOS or Linux. On Windows, loopness runs in WSL2.
+- git and tmux.
+- 1 or more of the supported AI agent CLIs, with your own account for it.
+- Optional: the GitHub CLI (`gh`) and Docker.
+
+## Install
+
+Version 0.1.0 will have a 1-line installer for macOS, Linux and WSL, a Homebrew package and `cargo install loopness`.
+
+Until then, build it from the source. You need the Rust toolchain:
+
+```sh
+git clone https://github.com/Askpilot-AI-Number/loopness
+cd loopness
+cargo install --locked --path .
+loopness --version
+```
+
+## Quick start
+
+This is the design of version 0.1.0.
+
+```sh
+cd ~/code/my-project        # the folder that holds your repositories
+loopness init               # answer the questions; loopness makes .loopness/ here
+loopness                    # start the session of the project
+```
+
+- `loopness init` runs 1 time for each project.
+- Each `loopness` run starts the Architect and the board. The pane of a service opens when you click the service in the board, or when the Architect needs it.
+- At the first run of a project, the Architect also runs `/loopness-init`: it reads your repositories and tells you what it found.
+- `loopness --work add-login` starts a work with the name `add-login`: a second session with its own worktrees.
+- You can run `loopness` from each folder of your computer. With more than 1 project, add `--project NAME`, or select the project from a list.
+
+## The project folder
+
+```
+my-project/
+  .loopness/
+    loopness.toml        the project: services, git flow, the CLI and the model of each agent
+    loopness.lock        the hash of each installed file, for updates
+    the-architect/       the folder of the Architect: its rules, its skills, the task bundles, the board
+    codereview/          the folder of the review agents: their rules, their skills, the reviews
+    state/               the state of your sessions (git ignores it)
+    works/               the state and the worktrees of your works (git ignores it)
+  api/                   a service: its AGENTS.md block, its skills, its language pack
+  web/                   a second service
+```
+
+- A service is a folder with code. It can be its own git repository, or a folder in a repository with more than 1 service.
+- A task bundle is 1 folder in `the-architect/tasks/` for 1 piece of work: the scenarios, the contract, 1 task file for each service, and the log of the agents.
+- `loopness update` brings the skills and the rules of a new loopness version to your project. It never replaces a file that you changed: it shows the difference and asks.
+
+## The AI agent CLIs
+
+| CLI | Program |
+|---|---|
+| Claude Code | `claude` |
+| Codex | `codex` |
+| Grok Build | `grok` |
+| Mistral Vibe | `vibe` |
+| Antigravity CLI | `agy` |
+
+- Each agent can use a different CLI. For example, the Architect can run 1 CLI, and each reviewer a different one.
+- Each CLI has its own flags for the model and the effort level. loopness knows them, so you only select the values.
+- The models of each CLI are in a catalog file. You can add a model or a full CLI in your own catalog file, and no new loopness version is necessary.
+- A CLI does not have each feature. Each `AGENTS.md` has a table that tells the agent how its CLI does each feature, and what to do when the CLI does not have it.
+
+## The session
+
+- loopness uses its own tmux server. Your other tmux sessions, your key bindings and your tmux options do not change.
+- The Architect pane is at the left, with the board next to it. Each service pane opens when the work needs it: you click the service in the board, or the Architect opens it.
+- The title line of each pane shows the name of the agent, its CLI, its model and its effort level.
+- The buttons of a title line: red closes the pane, yellow makes it small, green makes it fill the window, blue moves it to a different position.
+- You can save your pane positions. Each new session then uses them.
+
+## The board
+
+The board is the side pane of the Architect.
+
+- The task list: each task with its service and its status, from "planned" to "done".
+- The service list: 1 row for each service. The row shows if the service has a pane, if its agent works, and if it waits for you.
+- The git columns of each service: the commits that are not on the remote, the commits that are not released, and the number of changed files.
+- A click on a service opens its pane. A click on its blue cell opens the popup for the CLI, the model and the effort level.
+- When you commit the work of a task, the board sees the commit, and it marks the task as done.
+
+## Works: 2 tasks at the same time
+
+A work is a second session for 1 task: `loopness --work NAME`.
+
+- Each repository of the work gets a git worktree on its own branch. Your main folders do not change.
+- The work has its own tmux session, its own Architect, its own board and its own task list.
+- When the work is complete and committed, `loopness --work NAME --close` removes the clean worktrees. It deletes nothing that is not committed.
+
+## The code review
+
+- Each review gets a new reviewer with a clean context.
+- The gate runs first, with no AI: the lint, format, type, test and coverage commands of the service. A problem on a changed line stops the review until the service agent corrects it.
+- A small change gets 1 reviewer. A large change gets 4 parts that work at the same time: correctness, scenarios, tests and security. A lead reviewer merges their findings.
+- Each finding has a location, a failure scenario, the evidence and a severity level.
+- The review ends with `SHIP` or `DO NOT SHIP`.
+
+## Skills and instruction files
+
+- A skill is a folder with instructions for 1 type of task. Examples: `teamwork` (take work from the Architect), `development-workflow` (build and test), `codereview`, `gitpush`.
+- loopness copies the skills of each role into the folder of each agent. The text of a skill is the same for each project and each language.
+- The facts of your project are in files that your project owns: the service profile in `loopness.toml`, and a `local.md` next to a skill. `/loopness-init` writes their first version.
+- The rules of each agent are in `AGENTS.md`. loopness writes 1 marked block in the `AGENTS.md` of each service, and it changes only that block.
+
+## Commands
+
+This is the design of version 0.1.0. Version 0.0.1 has only `--version` and `--help`.
+
+| Command | What it does |
+|---|---|
+| `loopness init` | Set up a project in the current folder. |
+| `loopness` | Start the session of the project, or attach to it. |
+| `loopness --work NAME` | Start a work, or attach to it. `--close` ends it. |
+| `loopness doctor` | Check the tools and the project. It changes nothing. |
+| `loopness update` | Bring the skills and the rules of the installed version to the project. |
+| `loopness projects` | List your projects. |
+| `loopness service add\|list\|remove` | Change the services of the project. |
+| `loopness model AGENT` | Show or set the CLI, the model and the effort level of an agent. |
+| `loopness send AGENT TEXT` | Send a message to the pane of an agent. |
+| `loopness capture AGENT` | Print the screen of the pane of an agent. |
+| `loopness pane open\|close\|list` | Open, close or list the agent panes. |
+| `loopness reviewer open\|close\|list` | Open, close or list the reviewers. |
+| `loopness board ...` | Add, change and show the tasks of the board. |
+| `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. |
+| `loopness gate SERVICE` | Run the tool checks of a review. |
+
+## Roadmap, contributions and license
+
+- The [roadmap](docs/ROADMAP.md) has the decisions and the state of each part.
+- The [architecture](docs/ARCHITECTURE.md) has the modules and the design rules.
+- [CONTRIBUTING.md](CONTRIBUTING.md) tells how to build, test and send a change.
+- The license is [MIT](LICENSE).
+
+loopness is made by the Askpilot team.

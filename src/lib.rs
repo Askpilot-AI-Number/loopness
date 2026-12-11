@@ -1,0 +1,9 @@
+//! loopness runs a plan, build and review loop of AI coding agents in tmux.
+//!
+//! This crate is the library of the `loopness` binary. `docs/ARCHITECTURE.md` gives the modules
+//! that each session of `docs/ROADMAP.md` adds.
+
+pub mod cli;
+
+/// The version of loopness, from `Cargo.toml`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

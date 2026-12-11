@@ -1,0 +1,4 @@
+/target
+# The private notes and the private word list of a maintainer (scripts/scan.sh).
+.local/
+.DS_Store

@@ -1,0 +1,2 @@
+# The same line ends on each system: rustfmt and the shell scripts need LF.
+* text=auto eol=lf

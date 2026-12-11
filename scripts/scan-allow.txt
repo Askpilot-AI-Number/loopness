@@ -1,0 +1,10 @@
+# Known safe texts for scripts/scan.sh. 1 literal text for each line.
+# The scan removes each of these texts from a line before it reads the line again.
+# Only a maintainer adds a text, after a check that the text is public.
+
+# The GitHub repository.
+Askpilot-AI-Number/loopness
+# The copyright line of LICENSE.
+Copyright (c) 2026 Askpilot
+# The credit line of README.md.
+the Askpilot team
