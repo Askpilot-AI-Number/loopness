@@ -427,6 +427,22 @@ impl Mux for Tmux {
             .map(drop)
     }
 
+    fn capture_lines(&self, pane: &PaneId, lines: usize) -> Result<String> {
+        let start = format!("-{lines}");
+        self.ok(&["capture-pane", "-p", "-S", &start, "-t", &pane.0])
+    }
+
+    fn focus(&self, pane: &PaneId) -> Result<()> {
+        self.ok(&["select-window", "-t", &pane.0])?;
+        self.ok(&["select-pane", "-t", &pane.0]).map(drop)
+    }
+
+    fn clients(&self, session: &str) -> Result<Vec<String>> {
+        let target = format!("={session}");
+        let text = self.ok(&["list-clients", "-t", &target, "-F", "#{client_name}"])?;
+        Ok(text.lines().map(str::to_string).collect())
+    }
+
     fn attach(&self, name: &str) -> Result<()> {
         let target = format!("={name}");
         // In a pane of this server: change the session of the client.

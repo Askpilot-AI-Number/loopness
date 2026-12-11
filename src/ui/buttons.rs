@@ -8,11 +8,12 @@
 
 use crate::agentcli::{AGENT, STATE};
 use crate::config;
+use crate::messaging::log;
 use crate::mux::{Mux, PaneId, Tmux};
 use crate::session::{Project, agent_window, panes, position, shell_quote};
 use crate::ui::{self, dialog::Popup};
 use anyhow::{Context, Result, bail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The oldest tmux with the mouse ranges of the title line: `control0` to `control9` came in tmux
 /// 3.7 (the CHANGES file of tmux).
@@ -196,7 +197,13 @@ fn close_session(tmux: &Tmux, session: &str, client: &str) -> Result<()> {
         detail,
     };
     if ui::ask(tmux, client, &popup)? == ui::dialog::YES {
+        // The root of the project is a session option: read it before the session ends.
+        let root = tmux.display(&format!("={session}:"), &format!("#{{{ROOT}}}"))?;
         tmux.kill_session(session)?;
+        log::write(
+            Path::new(&root),
+            &format!("the session {session} stopped with the close button of the Architect"),
+        );
     }
     Ok(())
 }

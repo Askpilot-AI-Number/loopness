@@ -146,3 +146,141 @@ fn sc127_the_frames_of_the_popups() {
     joined.extend_from_slice(&event[4..]);
     assert_eq!(question.answer(&joined, &frame.areas).0, Some(YES));
 }
+
+/// SC140 of `docs/scenarios/messaging.md`: the frame of the log popup.
+#[test]
+fn sc140_the_frame_of_the_log_popup() {
+    use loopness::ui::dialog::{CLOSE, LogView};
+
+    let entries: Vec<(String, String)> = (1..=30)
+        .map(|line| {
+            let text = if line == 2 {
+                format!("line 2 {}", "word ".repeat(40))
+            } else {
+                format!("line {line}")
+            };
+            (format!("2026-12-11 10:{line:02}:00"), text)
+        })
+        .collect();
+    let mut view = LogView::new(entries);
+    let (width, height) = (80, 20);
+    let plain =
+        |frame: &Frame| -> Vec<String> { frame.rows.iter().map(|row| strip(row)).collect() };
+
+    // The view starts at the bottom: the newest line, and no dotted line under it.
+    let frame = view.frame(width, height);
+    assert_eq!(frame.rows.len(), height);
+    let rows = plain(&frame);
+    assert!(
+        rows.iter().any(|row| row.contains("LOOP LOG · 30 lines")),
+        "{rows:#?}"
+    );
+    let newest = rows
+        .iter()
+        .position(|row| row.contains("line 30"))
+        .expect("the newest line");
+    assert!(
+        rows[newest].contains("2026-12-11 10:30:00"),
+        "{}",
+        rows[newest]
+    );
+    assert!(!rows[newest + 1].contains('┈'));
+    assert!(
+        rows[newest - 1].contains('┈'),
+        "a dotted line between 2 lines"
+    );
+    // The bar: the log is longer than the view, and the thumb is at the bottom.
+    assert!(rows.iter().any(|row| row.ends_with('█')), "{rows:#?}");
+    assert!(rows.iter().any(|row| row.ends_with('│')), "{rows:#?}");
+
+    // Home: the first line, and its long text continues on the next row with no time.
+    view.answer(b"\x1b[H", &frame.areas);
+    let rows = plain(&view.frame(width, height));
+    let first = rows
+        .iter()
+        .position(|row| row.contains("line 2 word"))
+        .expect("line 2");
+    assert!(
+        rows[first + 1].trim_start().starts_with("word"),
+        "{}",
+        rows[first + 1]
+    );
+    assert!(!rows[first + 1].contains("2026-"), "{}", rows[first + 1]);
+    assert!(
+        rows.iter().any(|row| row.contains("10:01:00  line 1")),
+        "{rows:#?}"
+    );
+    // Page Down, the wheel and the arrow keys move the view; End goes to the bottom.
+    for (input, moves) in [
+        (&b"\x1b[6~"[..], true),
+        (&b"\x1b[<65;5;5M"[..], true),
+        (&b"\x1b[B"[..], true),
+        (&b"\x1bOA"[..], true),
+    ] {
+        let before = view.first_row();
+        view.answer(input, &frame.areas);
+        view.frame(width, height);
+        assert_eq!(view.first_row() != before, moves, "{input:?}");
+    }
+    view.answer(b"\x1b[F", &frame.areas);
+    let rows = plain(&view.frame(width, height));
+    assert!(rows.iter().any(|row| row.contains("line 30")));
+
+    // Enter and a press on Close close the popup. Escape and other keys do not.
+    let frame = view.frame(width, height);
+    assert_eq!(view.answer(b"\r", &frame.areas).0, Some(CLOSE));
+    assert_eq!(
+        view.answer(&press(&frame, CLOSE), &frame.areas).0,
+        Some(CLOSE)
+    );
+    for input in [&b"\x1b\x1b"[..], b"q", b"\x03"] {
+        assert_eq!(view.answer(input, &frame.areas).0, None, "{input:?}");
+    }
+
+    // A word that is longer than the text column continues on the next row.
+    let word = "x".repeat(120);
+    let mut long = LogView::new(vec![(
+        "2026-12-11 10:00:00".to_string(),
+        format!("path {word} end"),
+    )]);
+    let rows = plain(&long.frame(width, height));
+    let count: usize = rows.iter().map(|row| row.matches('x').count()).sum();
+    assert_eq!(count, 120, "{rows:#?}");
+
+    // A short log has no bar, and an empty log says so.
+    let mut short = LogView::new(vec![(
+        "2026-12-11 10:00:00".to_string(),
+        "only".to_string(),
+    )]);
+    let rows = plain(&short.frame(width, height));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.ends_with('█') || row.ends_with('│')),
+        "{rows:#?}"
+    );
+    let mut empty = LogView::new(Vec::new());
+    assert!(
+        plain(&empty.frame(width, height))
+            .iter()
+            .any(|row| row.contains("no lines yet"))
+    );
+}
+
+/// The text of a row with no escape sequences.
+fn strip(row: &str) -> String {
+    let mut text = String::new();
+    let mut chars = row.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            text.push(c);
+        }
+    }
+    text.trim_end().to_string()
+}

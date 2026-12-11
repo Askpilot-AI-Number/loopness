@@ -195,7 +195,7 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position` and `grid`.
+This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log` and `exec`.
 
 | Command | What it does |
 |---|---|
@@ -210,15 +210,18 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness info` | Show the facts of the project. The agents read them. |
 | `loopness where AGENT` | Show the folder of an agent. |
 | `loopness model AGENT` | Show or set the CLI, the model and the effort level of an agent. |
-| `loopness send AGENT TEXT` | Send a message to the pane of an agent. |
-| `loopness capture AGENT` | Print the screen of the pane of an agent. |
+| `loopness send AGENT TEXT` | Send a message to the pane of an agent, and make sure that its CLI took it. The exit code tells the result. |
+| `loopness broadcast TEXT` | Send a message to each agent pane except your own. |
+| `loopness capture AGENT [LINES]` | Print the last lines of the pane of an agent. |
+| `loopness focus AGENT` | Make the pane of an agent the active pane. |
+| `loopness log [TEXT]` | Print the loop log, or add a line to it. `--popup` shows it in a popup. |
 | `loopness pane open\|close\|list` | Open, close or list the agent panes. |
 | `loopness pane minimize\|zoom AGENT` | Give a pane 1 row or make it fill the window. Do it again to undo it. |
 | `loopness position` | Show the grid of the panes. `position A B` swaps 2 panes. `position A COLUMN ROW` moves 1 pane. |
 | `loopness grid save\|show\|apply\|undo` | Save your grid of the panes. Each new session then uses it. |
 | `loopness reviewer open\|close\|list` | Open, close or list the reviewers. |
 | `loopness board ...` | Add, change and show the tasks of the board. |
-| `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. |
+| `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. `--agent SERVICE` selects the service. |
 | `loopness gate SERVICE` | Run the tool checks of a review. |
 
 ## Roadmap, contributions and license

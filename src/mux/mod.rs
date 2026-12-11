@@ -144,4 +144,13 @@ pub trait Mux {
 
     /// Show `text` in the message line of the client for a short time.
     fn message(&self, client: &str, text: &str) -> Result<()>;
+
+    /// The screen of the pane, with `lines` lines of its scrollback above it.
+    fn capture_lines(&self, pane: &PaneId, lines: usize) -> Result<String>;
+
+    /// The window of the pane becomes the current window, and the pane the active pane.
+    fn focus(&self, pane: &PaneId) -> Result<()>;
+
+    /// The names of the clients that show the session `session`.
+    fn clients(&self, session: &str) -> Result<Vec<String>>;
 }

@@ -104,6 +104,62 @@ pub enum Command {
         #[command(subcommand)]
         action: GridAction,
     },
+    /// Send a message to the pane of an agent, and make sure that its CLI took it.
+    ///
+    /// Exit codes: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed:
+    /// the pane waits for a person or its input line has text, 5 = nothing typed: a /teamwork
+    /// message to a service with
+    /// uncommitted files, 6 = nothing typed: the CLI of the pane ended, 2 = an error.
+    Send {
+        /// Send a /teamwork message also when the service has uncommitted files.
+        #[arg(long)]
+        allow_dirty: bool,
+        /// The agent.
+        agent: String,
+        /// The message.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        text: Vec<String>,
+    },
+    /// Send a message to each agent pane except your own.
+    Broadcast {
+        /// The message.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        text: Vec<String>,
+    },
+    /// Print the last lines of the pane of an agent. It types nothing.
+    Capture {
+        /// The agent.
+        agent: String,
+        /// The number of lines.
+        #[arg(default_value_t = 200)]
+        lines: usize,
+    },
+    /// Make the pane of an agent the active pane.
+    Focus {
+        /// The agent.
+        agent: String,
+    },
+    /// Print the loop log, add a line to it, or show it in a popup.
+    Log {
+        /// Show the log in a popup in the terminal of the session.
+        #[arg(long)]
+        popup: bool,
+        /// A line to add to the log.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        text: Vec<String>,
+    },
+    /// Run a command for a service: on this computer or in Docker, as its exec mode says.
+    Exec {
+        /// The service. The default is the service of this pane.
+        #[arg(long)]
+        agent: Option<String>,
+        /// Print the command, and do not run it.
+        #[arg(long)]
+        print: bool,
+        /// The command and its arguments.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
     /// A click on a button of a title line.
     #[command(hide = true)]
     Button {

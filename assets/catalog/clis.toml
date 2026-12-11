@@ -17,6 +17,11 @@
 #   default_effort  The effort of an agent that gives no effort.
 #   skills_dir      The folder of the skills that the CLI reads, in an agent folder.
 #   skill_call      The text that starts a skill: <skill> is the name of the skill.
+#   paste_wait_ms   The wait before the Enter of a message, in milliseconds: [base, for each 1000
+#                   characters, most]. The CLI must read the paste before the Enter.
+#   second_enter    Optional. true when a second Enter on an empty input line changes nothing, also
+#                   while the CLI works: `loopness send` then presses Enter again when the text stays
+#                   in the input line. The default is false.
 #
 # [clis.start]      The start command. A template is a list of arguments with these parts:
 #                   <model>, <effort>, <name>, <folder>, <folder-toml> (the folder as a TOML string),
@@ -71,6 +76,11 @@ default_model = "claude-opus-5-5"
 default_effort = "high"
 skills_dir = ".claude/skills"
 skill_call = "/<skill>"
+# The measure of the devkit. In the check of 2.1.345, a paste of 2200 characters with Enter 2.5 s
+# later gave 1 prompt (docs/cli-checks.md). `send` reports a lost Enter (exit 3).
+paste_wait_ms = [500, 500, 5000]
+# A second Enter on an empty input line changed nothing, idle and busy (docs/cli-checks.md, 2.1.345).
+second_enter = true
 [clis.install]
 script = "curl -fsSL https://claude.ai/install.sh | bash"
 [clis.start]
@@ -125,6 +135,8 @@ default_model = "gpt-6-luna"
 default_effort = "medium"
 skills_dir = ".agents/skills"
 skill_call = "$<skill>"
+# The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
+paste_wait_ms = [500, 500, 5000]
 [clis.install]
 script = "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
 [clis.start]
@@ -159,6 +171,8 @@ default_model = "grok-4.6"
 default_effort = "high"
 skills_dir = ".agents/skills"
 skill_call = "/<skill>"
+# The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
+paste_wait_ms = [500, 500, 5000]
 [clis.install]
 script = "curl -fsSL https://x.ai/cli/install.sh | bash"
 [clis.start]
@@ -205,6 +219,8 @@ default_model = "mistral-large-4-0"
 default_effort = "high"
 skills_dir = ".agents/skills"
 skill_call = "/<skill>"
+# The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
+paste_wait_ms = [500, 500, 5000]
 [clis.install]
 script = "curl -LsSf https://mistral.ai/vibe/install.sh | bash"
 [clis.start]
@@ -246,6 +262,8 @@ default_model = "gemini-4-hydrogen"
 default_effort = "high"
 skills_dir = ".agents/skills"
 skill_call = "/<skill>"
+# The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
+paste_wait_ms = [500, 500, 5000]
 [clis.install]
 script = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
 [clis.start]

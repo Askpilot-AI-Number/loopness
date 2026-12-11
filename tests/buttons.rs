@@ -319,6 +319,12 @@ fn sc122_the_close_button_of_the_architect() {
     until("end of the session", || {
         !server.tmux.has_session("shop").unwrap()
     });
+    let log = std::fs::read_to_string(sandbox.path("work/shop/.loopness/state/loop.log"))
+        .unwrap_or_default();
+    assert!(
+        log.contains("\tthe session shop stopped with the close button of the Architect\n"),
+        "{log}"
+    );
 }
 
 #[test]

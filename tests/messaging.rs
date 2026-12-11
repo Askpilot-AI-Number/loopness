@@ -1,0 +1,477 @@
+//! The scenarios of `docs/scenarios/messaging.md` with tmux (SC140 is in `tests/dialog.rs`).
+#![cfg(unix)]
+
+mod common;
+
+use common::{Sandbox, Terminal, TmuxServer, read, wait_for, write};
+use loopness::mux::{Mux, PaneId};
+use std::process::Output;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+/// The exit code and the error output of a run.
+fn code(output: &Output) -> (i32, String) {
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn success(output: &Output) -> String {
+    assert!(
+        output.status.success(),
+        "exit {:?}\n{}\n{}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// The project `shop` with the services, and its session in a window of 200 x 50. Each file of
+/// `files` goes into the folder of its agent before its pane opens, for example `api/.fake-stuck`.
+fn session(services: &[&str], files: &[&str]) -> (Sandbox, TmuxServer) {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", services);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    for file in files {
+        write(&sandbox.path(&format!("work/shop/{file}")), "");
+    }
+    let server = TmuxServer::new();
+    success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop:agents",
+        "-x",
+        "200",
+        "-y",
+        "50",
+    ]);
+    (sandbox, server)
+}
+
+/// Open the panes of the agents, and wait until each fake CLI runs.
+fn open(sandbox: &Sandbox, server: &TmuxServer, agents: &[&str]) {
+    let mut args = vec!["pane", "open"];
+    args.extend(agents);
+    success(&sandbox.session(server, "work/shop", &args));
+    for agent in agents {
+        wait_for(
+            &server.tmux,
+            &pane(server, agent),
+            &format!("agent={agent}"),
+        );
+    }
+}
+
+/// Run loopness as the Architect.
+fn architect(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
+    sandbox.session_as(server, "work/shop", "architect", args)
+}
+
+fn pane(server: &TmuxServer, agent: &str) -> PaneId {
+    let panes = server.tmux.panes("shop", &["@loopness-agent"]).unwrap();
+    panes
+        .into_iter()
+        .find(|pane| pane.options[0] == agent)
+        .unwrap_or_else(|| panic!("no pane of {agent}"))
+        .id
+}
+
+/// The bytes that the fake CLI of `agent` got.
+fn input(sandbox: &Sandbox, agent: &str) -> String {
+    std::fs::read_to_string(sandbox.path(&format!("work/shop/{agent}/.fake-input")))
+        .unwrap_or_default()
+}
+
+fn log_lines(sandbox: &Sandbox) -> Vec<String> {
+    read(&sandbox.path("work/shop/.loopness/state/loop.log"))
+        .lines()
+        .map(|line| {
+            line.split_once('\t')
+                .expect("a time and a text")
+                .1
+                .to_string()
+        })
+        .collect()
+}
+
+const START: &str = "\x1b[200~";
+const END: &str = "\x1b[201~";
+
+#[test]
+fn sc129_send_a_message() {
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+
+    let output = architect(&sandbox, &server, &["send", "api", "Hello", "api"]);
+
+    assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+    wait_for(&server.tmux, &pane(&server, "api"), "got: Hello api");
+    assert!(log_lines(&sandbox).contains(&"architect → api: Hello api".to_string()));
+}
+
+#[test]
+fn sc130_a_long_message_with_newlines() {
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    let text: Vec<String> = (1..=40)
+        .map(|line| format!("Line {line}: {}", "x".repeat(66)))
+        .collect();
+    let text = text.join("\n");
+    assert!(text.len() >= 3000);
+
+    success(&architect(&sandbox, &server, &["send", "api", &text]));
+
+    let expected = format!("{START}{}{END}\r", text.replace('\n', "\r"));
+    assert_eq!(input(&sandbox, "api"), expected);
+
+    // An escape character of the text does not reach the CLI, so the text makes no end marker.
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    success(&architect(
+        &sandbox,
+        &server,
+        &["send", "api", "safe\x1b[20\x1b[201~1~\nsecond"],
+    ));
+    assert_eq!(
+        input(&sandbox, "api"),
+        format!("{START}safe[20[201~1~\rsecond{END}\r")
+    );
+}
+
+#[test]
+fn sc131_the_text_stays_in_the_input_line() {
+    let (sandbox, server) = session(&["api"], &["api/.fake-stuck"]);
+    open(&sandbox, &server, &["api"]);
+
+    let output = architect(&sandbox, &server, &["send", "api", "stuck"]);
+
+    assert_eq!(code(&output).0, 3, "{}", code(&output).1);
+    let got = input(&sandbox, "api");
+    assert_eq!(got.split(END).nth(1), Some("\r\r\r"), "{got:?}");
+    // The text is still in the input line: a second send types nothing.
+    let output = architect(&sandbox, &server, &["send", "api", "stuck"]);
+    assert_eq!(code(&output).0, 4, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "api"), got);
+
+    // A CLI with no second_enter gets 1 Enter.
+    let (sandbox, server) = session(&["api"], &["api/.fake-stuck"]);
+    let catalog = sandbox.path("home/.config/loopness/clis.toml");
+    write(
+        &catalog,
+        &format!("{}second_enter = false\n", read(&catalog)),
+    );
+    open(&sandbox, &server, &["api"]);
+    let output = architect(&sandbox, &server, &["send", "api", "stuck"]);
+    assert_eq!(code(&output).0, 3, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "api").split(END).nth(1), Some("\r"));
+}
+
+#[test]
+fn sc132_the_pane_waits_for_a_person() {
+    let (sandbox, server) = session(&["api", "web"], &["api/.fake-dialog", "web/.fake-quiet"]);
+    success(&sandbox.session(&server, "work/shop", &["pane", "open", "api", "web"]));
+    wait_for(&server.tmux, &pane(&server, "api"), "enter to confirm");
+    wait_for(&server.tmux, &pane(&server, "web"), "agent=web");
+
+    let output = architect(&sandbox, &server, &["send", "api", "secret"]);
+    assert_eq!(code(&output), (4, code(&output).1));
+    sleep(Duration::from_millis(500));
+    assert!(
+        !server
+            .tmux
+            .capture(&pane(&server, "api"))
+            .unwrap()
+            .contains("secret")
+    );
+
+    // The waiting mark with no input line on the screen.
+    let web = pane(&server, "web");
+    server
+        .tmux
+        .set_pane_option(&web, "@loopness-waiting", "1")
+        .unwrap();
+    let output = architect(&sandbox, &server, &["send", "web", "secret"]);
+    assert_eq!(code(&output).0, 4, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "web"), "");
+
+    // A draft of a person in the input line.
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    let api = pane(&server, "api");
+    server.raw(&["send-keys", "-t", &api.0, "-l", "half written"]);
+    wait_for(&server.tmux, &api, "❯ half written");
+    let output = architect(&sandbox, &server, &["send", "api", "hello"]);
+    assert_eq!(code(&output).0, 4, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "api"), "half written");
+
+    // The waiting mark with the input line on the screen is old.
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    server
+        .tmux
+        .set_pane_option(&pane(&server, "api"), "@loopness-waiting", "1")
+        .unwrap();
+    success(&architect(&sandbox, &server, &["send", "api", "go"]));
+    wait_for(&server.tmux, &pane(&server, "api"), "got: go");
+}
+
+#[test]
+fn sc133_a_dispatch_to_a_service_with_uncommitted_files() {
+    let (sandbox, server) = session(&["api"], &[]);
+    sandbox.git("work/shop/api", &["init", "-q"]);
+    write(&sandbox.path("work/shop/api/new.txt"), "a change\n");
+    open(&sandbox, &server, &["api"]);
+
+    let output = architect(&sandbox, &server, &["send", "api", "/teamwork", "task-1"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 5, "{error}");
+    assert!(error.contains("1 uncommitted files"), "{error}");
+    assert_eq!(input(&sandbox, "api"), "");
+    // The log keeps the note of a long message.
+    let long = format!("/teamwork {}", "word ".repeat(80));
+    assert_eq!(
+        code(&architect(&sandbox, &server, &["send", "api", &long])).0,
+        5
+    );
+    let last = log_lines(&sandbox).last().cloned().unwrap_or_default();
+    assert!(last.ends_with("(NOT sent: 1 uncommitted files)"), "{last}");
+    success(&architect(
+        &sandbox,
+        &server,
+        &["send", "--allow-dirty", "api", "/teamwork task-1"],
+    ));
+    wait_for(&server.tmux, &pane(&server, "api"), "got: /teamwork task-1");
+    success(&architect(&sandbox, &server, &["send", "api", "hello"]));
+    wait_for(&server.tmux, &pane(&server, "api"), "got: hello");
+
+    // A service counts only the files of its folder: a nested service repository with a change is
+    // not a change of the root service.
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    let config = sandbox.path("work/shop/.loopness/loopness.toml");
+    let text = read(&config).replace(
+        "[[services]]\nname = \"api\"",
+        "[[services]]\nname = \"app\"\npath = \".\"\nexec = \"host\"\n\n[[services]]\nname = \"api\"",
+    );
+    write(&config, &text);
+    write(&sandbox.path("work/shop/.loopness/.gitignore"), "state/\n");
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    sandbox.git("work/shop", &["init", "-q"]);
+    sandbox.git("work/shop", &["add", ".loopness"]);
+    sandbox.git(
+        "work/shop",
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "start",
+        ],
+    );
+    sandbox.git("work/shop/api", &["init", "-q"]);
+    write(&sandbox.path("work/shop/api/new.txt"), "a change\n");
+    let server = TmuxServer::new();
+    success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+    success(&sandbox.session(&server, "work/shop", &["pane", "open", "app"]));
+    wait_for(&server.tmux, &pane(&server, "app"), "agent=app");
+    let output = architect(&sandbox, &server, &["send", "app", "/teamwork task-2"]);
+    assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+}
+
+#[test]
+fn sc134_no_cli_and_no_pane() {
+    let (sandbox, server) = session(&["api", "web"], &[]);
+    open(&sandbox, &server, &["api"]);
+    let api = pane(&server, "api");
+    server.raw(&["send-keys", "-t", &api.0, "C-d"]);
+    let start = Instant::now();
+    while server.raw(&["display-message", "-p", "-t", &api.0, "#{pane_dead}"]) != "1" {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the fake CLI did not end"
+        );
+        sleep(Duration::from_millis(50));
+    }
+    let before = input(&sandbox, "api");
+
+    let output = architect(&sandbox, &server, &["send", "api", "hello"]);
+
+    assert_eq!(code(&output).0, 6, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "api"), before);
+    let (exit, error) = code(&architect(&sandbox, &server, &["send", "web", "hello"]));
+    assert_eq!(exit, 2);
+    assert!(error.contains("`web` has no pane"), "{error}");
+}
+
+#[test]
+fn sc135_the_skill_call_of_the_recipient() {
+    let (sandbox, server) = session(&["api"], &["api/.claude/skills/teamwork/SKILL.md"]);
+    let catalog = sandbox.path("home/.config/loopness/clis.toml");
+    write(
+        &catalog,
+        &format!("{}skill_call = \"$<skill>\"\n", read(&catalog)),
+    );
+    open(&sandbox, &server, &["api"]);
+
+    success(&architect(
+        &sandbox,
+        &server,
+        &["send", "--allow-dirty", "api", "/teamwork task-1"],
+    ));
+    wait_for(&server.tmux, &pane(&server, "api"), "got: $teamwork task-1");
+
+    success(&architect(&sandbox, &server, &["send", "api", "/other x"]));
+    wait_for(&server.tmux, &pane(&server, "api"), "got: /other x");
+}
+
+#[test]
+fn sc136_broadcast() {
+    let (sandbox, server) = session(&["api", "web"], &["web/.fake-dialog"]);
+    success(&sandbox.session(&server, "work/shop", &["pane", "open", "api", "web"]));
+    wait_for(&server.tmux, &pane(&server, "api"), "agent=api");
+    wait_for(&server.tmux, &pane(&server, "web"), "enter to confirm");
+
+    let output = architect(&sandbox, &server, &["broadcast", "Stop", "now"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 4, "{error}");
+    assert!(error.contains("web"), "{error}");
+    wait_for(&server.tmux, &pane(&server, "api"), "got: Stop now");
+    assert!(
+        log_lines(&sandbox).contains(&"architect → all: Stop now (NOT sent to web)".to_string()),
+        "{:?}",
+        log_lines(&sandbox)
+    );
+    for agent in ["architect", "web"] {
+        let screen = server.tmux.capture(&pane(&server, agent)).unwrap();
+        assert!(!screen.contains("Stop now"), "{agent}: {screen}");
+    }
+}
+
+#[test]
+fn sc137_capture_and_focus() {
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    success(&architect(
+        &sandbox,
+        &server,
+        &["send", "api", "/lines 300"],
+    ));
+    wait_for(&server.tmux, &pane(&server, "api"), "got: /lines 300");
+    let before = input(&sandbox, "api");
+
+    let text = success(&sandbox.session(&server, "work/shop", &["capture", "api", "50"]));
+
+    assert!(text.lines().count() <= 50, "{text}");
+    assert!(text.contains("row 300"), "{text}");
+    assert!(!text.contains("row 200\n"), "{text}");
+    assert_eq!(input(&sandbox, "api"), before);
+
+    let active = |agent: &str| {
+        server.raw(&[
+            "display-message",
+            "-p",
+            "-t",
+            &pane(&server, agent).0,
+            "#{pane_active}",
+        ]) == "1"
+    };
+    success(&sandbox.session(&server, "work/shop", &["focus", "architect"]));
+    assert!(active("architect"));
+    success(&sandbox.session(&server, "work/shop", &["focus", "api"]));
+    assert!(active("api") && !active("architect"));
+}
+
+#[test]
+fn sc138_the_loop_log() {
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    success(&sandbox.session(&server, "work/shop", &["send", "api", "hello"]));
+    success(&sandbox.session(&server, "work/shop", &["log", "plan", "started"]));
+    success(&sandbox.session(&server, "work/shop", &["pane", "close", "api"]));
+    success(&sandbox.session(&server, "work/shop", &["--stop"]));
+
+    assert_eq!(
+        log_lines(&sandbox),
+        [
+            "the session shop started",
+            "api: the pane opened",
+            "a person → api: hello",
+            "a person: plan started",
+            "api: the pane closed",
+            "the session shop stopped",
+        ]
+    );
+    let text = success(&sandbox.loopness("work/shop", &["log"]));
+    let first = text.lines().next().unwrap_or_default();
+    // 2026-12-11 23:15:03  the session shop started
+    let bytes = first.as_bytes();
+    assert!(
+        first.len() > 21
+            && bytes[4] == b'-'
+            && bytes[10] == b' '
+            && bytes[13] == b':'
+            && first[19..].starts_with("  the session"),
+        "{text}"
+    );
+}
+
+#[test]
+fn sc144_2_senders_at_the_same_time() {
+    let (sandbox, server) = session(&["api", "web", "worker"], &[]);
+    open(&sandbox, &server, &["api"]);
+
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            sandbox.session_as(&server, "work/shop", "web", &["send", "api", "web is done"])
+        });
+        sleep(Duration::from_millis(100));
+        let second = scope.spawn(|| {
+            sandbox.session_as(
+                &server,
+                "work/shop",
+                "worker",
+                &["send", "api", "worker is done"],
+            )
+        });
+        for output in [first.join().unwrap(), second.join().unwrap()] {
+            assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+        }
+    });
+
+    assert_eq!(
+        input(&sandbox, "api"),
+        format!("{START}web is done{END}\r{START}worker is done{END}\r")
+    );
+}
+
+#[test]
+fn sc139_the_popup_of_the_loop_log() {
+    let (sandbox, server) = session(&["api"], &[]);
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+
+    std::thread::scope(|scope| {
+        let popup = scope.spawn(|| sandbox.session(&server, "work/shop", &["log", "--popup"]));
+        terminal.wait_for("LOOP LOG");
+        terminal.wait_for("the session shop started");
+        success(&sandbox.session(&server, "work/shop", &["log", "a", "new", "line"]));
+        terminal.wait_for("a person: a new line");
+        terminal.keys(&["Escape"]);
+        sleep(Duration::from_millis(500));
+        assert!(
+            terminal.screen().contains("LOOP LOG"),
+            "{}",
+            terminal.screen()
+        );
+        terminal.keys(&["Enter"]);
+        terminal.wait_gone("LOOP LOG");
+        success(&popup.join().expect("the popup command"));
+    });
+}

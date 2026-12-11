@@ -2,6 +2,7 @@
 
 use crate::agentcli::screen::{InputState, input_state, shows_dialog};
 use crate::catalog::{self, Cli};
+use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::session::{
     self, Project, agent_names, agent_pane, agent_window, apply_tree, grid, layout,
@@ -47,6 +48,7 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
                 // The layout before the split: the split changes the size of 1 pane.
                 let before = tmux.layout(&window)?;
                 let pane = add(&tmux, &panes, &spec)?;
+                log::write(&project.root, &format!("{agent}: the pane opened"));
                 println!("{agent}: the pane is open ({}).", pane.0);
                 (pane, Some(before))
             }
@@ -169,6 +171,7 @@ pub fn close_pane(project: &Project, tmux: &Tmux, agent: &str, force: bool) -> R
     let (text, width, height) = tmux.layout(&window)?;
     let after = layout::remove(layout::parse(&text)?, number(&pane.id));
     tmux.kill_pane(&pane.id)?;
+    log::write(&project.root, &format!("{agent}: the pane closed"));
     let mut notes = String::new();
     let saved = grid::apply_saved(tmux, project, &window).unwrap_or_else(|error| {
         notes = format!(" loopness did not use the saved grid ({error:#}).");

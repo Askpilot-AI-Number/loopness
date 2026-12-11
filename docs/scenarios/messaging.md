@@ -1,0 +1,113 @@
+# Scenarios: the messages and the loop log
+
+Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
+The tests are in `tests/messaging.rs` (Linux and macOS). SC140 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system.
+
+- `loopness send AGENT TEXT` types a message into the pane of an agent, and it makes sure that the CLI took it. The exit code tells the result: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed because the pane waits for a person or its input line has text, 5 = nothing typed because a `/teamwork` message goes to a service with uncommitted files, 6 = nothing typed because the CLI of the pane ended, 2 = an error (for example no pane of the agent).
+- The text goes as a bracketed paste (`ESC[200~` text `ESC[201~`), as a terminal app sends a paste. Each newline of the text goes as CR: in a paste, Claude Code 2.1.345 drops an LF and keeps a CR (`docs/cli-checks.md`), and `tmux paste-buffer` also sends CR.
+- A second Enter comes only for a CLI with `second_enter = true` in its catalog entry. In the other CLIs, a second Enter can change or stop the running turn.
+- 1 `send` or `broadcast` at a time types into the panes of a session: the others wait for the lock `.loopness/state/send.lock`.
+- The loop log is `.loopness/state/loop.log`: 1 line for each step of the loop, with the time in UTC.
+- The fake AI agent CLI of `docs/scenarios/session.md` reads the keys as a terminal app does. It keeps each byte that it gets in the file `.fake-input` of its folder. A paste shows in its input line, and Enter submits it: then it shows `got: <text>`. With a file `.fake-stuck` in its folder, Enter does not submit.
+
+## Scenarios
+
+### SC129 — Send a message
+
+Given the session with the panes of the Architect and `api`
+When the Architect runs `loopness send api "Hello api"`
+Then the pane of `api` shows `got: Hello api`, and the exit code is 0
+And the loop log has the line `architect → api: Hello api`
+
+### SC130 — A long message with newlines
+
+Given the pane of `api`
+When a person sends a message of 3000 characters on 40 lines
+Then the CLI gets the message 1 time: 1 paste with each newline as CR, then 1 Enter
+And an escape character of the text does not reach the CLI, so the text cannot end the paste
+
+### SC131 — The text stays in the input line
+
+Given the pane of `api`, and its CLI does not submit with Enter
+When a person sends a message
+Then the exit code is 3, after 3 Enter presses for a CLI with `second_enter = true`
+And after 1 Enter press for a CLI with no `second_enter`
+And a second send then types nothing, because the input line has text: the exit code is 4
+
+### SC132 — The pane waits for a person
+
+Given the pane of `api` shows a dialog
+When a person sends a message
+Then nothing is typed, and the exit code is 4
+And with the waiting mark `@loopness-waiting = 1` and no input line on the screen, nothing is typed, and the exit code is 4
+And with a draft of a person in the input line, nothing is typed, and the exit code is 4
+And with the waiting mark and an empty input line on the screen, the mark is old: the message goes, and the exit code is 0
+
+### SC133 — A dispatch to a service with uncommitted files
+
+Given the service `api` is a git repository with an uncommitted file
+When the Architect sends `/teamwork task-1` to `api`
+Then nothing is typed, the exit code is 5, and the error names the number of files
+And `loopness send --allow-dirty api "/teamwork task-1"` sends it
+And a message that does not start with `/teamwork` goes with no check
+And the loop log line of a long message keeps its note `(NOT sent: 1 uncommitted files)`
+And for the root service of a project, the files of a service repository in it do not count
+
+### SC134 — No CLI and no pane
+
+Given the CLI of the pane of `api` ended
+When a person sends a message to `api`
+Then nothing is typed, and the exit code is 6
+And a message to `web`, which has no pane, gives the exit code 2
+
+### SC135 — The skill call of the recipient
+
+Given the pane of `api` runs a CLI whose skill call is `$<skill>`, and the folder of `api` has the skill `teamwork`
+When the Architect sends `/teamwork task-1` to `api`
+Then the CLI gets `$teamwork task-1`
+And `/other x` goes as it is, because `api` has no skill `other`
+
+### SC136 — Broadcast
+
+Given the panes of the Architect, `api` and `web`, and the pane of `web` shows a dialog
+When the Architect runs `loopness broadcast "Stop now"`
+Then the pane of `api` gets the message, the panes of the Architect and of `web` get nothing
+And the exit code is 4, and the error names `web`
+And the loop log line names `web`: `architect → all: Stop now (NOT sent to web)`
+
+### SC137 — Capture and focus
+
+Given the pane of `api` has 300 lines of output
+When a person runs `loopness capture api 50`
+Then the output has the last lines of the pane, and nothing is typed into the pane
+And `loopness focus api` makes the pane of `api` the active pane
+
+### SC138 — The loop log
+
+Given a project
+When the session starts, the pane of `api` opens, a message goes to `api`, `loopness log "plan started"` runs, the pane of `api` closes, and the session stops
+Then the loop log has 1 line for each of these steps, in this order
+And `loopness log` prints the lines with the local time
+
+### SC139 — The popup of the loop log
+
+Given the session in a test terminal, and a loop log with lines
+When a person runs `loopness log --popup`
+Then a popup shows the heading `LOOP LOG` and the lines of the log
+And a new line of the log shows in the popup while it is open
+And Escape does not close the popup, and Enter closes it
+
+### SC140 — The frame of the log popup
+
+Given a log with lines that are longer than the popup
+When loopness draws the popup
+Then each line has its time and its text, a long text continues on the next rows, and a dotted line is between 2 lines
+And the view starts at the bottom, and the scroll bar shows only for a log that is longer than the view
+And the arrow keys, Page Up, Page Down, Home, End and the mouse wheel move the view, and Enter or a click on Close closes the popup
+
+### SC144 — 2 senders at the same time
+
+Given the pane of `api`
+When `web` sends a message to `api`, and `worker` sends a message to `api` 0.1 seconds later
+Then the CLI gets the 2 messages 1 after the other, each with its own Enter
+And the exit code of each send is 0
