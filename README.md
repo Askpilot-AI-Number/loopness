@@ -155,7 +155,8 @@ my-project/
 - loopness uses its own tmux server. Your other tmux sessions, your key bindings and your tmux options do not change.
 - The Architect pane is at the left, with the board next to it. Each service pane opens when the work needs it: you click the service in the board, or the Architect opens it.
 - The title line of each pane shows the name of the agent, its CLI, its model and its effort level.
-- The buttons of a title line: red closes the pane, yellow makes it small, green makes it fill the window, blue moves it to a different position.
+- The buttons of a title line: red closes the pane, yellow makes it small, green makes it fill the window, blue moves it to a different position. The red button of the Architect closes the full session. A question comes first in a popup.
+- The buttons need tmux 3.7 or newer. With an older tmux, these commands do the same: `loopness pane close`, `pane minimize`, `pane zoom`, `position` and `--stop`.
 - `loopness position` moves a pane. `loopness grid save` saves your pane positions, and each new session then uses them.
 - A new pane goes to a new column at the right when each column keeps 60 characters. Else it goes to the bottom of the column with the fewest panes. The other panes keep the ratio of their sizes.
 
@@ -194,7 +195,7 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position` and `grid`.
+This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position` and `grid`.
 
 | Command | What it does |
 |---|---|
@@ -212,6 +213,7 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session),
 | `loopness send AGENT TEXT` | Send a message to the pane of an agent. |
 | `loopness capture AGENT` | Print the screen of the pane of an agent. |
 | `loopness pane open\|close\|list` | Open, close or list the agent panes. |
+| `loopness pane minimize\|zoom AGENT` | Give a pane 1 row or make it fill the window. Do it again to undo it. |
 | `loopness position` | Show the grid of the panes. `position A B` swaps 2 panes. `position A COLUMN ROW` moves 1 pane. |
 | `loopness grid save\|show\|apply\|undo` | Save your grid of the panes. Each new session then uses it. |
 | `loopness reviewer open\|close\|list` | Open, close or list the reviewers. |

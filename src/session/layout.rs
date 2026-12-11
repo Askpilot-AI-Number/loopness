@@ -528,3 +528,144 @@ pub fn columns(panes: &[(u32, usize, usize)]) -> Vec<Vec<u32>> {
     }
     result.into_iter().map(|(_, column)| column).collect()
 }
+
+/// The facts of the cell that holds a pane in its column: the height of the cell, its smallest
+/// height, and an equal part of the column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColumnCell {
+    pub height: usize,
+    pub min: usize,
+    pub even: usize,
+}
+
+/// The smallest height of a cell: 1 row for each pane. A pane at the top of the window has its
+/// title line in its cell (`pane-border-status top`), so it needs 2 rows.
+fn min_height(node: &Node) -> usize {
+    match &node.kind {
+        Kind::Pane(_) if node.y == 0 => 2,
+        Kind::Pane(_) => 1,
+        Kind::Row(cells) => cells.iter().map(min_height).max().unwrap_or(1),
+        Kind::Column(cells) => cells.iter().map(min_height).sum::<usize>() + cells.len() - 1,
+    }
+}
+
+fn holds(node: &Node, id: u32) -> bool {
+    panes(node).contains(&id)
+}
+
+/// The cell that holds the pane `id` in its nearest column. None when no column holds the pane:
+/// the pane is alone in its column.
+pub fn column_cell(node: &Node, id: u32) -> Option<ColumnCell> {
+    match &node.kind {
+        Kind::Pane(_) => None,
+        Kind::Row(cells) => cells.iter().find_map(|cell| column_cell(cell, id)),
+        Kind::Column(cells) => {
+            let cell = cells.iter().find(|cell| holds(cell, id))?;
+            column_cell(cell, id).or(Some(ColumnCell {
+                height: cell.h,
+                min: min_height(cell),
+                even: (node.h + 1 - cells.len()) / cells.len(),
+            }))
+        }
+    }
+}
+
+/// Give the cell that holds the pane `id` in its nearest column the height `height`, or the
+/// nearest height that the column can give. The result is that height.
+///
+/// The other cells that are not at their smallest height give or take the rows, in the ratio of
+/// their heights. So a minimized pane stays minimized. When each other cell is at its smallest
+/// height, the next cell (below, or above the last cell) gives or takes the rows.
+pub fn resize_cell(node: &mut Node, id: u32, height: usize) -> Result<usize> {
+    let h = node.h;
+    match &mut node.kind {
+        Kind::Pane(_) => bail!("the pane is alone in its column"),
+        Kind::Row(cells) => {
+            let Some(cell) = cells.iter_mut().find(|cell| holds(cell, id)) else {
+                bail!("the layout has no pane %{id}");
+            };
+            resize_cell(cell, id, height)
+        }
+        Kind::Column(cells) => {
+            let Some(index) = cells.iter().position(|cell| holds(cell, id)) else {
+                bail!("the layout has no pane %{id}");
+            };
+            if column_cell(&cells[index], id).is_some() {
+                return resize_cell(&mut cells[index], id, height);
+            }
+            resize_in_column(cells, h, index, height)
+        }
+    }
+}
+
+fn resize_in_column(
+    cells: &mut [Node],
+    column_height: usize,
+    index: usize,
+    height: usize,
+) -> Result<usize> {
+    let minimums: Vec<usize> = cells.iter().map(min_height).collect();
+    let space = column_height + 1 - cells.len();
+    let others: Vec<usize> = (0..cells.len()).filter(|other| *other != index).collect();
+    let mut flexible: Vec<usize> = others
+        .iter()
+        .copied()
+        .filter(|other| cells[*other].h > minimums[*other])
+        .collect();
+    if flexible.is_empty() {
+        flexible = vec![if index + 1 < cells.len() {
+            index + 1
+        } else {
+            index - 1
+        }];
+    }
+    let fixed: usize = others
+        .iter()
+        .filter(|other| !flexible.contains(other))
+        .map(|other| cells[*other].h)
+        .sum();
+    let floor: usize = flexible.iter().map(|other| minimums[*other]).sum();
+    let height = height
+        .min(space.saturating_sub(fixed + floor))
+        .max(minimums[index]);
+    let sizes: Vec<usize> = flexible.iter().map(|other| cells[*other].h).collect();
+    let lows: Vec<usize> = flexible.iter().map(|other| minimums[*other]).collect();
+    let shared = share_min(&sizes, space.saturating_sub(fixed + height), &lows)?;
+    for (other, size) in flexible.iter().zip(shared) {
+        cells[*other].h = size;
+    }
+    cells[index].h = height;
+    Ok(height)
+}
+
+/// Scale the sizes to the sum `total`. Each result is its minimum or more.
+fn share_min(sizes: &[usize], total: usize, minimums: &[usize]) -> Result<Vec<usize>> {
+    let old = sizes.iter().sum::<usize>().max(1);
+    let mut result: Vec<usize> = sizes
+        .iter()
+        .zip(minimums)
+        .map(|(size, low)| {
+            ((*size as f64 * total as f64 / old as f64).round_ties_even() as usize).max(*low)
+        })
+        .collect();
+    // The first largest cell takes a row; the first cell with the most rows over its minimum gives one.
+    while result.iter().sum::<usize>() != total {
+        if result.iter().sum::<usize>() < total {
+            let largest = (0..result.len())
+                .rev()
+                .max_by_key(|i| result[*i])
+                .unwrap_or(0);
+            result[largest] += 1;
+            continue;
+        }
+        let Some(giver) = (0..result.len())
+            .rev()
+            .filter(|i| result[*i] > minimums[*i])
+            .max_by_key(|i| result[*i] - minimums[*i])
+        else {
+            bail!("the column has too few rows");
+        };
+        result[giver] -= 1;
+    }
+    Ok(result)
+}

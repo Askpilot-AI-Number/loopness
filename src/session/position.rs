@@ -1,10 +1,11 @@
 //! `loopness position`: show the grid of the panes, swap 2 panes, or move 1 pane
 //! (`docs/scenarios/panes.md`), with the layout tree.
 
-use crate::mux::{Mux, PaneId, PaneInfo};
+use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::session::layout::{self, Node};
 use crate::session::panes::{number, pane_of};
 use crate::session::{self, agent_window, apply_tree};
+use crate::ui::dialog::{MapColumn, MapItem, MoveMap};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
@@ -41,8 +42,19 @@ fn show(panes: &[PaneInfo]) {
 pub fn run(cwd: &Path, args: &[String]) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
     let (window, panes) = agent_window(&tmux, project.session())?;
+    if !args.is_empty() {
+        println!("{}", change(&tmux, &window, &panes, args)?);
+    }
+    let (_, panes) = agent_window(&tmux, project.session())?;
+    show(&panes);
+    Ok(())
+}
+
+/// Swap 2 panes (`AGENT AGENT`), or move 1 pane (`AGENT COLUMN ROW`). `panes` are the panes of the
+/// window. The result tells the change.
+pub fn change(tmux: &Tmux, window: &str, panes: &[PaneInfo], args: &[String]) -> Result<String> {
     let find = |agent: &str| -> Result<u32> {
-        match pane_of(&panes, agent) {
+        match pane_of(panes, agent) {
             Some(pane) => Ok(number(&pane.id)),
             None => {
                 let names: Vec<_> = panes.iter().map(|pane| pane.options[0].clone()).collect();
@@ -54,15 +66,13 @@ pub fn run(cwd: &Path, args: &[String]) -> Result<()> {
         }
     };
     match args {
-        [] => {}
         [a, b] => {
             let (pa, pb) = (find(a)?, find(b)?);
             if pa == pb {
-                println!("Nothing to do: `{a}` and `{b}` are the same pane.");
-            } else {
-                tmux.swap(&PaneId(format!("%{pa}")), &PaneId(format!("%{pb}")))?;
-                println!("Done: `{a}` and `{b}` changed positions.");
+                return Ok(format!("Nothing to do: `{a}` and `{b}` are the same pane."));
             }
+            tmux.swap(&PaneId(format!("%{pa}")), &PaneId(format!("%{pb}")))?;
+            Ok(format!("Done: `{a}` and `{b}` changed positions."))
         }
         [agent, column, row] => {
             let (Ok(column), Ok(row)) = (column.parse::<usize>(), row.parse::<usize>()) else {
@@ -71,19 +81,72 @@ pub fn run(cwd: &Path, args: &[String]) -> Result<()> {
                 );
             };
             let id = find(agent)?;
-            let message = move_pane(&tmux, &window, &panes, agent, id, column, row)?;
-            println!("{message}");
+            move_pane(tmux, window, panes, agent, id, column, row)
         }
         _ => bail!("give no argument, 2 agents, or an agent, a column and a row"),
     }
-    let (_, panes) = agent_window(&tmux, project.session())?;
-    show(&panes);
-    Ok(())
+}
+
+/// The move map of the pane `pane` (`docs/scenarios/buttons.md`), and the arguments of `change`
+/// for each of its places. A place is a different pane (a swap), the bottom of a column, or a new
+/// column at the right. The Architect is not a place. A place where the pane is already is not in
+/// the map: the bottom of its column when it is the last pane there, and a new column when it is
+/// alone in the last column.
+pub fn map(panes: &[PaneInfo], pane: &PaneId) -> (MoveMap, Vec<Vec<String>>) {
+    let own = number(pane);
+    let agent = name_of(panes, own);
+    let columns = grid(panes);
+    let mut places: Vec<Vec<String>> = Vec::new();
+    let mut map_columns = Vec::new();
+    let mut alone_in_last = false;
+    for (index, column) in columns.iter().enumerate() {
+        let mut items = Vec::new();
+        for id in column {
+            let name = name_of(panes, *id);
+            let place = *id != own && name != "architect";
+            items.push(MapItem {
+                label: name.clone(),
+                choice: place.then_some(places.len()),
+                own: *id == own,
+            });
+            if place {
+                places.push(vec![agent.clone(), name]);
+            }
+        }
+        let mut bottom = None;
+        if column.last() != Some(&own) {
+            bottom = Some(places.len());
+            places.push(vec![
+                agent.clone(),
+                (index + 1).to_string(),
+                (column.len() + 1).to_string(),
+            ]);
+        }
+        map_columns.push(MapColumn { items, bottom });
+        if index + 1 == columns.len() && column[..] == [own] {
+            alone_in_last = true;
+        }
+    }
+    let mut new_column = None;
+    if !alone_in_last {
+        new_column = Some(places.len());
+        places.push(vec![
+            agent.clone(),
+            (columns.len() + 1).to_string(),
+            "1".to_string(),
+        ]);
+    }
+    let map = MoveMap {
+        pane: agent,
+        columns: map_columns,
+        new_column,
+    };
+    (map, places)
 }
 
 /// Move only the pane `id` of `agent` to the column and the row (each from 1).
 fn move_pane(
-    tmux: &crate::mux::Tmux,
+    tmux: &Tmux,
     window: &str,
     panes: &[PaneInfo],
     agent: &str,

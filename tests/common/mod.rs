@@ -132,6 +132,130 @@ mod unix {
         }
     }
 
+    /// A test terminal (`docs/scenarios/buttons.md`): a pane of a second private tmux server
+    /// attaches to a session of `server`. A test sends mouse events and keys to that pane, and
+    /// reads its screen.
+    pub struct Terminal {
+        outer: TmuxServer,
+        last_click: std::cell::Cell<Option<Instant>>,
+    }
+
+    impl Terminal {
+        /// A terminal of `width` x `height` cells that shows the session `session`.
+        pub fn attach(server: &TmuxServer, session: &str, width: usize, height: usize) -> Terminal {
+            let outer = TmuxServer::new();
+            // tmux refuses an attach in a pane of a different tmux server when `TMUX` is set.
+            // The command goes to tmux as separate arguments, so tmux starts `sh` directly and not
+            // the shell of the person (a `zsh -c` of a person ended the pane at once).
+            let script = format!(
+                "env -u TMUX tmux -L {} -f /dev/null attach -t ={session}; sleep 600",
+                server.name
+            );
+            outer.raw(&[
+                "new-session",
+                "-d",
+                "-s",
+                "t",
+                "-x",
+                &width.to_string(),
+                "-y",
+                &height.to_string(),
+                "sh",
+                "-c",
+                &script,
+            ]);
+            let terminal = Terminal {
+                outer,
+                last_click: std::cell::Cell::new(None),
+            };
+            let start = Instant::now();
+            while server
+                .raw(&["list-clients", "-F", "#{client_name}"])
+                .is_empty()
+            {
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "the terminal did not attach:\n{}",
+                    terminal.screen()
+                );
+                thread::sleep(Duration::from_millis(50));
+            }
+            terminal
+        }
+
+        /// The screen of the terminal.
+        pub fn screen(&self) -> String {
+            self.outer.raw(&["capture-pane", "-p", "-t", "=t:"])
+        }
+
+        /// A press and a release of the left mouse button at the column `x` and the row `y`. They
+        /// count from 1.
+        pub fn click(&self, x: usize, y: usize) {
+            // A second press within `double-click-time` (300 ms) is a second click for tmux, and
+            // not `MouseDown1` (tmux 3.7c). Each click of a test is a new click.
+            if let Some(last) = self.last_click.get() {
+                let wait = Duration::from_millis(500).saturating_sub(last.elapsed());
+                thread::sleep(wait);
+            }
+            self.last_click.set(Some(Instant::now()));
+            let event = format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m");
+            self.outer.raw(&["send-keys", "-t", "=t:", "-l", &event]);
+        }
+
+        /// Push the keys, for example `Escape`, `C-c`, `Enter` or `y`.
+        pub fn keys(&self, keys: &[&str]) {
+            let mut args = vec!["send-keys", "-t", "=t:"];
+            args.extend(keys);
+            self.outer.raw(&args);
+        }
+
+        /// The column and the row (from 1) of the first `text` on the screen in a row that has
+        /// `marker`, after waiting up to 10 seconds.
+        pub fn find_in(&self, marker: &str, text: &str) -> (usize, usize) {
+            let start = Instant::now();
+            loop {
+                let screen = self.screen();
+                for (index, line) in screen.lines().enumerate() {
+                    if !line.contains(marker) {
+                        continue;
+                    }
+                    if let Some(at) = line.find(text) {
+                        return (line[..at].chars().count() + 1, index + 1);
+                    }
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "no `{text}` in a row with `{marker}`:\n{screen}"
+                );
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        /// Wait up to 10 seconds for `text` on the screen.
+        pub fn wait_for(&self, text: &str) {
+            self.find_in(text, text);
+        }
+
+        /// Wait up to 10 seconds until the screen has no `text`.
+        pub fn wait_gone(&self, text: &str) {
+            let start = Instant::now();
+            while self.screen().contains(text) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "`{text}` stays:\n{}",
+                    self.screen()
+                );
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        /// Click the middle of the first `text` in a row that has `marker`.
+        pub fn click_text(&self, marker: &str, text: &str) {
+            let (x, y) = self.find_in(marker, text);
+            self.click(x + text.chars().count() / 2, y);
+        }
+    }
+
     /// The fake AI agent CLI of `docs/scenarios/mux.md`.
     pub fn fake_agent() -> String {
         format!(
@@ -342,6 +466,8 @@ esac"#;
             ));
             write(&registry, &text);
             self.link("tmux");
+            // The program in a popup sets its terminal with stty.
+            self.link("stty");
         }
 
         /// Run loopness with `args` in `folder`, on the private tmux server `server`.

@@ -104,6 +104,16 @@ pub enum Command {
         #[command(subcommand)]
         action: GridAction,
     },
+    /// A click on a button of a title line.
+    #[command(hide = true)]
+    Button {
+        action: crate::ui::buttons::Action,
+        pane: String,
+        client: String,
+    },
+    /// The program in a popup. Its exit code is the answer.
+    #[command(hide = true)]
+    Popup { data: String },
     /// The first run of a session: type the call of /loopness-init into the Architect pane.
     #[command(hide = true)]
     FirstRun {
@@ -130,6 +140,10 @@ pub enum PaneAction {
     },
     /// List the agents and their panes.
     List,
+    /// Give the pane of an agent 1 row, or its height from before.
+    Minimize { agent: String },
+    /// The pane of an agent fills the window, or the zoom ends.
+    Zoom { agent: String },
 }
 
 #[derive(Debug, Subcommand)]

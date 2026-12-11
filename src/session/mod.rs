@@ -20,6 +20,7 @@ use crate::detect::program::version_at_least;
 use crate::init::ask::{self, Asker};
 use crate::mux::{Mux, PaneId, PaneSpec, Scope, Tmux};
 use crate::project::agent_folder;
+use crate::ui;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -33,7 +34,7 @@ pub const INITIALIZED: &str = ".loopness/state/initialized";
 /// The time that the first run waits for the input line of the Architect.
 const FIRST_RUN_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// The title line of each pane: its title and the label of its model.
+/// The title line of each pane with a tmux older than 3.7: its title and the label of its model.
 const BORDER_FORMAT: &str =
     "#[bold] #{@loopness-title}#[nobold]#{?@loopness-model, (#{@loopness-model}),} ";
 
@@ -216,7 +217,19 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
     tmux.set_option(Scope::Session(session), "status", "off")?;
     tmux.set_option(Scope::Window(&window), "pane-border-status", "top")?;
     tmux.set_option(Scope::Window(&window), "pane-border-lines", "double")?;
-    tmux.set_option(Scope::Window(&window), "pane-border-format", BORDER_FORMAT)?;
+    // The buttons of the title line need tmux 3.7 (`docs/scenarios/buttons.md`).
+    let buttons = version_at_least(&tmux.version()?, ui::buttons::MIN_TMUX);
+    let format = if buttons {
+        ui::buttons::border_format()
+    } else {
+        BORDER_FORMAT.to_string()
+    };
+    tmux.set_option(Scope::Window(&window), "pane-border-format", &format)?;
+    if buttons {
+        ui::buttons::bind(tmux)?;
+    }
+    let root = project.root.to_string_lossy();
+    tmux.set_option(Scope::Session(session), ui::buttons::ROOT, &root)?;
     tmux.set_option(Scope::Window(&window), "remain-on-exit", "on")?;
     // Shift+Enter makes a new line in an AI agent CLI only with extended keys on (tmux 3.2).
     tmux.set_option(Scope::Server, "extended-keys", "on")?;
@@ -235,7 +248,7 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
 }
 
 /// `text` in single quotes for `sh`.
-fn shell_quote(text: &str) -> String {
+pub(crate) fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
