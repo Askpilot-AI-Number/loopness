@@ -123,4 +123,25 @@ pub trait Mux {
     /// Show the session `name` in the terminal of this process. In a pane of the same server, the
     /// client changes its session. On success, this function does not return on Linux and macOS.
     fn attach(&self, name: &str) -> Result<()>;
+
+    /// The value of the format `format` for the target `target` (a pane, a window or a session).
+    fn display(&self, target: &str, format: &str) -> Result<String>;
+
+    /// The width and the height of the client `client`.
+    fn client_size(&self, client: &str) -> Result<(usize, usize)>;
+
+    /// Show a popup of `width` x `height` cells in the middle of the screen of the client, with
+    /// the program `command` (the program and its arguments) in it. Wait until the program ends,
+    /// and give its exit code. A client that shows a popup already gives 0.
+    fn popup(&self, client: &str, width: usize, height: usize, command: &[&str]) -> Result<i32>;
+
+    /// A mouse event `key` (for example `MouseDown1Control0`) runs the shell command `command` in
+    /// the background. In `command`, `#{pane_id}` is the pane of the event.
+    fn bind_mouse(&self, key: &str, command: &str) -> Result<()>;
+
+    /// The pane fills its window. In a window with a zoom, the zoom ends.
+    fn zoom(&self, pane: &PaneId) -> Result<()>;
+
+    /// Show `text` in the message line of the client for a short time.
+    fn message(&self, client: &str, text: &str) -> Result<()>;
 }

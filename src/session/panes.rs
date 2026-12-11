@@ -147,10 +147,16 @@ fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String {
 /// `loopness pane close AGENT [--force]`.
 pub fn close(cwd: &Path, agent: &str, force: bool) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
+    println!("{}", close_pane(&project, &tmux, agent, force)?);
+    Ok(())
+}
+
+/// Close the pane of `agent`. The result tells the change.
+pub fn close_pane(project: &Project, tmux: &Tmux, agent: &str, force: bool) -> Result<String> {
     if agent == "architect" {
         bail!("the pane of the Architect closes with the session: `loopness --stop` stops it");
     }
-    let (window, panes) = agent_window(&tmux, project.session())?;
+    let (window, panes) = agent_window(tmux, project.session())?;
     let Some(pane) = pane_of(&panes, agent) else {
         bail!("`{agent}` has no pane");
     };
@@ -163,17 +169,78 @@ pub fn close(cwd: &Path, agent: &str, force: bool) -> Result<()> {
     let (text, width, height) = tmux.layout(&window)?;
     let after = layout::remove(layout::parse(&text)?, number(&pane.id));
     tmux.kill_pane(&pane.id)?;
-    let saved = grid::apply_saved(&tmux, &project, &window).unwrap_or_else(|error| {
-        println!("{agent}: loopness did not use the saved grid ({error:#}).");
+    let mut notes = String::new();
+    let saved = grid::apply_saved(tmux, project, &window).unwrap_or_else(|error| {
+        notes = format!(" loopness did not use the saved grid ({error:#}).");
         false
     });
     if !saved {
         if let Some(mut tree) = after {
             // tmux alone gives the space of the pane to 1 neighbor: the tree gives it to each one.
-            let _ = apply_tree(&tmux, &window, &mut tree, width, height);
+            let _ = apply_tree(tmux, &window, &mut tree, width, height);
         }
     }
-    println!("{agent}: the pane is closed.");
+    Ok(format!("{agent}: the pane is closed.{notes}"))
+}
+
+/// The pane option that keeps the height of a pane before its minimize.
+const HEIGHT: &str = "@loopness-height";
+
+/// `loopness pane minimize AGENT`.
+pub fn minimize(cwd: &Path, agent: &str) -> Result<()> {
+    let (project, tmux) = session::running(cwd)?;
+    let (window, panes) = agent_window(&tmux, project.session())?;
+    let Some(pane) = pane_of(&panes, agent) else {
+        bail!("`{agent}` has no pane");
+    };
+    println!("{}", toggle_minimize(&tmux, &window, &pane.id, agent)?);
+    Ok(())
+}
+
+/// Give the pane 1 row, or give a minimized pane its height from before. The other panes of its
+/// column give or take the rows. The result tells the change.
+pub fn toggle_minimize(tmux: &Tmux, window: &str, pane: &PaneId, agent: &str) -> Result<String> {
+    // The zoom hides the other panes of the column: end it first.
+    if tmux.display(window, "#{window_zoomed_flag}")? == "1" {
+        tmux.zoom(pane)?;
+    }
+    let (text, width, height) = tmux.layout(window)?;
+    let mut tree = layout::parse(&text)?;
+    let id = number(pane);
+    let Some(cell) = layout::column_cell(&tree, id) else {
+        bail!("the pane of {agent} is the only pane in its column. Its height cannot change.");
+    };
+    let message = if cell.height <= cell.min {
+        let before = tmux
+            .pane_option(pane, HEIGHT)?
+            .and_then(|value| value.parse().ok());
+        layout::resize_cell(&mut tree, id, before.unwrap_or(cell.even))?;
+        tmux.set_pane_option(pane, HEIGHT, "")?;
+        format!("{agent}: the pane has its height from before.")
+    } else {
+        layout::resize_cell(&mut tree, id, cell.min)?;
+        tmux.set_pane_option(pane, HEIGHT, &cell.height.to_string())?;
+        format!(
+            "{agent}: the pane is minimized. Do it again to give the pane its height from before."
+        )
+    };
+    apply_tree(tmux, window, &mut tree, width, height)?;
+    Ok(message)
+}
+
+/// `loopness pane zoom AGENT`: the pane fills the window, or the zoom ends.
+pub fn zoom(cwd: &Path, agent: &str) -> Result<()> {
+    let (project, tmux) = session::running(cwd)?;
+    let (window, panes) = agent_window(&tmux, project.session())?;
+    let Some(pane) = pane_of(&panes, agent) else {
+        bail!("`{agent}` has no pane");
+    };
+    tmux.zoom(&pane.id)?;
+    if tmux.display(&window, "#{window_zoomed_flag}")? == "1" {
+        println!("{agent}: the pane fills the window. `loopness pane zoom {agent}` ends the zoom.");
+    } else {
+        println!("{agent}: the zoom ended.");
+    }
     Ok(())
 }
 

@@ -343,6 +343,90 @@ impl Mux for Tmux {
         self.ok(&["run-shell", "-b", command]).map(drop)
     }
 
+    fn display(&self, target: &str, format: &str) -> Result<String> {
+        let text = self.ok(&["display-message", "-p", "-t", target, format])?;
+        Ok(text.trim_end_matches('\n').to_string())
+    }
+
+    fn client_size(&self, client: &str) -> Result<(usize, usize)> {
+        let text = self.ok(&[
+            "display-message",
+            "-p",
+            "-c",
+            client,
+            "#{client_width} #{client_height}",
+        ])?;
+        let mut numbers = text.split_whitespace().map(str::parse::<usize>);
+        match (numbers.next(), numbers.next()) {
+            (Some(Ok(width)), Some(Ok(height))) => Ok((width, height)),
+            _ => bail!("tmux gave no size for the client {client}: {text}"),
+        }
+    }
+
+    fn popup(&self, client: &str, width: usize, height: usize, command: &[&str]) -> Result<i32> {
+        // `-E` closes the popup when its command ends, and tmux then ends with the exit code of
+        // the command. `-b rounded`, `-s` and `-S` came in tmux 3.3 (checked with tmux 3.7c).
+        // A command of more than 1 argument runs with no shell: tmux runs 1 string with the
+        // default shell of the person (`cmd-display-menu.c` of tmux 3.7c).
+        let (width, height) = (width.to_string(), height.to_string());
+        let mut args = vec![
+            "display-popup",
+            "-c",
+            client,
+            "-E",
+            "-x",
+            "C",
+            "-y",
+            "C",
+            "-w",
+            &width,
+            "-h",
+            &height,
+            "-b",
+            "rounded",
+            "-s",
+            "bg=#000000,fg=colour231",
+            "-S",
+            "fg=colour231",
+        ];
+        args.extend(command);
+        let output = self.run(&args)?;
+        if output.status.code() == Some(1) && !output.stderr.is_empty() {
+            bail!(
+                "tmux display-popup failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        Ok(output.status.code().unwrap_or(0))
+    }
+
+    fn bind_mouse(&self, key: &str, command: &str) -> Result<()> {
+        // `-t =` is the pane of the mouse event (tmux 3.7c).
+        self.ok(&[
+            "bind-key",
+            "-T",
+            "root",
+            key,
+            "run-shell",
+            "-b",
+            "-t",
+            "=",
+            command,
+        ])
+        .map(drop)
+    }
+
+    fn zoom(&self, pane: &PaneId) -> Result<()> {
+        self.ok(&["resize-pane", "-Z", "-t", &pane.0]).map(drop)
+    }
+
+    fn message(&self, client: &str, text: &str) -> Result<()> {
+        // tmux reads `#` in a message as the start of a format.
+        let text = text.replace('#', "##");
+        self.ok(&["display-message", "-c", client, "-d", "4000", &text])
+            .map(drop)
+    }
+
     fn attach(&self, name: &str) -> Result<()> {
         let target = format!("={name}");
         // In a pane of this server: change the session of the client.

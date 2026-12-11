@@ -25,3 +25,6 @@
 - `loopness pane open|close|list`. The pane of an agent runs its AI agent CLI. A new pane goes to a new column at the right, or to the bottom of the column with the fewest panes. The other panes keep the ratio of their sizes.
 - `loopness position` and `loopness grid save|show|apply|undo`.
 - loopness needs tmux 3.2 or newer. `doctor` shows a `fail` line for an older tmux.
+- The buttons of the title line (tmux 3.7 or newer): close, minimize, zoom and move. The close button of the Architect closes the full session.
+- The popups: a question with Yes and No, a refusal with the reason, and the move map. A popup stays until the person selects a button.
+- `loopness pane minimize AGENT` and `loopness pane zoom AGENT`. With a tmux older than 3.7, these commands and `pane close`, `position` and `--stop` do the actions of the buttons.

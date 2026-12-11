@@ -78,6 +78,8 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
                 loopness::session::panes::close(cwd, &agent, force)?
             }
             PaneAction::List => loopness::session::panes::list(cwd)?,
+            PaneAction::Minimize { agent } => loopness::session::panes::minimize(cwd, &agent)?,
+            PaneAction::Zoom { agent } => loopness::session::panes::zoom(cwd, &agent)?,
         },
         Command::Position { args } => loopness::session::position::run(cwd, &args)?,
         Command::Grid { action } => match action {
@@ -87,6 +89,12 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             GridAction::Undo => loopness::session::grid::undo(cwd)?,
         },
         Command::FirstRun { pane, cli } => loopness::session::first_run(&pane, &cli)?,
+        Command::Button {
+            action,
+            pane,
+            client,
+        } => loopness::ui::buttons::click(action, &pane, &client),
+        Command::Popup { data } => return loopness::ui::run(&data),
         Command::Model {
             agent,
             cli,
