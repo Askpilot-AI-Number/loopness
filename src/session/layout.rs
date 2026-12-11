@@ -1,7 +1,8 @@
 //! The layout of a window: the tree of its cells, the layout text of tmux, and the rules for the
 //! place of a new pane (`docs/scenarios/layout.md`). This module runs no tmux.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
 
 /// A new column comes only when each agent pane keeps this width, in characters.
 pub const MIN_COLUMN_WIDTH: usize = 60;
@@ -53,8 +54,15 @@ pub fn checksum(body: &str) -> String {
     format!("{sum:04x}")
 }
 
-/// The tree of a layout text, with or with no checksum.
+/// The tree of a layout text, with or with no checksum, or of the JSON layout of tmux 3.8.
 pub fn parse(text: &str) -> Result<Node> {
+    if text.starts_with('{') {
+        let layout: Json = serde_json::from_str(text).context("layout JSON: not valid")?;
+        if layout.version != 2 {
+            bail!("layout JSON: the version {} is not known", layout.version);
+        }
+        return layout.root.node();
+    }
     let body = match text.split_once(',') {
         Some((head, rest)) if head.len() == 4 && head.chars().all(|c| c.is_ascii_hexdigit()) => {
             rest
@@ -73,6 +81,61 @@ pub fn parse(text: &str) -> Result<Node> {
         );
     }
     Ok(node)
+}
+
+/// The JSON layout of tmux 3.8 (`layout_append_v2` in `layout-custom.c` of tmux 3.8):
+/// `{"V":2,"L":<cell>}`. A cell has its type `t` (`h` left to right, `v` top to bottom, `p` a
+/// pane), its size and position, its cells `c`, and for a pane its ID `I` (`%3`).
+#[derive(Deserialize)]
+struct Json {
+    #[serde(rename = "V")]
+    version: u32,
+    #[serde(rename = "L")]
+    root: JsonCell,
+}
+
+#[derive(Deserialize)]
+struct JsonCell {
+    t: String,
+    w: usize,
+    h: usize,
+    x: usize,
+    y: usize,
+    #[serde(default)]
+    c: Vec<JsonCell>,
+    #[serde(rename = "I", default)]
+    id: String,
+}
+
+impl JsonCell {
+    fn node(&self) -> Result<Node> {
+        let cells = || {
+            self.c
+                .iter()
+                .map(JsonCell::node)
+                .collect::<Result<Vec<_>>>()
+        };
+        let kind = match self.t.as_str() {
+            "p" => Kind::Pane(
+                self.id
+                    .strip_prefix('%')
+                    .and_then(|id| id.parse().ok())
+                    .with_context(|| {
+                        format!("layout JSON: the pane ID `{}` is not valid", self.id)
+                    })?,
+            ),
+            "h" => Kind::Row(cells()?),
+            "v" => Kind::Column(cells()?),
+            other => bail!("layout JSON: the cell type `{other}` is not known"),
+        };
+        Ok(Node {
+            w: self.w,
+            h: self.h,
+            x: self.x,
+            y: self.y,
+            kind,
+        })
+    }
 }
 
 struct Parser<'a> {

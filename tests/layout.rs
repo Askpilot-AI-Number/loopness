@@ -7,6 +7,15 @@ use loopness::session::layout::{
 /// A layout of tmux 3.7c: 3 panes, the second column with 2 panes.
 const SAMPLE: &str = "21be,200x50,0,0{100x50,0,0,0,99x50,101,0[99x25,101,0,1,99x24,101,26,2]}";
 
+/// The same layout in the JSON form of tmux 3.8 (`layout_append_v2` in `layout-custom.c`).
+const SAMPLE_JSON: &str = concat!(
+    r#"{"V":2,"L":{"t":"h","w":200,"h":50,"x":0,"y":0,"c":["#,
+    r#"{"t":"p","w":100,"h":50,"x":0,"y":0,"a":true,"i":0,"I":"%0"},"#,
+    r#"{"t":"v","w":99,"h":50,"x":101,"y":0,"c":["#,
+    r#"{"t":"p","w":99,"h":25,"x":101,"y":0,"l":0,"i":1,"I":"%1"},"#,
+    r#"{"t":"p","w":99,"h":24,"x":101,"y":26,"i":2,"I":"%2"}]}]}}"#
+);
+
 #[test]
 fn sc100_the_layout_text() {
     let tree = layout::parse(SAMPLE).unwrap();
@@ -14,6 +23,11 @@ fn sc100_the_layout_text() {
     assert_eq!(layout::text(&tree), SAMPLE);
     assert_eq!(layout::panes(&tree), [0, 1, 2]);
     assert_eq!(layout::checksum(&layout::print(&tree)), "21be");
+
+    // tmux 3.8 gives JSON. loopness reads it, and gives tmux the text that each version reads.
+    let json = layout::parse(SAMPLE_JSON).unwrap();
+    assert_eq!(json, tree);
+    assert_eq!(layout::text(&json), SAMPLE);
 }
 
 #[test]
