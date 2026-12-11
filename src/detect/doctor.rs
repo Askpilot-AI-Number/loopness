@@ -4,8 +4,10 @@
 use crate::catalog::{self, Need};
 use crate::config::{self, lock};
 use crate::detect::git;
-use crate::detect::github::{self, Account};
 use crate::detect::program::{self, Found};
+use crate::output::{self, line};
+use crate::vcs::github::GitHub;
+use crate::vcs::{Account, VcsHost};
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,7 +21,7 @@ struct Report {
 
 impl Report {
     fn section(&self, title: &str) {
-        println!("\n{title}");
+        output::section(title);
     }
 
     fn ok(&self, text: &str) {
@@ -33,16 +35,6 @@ impl Report {
     fn fail(&mut self, text: &str) {
         self.problems += 1;
         line("fail", text);
-    }
-}
-
-/// 1 line of the report. A text with more than 1 line, for example a TOML error, gets the same indent
-/// on each line.
-fn line(mark: &str, text: &str) {
-    let mut lines = text.trim_end().lines();
-    println!("  {mark:<4}  {}", lines.next().unwrap_or_default());
-    for next in lines {
-        println!("        {next}");
     }
 }
 
@@ -60,7 +52,7 @@ pub fn run(cwd: &Path) -> Result<u8> {
         .iter()
         .find(|tool| tool.key == "gh")
         .and_then(|tool| program::find(&tool.program))
-        .map(|gh| thread::spawn(move || github::account(&gh)));
+        .map(|gh| thread::spawn(move || GitHub { gh }.account()));
 
     report.section("System");
     report.ok(&format!(

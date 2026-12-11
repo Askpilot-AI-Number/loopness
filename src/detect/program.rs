@@ -78,13 +78,20 @@ pub fn version_in(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// How a person installs `program`: the command of the first manager in `managers` that has it,
-/// else the installer script, else the install page.
-pub fn install_hint(program: &Program, managers: &[&Manager]) -> String {
+/// The install command of `program`: the command of the first manager in `managers` that has
+/// it, else the installer script. None if the catalog has neither.
+pub fn install_command<'a>(program: &'a Program, managers: &[&Manager]) -> Option<&'a str> {
     managers
         .iter()
         .find_map(|manager| program.install.get(&manager.key))
         .or_else(|| program.install.get("script"))
-        .map(|command| format!("Install command: {command}"))
-        .unwrap_or_else(|| format!("Install page: {}", program.url))
+        .map(String::as_str)
+}
+
+/// How a person installs `program`: its install command, else its install page.
+pub fn install_hint(program: &Program, managers: &[&Manager]) -> String {
+    match install_command(program, managers) {
+        Some(command) => format!("Install command: {command}"),
+        None => format!("Install page: {}", program.url),
+    }
 }

@@ -1,6 +1,7 @@
 //! The command line of loopness.
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
 
 /// The arguments of the `loopness` command.
 ///
@@ -17,7 +18,7 @@ use clap::{Parser, Subcommand};
     arg_required_else_help = true,
     about = "Run a plan, build and review loop of AI coding agents in tmux.",
     long_about = "loopness runs a plan, build and review loop of AI coding agents in tmux.\n\n\
-                  This version has 1 command: doctor. See the roadmap:\n\
+                  The commands of this version set up and check a project. See the roadmap:\n\
                   https://github.com/Askpilot-AI-Number/loopness/blob/main/docs/ROADMAP.md"
 )]
 pub struct Cli {
@@ -30,6 +31,76 @@ pub struct Cli {
 pub enum Command {
     /// Check the system, the tools, the AI agent CLIs and the project. It changes nothing.
     Doctor,
+    /// Make or change the project in the current folder: the folder that holds your repositories.
+    Init {
+        /// A TOML file with the answers: no questions.
+        #[arg(long, value_name = "FILE")]
+        answers: Option<PathBuf>,
+        /// Show the plan, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Bring the managed files of this loopness version into the project.
+    Update {
+        /// Show the steps, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// The decision for a managed file that you changed, with no question.
+        #[arg(long, value_enum)]
+        on_conflict: Option<OnConflict>,
+    },
+    /// Show the difference between each managed file that you changed and its managed version.
+    Diff,
+    /// List the projects on this computer.
+    Projects,
+    /// Add, list or remove the services of the project.
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
+    /// Show the facts of the project: the agents read them.
+    Info,
+    /// Show the folder of an agent: architect, codereview or a service.
+    Where {
+        /// The name of the agent.
+        agent: String,
+    },
+}
+
+/// The decision for a managed file that a person changed.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum OnConflict {
+    /// Keep your text.
+    Keep,
+    /// Write the managed text.
+    Replace,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ServiceAction {
+    /// Add a folder of the project as a service.
+    Add {
+        /// The folder of the service.
+        path: PathBuf,
+        /// The name of the service. The default is the name of the folder.
+        #[arg(long)]
+        name: Option<String>,
+        /// Where the agents run the commands: host, docker-exec or compose-run. The default comes
+        /// from the Docker files of the folder.
+        #[arg(long)]
+        exec: Option<String>,
+        /// The container (docker-exec) or the compose service (compose-run). The default is the
+        /// name of the service.
+        #[arg(long)]
+        container: Option<String>,
+    },
+    /// List the services.
+    List,
+    /// Remove a service from the config. Its folder stays.
+    Remove {
+        /// The name of the service.
+        name: String,
+    },
 }
 
 #[cfg(test)]

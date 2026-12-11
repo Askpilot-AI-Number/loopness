@@ -1,19 +1,64 @@
+use anyhow::Result;
 use clap::Parser;
-use loopness::cli::{Cli, Command};
+use loopness::assets::sync::Decision;
+use loopness::cli::{Cli, Command, OnConflict, ServiceAction};
+use loopness::{init, project};
+use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let result = match cli.command {
-        Command::Doctor => std::env::current_dir()
-            .map_err(anyhow::Error::from)
-            .and_then(|cwd| loopness::detect::doctor::run(&cwd)),
-    };
-    match result {
+    match std::env::current_dir()
+        .map_err(anyhow::Error::from)
+        .and_then(|cwd| run(cli.command, &cwd))
+    {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("loopness: {error:#}");
             ExitCode::from(2)
         }
+    }
+}
+
+/// Run the command in the folder `cwd`. The result is the exit code.
+fn run(command: Command, cwd: &Path) -> Result<u8> {
+    match command {
+        Command::Doctor => return loopness::detect::doctor::run(cwd),
+        Command::Init { answers, dry_run } => {
+            let options = init::Options { answers, dry_run };
+            init::run(cwd, &options)?;
+        }
+        Command::Update {
+            dry_run,
+            on_conflict,
+        } => init::update::update(cwd, dry_run, on_conflict.map(decision))?,
+        Command::Diff => init::update::diff(cwd)?,
+        Command::Projects => project::projects()?,
+        Command::Service { action } => match action {
+            ServiceAction::Add {
+                path,
+                name,
+                exec,
+                container,
+            } => project::service_add(
+                cwd,
+                &path,
+                name.as_deref(),
+                exec.as_deref(),
+                container.as_deref(),
+            )?,
+            ServiceAction::List => project::service_list(cwd)?,
+            ServiceAction::Remove { name } => project::service_remove(cwd, &name)?,
+        },
+        Command::Info => project::info(cwd)?,
+        Command::Where { agent } => project::where_agent(cwd, &agent)?,
+    }
+    Ok(0)
+}
+
+fn decision(choice: OnConflict) -> Decision {
+    match choice {
+        OnConflict::Keep => Decision::Keep,
+        OnConflict::Replace => Decision::Replace,
     }
 }

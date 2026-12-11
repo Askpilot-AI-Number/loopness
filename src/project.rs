@@ -1,0 +1,214 @@
+//! The commands that read or change the project: `info`, `where`, `projects` and `service`.
+//!
+//! An agent gets the facts and the paths of the project at run time from `info` and `where`
+//! (decision D8). The root comes from the current folder, so a moved project gives its new paths.
+
+use crate::catalog;
+use crate::config::registry::{self, Registry};
+use crate::config::{self, AGENTS, CONFIG_FILE, Config, Exec, Flow, Service, edit};
+use crate::init;
+use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
+
+/// The folder of an agent: `architect`, `codereview` or a service.
+pub fn agent_folder(root: &Path, config: &Config, agent: &str) -> Option<PathBuf> {
+    match agent {
+        "architect" => Some(root.join(init::AGENT_FOLDERS[0])),
+        "codereview" => Some(root.join(init::AGENT_FOLDERS[1])),
+        _ => config
+            .service(agent)
+            .map(|service| service_folder(root, service)),
+    }
+}
+
+fn service_folder(root: &Path, service: &Service) -> PathBuf {
+    if service.path == Path::new(".") {
+        root.to_path_buf()
+    } else {
+        root.join(&service.path)
+    }
+}
+
+/// `loopness info`: the facts of the project, 1 for each line.
+pub fn info(cwd: &Path) -> Result<()> {
+    let root = config::require_root(cwd)?;
+    let config = config::load(&root)?;
+    println!("project: {}", config.project.name);
+    println!("root: {}", root.display());
+    match (config.git.flow, &config.git.integration) {
+        (Flow::Integration, Some(integration)) => println!(
+            "git flow: integration (integration branch: {integration}, release branch: {})",
+            config.git.release
+        ),
+        _ => println!("git flow: trunk (branch: {})", config.git.release),
+    }
+    match &config.vcs {
+        Some(vcs) => println!("GitHub owner: {}", vcs.owner),
+        None => println!("GitHub owner: none"),
+    }
+    println!("AI agent CLI: {}", config.agents.cli);
+    for service in &config.services {
+        println!(
+            "service {}: {} ({})",
+            service.name,
+            service_folder(&root, service).display(),
+            exec_text(service)
+        );
+    }
+    Ok(())
+}
+
+fn exec_text(service: &Service) -> String {
+    match &service.container {
+        Some(container) => format!("exec: {}, container: {container}", service.exec),
+        None => format!("exec: {}", service.exec),
+    }
+}
+
+/// `loopness where AGENT`: the absolute folder of the agent.
+pub fn where_agent(cwd: &Path, agent: &str) -> Result<()> {
+    let root = config::require_root(cwd)?;
+    let config = config::load(&root)?;
+    match agent_folder(&root, &config, agent) {
+        Some(folder) => {
+            println!("{}", folder.display());
+            Ok(())
+        }
+        None => {
+            let mut names: Vec<&str> = AGENTS.to_vec();
+            names.extend(config.services.iter().map(|service| service.name.as_str()));
+            bail!("no agent `{agent}`. The agents: {}", names.join(", "))
+        }
+    }
+}
+
+/// `loopness projects`: the projects of the registry.
+pub fn projects() -> Result<()> {
+    let registry = Registry::load(&registry::path()?)?;
+    if registry.projects.is_empty() {
+        println!("No project. Run `loopness init` in the folder that holds your repositories.");
+    }
+    let width = registry
+        .projects
+        .iter()
+        .map(|entry| entry.name.len())
+        .max()
+        .unwrap_or(0);
+    for entry in &registry.projects {
+        let missing = if entry.root.join(CONFIG_FILE).is_file() {
+            ""
+        } else {
+            "  missing"
+        };
+        println!("{:<width$}  {}{missing}", entry.name, entry.root.display());
+    }
+    Ok(())
+}
+
+/// `loopness service list`.
+pub fn service_list(cwd: &Path) -> Result<()> {
+    let root = config::require_root(cwd)?;
+    let config = config::load(&root)?;
+    if config.services.is_empty() {
+        println!("No service. `loopness service add PATH` adds one.");
+    }
+    let width = config
+        .services
+        .iter()
+        .map(|service| service.name.len())
+        .max()
+        .unwrap_or(0);
+    let paths = config
+        .services
+        .iter()
+        .map(|service| service.path_text().len())
+        .max()
+        .unwrap_or(0);
+    for service in &config.services {
+        println!(
+            "{:<width$}  {:<paths$}  {}",
+            service.name,
+            service.path_text(),
+            exec_text(service)
+        );
+    }
+    Ok(())
+}
+
+/// `loopness service add PATH`: add a folder of the project as a service.
+pub fn service_add(
+    cwd: &Path,
+    path: &Path,
+    name: Option<&str>,
+    exec: Option<&str>,
+    container: Option<&str>,
+) -> Result<()> {
+    let root = config::require_root(cwd)?;
+    let config = config::load(&root)?;
+    let target = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    };
+    let Some(relative) = init::folder_in(&root, &target) else {
+        bail!(
+            "{} is not a folder in the project {}",
+            path.display(),
+            root.display()
+        );
+    };
+    let name = match name {
+        Some(name) => name.to_string(),
+        None => init::service_name(&relative, &config.project.name),
+    };
+    let exec = match exec {
+        Some(exec) => exec.parse()?,
+        None => init::docker_exec(&root.join(&relative), &catalog::tools()?.docker),
+    };
+    let container = match (exec, container) {
+        (Exec::Host, None) => None,
+        (_, Some(container)) => Some(container.to_string()),
+        (_, None) => Some(name.clone()),
+    };
+    let service = Service {
+        name,
+        path: relative,
+        exec,
+        container,
+    };
+    let mut document = edit::open(&root)?;
+    edit::add_service(&mut document, &service);
+    save_checked(&root, &document)?;
+    println!(
+        "service {}: {} ({})",
+        service.name,
+        service.path_text(),
+        exec_text(&service)
+    );
+    Ok(())
+}
+
+/// `loopness service remove NAME`: remove a service from the config. Its folder stays.
+pub fn service_remove(cwd: &Path, name: &str) -> Result<()> {
+    let root = config::require_root(cwd)?;
+    let config = config::load(&root)?;
+    let mut document = edit::open(&root)?;
+    if !edit::remove_service(&mut document, name) {
+        let names: Vec<_> = config
+            .services
+            .iter()
+            .map(|service| service.name.as_str())
+            .collect();
+        bail!("no service `{name}`. The services: {}", names.join(", "));
+    }
+    save_checked(&root, &document)?;
+    println!("service {name}: removed from {CONFIG_FILE}. Its folder stays.");
+    Ok(())
+}
+
+/// Check the changed config, then write it.
+fn save_checked(root: &Path, document: &toml_edit::DocumentMut) -> Result<()> {
+    config::parse(&document.to_string(), &root.join(CONFIG_FILE))
+        .context("the change makes the config not valid")?;
+    edit::save(root, document)
+}

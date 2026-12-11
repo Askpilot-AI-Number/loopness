@@ -4,7 +4,7 @@ loopness runs a team of AI coding agents in 1 terminal window. An Architect agen
 
 loopness works with each AI agent CLI, each programming language and each project.
 
-> **Status: early development.** Version 0.0.1 has only `loopness --version`, `loopness --help` and `loopness doctor`. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
+> **Status: early development.** Version 0.0.1 can set up and check a project: `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info` and `where`. It cannot start a session yet. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
 
 ## Contents
 
@@ -61,8 +61,8 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | planned (S6) |
 | Each programming language | loopness finds the main language of each repository. It installs a language pack: the patterns, the test rules and the tool commands of that language. | planned (S7) |
 | `loopness doctor` | Checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing. | done (S1) |
-| `loopness init` | Finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs. Asks for your services, and it can make a new service with its git repository. | planned (S2) |
-| Missing tools | init shows each missing tool with its install command, and it asks before it installs. | planned (S2) |
+| `loopness init` | Finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs. Asks for your services, and it can make a new service with its git repository and its GitHub repository. | done (S2) |
+| Missing tools | init shows each missing tool with its install command, and it asks before it installs. | done (S2) |
 | AI init | The first run of a project starts `/loopness-init` in the Architect pane. The Architect reads your repositories and writes the facts of each service: commands, rules and scope. | planned (S7) |
 | The session | 1 tmux window with a pane for each agent. Each pane has a title line with buttons: close, minimize, zoom and move. | planned (S4) |
 | The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | planned (S6) |
@@ -71,7 +71,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | The code review | 1 reviewer for each review, with a clean context. A large change gets 4 review parts: correctness, scenarios, tests and security. | planned (S8) |
 | The quality gate | The tool checks of a review, with no AI: lint, format, types, tests and coverage. It reports only the problems on the changed lines. | planned (S8) |
 | Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | planned (S7) |
-| Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | planned (S2, S7) |
+| Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | init: done (S2); skills and board: planned (S6, S7) |
 | Docker | If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. | planned (S5) |
 | More than 1 project | Each project has its own sessions. You can run the sessions of 2 projects at the same time. | planned (S4) |
 | Optional packs | Sentry fix, LangSmith fix, Linear tasks and release status. Each pack is off until you turn it on. | planned (S10) |
@@ -190,7 +190,7 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has only `--version`, `--help` and `doctor`.
+This is the design of version 0.1.0. Version 0.0.1 has `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info` and `where`.
 
 | Command | What it does |
 |---|---|
@@ -199,8 +199,11 @@ This is the design of version 0.1.0. Version 0.0.1 has only `--version`, `--help
 | `loopness --work NAME` | Start a work, or attach to it. `--close` ends it. |
 | `loopness doctor` | Check the tools and the project. It changes nothing. |
 | `loopness update` | Bring the skills and the rules of the installed version to the project. |
+| `loopness diff` | Show the difference between each managed file that you changed and its managed version. |
 | `loopness projects` | List your projects. |
 | `loopness service add\|list\|remove` | Change the services of the project. |
+| `loopness info` | Show the facts of the project. The agents read them. |
+| `loopness where AGENT` | Show the folder of an agent. |
 | `loopness model AGENT` | Show or set the CLI, the model and the effort level of an agent. |
 | `loopness send AGENT TEXT` | Send a message to the pane of an agent. |
 | `loopness capture AGENT` | Print the screen of the pane of an agent. |

@@ -23,10 +23,10 @@ pub struct Lock {
     /// The version of loopness at the last sync.
     pub loopness: String,
     /// The SHA-256 of each installed file.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
     /// The SHA-256 of each installed block, by the path of its file.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub blocks: BTreeMap<String, String>,
 }
 

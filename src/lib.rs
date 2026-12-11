@@ -8,7 +8,11 @@ pub mod catalog;
 pub mod cli;
 pub mod config;
 pub mod detect;
+pub mod init;
 pub mod mux;
+pub mod output;
+pub mod project;
+pub mod vcs;
 
 /// The version of loopness, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

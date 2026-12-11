@@ -58,9 +58,18 @@ pub struct Manager {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tools {
+    pub docker: Docker,
     /// In the order of the search.
     pub managers: Vec<Manager>,
     pub tools: Vec<Program>,
+}
+
+/// The files that tell that a service folder uses Docker.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Docker {
+    pub compose_files: Vec<String>,
+    pub dockerfiles: Vec<String>,
 }
 
 /// `clis.toml`.

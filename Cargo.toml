@@ -15,7 +15,9 @@ anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
 sha2 = "0.11.0"
+similar = "3.2.1"
 toml = "1.2.3"
+toml_edit = "0.25.21"
 
 # The binary must start fast: tmux and the AI agent CLIs run it many times in each session.
 [profile.release]

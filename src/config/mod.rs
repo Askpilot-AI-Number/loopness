@@ -1,14 +1,19 @@
 //! The project config `.loopness/loopness.toml`.
 //!
-//! The project root is the folder that holds `.loopness/`. This version reads only the keys of
-//! session S1: the project name and the services. Each later session adds its keys.
+//! The project root is the folder that holds `.loopness/`. The project owns this file: a person can
+//! change it, and loopness keeps the comments of the person when it writes it (see [`edit`]).
 
+pub mod edit;
 pub mod lock;
+pub mod registry;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use std::collections::HashSet;
+use std::fmt;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::str::FromStr;
 
 /// The path of the config, relative to the project root.
 pub const CONFIG_FILE: &str = ".loopness/loopness.toml";
@@ -16,31 +21,174 @@ pub const CONFIG_FILE: &str = ".loopness/loopness.toml";
 /// The newest format of the config that this version can read.
 pub const SCHEMA: i64 = 1;
 
+/// The names of the 2 agents that each project has. A service cannot have these names.
+pub const AGENTS: [&str; 2] = ["architect", "codereview"];
+
 /// The project config.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// The format of the file. A newer loopness can write a higher number.
     pub schema: i64,
     pub project: Project,
+    pub git: Git,
+    /// None when the person has no GitHub account in gh.
+    pub vcs: Option<Vcs>,
+    pub agents: Agents,
     /// The services, in the order of the file.
     #[serde(default)]
     pub services: Vec<Service>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
     pub name: String,
 }
 
+/// The git flow of the project (decision D13).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Git {
+    pub flow: Flow,
+    /// The release branch. In the trunk flow, it is the only branch.
+    pub release: String,
+    /// The branch that gets the work before a release. Only in the integration flow.
+    pub integration: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Flow {
+    Trunk,
+    Integration,
+}
+
+/// The VCS host of the new repositories (decision D14).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Vcs {
+    pub host: Host,
+    /// The account or the organization of a new repository.
+    pub owner: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Host {
+    Github,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Agents {
+    /// The AI agent CLI of each agent that has no CLI of its own: a key of the CLI catalog.
+    pub cli: String,
+}
+
 /// A folder with code that 1 service agent works in.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Service {
     pub name: String,
-    /// The folder of the service, relative to the project root.
+    /// The folder of the service, relative to the project root. `.` is the project root.
     pub path: PathBuf,
+    /// Where the agents run the commands of the service (decision D12).
+    pub exec: Exec,
+    /// The container (`docker-exec`) or the compose service (`compose-run`).
+    pub container: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Exec {
+    /// On the computer of the person.
+    Host,
+    /// In a container that runs: `docker exec`.
+    DockerExec,
+    /// In a new container of a compose service: `docker compose run`.
+    ComposeRun,
+}
+
+impl Exec {
+    pub const ALL: [Exec; 3] = [Exec::Host, Exec::DockerExec, Exec::ComposeRun];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Exec::Host => "host",
+            Exec::DockerExec => "docker-exec",
+            Exec::ComposeRun => "compose-run",
+        }
+    }
+}
+
+impl fmt::Display for Exec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Exec {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> Result<Exec> {
+        match Exec::ALL.into_iter().find(|exec| exec.as_str() == text) {
+            Some(exec) => Ok(exec),
+            None => bail!("the exec mode `{text}` is not 1 of host, docker-exec, compose-run"),
+        }
+    }
+}
+
+impl Flow {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Flow::Trunk => "trunk",
+            Flow::Integration => "integration",
+        }
+    }
+}
+
+impl Service {
+    /// The path with `/`, as the config has it.
+    pub fn path_text(&self) -> String {
+        path_text(&self.path)
+    }
+}
+
+/// `path` with `/` between its parts.
+pub fn path_text(path: &Path) -> String {
+    let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+    parts.join("/")
+}
+
+/// True for a name of a project or a service: lower case letters, digits and `-`, and the first
+/// character is a letter or a digit.
+pub fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// `text` as a valid name: lower case, and `-` for each other character.
+pub fn name_from(text: &str) -> String {
+    let name: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let name = name.trim_matches('-');
+    if name.is_empty() {
+        "project".to_string()
+    } else {
+        name.to_string()
+    }
 }
 
 /// The project root: the first folder from `start` upward that has `.loopness/loopness.toml`.
@@ -51,11 +199,27 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// The project root of the folder `cwd`, or an error for a person.
+pub fn require_root(cwd: &Path) -> Result<PathBuf> {
+    match find_root(cwd) {
+        Some(root) => Ok(root),
+        None => bail!(
+            "no project: no {CONFIG_FILE} in {} or a parent folder. Run `loopness init` in the folder that holds your repositories.",
+            cwd.display()
+        ),
+    }
+}
+
 /// Read the config of the project at `root`.
 pub fn load(root: &Path) -> Result<Config> {
     let path = root.join(CONFIG_FILE);
     let text =
         fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    parse(&text, &path)
+}
+
+/// Read the config from `text`. `path` names the file in an error.
+pub fn parse(text: &str, path: &Path) -> Result<Config> {
     // Read the schema first: a config of a newer loopness can have keys that this version does
     // not know, and then the person must update loopness.
     let table: toml::Table = text
@@ -69,6 +233,93 @@ pub fn load(root: &Path) -> Result<Config> {
             );
         }
     }
-    toml::from_str(&text)
-        .with_context(|| format!("{} is not a valid loopness config", path.display()))
+    let config: Config = toml::from_str(text)
+        .with_context(|| format!("{} is not a valid loopness config", path.display()))?;
+    config
+        .check()
+        .with_context(|| format!("{} is not a valid loopness config", path.display()))?;
+    Ok(config)
+}
+
+impl Config {
+    /// The checks that the TOML types cannot do. Each error names its key.
+    pub fn check(&self) -> Result<()> {
+        check_name("project.name", &self.project.name)?;
+        match (self.git.flow, &self.git.integration) {
+            (Flow::Trunk, Some(_)) => {
+                bail!("git.integration: only the flow `integration` has an integration branch")
+            }
+            (Flow::Integration, None) => {
+                bail!(
+                    "git.integration: the flow `integration` needs the name of its integration branch"
+                )
+            }
+            _ => {}
+        }
+        let clis = crate::catalog::clis()?;
+        if !clis.clis.iter().any(|cli| cli.key == self.agents.cli) {
+            let keys: Vec<_> = clis.clis.iter().map(|cli| cli.key.as_str()).collect();
+            bail!(
+                "agents.cli: `{}` is not in the CLI catalog. The CLIs: {}",
+                self.agents.cli,
+                keys.join(", ")
+            );
+        }
+        let mut names = HashSet::new();
+        for (index, service) in self.services.iter().enumerate() {
+            let key = format!("services[{index}]");
+            check_name(&format!("{key}.name"), &service.name)?;
+            if AGENTS.contains(&service.name.as_str()) {
+                bail!(
+                    "{key}.name: `{}` is the name of an agent of each project",
+                    service.name
+                );
+            }
+            if !names.insert(service.name.as_str()) {
+                bail!("{key}.name: 2 services have the name `{}`", service.name);
+            }
+            if !inside_root(&service.path) {
+                bail!(
+                    "{key}.path: `{}` is not a valid path. Give `.` (the project root), or a relative path with no `.` or `..` part, for example `api`.",
+                    service.path.display()
+                );
+            }
+            match (service.exec, &service.container) {
+                (Exec::Host, Some(_)) => {
+                    bail!("{key}.container: the exec mode `host` has no container")
+                }
+                (Exec::DockerExec | Exec::ComposeRun, None) => {
+                    bail!(
+                        "{key}.container: the exec mode `{}` needs a container",
+                        service.exec
+                    )
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The service with the name `name`.
+    pub fn service(&self, name: &str) -> Option<&Service> {
+        self.services.iter().find(|service| service.name == name)
+    }
+}
+
+fn check_name(key: &str, name: &str) -> Result<()> {
+    if !valid_name(name) {
+        bail!(
+            "{key}: `{name}` is not a valid name. A name has only lower case letters, digits and `-`, and it starts with a letter or a digit."
+        );
+    }
+    Ok(())
+}
+
+/// True for `.`, or for a relative path with no `..` and no root part.
+pub fn inside_root(path: &Path) -> bool {
+    path == Path::new(".")
+        || (path.components().next().is_some()
+            && path
+                .components()
+                .all(|part| matches!(part, Component::Normal(_))))
 }

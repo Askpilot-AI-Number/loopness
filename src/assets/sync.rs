@@ -72,6 +72,8 @@ pub struct Step {
     pub kind: Kind,
     /// The path of the target, relative to the project root, with `/`.
     pub path: String,
+    /// The text of the target now: the file, or the block in it. None if it is missing.
+    pub local: Option<Vec<u8>>,
     /// The new text. None for [`Action::Delete`] and [`Action::Forget`].
     pub new: Option<Vec<u8>>,
 }
@@ -96,6 +98,7 @@ pub fn plan(root: &Path, managed: &[Managed], lock: &Lock) -> Result<Vec<Step>> 
             action,
             kind: item.kind,
             path: item.path.clone(),
+            local,
             new: Some(new),
         });
     }
@@ -120,6 +123,7 @@ pub fn plan(root: &Path, managed: &[Managed], lock: &Lock) -> Result<Vec<Step>> 
                 action,
                 kind,
                 path: path.clone(),
+                local,
                 new: None,
             });
         }
