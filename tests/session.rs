@@ -236,13 +236,15 @@ fn sc99_an_old_tmux() {
     assert!(line.starts_with("  fail") && line.contains("3.2"), "{line}");
 
     // A tmux built from its git source gives `next-<the next version>` (configure.ac of tmux).
+    // The fake version is not newer than the real tmux that runs the commands: Linux CI has tmux
+    // 3.4, and a version of 3.7 or newer turns on the buttons, which tmux 3.4 does not have.
     let sandbox = Sandbox::complete();
     sandbox.project("shop", &[]);
     let real = loopness::detect::program::find("tmux").expect("tmux on the PATH");
     sandbox.fake(
         "tmux",
         &format!(
-            "for arg in \"$@\"; do [ \"$arg\" = -V ] && {{ printf 'tmux next-3.9\\n'; exit 0; }}; done\nexec {} \"$@\"",
+            "for arg in \"$@\"; do [ \"$arg\" = -V ] && {{ printf 'tmux next-3.3\\n'; exit 0; }}; done\nexec {} \"$@\"",
             real.display()
         ),
     );
