@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Sandbox, TmuxServer, read, wait_for, write};
+use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use std::process::{Output, Stdio};
 use std::thread::sleep;
@@ -756,15 +757,24 @@ fn sc208_the_lead_in_a_hidden_window() {
         "-v",
         "pane-border-format",
     ]);
-    assert!(
-        format.contains("range=control|6"),
-        "the back button: {format}"
-    );
-    let keys = server.raw(&["list-keys", "-T", "root"]);
-    assert!(
-        keys.contains("MouseDown1Control6"),
-        "the binding of the back button"
-    );
+    let version = server.raw(&["-V"]);
+    if version_at_least(version.trim().trim_start_matches("tmux "), "3.7") {
+        assert!(
+            format.contains("range=control|6"),
+            "the back button: {format}"
+        );
+        let keys = server.raw(&["list-keys", "-T", "root"]);
+        assert!(
+            keys.contains("MouseDown1Control6"),
+            "the binding of the back button"
+        );
+    } else {
+        // No buttons before tmux 3.7: the title gives the keys.
+        assert!(
+            format.contains("back: the tmux prefix, then l"),
+            "the hint: {format}"
+        );
+    }
     success(&run(
         &sandbox,
         &server,
