@@ -7,6 +7,7 @@
 pub mod frame;
 pub mod git;
 pub mod pane;
+pub mod version;
 
 use crate::config::{self, Config};
 use crate::lockfile::LockFile;

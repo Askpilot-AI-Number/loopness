@@ -5,13 +5,17 @@
 //! messages and `pane list` do not see it. Its program draws the task list and the service list,
 //! and it reads the mouse: the wheel, a click on a service, a click on the close cell of a task.
 
-use crate::agentcli::{AGENT, TITLE, WAITING};
+use crate::agentcli::label::pane_label;
+use crate::agentcli::{AGENT, TITLE, WAITING, model};
 use crate::board::frame::{self, Cell, GitLine, ServiceRow, Services};
 use crate::board::git::{self, State};
-use crate::board::{self, Board};
+use crate::board::{self, Board, version};
+use crate::catalog::{self, Clis};
+use crate::config::edit::AgentChange;
 use crate::config::{self, Config};
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
 use crate::session::{self, Project, agent_window, apply_tree, layout, panes};
+use crate::ui::model::Selection;
 use crate::ui::{self, dialog};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -20,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The part of the Architect pane that the board gets, in percent (the size of the devkit).
 pub const WIDTH_PERCENT: usize = 34;
@@ -35,10 +39,22 @@ const FAST_PERIOD: Duration = Duration::from_secs(6);
 const GIT_PERIOD: Duration = Duration::from_secs(30);
 const FETCH_PERIOD: Duration = Duration::from_secs(120);
 const COMMIT_PERIOD: Duration = Duration::from_secs(30);
+/// The time between 2 reads of the size of the terminal.
+const SIZE_PERIOD: Duration = Duration::from_millis(500);
 /// The time of the full frames after a new size of the pane.
 const RESIZE_PERIOD: Duration = Duration::from_secs(3);
 /// How long a message of the pane stays in the last row.
 const MESSAGE_TIME: Duration = Duration::from_secs(30);
+/// How long the hover row and the tooltip stay after the last movement of the mouse: on an edge
+/// cell of the pane, and on a different cell (time to read a tooltip).
+const EDGE_TIME: Duration = Duration::from_millis(400);
+const HOVER_TIME: Duration = Duration::from_secs(20);
+/// The time between 2 version checks.
+const VERSION_PERIOD: Duration = Duration::from_secs(600);
+/// The pane option of the board pane with the tooltip of a title-line button, and how long the
+/// tooltip stays.
+pub const TOOLTIP: &str = "@loopness-tooltip";
+const TITLE_TOOLTIP_TIME: Duration = Duration::from_secs(8);
 
 /// The program of the board pane, with the environment of the loopness server.
 fn spec(tmux: &Tmux, root: &Path) -> Result<PaneSpec> {
@@ -122,7 +138,7 @@ fn pane_states(tmux: &Tmux, session: &str) -> BTreeMap<String, (Cell, PaneId)> {
 }
 
 fn version() -> String {
-    format!("loopness v{}", env!("CARGO_PKG_VERSION"))
+    format!("loopness v{}", version::INSTALLED)
 }
 
 /// The service rows of the list.
@@ -167,6 +183,7 @@ pub fn show(cwd: &Path) -> Result<()> {
         closes: false,
     };
     let (mut lines, _) = frame::tasks(&board::load(root)?, &git::lines(root, config), &options);
+    let newer = version::check();
     lines.extend(frame::services(&Services {
         rows: rows(config, &cells, &states),
         agents: &AGENTS,
@@ -174,7 +191,11 @@ pub fn show(cwd: &Path) -> Result<()> {
         width,
         color,
         version: &version(),
+        newer: newer.as_deref(),
         message: "",
+        buttons: false,
+        hover: None,
+        tooltip: "",
     }));
     for line in lines {
         println!("{line}");
@@ -215,6 +236,22 @@ fn watch_commits(root: PathBuf, config: Config) {
     }
 }
 
+/// The thread of the version check: at the start of the pane, then each `VERSION_PERIOD`. A check
+/// that fails keeps the result from before.
+fn watch_version(store: Arc<Mutex<Option<String>>>) {
+    if !version::enabled() {
+        return;
+    }
+    loop {
+        if let Some(latest) = version::latest(&version::repository()) {
+            if let Ok(mut store) = store.lock() {
+                *store = version::newer(version::INSTALLED, &latest);
+            }
+        }
+        std::thread::sleep(VERSION_PERIOD);
+    }
+}
+
 /// The thread that reads the input of the terminal. None: the terminal went away.
 fn read_input() -> Receiver<Option<Vec<u8>>> {
     let (sender, receiver) = mpsc::channel();
@@ -235,20 +272,68 @@ fn read_input() -> Receiver<Option<Vec<u8>>> {
     receiver
 }
 
+/// A popup of the pane that shows now. A thread waits for its answer, so the pane keeps its
+/// updates.
+enum Asking {
+    /// The question of the close cell of a task.
+    Remove(String, Receiver<Result<i32>>),
+    /// The CLI, model and effort popup of an agent, and the runtime of the agent at the start.
+    Model(String, Selection, Receiver<Result<Option<Selection>>>),
+}
+
 /// The state of the program of the pane between 2 frames.
 struct Watch {
     project: Project,
     tmux: Tmux,
+    clis: Clis,
     board: Board,
     cells: BTreeMap<String, (Cell, PaneId)>,
+    /// The CLI label, and the label of the CLI, model and effort, of each agent.
+    runtimes: BTreeMap<String, (String, String)>,
     scroll: usize,
     message: Option<(String, Instant)>,
     /// The `pane open` commands that run now.
     opening: Vec<(String, Child)>,
-    /// The question of a close cell that shows now: the task and the answer.
-    asking: Option<(String, Receiver<Result<i32>>)>,
+    asking: Option<Asking>,
     state_at: Option<Instant>,
     fast_until: Option<Instant>,
+    /// The cell of the mouse pointer at its last movement, and the time when the hover row and the
+    /// tooltip go.
+    pointer: Option<(usize, usize)>,
+    hover_until: Instant,
+    /// The tooltip of a title-line button (a right-click), and the time when it goes.
+    title_tip: Option<(String, f64)>,
+}
+
+/// The label of a CLI, a model and an effort: `Claude Code · Opus 5.5 / high`.
+fn runtime_label(clis: &Clis, cli: &str, model: &str, effort: &str) -> (String, String) {
+    let label = clis
+        .get(cli)
+        .map_or(cli.to_string(), |entry| entry.label.clone());
+    let full = format!("{label} · {}", pane_label(model, effort));
+    (label, full)
+}
+
+/// The labels of the runtime of each agent of the config.
+fn runtimes(config: &Config, clis: &Clis) -> BTreeMap<String, (String, String)> {
+    session::agent_names(config)
+        .into_iter()
+        .filter_map(|agent| {
+            let runtime = config.runtime(agent, clis).ok()?;
+            Some((
+                agent.to_string(),
+                runtime_label(clis, &runtime.cli, &runtime.model, &runtime.effort),
+            ))
+        })
+        .collect()
+}
+
+/// The seconds since 1970 now.
+fn seconds_now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 impl Watch {
@@ -256,7 +341,7 @@ impl Watch {
         self.message = Some((text, Instant::now()));
     }
 
-    /// Collect the `pane open` commands that ended, and the answer of the question.
+    /// Collect the `pane open` commands that ended, and the answer of a popup.
     fn collect(&mut self) {
         let mut ended = Vec::new();
         self.opening
@@ -281,11 +366,9 @@ impl Watch {
         for text in ended {
             self.tell(text);
         }
-        if let Some((id, answer)) = &self.asking {
-            let id = id.clone();
-            match answer.try_recv() {
+        match self.asking.take() {
+            Some(Asking::Remove(id, answer)) => match answer.try_recv() {
                 Ok(answer) => {
-                    self.asking = None;
                     if answer.ok() == Some(dialog::YES) {
                         if let Err(error) = board::remove_item(&self.project.root, &id) {
                             self.tell(format!("{id}: {error:#}"));
@@ -293,9 +376,19 @@ impl Watch {
                         self.state_at = None;
                     }
                 }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => self.asking = None,
-            }
+                Err(TryRecvError::Empty) => self.asking = Some(Asking::Remove(id, answer)),
+                Err(TryRecvError::Disconnected) => {}
+            },
+            Some(Asking::Model(agent, now, answer)) => match answer.try_recv() {
+                Ok(Ok(Some(chosen))) => self.save_model(&agent, &now, &chosen),
+                Ok(Ok(None)) => {}
+                Ok(Err(error)) => self.tell(format!("{agent}: {error:#}")),
+                Err(TryRecvError::Empty) => {
+                    self.asking = Some(Asking::Model(agent, now, answer));
+                }
+                Err(TryRecvError::Disconnected) => {}
+            },
+            None => {}
         }
         if self
             .message
@@ -303,6 +396,45 @@ impl Watch {
             .is_some_and(|(_, at)| at.elapsed() >= MESSAGE_TIME)
         {
             self.message = None;
+        }
+        if Instant::now() >= self.hover_until {
+            self.pointer = None;
+        }
+        if self
+            .title_tip
+            .as_ref()
+            .is_some_and(|(_, until)| seconds_now() >= *until)
+        {
+            self.title_tip = None;
+        }
+    }
+
+    /// Write the selection of the popup of `agent` into the config. A selection that is the same
+    /// as now changes nothing.
+    fn save_model(&mut self, agent: &str, now: &Selection, chosen: &Selection) {
+        if chosen == now {
+            return;
+        }
+        // A different CLI needs its model and its effort. The same CLI changes only the values
+        // that changed, so a value from `[agents]` stays there.
+        let other = chosen.cli != now.cli;
+        let change = AgentChange {
+            cli: other.then_some(chosen.cli.as_str()),
+            model: (other || chosen.model != now.model).then_some(chosen.model.as_str()),
+            effort: (other || chosen.effort != now.effort).then_some(chosen.effort.as_str()),
+        };
+        let root = self.project.root.clone();
+        match model::set(&root, &self.project.config, &self.clis, agent, &change) {
+            Ok((config, _)) => {
+                self.project.config = config;
+                self.runtimes = runtimes(&self.project.config, &self.clis);
+                let (_, label) =
+                    runtime_label(&self.clis, &chosen.cli, &chosen.model, &chosen.effort);
+                self.tell(format!(
+                    "{agent}: {label}. The pane gets it at its next start."
+                ));
+            }
+            Err(error) => self.tell(format!("{agent}: {error:#}")),
         }
     }
 
@@ -314,7 +446,8 @@ impl Watch {
         if fast { FAST } else { STATE_PERIOD }
     }
 
-    /// Read the board file and the panes when the period ended.
+    /// Read the board file, the panes and the tooltip of a title-line button when the period
+    /// ended.
     fn refresh(&mut self) {
         if self.state_at.is_some_and(|at| at.elapsed() < self.period()) {
             return;
@@ -324,13 +457,55 @@ impl Watch {
             Err(error) => self.tell(format!("{error:#}")),
         }
         self.cells = pane_states(&self.tmux, self.project.session());
+        self.read_config();
+        self.read_title_tip();
         self.state_at = Some(Instant::now());
+    }
+
+    /// Read the config again: `loopness model` or a person can change it while the pane runs. A
+    /// config that is not valid now keeps the config from before.
+    fn read_config(&mut self) {
+        if let Ok(config) = config::load(&self.project.root) {
+            self.runtimes = runtimes(&config, &self.clis);
+            self.project.config = config;
+        }
+    }
+
+    /// The tooltip of a title-line button in the pane option of this pane: `<time>\t<text>`.
+    fn read_title_tip(&mut self) {
+        let Ok(own) = std::env::var("TMUX_PANE") else {
+            return;
+        };
+        let Ok(Some(value)) = self.tmux.pane_option(&PaneId(own), TOOLTIP) else {
+            return;
+        };
+        let Some((when, text)) = value.split_once('\t') else {
+            return;
+        };
+        let Ok(when) = when.parse::<f64>() else {
+            return;
+        };
+        let until = when + TITLE_TOOLTIP_TIME.as_secs_f64();
+        if until > seconds_now() {
+            self.title_tip = Some((text.to_string(), until));
+        }
+    }
+
+    /// A movement of the mouse to the cell (`x`, `y`) of a pane of `width` x `height`.
+    fn motion(&mut self, x: usize, y: usize, width: usize, height: usize) {
+        self.pointer = Some((x, y));
+        // tmux sends no event when the pointer leaves the pane. A pointer that leaves the pane
+        // usually moves over an edge cell last.
+        let edge = x <= 1 || x >= width || y <= 1 || y >= height;
+        self.hover_until = Instant::now() + if edge { EDGE_TIME } else { HOVER_TIME };
     }
 
     /// A press of the left mouse button at the column `x` and the row `y` of the pane.
     fn press(&mut self, x: usize, y: usize, width: usize, shown: &frame::PaneFrame) {
+        // After a click, the tooltip goes: the message of the click shows in its place.
+        self.pointer = None;
         if let Some(id) = shown.closes.get(&y) {
-            if x.abs_diff(frame::close_column(width)) <= 1 {
+            if frame::near(x, frame::close_column(width)) {
                 self.ask_remove(id.clone());
                 return;
             }
@@ -338,6 +513,10 @@ impl Watch {
         let Some(key) = shown.rows.get(&y).cloned() else {
             return;
         };
+        if frame::near(x, frame::blue_column(width)) {
+            self.ask_model(&key);
+            return;
+        }
         // The Architect and codereview have no service pane to open.
         if AGENTS.contains(&key.as_str()) {
             return;
@@ -375,19 +554,27 @@ impl Watch {
         }
     }
 
-    /// Ask the question of the close cell of the task `id` in a popup. A thread waits for the
-    /// answer, so the pane keeps its updates. Only 1 question shows at a time.
-    fn ask_remove(&mut self, id: String) {
-        if self.asking.is_some() {
-            return;
-        }
+    /// The client for a popup: the client of the session with the newest activity.
+    fn client(&mut self, what: &str) -> Option<String> {
         let client = self
             .tmux
             .clients(self.project.session())
             .ok()
             .and_then(|clients| clients.into_iter().next());
-        let Some(client) = client else {
-            return self.tell(format!("{id}: no tmux client for the question"));
+        if client.is_none() {
+            self.tell(format!("{what}: no tmux client for the popup"));
+        }
+        client
+    }
+
+    /// Ask the question of the close cell of the task `id` in a popup. Only 1 popup shows at a
+    /// time.
+    fn ask_remove(&mut self, id: String) {
+        if self.asking.is_some() {
+            return;
+        }
+        let Some(client) = self.client(&id) else {
+            return;
         };
         let detail = self
             .board
@@ -404,13 +591,45 @@ impl Watch {
         std::thread::spawn(move || {
             let _ = sender.send(ui::ask(&Tmux::loopness(), &client, &popup));
         });
-        self.asking = Some((id, receiver));
+        self.asking = Some(Asking::Remove(id, receiver));
+    }
+
+    /// Show the CLI, model and effort popup of `agent`. Only 1 popup shows at a time.
+    fn ask_model(&mut self, agent: &str) {
+        if self.asking.is_some() {
+            return;
+        }
+        self.read_config();
+        let result = self
+            .project
+            .root
+            .join(format!(".loopness/state/popup-{}.json", std::process::id()));
+        let running = self.cells.contains_key(agent);
+        let data = match ui::model::choice(&self.project.config, &self.clis, agent, running, result)
+        {
+            Ok(data) => data,
+            Err(error) => return self.tell(format!("{agent}: {error:#}")),
+        };
+        let Some(client) = self.client(agent) else {
+            return;
+        };
+        let now = Selection {
+            cli: data.cli.clone(),
+            model: data.model.clone(),
+            effort: data.effort.clone(),
+        };
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(ui::ask_model(&Tmux::loopness(), &client, &data));
+        });
+        self.asking = Some(Asking::Model(agent.to_string(), now, receiver));
     }
 }
 
 /// `loopness board watch`: the program of the board pane.
 pub fn watch(cwd: &Path) -> Result<()> {
     let project = session::project(cwd, None)?;
+    let clis = catalog::clis()?;
     let tmux = Tmux::loopness();
     let saved = ui::stty(&["-g"])?;
     // No line mode, no echo, no signals and no flow control, as in a popup (`src/ui/mod.rs`).
@@ -418,10 +637,10 @@ pub fn watch(cwd: &Path) -> Result<()> {
         "-icanon", "-echo", "-isig", "-ixon", "min", "1", "time", "0",
     ])?;
     let mut out = std::io::stdout();
-    // Hide the cursor, write no text past the right edge, and ask for the presses of the mouse in
-    // the SGR form. tmux 3.7c sends a press and the wheel to the program of a pane that asks for
-    // them, also when the pane is not the active pane.
-    let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h");
+    // Hide the cursor, write no text past the right edge, and ask for the presses and each
+    // movement of the mouse in the SGR form. tmux 3.7c sends a press, the wheel and a movement to
+    // the program of a pane that asks for them, also when the pane is not the active pane.
+    let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1003h\x1b[?1006h");
     let store: GitStore = Arc::new(Mutex::new((BTreeMap::new(), Vec::new())));
     {
         let (root, config, store) = (
@@ -435,12 +654,19 @@ pub fn watch(cwd: &Path) -> Result<()> {
         let (root, config) = (project.root.clone(), project.config.clone());
         std::thread::spawn(move || watch_commits(root, config));
     }
+    let newer: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    {
+        let newer = Arc::clone(&newer);
+        std::thread::spawn(move || watch_version(newer));
+    }
     let input = read_input();
     let titles = git::titles(&project.config);
     let version = version();
     let mut watch = Watch {
+        runtimes: runtimes(&project.config, &clis),
         project,
         tmux,
+        clis,
         board: Board::default(),
         cells: BTreeMap::new(),
         scroll: 0,
@@ -449,15 +675,28 @@ pub fn watch(cwd: &Path) -> Result<()> {
         asking: None,
         state_at: None,
         fast_until: None,
+        pointer: None,
+        hover_until: Instant::now(),
+        title_tip: None,
     };
     let mut pending = Vec::new();
     let mut last = String::new();
     let mut last_size = None;
+    let mut size = None;
+    let mut size_at: Option<Instant> = None;
     let mut resized_until: Option<Instant> = None;
+    // The rows and the close cells of the last frame give the buttons at the pointer: the frame of
+    // this pass has the same rows.
+    let mut previous: Option<frame::PaneFrame> = None;
     loop {
         watch.collect();
         watch.refresh();
-        let size = ui::terminal_size();
+        // Each movement of the mouse is a pass: read the size (a `stty` process) only each
+        // `SIZE_PERIOD`.
+        if size_at.is_none_or(|at| at.elapsed() >= SIZE_PERIOD) {
+            size = ui::terminal_size();
+            size_at = Some(Instant::now());
+        }
         let (width, height) = size.unwrap_or((40, 30));
         // tmux can reflow the screen of the pane after the program drew its frame for a new size
         // (seen with tmux 3.7c when a new pane opened). So after a new size, the pane draws its
@@ -470,11 +709,32 @@ pub fn watch(cwd: &Path) -> Result<()> {
             last.clear();
         }
         let (states, lines) = store.lock().map(|store| store.clone()).unwrap_or_default();
+        let newer = newer.lock().map(|newer| newer.clone()).unwrap_or_default();
         let message = watch
             .message
             .as_ref()
             .map(|(text, _)| text.clone())
             .unwrap_or_default();
+        let opened: Vec<&str> = watch.cells.keys().map(String::as_str).collect();
+        let tips = frame::Tips {
+            board: &watch.board,
+            opened: &opened,
+            runtimes: &watch.runtimes,
+            agents: &AGENTS,
+        };
+        let (hover, mut tooltip) = match (watch.pointer, &previous) {
+            (Some((x, y)), Some(shown)) => (
+                shown.rows.get(&y).cloned(),
+                frame::tooltip(x, y, width, shown, &tips),
+            ),
+            _ => (None, String::new()),
+        };
+        // A button of this pane wins over a right-click on a title-line button.
+        if tooltip.is_empty() {
+            if let Some((text, _)) = &watch.title_tip {
+                tooltip = text.clone();
+            }
+        }
         let list = Services {
             rows: rows(&watch.project.config, &watch.cells, &states),
             agents: &AGENTS,
@@ -482,28 +742,50 @@ pub fn watch(cwd: &Path) -> Result<()> {
             width,
             color: true,
             version: &version,
+            newer: newer.as_deref(),
             message: &message,
+            buttons: true,
+            hover: hover.as_deref(),
+            tooltip: &tooltip,
         };
         let shown = frame::pane(&watch.board, &lines, &list, height, watch.scroll);
         watch.scroll = shown.scroll;
         if !ui::draw(&mut out, &shown.lines, height, &mut last) {
             break;
         }
-        let period = if resized_until.is_some_and(|until| Instant::now() < until) {
+        let mut period = if resized_until.is_some_and(|until| Instant::now() < until) {
             FAST
         } else {
             watch.period()
         };
-        match input.recv_timeout(period) {
+        // Come back in time to remove the hover row and the tooltips.
+        if watch.pointer.is_some() {
+            period = period.min(watch.hover_until.saturating_duration_since(Instant::now()));
+        }
+        if let Some((_, until)) = &watch.title_tip {
+            period = period.min(Duration::from_secs_f64((until - seconds_now()).max(0.05)));
+        }
+        let period = period.max(Duration::from_millis(50));
+        let received = input.recv_timeout(period);
+        previous = Some(shown);
+        let shown = previous.as_ref().expect("the frame of this pass");
+        match received {
             Ok(Some(chunk)) => {
                 pending.extend_from_slice(&chunk);
                 let (events, rest) = dialog::events(&pending);
                 pending = rest;
                 for event in events {
                     match event {
-                        dialog::Event::Press(x, y) => watch.press(x, y, width, &shown),
+                        dialog::Event::Press(x, y) => watch.press(x, y, width, shown),
                         dialog::Event::Scroll(dialog::Scroll::Rows(rows)) => {
                             watch.scroll = watch.scroll.saturating_add_signed(rows as isize);
+                        }
+                        dialog::Event::Motion(x, y) => watch.motion(x, y, width, height),
+                        // A right-click on a title-line button: the pointer is not on the
+                        // board now.
+                        dialog::Event::Wake => {
+                            watch.pointer = None;
+                            watch.read_title_tip();
                         }
                         _ => {}
                     }
@@ -513,7 +795,10 @@ pub fn watch(cwd: &Path) -> Result<()> {
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
-    let _ = write!(out, "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m");
+    let _ = write!(
+        out,
+        "\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m"
+    );
     let _ = out.flush();
     let _ = ui::stty(&[saved.trim()]);
     Ok(())

@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150 and SC151 use no tmux and no sandbox: they run on each system.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165 and SC166 use no tmux and no sandbox: they run on each system. SC162 and SC163 are in `tests/dialog.rs`, and they run on each system.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -28,6 +28,10 @@ The tests are in `tests/board.rs` (Linux and macOS). SC150 and SC151 use no tmux
   - The trunk flow: `<release>` is the local release branch against `origin/<release>`.
   - `files` is the number of uncommitted files in the service folder. A service folder that holds a different service does not count its files. A service with the path `.` does not count the files of `.loopness/`: the Architect writes its task bundles there.
 - The board pane fetches each repository each 120 seconds. The fetch changes only the `origin/...` refs, and it asks no question. A value is grey when the last fetch of its repository failed.
+- The blue cell at the right end of the row of each agent opens the popup for its AI agent CLI, its model and its effort. A new value applies at the next start of the CLI of the pane.
+- The hover row: the row below the mouse pointer has a dark grey background. tmux sends no event when the pointer leaves the pane. So the hover row goes 0.4 seconds after a last movement on an edge cell of the pane, and 20 seconds after a movement on a different cell.
+- A tooltip takes the place of the last row while the pointer is on a button of the board. tmux runs no command for a pointer on a title line, so a right-click on a title-line button shows its tooltip in the board for 8 seconds.
+- The version check: the board pane runs `git ls-remote --tags` of the loopness repository at its start and each 10 minutes. `LOOPNESS_RELEASES` gives a different repository, and `LOOPNESS_VERSION_CHECK=0` stops the check.
 - A SHIP task: the board records the HEAD of the service folder at the status `ship`. When the folder has no uncommitted file and its HEAD is a different commit, the person committed the work. The board pane checks each 30 seconds. `loopness board check` checks at once.
 
 ## Scenarios
@@ -183,3 +187,80 @@ When the person clicks the red button of the board title line
 Then a popup asks for a confirmation, and Yes moves each task to the archive
 And the magenta button shows the loop log in a popup
 And with a tmux older than 3.7, the title line of the board shows `BOARD` and no button
+
+### SC162 — The frame of the CLI, model and effort popup
+
+Given the agent `api` on Claude Code with Opus 5.5 and the effort `high`, in a live pane
+And the catalog has a CLI whose program is not on the `PATH`
+When the popup draws its frame
+Then the heading is `AI agent CLI, model and effort of api`, and the next row is `Now: Claude Code · Opus 5.5 / high`
+And the note says that the pane runs now and gets the new values at the next start of its CLI
+And the rows of the CLIs, the models and the efforts show the selection in orange
+And the CLI that is not installed is grey
+And a CLI with a model row that is wider than the CLI row keeps each button in the popup, with its full label
+
+### SC163 — The answers of the popup
+
+Given the popup of `api` on Claude Code with Opus 5.5 and `high`
+When the person clicks a different CLI
+Then the default model and the default effort of that CLI are selected
+And a click on Claude Code again selects Opus 5.5 and `high`
+And a click on a grey CLI does nothing
+And a click on a model with the effort `high` keeps `high`
+And a click on the selected CLI keeps the selection
+And Save, or the key `s`, ends the popup with OK
+And Cancel, or the key `c`, ends it with Cancel
+And Escape and a click outside the buttons do nothing
+
+### SC164 — The blue cell
+
+Given the board pane with the service `api`
+And `loopness model api` changed the model of `api` after the start of the board
+When the person clicks the blue cell of `api`
+Then the popup shows the model of the config now
+And after a different model and effort, then Save, the popup writes the selection into its result file, and the board writes it into the table of `api` in `loopness.toml`
+And the last row of the board shows the new values, also when the pointer was on the blue cell before the click
+And Cancel in the popup of `api` changes nothing
+And the blue cell of `codereview` opens the popup of `codereview`
+
+### SC165 — The frame of the hover row and of a tooltip
+
+Given the service list
+When the pointer is on the row of `api`
+Then the row of `api` has a dark grey background
+And a tooltip takes the place of the last row, in grey
+And a tooltip that is longer than the row continues on the line above it
+And a tooltip with no room in these 2 rows ends with `…`
+
+### SC166 — The tooltip of each button of the board
+
+Given the board pane with the task B1, the service `api` with a pane and `web` with no pane
+When the pointer is on a button
+Then the close cell of B1 gives `Remove B1 from the board: <title>`
+And the blue cell of `api` gives its CLI, model and effort, and `Click to change them.`
+And the row of `api` gives `Go to the pane of api.`
+And the row of `web` gives `Open the pane of web and start Claude Code in it.`
+And the row of `architect` gives no tooltip, but its blue cell does
+
+### SC167 — The hover in the pane
+
+Given the board pane in a terminal
+When the pointer moves over the row of `api`
+Then the row of `api` has the dark grey background, and the last row shows its tooltip
+And after a movement on an edge cell of the pane, the hover row and the tooltip go in less than 2 seconds
+
+### SC168 — The tooltips of the title-line buttons
+
+Given the session with tmux 3.7 or newer, with the panes of the Architect and `api`
+When the person right-clicks the close button of `api`
+Then the board shows `Close the pane of api. A question comes first.`, also when the pointer was on the board before
+And a right-click on the close button of the Architect shows the text of the full session
+And a board pane in copy mode gets no key, and it stays in copy mode
+And with no board pane, the message line of the client shows the tooltip
+
+### SC169 — The version check
+
+Given a releases repository with the tag `v0.0.2`
+When a person runs `loopness board show` with `LOOPNESS_RELEASES` set to that repository
+Then the last row is `loopness v0.0.1  new version v0.0.2`, white on red in a terminal
+And a repository with only older tags or with a tag that is not `vX.Y.Z`, a repository that fails, or `LOOPNESS_VERSION_CHECK=0` gives the row `loopness v0.0.1`

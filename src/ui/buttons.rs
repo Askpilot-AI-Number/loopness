@@ -118,18 +118,78 @@ pub fn border_format() -> String {
     )
 }
 
-/// Bind a click on each button to the hidden command `button`.
+/// Bind a click on each button to the hidden command `button`, and a right-click to the hidden
+/// command `tooltip`: tmux runs no command for a pointer on a border with no click. A right-click
+/// on a mouse range runs `MouseDown3ControlN` (checked with tmux 3.7c).
 pub fn bind(tmux: &Tmux) -> Result<()> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     let program = shell_quote(&program.to_string_lossy());
     for action in ACTIONS {
-        let command = format!(
-            "{program} button {} '#{{pane_id}}' '#{{client_name}}'",
-            action.name()
-        );
-        tmux.bind_mouse(&format!("MouseDown1Control{}", action.control()), &command)?;
+        for (key, command) in [("MouseDown1", "button"), ("MouseDown3", "tooltip")] {
+            let line = format!(
+                "{program} {command} {} '#{{pane_id}}' '#{{client_name}}'",
+                action.name()
+            );
+            tmux.bind_mouse(&format!("{key}Control{}", action.control()), &line)?;
+        }
     }
     Ok(())
+}
+
+/// The mouse event of no real button (255) that wakes the program of the board pane: it then reads
+/// the tooltip at once. `send-keys -l` types it into the pane (checked with tmux 3.7c).
+const WAKE: &str = "\x1b[<255;1;1M";
+
+/// The text of the tooltip of a button of the pane of `agent` in `session`.
+fn tooltip_text(action: Action, agent: &str, session: &str) -> String {
+    match action {
+        Action::Close if agent == "architect" => {
+            format!("Close the full session {session}: each pane stops. A question comes first.")
+        }
+        Action::Close => format!("Close the pane of {agent}. A question comes first."),
+        Action::Minimize => {
+            format!("Minimize the pane of {agent} to 1 row. A second click gives its height back.")
+        }
+        Action::Zoom => {
+            format!("Zoom the pane of {agent}: it fills the window. A second click ends the zoom.")
+        }
+        Action::Move => format!("Move the pane of {agent}: click a place on the map."),
+        Action::ClearBoard => "Remove each task of the board. A question comes first.".to_string(),
+        Action::Log => "Show the loop log of this session.".to_string(),
+    }
+}
+
+/// The hidden command `tooltip`: a right-click on a button of the pane `pane` in the client
+/// `client`. The board pane of the session shows the tooltip, else the message line of the client.
+/// It always ends with exit code 0, as `button`.
+pub fn tooltip(action: Action, pane: &str, client: &str) {
+    let tmux = Tmux::loopness();
+    let _ = show_tooltip(&tmux, action, &PaneId(pane.to_string()), client);
+}
+
+fn show_tooltip(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
+    let facts = tmux.display(&pane.0, &format!("#{{session_name}}\t#{{{AGENT}}}"))?;
+    let (session, agent) = facts.split_once('\t').unwrap_or((&facts, ""));
+    let text = tooltip_text(action, agent, session);
+    let (_, panes) = agent_window(tmux, session)?;
+    let Some(board) = crate::session::board_of(&panes).filter(|board| !board.dead) else {
+        return tmux.message(client, &text);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|time| time.as_secs_f64())
+        .unwrap_or(0.0);
+    tmux.set_pane_option(
+        &board.id,
+        crate::board::pane::TOOLTIP,
+        &format!("{now:.3}\t{text}"),
+    )?;
+    // In copy mode, tmux gives the keys to the copy mode, not to the program: no wake event then.
+    // The board reads the tooltip at its next read of the state.
+    if tmux.display(&board.id.0, "#{pane_in_mode}")? == "1" {
+        return Ok(());
+    }
+    tmux.send_text(&board.id, WAKE)
 }
 
 /// The hidden command `button`: a click on a button of the pane `pane` in the client `client`.
@@ -234,13 +294,15 @@ fn close_session(tmux: &Tmux, session: &str, client: &str) -> Result<()> {
         detail,
     };
     if ui::ask(tmux, client, &popup)? == ui::dialog::YES {
-        // The root of the project is a session option: read it before the session ends.
+        // The root of the project is a session option: read it before the session ends. Write the
+        // line before the end too: this command is a job of the tmux server, and a server with no
+        // session ends with its jobs.
         let root = tmux.display(&format!("={session}:"), &format!("#{{{ROOT}}}"))?;
-        tmux.kill_session(session)?;
         log::write(
             Path::new(&root),
             &format!("the session {session} stopped with the close button of the Architect"),
         );
+        tmux.kill_session(session)?;
     }
     Ok(())
 }

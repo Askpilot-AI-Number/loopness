@@ -198,6 +198,11 @@ mod unix {
             self.outer.raw(&["capture-pane", "-p", "-t", "=t:"])
         }
 
+        /// The screen of the terminal with its colors: SGR escape sequences.
+        pub fn screen_with_colors(&self) -> String {
+            self.outer.raw(&["capture-pane", "-p", "-e", "-t", "=t:"])
+        }
+
         /// A press and a release of the left mouse button at the column `x` and the row `y`. They
         /// count from 1.
         pub fn click(&self, x: usize, y: usize) {
@@ -209,6 +214,18 @@ mod unix {
             }
             self.last_click.set(Some(Instant::now()));
             let event = format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m");
+            self.outer.raw(&["send-keys", "-t", "=t:", "-l", &event]);
+        }
+
+        /// A movement of the mouse with no button to the column `x` and the row `y`.
+        pub fn motion(&self, x: usize, y: usize) {
+            let event = format!("\x1b[<35;{x};{y}M");
+            self.outer.raw(&["send-keys", "-t", "=t:", "-l", &event]);
+        }
+
+        /// A press and a release of the right mouse button at the column `x` and the row `y`.
+        pub fn right_click(&self, x: usize, y: usize) {
+            let event = format!("\x1b[<2;{x};{y}M\x1b[<2;{x};{y}m");
             self.outer.raw(&["send-keys", "-t", "=t:", "-l", &event]);
         }
 
@@ -541,7 +558,9 @@ esac"#;
                 .env("PATH", self.path("bin"))
                 .env("HOME", self.path("home"))
                 .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
-                .env("GIT_CONFIG_NOSYSTEM", "1");
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                // No test goes to GitHub: SC169 turns the version check on with a local repository.
+                .env("LOOPNESS_VERSION_CHECK", "0");
             command
         }
 

@@ -41,4 +41,8 @@
 - A new session gets the size of the terminal, so the board keeps its width when the terminal attaches.
 - The dirty check of `send` does not count the files of `.loopness/` for a service with the path `.`: the Architect writes its task bundles there.
 - A saved grid with no board still applies: the board goes to the right of the Architect.
+- The CLI, model and effort popup: the blue cell of each agent in the board. Save writes the values into `loopness.toml`, as `loopness model` does.
+- The hover row and the tooltips of the board. A right-click on a title-line button shows its tooltip in the board.
+- The version check of the board: `git ls-remote --tags` of the loopness repository each 10 minutes. `LOOPNESS_VERSION_CHECK=0` stops it, and `LOOPNESS_RELEASES` gives a different repository.
+- The close button of the Architect writes its loop log line before the session ends. Before, the end of the tmux server could stop the button command first.
 - `send` and the board commands share 1 kind of lock file: 2 board changes at the same time do not lose a task.

@@ -173,6 +173,13 @@ pub enum Command {
         pane: String,
         client: String,
     },
+    /// A right-click on a button of a title line: its tooltip.
+    #[command(hide = true)]
+    Tooltip {
+        action: crate::ui::buttons::Action,
+        pane: String,
+        client: String,
+    },
     /// The program in a popup. Its exit code is the answer.
     #[command(hide = true)]
     Popup { data: String },
