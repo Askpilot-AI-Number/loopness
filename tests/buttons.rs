@@ -47,6 +47,8 @@ fn session(services: &[&str], width: usize, height: usize) -> (Sandbox, TmuxServ
     write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
     let server = TmuxServer::new();
     success(&loopness(&sandbox, &server, &["--no-attach"]));
+    // The buttons of the agent panes, with no board: SC161 checks the buttons of the board.
+    success(&loopness(&sandbox, &server, &["board", "pane", "close"]));
     let terminal = Terminal::attach(&server, "shop", width, height);
     (sandbox, server, terminal)
 }
@@ -319,12 +321,12 @@ fn sc122_the_close_button_of_the_architect() {
     until("end of the session", || {
         !server.tmux.has_session("shop").unwrap()
     });
-    let log = std::fs::read_to_string(sandbox.path("work/shop/.loopness/state/loop.log"))
-        .unwrap_or_default();
-    assert!(
-        log.contains("\tthe session shop stopped with the close button of the Architect\n"),
-        "{log}"
-    );
+    // The button writes the log line after the end of the session.
+    until("log line", || {
+        std::fs::read_to_string(sandbox.path("work/shop/.loopness/state/loop.log"))
+            .unwrap_or_default()
+            .contains("\tthe session shop stopped with the close button of the Architect\n")
+    });
 }
 
 #[test]

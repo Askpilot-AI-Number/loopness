@@ -19,7 +19,7 @@ use crate::config::{self, Config};
 use crate::detect::program::version_at_least;
 use crate::init::ask::{self, Asker};
 use crate::messaging::log;
-use crate::mux::{Mux, PaneId, PaneSpec, Scope, Tmux};
+use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Scope, Tmux};
 use crate::project::agent_folder;
 use crate::ui;
 use anyhow::{Context, Result, bail};
@@ -214,7 +214,9 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
     let clis = catalog::clis()?;
     let session = project.session();
     let (spec, runtime, cli) = agent_pane(tmux, project, &clis, "architect")?;
-    let pane = tmux.create_session(session, WINDOW, &spec)?;
+    // The size of the terminal of the person: a window that grows at the attach gives each pane
+    // the same part of the new width (tmux 3.7c), and the board then is too wide.
+    let pane = tmux.create_session(session, WINDOW, ui::terminal_size(), &spec)?;
     let window = format!("={session}:{WINDOW}");
     tmux.set_option(Scope::Session(session), "mouse", "on")?;
     tmux.set_option(Scope::Session(session), "status", "off")?;
@@ -237,6 +239,12 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
     // Shift+Enter makes a new line in an AI agent CLI only with extended keys on (tmux 3.2).
     tmux.set_option(Scope::Server, "extended-keys", "on")?;
     set_agent_options(tmux, &pane, "architect", &runtime, cli)?;
+    // A board pane that does not open does not stop the session.
+    if let Err(error) = crate::board::pane::place(tmux, &project.root, &pane) {
+        eprintln!(
+            "loopness: the board pane did not open ({error:#}). `loopness board pane open` opens it."
+        );
+    }
     if !project.root.join(INITIALIZED).is_file() {
         let program = std::env::current_exe().context("cannot find the loopness program")?;
         let command = format!(
@@ -283,11 +291,23 @@ pub fn first_run(pane: &str, cli: &str) -> Result<()> {
     Ok(())
 }
 
-/// The window of the agents of a session, and the panes in it, in the order of the window.
-pub fn agent_window(tmux: &Tmux, session: &str) -> Result<(String, Vec<crate::mux::PaneInfo>)> {
+/// The pane option of the board pane (`docs/scenarios/board.md`).
+pub const BOARD: &str = "@loopness-board";
+/// The position of `BOARD` in the pane options of `agent_window`.
+const BOARD_AT: usize = 4;
+
+/// The window of the agents of a session, and the panes in it, in the order of the window. The
+/// options of each pane: the agent, the state, the waiting mark, the CLI and the board mark.
+pub fn agent_window(tmux: &Tmux, session: &str) -> Result<(String, Vec<PaneInfo>)> {
     let panes = tmux.panes(
         session,
-        &[AGENT, crate::agentcli::STATE, crate::agentcli::WAITING, CLI],
+        &[
+            AGENT,
+            crate::agentcli::STATE,
+            crate::agentcli::WAITING,
+            CLI,
+            BOARD,
+        ],
     )?;
     let Some(window) = panes
         .iter()
@@ -301,6 +321,42 @@ pub fn agent_window(tmux: &Tmux, session: &str) -> Result<(String, Vec<crate::mu
         .filter(|pane| pane.window == window)
         .collect();
     Ok((window, panes))
+}
+
+/// The board pane in the panes of `agent_window`.
+pub fn board_of(panes: &[PaneInfo]) -> Option<&PaneInfo> {
+    panes
+        .iter()
+        .find(|pane| pane.options.get(BOARD_AT).map(String::as_str) == Some("1"))
+}
+
+/// The panes of the layout rules: each pane of `agent_window` except the board. The board is a
+/// side pane: it stays at the right of the Architect.
+pub fn layout_panes(panes: &[PaneInfo]) -> Vec<PaneInfo> {
+    panes
+        .iter()
+        .filter(|pane| pane.options.get(BOARD_AT).map(String::as_str) != Some("1"))
+        .cloned()
+        .collect()
+}
+
+/// The panes of the cell of the pane `id` in the layout: the pane, or the Architect and the board
+/// at its right.
+pub fn cell_of(panes: &[PaneInfo], id: u32) -> Vec<u32> {
+    let architect = panes::pane_of(panes, "architect").map(|pane| panes::number(&pane.id));
+    match board_of(panes) {
+        Some(board) if architect == Some(id) => vec![id, panes::number(&board.id)],
+        _ => vec![id],
+    }
+}
+
+/// The tree with the Architect and the board as 1 cell.
+pub fn grouped(tree: layout::Node, panes: &[PaneInfo]) -> layout::Node {
+    let architect = panes::pane_of(panes, "architect").map(|pane| panes::number(&pane.id));
+    match architect {
+        Some(architect) => layout::group(tree, &cell_of(panes, architect)),
+        None => tree,
+    }
 }
 
 /// Give the window the layout of `tree`, scaled to the window. The tree must hold each pane of the

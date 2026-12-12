@@ -68,7 +68,7 @@ fn sc102_the_ratio_of_the_other_panes() {
 #[test]
 fn sc103_the_width_for_a_column() {
     let narrow = Node::pane(1, 120, 40);
-    assert!(!has_width_for_a_column(&narrow, 1, 120, 40));
+    assert!(!has_width_for_a_column(&narrow, 1, 120, 40, &[]));
     let wide = Node::pane(1, 121, 40);
-    assert!(has_width_for_a_column(&wide, 1, 121, 40));
+    assert!(has_width_for_a_column(&wide, 1, 121, 40, &[]));
 }

@@ -66,13 +66,15 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Make a new pane for `spec` in the window. It starts as a part of the largest pane.
+/// Make a new pane for `spec` in the window. It starts as a part of the largest pane, but not of
+/// the board: the board then gets 1 new size only, from the place of the new pane.
 fn add(tmux: &Tmux, panes: &[PaneInfo], spec: &crate::mux::PaneSpec) -> Result<PaneId> {
+    let agents = session::layout_panes(panes);
     for side in [false, true] {
-        let source = panes
+        let source = agents
             .iter()
             .max_by_key(|pane| if side { pane.width } else { pane.height });
-        if let Some(Ok(pane)) = source.map(|source| tmux.split(&source.id, side, spec)) {
+        if let Some(Ok(pane)) = source.map(|source| tmux.split(&source.id, side, None, spec)) {
             return Ok(pane);
         }
     }
@@ -98,9 +100,10 @@ fn place(
         ),
     }
     let (text, width, height) = before;
-    let before = layout::parse(&text)?;
+    let before = session::grouped(layout::parse(&text)?, panes);
     let new = number(pane);
-    let cells: Vec<(u32, usize, usize)> = panes
+    let agents = session::layout_panes(panes);
+    let cells: Vec<(u32, usize, usize)> = agents
         .iter()
         .map(|other| (number(&other.id), other.left, other.top))
         .collect();
@@ -110,13 +113,17 @@ fn place(
         .iter()
         .position(|column| architect.is_some_and(|id| column.contains(&id)));
     let rows: Vec<usize> = columns.iter().map(Vec::len).collect();
-    let wide = layout::has_width_for_a_column(&before, columns.len(), width, height);
+    let side: Vec<u32> = session::board_of(panes)
+        .map(|board| number(&board.id))
+        .into_iter()
+        .collect();
+    let wide = layout::has_width_for_a_column(&before, columns.len(), width, height, &side);
     let choice = layout::choose_column(&rows, layout::row_limit(height), wide, architect_column);
     let mut tree = match choice {
         None => layout::add_column(before, new, columns.len()),
         Some(column) => {
             let last = *columns[column].last().unwrap_or(&new);
-            layout::stack(before, last, new, true)?
+            layout::stack_cell(before, &session::cell_of(panes, last), new, true)?
         }
     };
     apply_tree(tmux, window, &mut tree, width, height)

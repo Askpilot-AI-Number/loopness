@@ -346,30 +346,34 @@ pub fn remove(node: Node, id: u32) -> Option<Node> {
 /// The tree with the pane `new` below (or above) the pane `target`, in the column of `target`.
 /// The new pane gets 1 of N of the height of a column of N cells. The other cells keep their ratio.
 pub fn stack(tree: Node, target: u32, new: u32, below: bool) -> Result<Node> {
-    let (tree, found) = insert(tree, target, new, below);
+    stack_cell(tree, &[target], new, below)
+}
+
+/// The tree with the pane `new` below (or above) the cell that holds the panes `unit` and no other
+/// pane: a pane, or the Architect with the board at its right (`docs/scenarios/board.md`). The new
+/// pane gets the full width of the cell.
+pub fn stack_cell(tree: Node, unit: &[u32], new: u32, below: bool) -> Result<Node> {
+    let (tree, found) = insert(tree, unit, new, below);
     if !found {
-        bail!("the layout has no pane %{target}");
+        bail!("the layout has no cell of the panes {unit:?}");
     }
     Ok(tree)
 }
 
-fn insert(node: Node, target: u32, new: u32, below: bool) -> (Node, bool) {
+fn insert(node: Node, unit: &[u32], new: u32, below: bool) -> (Node, bool) {
+    if panes(&node) == unit {
+        let added = Node::pane(new, node.w, node.h);
+        let cells = if below {
+            vec![node.clone(), added]
+        } else {
+            vec![added, node.clone()]
+        };
+        return (node.with(Kind::Column(cells)), true);
+    }
     match node.kind {
-        Kind::Pane(id) if id == target => {
-            let added = Node::pane(new, node.w, node.h);
-            let cells = if below {
-                vec![node.clone(), added]
-            } else {
-                vec![added, node.clone()]
-            };
-            (node.with(Kind::Column(cells)), true)
-        }
         Kind::Pane(_) => (node, false),
         Kind::Column(mut cells) => {
-            if let Some(at) = cells
-                .iter()
-                .position(|cell| cell.kind == Kind::Pane(target))
-            {
+            if let Some(at) = cells.iter().position(|cell| panes(cell) == unit) {
                 let total: usize = cells.iter().map(|cell| cell.h).sum();
                 let mean = ((total as f64 / cells.len() as f64).round_ties_even() as usize).max(1);
                 cells.insert(
@@ -387,7 +391,7 @@ fn insert(node: Node, target: u32, new: u32, below: bool) -> (Node, bool) {
                     true,
                 );
             }
-            let (cells, found) = insert_into(cells, target, new, below);
+            let (cells, found) = insert_into(cells, unit, new, below);
             (
                 Node {
                     kind: Kind::Column(cells),
@@ -400,7 +404,7 @@ fn insert(node: Node, target: u32, new: u32, below: bool) -> (Node, bool) {
             )
         }
         Kind::Row(cells) => {
-            let (cells, found) = insert_into(cells, target, new, below);
+            let (cells, found) = insert_into(cells, unit, new, below);
             (
                 Node {
                     kind: Kind::Row(cells),
@@ -415,7 +419,7 @@ fn insert(node: Node, target: u32, new: u32, below: bool) -> (Node, bool) {
     }
 }
 
-fn insert_into(cells: Vec<Node>, target: u32, new: u32, below: bool) -> (Vec<Node>, bool) {
+fn insert_into(cells: Vec<Node>, unit: &[u32], new: u32, below: bool) -> (Vec<Node>, bool) {
     let mut found = false;
     let cells = cells
         .into_iter()
@@ -423,7 +427,7 @@ fn insert_into(cells: Vec<Node>, target: u32, new: u32, below: bool) -> (Vec<Nod
             if found {
                 return cell;
             }
-            let (cell, here) = insert(cell, target, new, below);
+            let (cell, here) = insert(cell, unit, new, below);
             found = here;
             cell
         })
@@ -432,11 +436,12 @@ fn insert_into(cells: Vec<Node>, target: u32, new: u32, below: bool) -> (Vec<Nod
 }
 
 /// The tree with the pane `new` as a column at the right, with the full height of the window. The
-/// new column gets the mean width of the `columns` columns.
+/// new column gets the mean width of the `columns` columns. A row with more cells than columns is 1
+/// column: the Architect with the board.
 pub fn add_column(tree: Node, new: u32, columns: usize) -> Node {
     let columns = columns.max(1);
     match tree.kind {
-        Kind::Row(mut cells) => {
+        Kind::Row(mut cells) if cells.len() == columns => {
             let total: usize = cells.iter().map(|cell| cell.w).sum();
             let width = ((total as f64 / columns as f64).round_ties_even() as usize).max(1);
             cells.push(Node::pane(new, width, tree.h));
@@ -472,15 +477,98 @@ pub fn equal_columns(tree: &mut Node) {
 }
 
 /// True when 1 more column leaves each pane, and the new column, `MIN_COLUMN_WIDTH` characters
-/// or more, in a window of `width` x `height`.
-pub fn has_width_for_a_column(tree: &Node, columns: usize, width: usize, height: usize) -> bool {
+/// or more, in a window of `width` x `height`. A side pane (`side`, the board) can get narrower:
+/// it is not a column.
+pub fn has_width_for_a_column(
+    tree: &Node,
+    columns: usize,
+    width: usize,
+    height: usize,
+    side: &[u32],
+) -> bool {
     let mut trial = add_column(tree.clone(), u32::MAX, columns);
     if place(&mut trial, 0, 0, width, height).is_err() {
         return false;
     }
     pane_sizes(&trial)
         .iter()
+        .filter(|(id, _, _)| !side.contains(id))
         .all(|(_, w, _)| *w >= MIN_COLUMN_WIDTH)
+}
+
+/// The tree with the pane `side` at the right of the pane `target`, with `percent` of its width.
+/// The 2 panes are then 1 cell of the size of `target` before.
+pub fn add_side(node: Node, target: u32, side: u32, percent: usize) -> Node {
+    let Node { w, h, x, y, kind } = node;
+    let kind = match kind {
+        Kind::Pane(id) if id == target => {
+            let width = (w * percent / 100).clamp(1, w.saturating_sub(2).max(1));
+            let cells = vec![
+                Node::pane(id, w.saturating_sub(width + 1).max(1), h),
+                Node::pane(side, width, h),
+            ];
+            Kind::Row(cells)
+        }
+        Kind::Pane(id) => Kind::Pane(id),
+        Kind::Row(cells) => Kind::Row(
+            cells
+                .into_iter()
+                .map(|cell| add_side(cell, target, side, percent))
+                .collect(),
+        ),
+        Kind::Column(cells) => Kind::Column(
+            cells
+                .into_iter()
+                .map(|cell| add_side(cell, target, side, percent))
+                .collect(),
+        ),
+    };
+    Node { w, h, x, y, kind }
+}
+
+/// The tree with the panes `unit` as 1 cell: a row with only them. They must be cells next to each
+/// other in a row with more cells. A tree where they are 1 cell already does not change.
+pub fn group(node: Node, unit: &[u32]) -> Node {
+    let Node { w, h, x, y, kind } = node;
+    let kind = match kind {
+        Kind::Pane(id) => Kind::Pane(id),
+        Kind::Column(cells) => Kind::Column(cells.into_iter().map(|c| group(c, unit)).collect()),
+        Kind::Row(cells) => {
+            let ids: Vec<Option<u32>> = cells
+                .iter()
+                .map(|cell| match cell.kind {
+                    Kind::Pane(id) => Some(id),
+                    _ => None,
+                })
+                .collect();
+            let start = (0..cells.len()).find(|at| {
+                unit.len() < cells.len()
+                    && ids.len() >= at + unit.len()
+                    && ids[*at..at + unit.len()]
+                        .iter()
+                        .zip(unit)
+                        .all(|(id, want)| *id == Some(*want))
+            });
+            match start {
+                Some(at) => {
+                    let mut cells = cells;
+                    let inside: Vec<Node> = cells.drain(at..at + unit.len()).collect();
+                    let width = inside.iter().map(|cell| cell.w).sum::<usize>() + inside.len() - 1;
+                    let row = Node {
+                        w: width,
+                        h,
+                        x: inside[0].x,
+                        y: inside[0].y,
+                        kind: Kind::Row(inside),
+                    };
+                    cells.insert(at, row);
+                    Kind::Row(cells)
+                }
+                None => Kind::Row(cells.into_iter().map(|c| group(c, unit)).collect()),
+            }
+        }
+    };
+    Node { w, h, x, y, kind }
 }
 
 /// The number of panes that a column of a window of `height` rows can hold.

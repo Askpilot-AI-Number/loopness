@@ -1,7 +1,9 @@
 use anyhow::Result;
 use clap::Parser;
 use loopness::assets::sync::Decision;
-use loopness::cli::{Cli, Command, GridAction, OnConflict, PaneAction, ServiceAction};
+use loopness::cli::{
+    BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PaneAction, ServiceAction,
+};
 use loopness::{init, project};
 use std::path::Path;
 use std::process::ExitCode;
@@ -106,6 +108,7 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
         }
         Command::Focus { agent } => loopness::messaging::send::focus(cwd, &agent)?,
         Command::Log { popup, text } => loopness::messaging::log::run(cwd, &text, popup)?,
+        Command::Board { action } => board(action, cwd)?,
         Command::Exec {
             agent,
             print,
@@ -126,6 +129,60 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
         }
     }
     Ok(0)
+}
+
+/// Run a `board` command in the folder `cwd`.
+fn board(action: BoardAction, cwd: &Path) -> Result<()> {
+    use loopness::board::{self, pane};
+    match action {
+        BoardAction::Add {
+            service,
+            title,
+            desc,
+            status,
+            bundle,
+            note,
+        } => board::add(
+            cwd,
+            &board::NewItem {
+                service: &service,
+                title: &title,
+                desc: desc.as_deref(),
+                status,
+                bundle: bundle.as_deref(),
+                note: note.as_deref(),
+            },
+        ),
+        BoardAction::Set { id, status, note } => board::set(cwd, &id, status, note.as_deref()),
+        BoardAction::Edit {
+            id,
+            title,
+            desc,
+            service,
+            bundle,
+            note,
+        } => board::edit(
+            cwd,
+            &id,
+            &board::Changes {
+                title: title.as_deref(),
+                desc: desc.as_deref(),
+                service: service.as_deref(),
+                bundle: bundle.as_deref(),
+                note: note.as_deref(),
+            },
+        ),
+        BoardAction::Rm { id } => board::remove(cwd, &id),
+        BoardAction::Clear => board::clear(cwd),
+        BoardAction::List { json } => board::list(cwd, json),
+        BoardAction::Show => pane::show(cwd),
+        BoardAction::Check => board::check(cwd),
+        BoardAction::Pane { action } => match action {
+            BoardPaneAction::Open => pane::open(cwd),
+            BoardPaneAction::Close => pane::close(cwd),
+        },
+        BoardAction::Watch => pane::watch(cwd),
+    }
 }
 
 fn decision(choice: OnConflict) -> Decision {

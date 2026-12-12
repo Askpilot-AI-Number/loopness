@@ -159,7 +159,12 @@ fn serve_log(file: &Path, out: &mut impl Write) -> i32 {
 }
 
 /// Draw the rows when they changed. False when the terminal went away.
-fn draw(out: &mut impl Write, rows: &[String], height: usize, last: &mut String) -> bool {
+pub(crate) fn draw(
+    out: &mut impl Write,
+    rows: &[String],
+    height: usize,
+    last: &mut String,
+) -> bool {
     let text: String = rows
         .iter()
         .take(height)
@@ -177,7 +182,7 @@ fn draw(out: &mut impl Write, rows: &[String], height: usize, last: &mut String)
 }
 
 /// The width and the height of the terminal of this process.
-fn terminal_size() -> Option<(usize, usize)> {
+pub(crate) fn terminal_size() -> Option<(usize, usize)> {
     let text = stty(&["size"]).ok()?;
     let mut numbers = text.split_whitespace().map(str::parse::<usize>);
     let rows = numbers.next()?.ok()?;
@@ -186,7 +191,7 @@ fn terminal_size() -> Option<(usize, usize)> {
 }
 
 /// Run `stty` on the terminal of this process.
-fn stty(args: &[&str]) -> Result<String> {
+pub(crate) fn stty(args: &[&str]) -> Result<String> {
     let output = Command::new("stty")
         .args(args)
         .stdin(Stdio::inherit())

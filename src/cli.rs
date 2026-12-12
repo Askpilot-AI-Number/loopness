@@ -1,5 +1,6 @@
 //! The command line of loopness.
 
+use crate::board::Status;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
@@ -139,6 +140,11 @@ pub enum Command {
         /// The agent.
         agent: String,
     },
+    /// Add, change and show the tasks of the board, and open or close the board pane.
+    Board {
+        #[command(subcommand)]
+        action: BoardAction,
+    },
     /// Print the loop log, add a line to it, or show it in a popup.
     Log {
         /// Show the log in a popup in the terminal of the session.
@@ -178,6 +184,76 @@ pub enum Command {
         #[arg(long)]
         cli: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BoardAction {
+    /// Add a task. The output is its ID.
+    Add {
+        /// The service of the task.
+        service: String,
+        title: String,
+        /// The description.
+        #[arg(short, long)]
+        desc: Option<String>,
+        #[arg(short, long, value_enum, default_value = "planned")]
+        status: Status,
+        /// The folder of the task bundle.
+        #[arg(short, long)]
+        bundle: Option<String>,
+        #[arg(short, long)]
+        note: Option<String>,
+    },
+    /// Change the status of a task.
+    Set {
+        id: String,
+        #[arg(value_enum)]
+        status: Status,
+        #[arg(short, long)]
+        note: Option<String>,
+    },
+    /// Change the text of a task. Only the given fields change.
+    Edit {
+        id: String,
+        #[arg(short, long)]
+        title: Option<String>,
+        #[arg(short, long)]
+        desc: Option<String>,
+        #[arg(long)]
+        service: Option<String>,
+        #[arg(short, long)]
+        bundle: Option<String>,
+        #[arg(short, long)]
+        note: Option<String>,
+    },
+    /// Remove a task.
+    Rm { id: String },
+    /// Move each task to the archive.
+    Clear,
+    /// Print the board as text.
+    List {
+        /// Print the board file.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the board and the service list 1 time.
+    Show,
+    /// Check the SHIP tasks for their commit now. The board pane checks each 30 seconds.
+    Check,
+    /// Open or close the board pane.
+    Pane {
+        #[arg(value_enum, default_value = "open")]
+        action: BoardPaneAction,
+    },
+    /// The program of the board pane.
+    #[command(hide = true)]
+    Watch,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum BoardPaneAction {
+    Open,
+    Close,
 }
 
 #[derive(Debug, Subcommand)]

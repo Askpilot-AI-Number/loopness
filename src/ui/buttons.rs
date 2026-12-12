@@ -10,7 +10,7 @@ use crate::agentcli::{AGENT, STATE};
 use crate::config;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, Tmux};
-use crate::session::{Project, agent_window, panes, position, shell_quote};
+use crate::session::{BOARD, Project, agent_window, panes, position, shell_quote};
 use crate::ui::{self, dialog::Popup};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -21,16 +21,25 @@ pub const MIN_TMUX: &str = "3.7";
 /// The session option that holds the root of the project, for a click.
 pub const ROOT: &str = "@loopness-root";
 
-/// The action of a button.
+/// The action of a button. The board pane has 2 buttons of its own: clear and log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Action {
     Close,
     Minimize,
     Zoom,
     Move,
+    ClearBoard,
+    Log,
 }
 
-const ACTIONS: [Action; 4] = [Action::Close, Action::Minimize, Action::Zoom, Action::Move];
+const ACTIONS: [Action; 6] = [
+    Action::Close,
+    Action::Minimize,
+    Action::Zoom,
+    Action::Move,
+    Action::ClearBoard,
+    Action::Log,
+];
 
 impl Action {
     fn name(self) -> &'static str {
@@ -39,6 +48,8 @@ impl Action {
             Action::Minimize => "minimize",
             Action::Zoom => "zoom",
             Action::Move => "move",
+            Action::ClearBoard => "clear-board",
+            Action::Log => "log",
         }
     }
 
@@ -49,16 +60,20 @@ impl Action {
             Action::Minimize => 1,
             Action::Zoom => 2,
             Action::Move => 3,
+            Action::ClearBoard => 4,
+            Action::Log => 5,
         }
     }
 
-    /// The colors of the window buttons of macOS. macOS has no move button: move has its blue.
+    /// The colors of the window buttons of macOS. macOS has no move button: move has its blue. The
+    /// clear button of the board has the red of close, and the log button is magenta.
     fn color(self) -> &'static str {
         match self {
-            Action::Close => "#ff5f57",
+            Action::Close | Action::ClearBoard => "#ff5f57",
             Action::Minimize => "#febc2e",
             Action::Zoom => "#28c840",
             Action::Move => "#0a84ff",
+            Action::Log => "#ff00ff",
         }
     }
 }
@@ -82,6 +97,7 @@ fn button(action: Action, state: Option<&str>) -> String {
 /// The title line of an agent pane with the buttons: close, minimize and zoom at the left, then
 /// the title and the model, and move at the right end. The Architect has no move button. After the
 /// move button come 1 space and 2 lines of the border, so the right end has the space of the left.
+/// The board pane has its clear and log buttons at the left.
 pub fn border_format() -> String {
     let left = format!(
         " {}{}{} ",
@@ -89,9 +105,14 @@ pub fn border_format() -> String {
         button(Action::Minimize, Some("#{e|<=:#{pane_height},1}")),
         button(Action::Zoom, Some("window_zoomed_flag")),
     );
+    let board = format!(
+        " {}{} ",
+        button(Action::ClearBoard, None),
+        button(Action::Log, None)
+    );
     let right = format!(" {} #[default]══", button(Action::Move, None));
     format!(
-        "#[bold]#{{?{AGENT},{left},}}#[fg=default]#{{@loopness-title}}#[nobold]\
+        "#[bold]#{{?{AGENT},{left},#{{?{BOARD},{board},}}}}#[fg=default]#{{@loopness-title}}#[nobold]\
          #{{?@loopness-model, (#{{@loopness-model}}),}} #[align=right]\
          #{{?{AGENT},#{{?#{{==:#{{{AGENT}}},architect}},,{right}}},}}"
     )
@@ -172,6 +193,22 @@ fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
         }
         Action::Zoom => tmux.zoom(pane),
         Action::Move => move_pane(tmux, session, window, pane, client),
+        Action::ClearBoard => {
+            let popup = Popup::Question {
+                question: "Remove each task of the board?".to_string(),
+                detail: "The tasks go to the archive.".to_string(),
+            };
+            if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
+                return Ok(());
+            }
+            let count = crate::board::clear_root(Path::new(root))?;
+            let tasks = if count == 1 { "task" } else { "tasks" };
+            tmux.message(
+                client,
+                &format!("The board is clear: {count} {tasks} moved to the archive."),
+            )
+        }
+        Action::Log => ui::show_log(tmux, client, &log::path(Path::new(root))),
     }
 }
 

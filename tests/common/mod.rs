@@ -80,10 +80,14 @@ mod unix {
 
         /// The agent panes of the session as columns of agent names, from left to right.
         pub fn columns(&self, session: &str) -> Vec<Vec<String>> {
-            let panes = self
+            // The board is a side pane, not a column.
+            let panes: Vec<_> = self
                 .tmux
-                .panes(session, &["@loopness-agent"])
-                .expect("list the panes");
+                .panes(session, &["@loopness-agent", "@loopness-board"])
+                .expect("list the panes")
+                .into_iter()
+                .filter(|pane| pane.options[1] != "1")
+                .collect();
             let cells: Vec<(u32, usize, usize)> = panes
                 .iter()
                 .map(|pane| {
@@ -143,14 +147,20 @@ mod unix {
     impl Terminal {
         /// A terminal of `width` x `height` cells that shows the session `session`.
         pub fn attach(server: &TmuxServer, session: &str, width: usize, height: usize) -> Terminal {
-            let outer = TmuxServer::new();
             // tmux refuses an attach in a pane of a different tmux server when `TMUX` is set.
-            // The command goes to tmux as separate arguments, so tmux starts `sh` directly and not
-            // the shell of the person (a `zsh -c` of a person ended the pane at once).
             let script = format!(
                 "env -u TMUX tmux -L {} -f /dev/null attach -t ={session}; sleep 600",
                 server.name
             );
+            Terminal::run(server, &script, width, height)
+        }
+
+        /// A terminal of `width` x `height` cells that runs the shell script `script`. It is ready
+        /// when `server` has a client.
+        pub fn run(server: &TmuxServer, script: &str, width: usize, height: usize) -> Terminal {
+            let outer = TmuxServer::new();
+            // The command goes to tmux as separate arguments, so tmux starts `sh` directly and not
+            // the shell of the person (a `zsh -c` of a person ended the pane at once).
             outer.raw(&[
                 "new-session",
                 "-d",
@@ -162,7 +172,7 @@ mod unix {
                 &height.to_string(),
                 "sh",
                 "-c",
-                &script,
+                script,
             ]);
             let terminal = Terminal {
                 outer,
@@ -199,6 +209,13 @@ mod unix {
             }
             self.last_click.set(Some(Instant::now()));
             let event = format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m");
+            self.outer.raw(&["send-keys", "-t", "=t:", "-l", &event]);
+        }
+
+        /// 1 step of the mouse wheel at the column `x` and the row `y`, down or up.
+        pub fn wheel(&self, x: usize, y: usize, down: bool) {
+            let button = if down { 65 } else { 64 };
+            let event = format!("\x1b[<{button};{x};{y}M");
             self.outer.raw(&["send-keys", "-t", "=t:", "-l", &event]);
         }
 

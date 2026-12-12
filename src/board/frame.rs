@@ -1,0 +1,506 @@
+//! The lines of the board: the task list, the GIT section and the service list
+//! (`docs/scenarios/board.md`). This module runs no tmux and no git.
+
+use crate::board::git::State;
+use crate::board::{Board, Item, SECTIONS, Status, Tone};
+use crate::ui::dialog::wrap;
+use std::collections::BTreeMap;
+
+// The colors: the parameters of an SGR escape sequence.
+const GREEN: &str = "32";
+const YELLOW: &str = "33";
+const RED: &str = "31";
+const WHITE: &str = "97;1";
+const GREY: &str = "90";
+/// The close cell of a task: the red of the close button of a pane (`src/ui/buttons.rs`).
+const CLOSE_CELL: &str = "48;2;255;95;87";
+/// The service list: white on black.
+const SERVICE_TITLE: &str = "38;5;231;48;5;16;1";
+const SERVICE_ROW: &str = "38;5;231;48;5;16";
+/// The cell before a service: red (a pane waits for a person), green (a live pane), dark grey
+/// (no pane). The character fills the lowest 7/8 of its row, so the cells of 2 rows do not touch.
+const WAITING_CELL: &str = "38;5;196";
+const OPEN_CELL: &str = "38;5;46";
+const CLOSED_CELL: &str = "38;5;234";
+const CELL_CHAR: char = '\u{2587}';
+/// The line above the Architect and codereview, and the thin lines of the list.
+const SEPARATOR_ROW: &str = "38;5;237;48;5;16";
+const BORDER_ROW: &str = "38;5;245;48;5;16";
+const BORDER_CHAR: char = '\u{2500}';
+/// Grey text on black: the titles of the git columns and the version.
+const GREY_ROW: &str = "90;48;5;16";
+/// A message of the pane, in the place of the version: black on green.
+const MESSAGE_ROW: &str = "38;5;16;48;2;0;200;83";
+/// The rows of the list above its first service: the empty row, the title and the line.
+pub const SERVICE_HEAD_ROWS: usize = 3;
+/// The smallest width of the task list: a narrower pane does not show the close cells.
+pub const MIN_WIDTH: usize = 24;
+
+fn paint(text: &str, code: &str, color: bool) -> String {
+    if color && !code.is_empty() {
+        format!("\x1b[{code}m{text}\x1b[0m")
+    } else {
+        text.to_string()
+    }
+}
+
+/// A line with its background to the right edge of the pane (ESC [ K fills it).
+fn paint_row(text: &str, code: &str, color: bool) -> String {
+    if color {
+        format!("\x1b[{code}m{text}\x1b[K\x1b[0m")
+    } else {
+        text.to_string()
+    }
+}
+
+fn tone(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Green => GREEN,
+        Tone::Yellow => YELLOW,
+        Tone::Red => RED,
+    }
+}
+
+fn width_of(text: &str) -> usize {
+    text.chars().count()
+}
+
+fn cut(text: &str, width: usize) -> String {
+    text.chars().take(width).collect()
+}
+
+/// The options of the task list.
+pub struct Tasks<'a> {
+    pub width: usize,
+    pub color: bool,
+    /// Show the DONE section.
+    pub done: bool,
+    /// The head row with the number of open tasks and this time.
+    pub head: Option<&'a str>,
+    /// The close cell at the right end of the first line of each task (the pane).
+    pub closes: bool,
+}
+
+/// A line of the GIT section: the service, the text, and red for uncommitted files.
+pub type GitLine = (String, String, bool);
+
+/// The lines of the task list and of the GIT section, and the task of each line with a close cell
+/// (the index of the line from 0).
+pub fn tasks(
+    board: &Board,
+    git: &[GitLine],
+    options: &Tasks,
+) -> (Vec<String>, BTreeMap<usize, String>) {
+    let color = options.color;
+    let width = options.width.max(MIN_WIDTH);
+    let inner = width - 1;
+    let mut lines = Vec::new();
+    let mut closes = BTreeMap::new();
+    if let Some(clock) = options.head {
+        let open = board
+            .items
+            .iter()
+            .filter(|item| item.status != Status::Done)
+            .count();
+        let title = format!(" BOARD  {open} open");
+        let space = inner
+            .saturating_sub(width_of(&title) + width_of(clock))
+            .max(1);
+        lines.push(paint(
+            &format!("{title}{}{clock}", " ".repeat(space)),
+            "1;7",
+            color,
+        ));
+    }
+    for (title, statuses) in SECTIONS {
+        if statuses == [Status::Done] && !options.done {
+            continue;
+        }
+        let mut items: Vec<&Item> = board
+            .items
+            .iter()
+            .filter(|item| statuses.contains(&item.status))
+            .collect();
+        if items.is_empty() {
+            continue;
+        }
+        if statuses == [Status::Done] {
+            items.sort_by(|a, b| b.updated.cmp(&a.updated));
+        } else {
+            items.sort_by(|a, b| (a.status, &a.updated).cmp(&(b.status, &b.updated)));
+        }
+        lines.push(String::new());
+        lines.push(paint(&format!(" {title} ({})", items.len()), "1", color));
+        for item in items {
+            let code = tone(item.status.tone());
+            let id = format!(" {:<4}", item.id);
+            let service = format!("{:<13} ", item.service);
+            let mut room = inner.saturating_sub(width_of(&id) + width_of(&service));
+            if options.closes {
+                // 1 space, then the close cell in the last cell of the line.
+                room = room.saturating_sub(2);
+            }
+            let label = cut(item.status.label(), room);
+            let mut line = paint(&id, code, color)
+                + &paint(&service, WHITE, color)
+                + &paint(&label, GREY, color);
+            if options.closes {
+                closes.insert(lines.len(), item.id.clone());
+                line.push_str(&" ".repeat(room - width_of(&label) + 1));
+                line.push_str(&paint(" ", CLOSE_CELL, color));
+            }
+            lines.push(line);
+            let text_width = inner.saturating_sub(5).max(10);
+            for part in wrap(&item.title, text_width).into_iter().take(2) {
+                lines.push(paint(&format!("     {part}"), &format!("{code};1"), color));
+            }
+            let mut extra = item.desc.clone();
+            if !item.note.is_empty() {
+                if !extra.is_empty() {
+                    extra.push(' ');
+                }
+                extra.push_str(&format!("[{}]", item.note));
+            }
+            for part in wrap(&extra, text_width).into_iter().take(2) {
+                lines.push(paint(&format!("     {part}"), code, color));
+            }
+        }
+    }
+    let shown = board
+        .items
+        .iter()
+        .any(|item| options.done || item.status != Status::Done);
+    if !shown {
+        lines.push(String::new());
+        lines.push(" The board is empty.".to_string());
+    }
+    if !git.is_empty() {
+        lines.push(String::new());
+        lines.push(paint(" GIT (not released)", "1", color));
+        for (service, text, dirty) in git {
+            let line = cut(&format!(" {service:<14}{text}"), inner);
+            lines.push(paint(&line, if *dirty { RED } else { YELLOW }, color));
+        }
+    }
+    // With no head row, the list starts with its first section, not with an empty row.
+    if options.head.is_none() && lines.first().is_some_and(String::is_empty) {
+        lines.remove(0);
+        closes = closes
+            .into_iter()
+            .map(|(index, id)| (index - 1, id))
+            .collect();
+    }
+    (lines, closes)
+}
+
+/// The lines that the pane shows in `room` rows from the scroll position `scroll`, and the scroll
+/// position in its limits. A list with more lines than the rows shows the number of lines above and
+/// below in its last row.
+pub fn scroll_view(
+    lines: &[String],
+    room: usize,
+    scroll: usize,
+    width: usize,
+    color: bool,
+) -> (Vec<String>, usize) {
+    if lines.len() <= room {
+        return (lines.to_vec(), 0);
+    }
+    if room < 2 {
+        return (lines[..room].to_vec(), 0);
+    }
+    let view = room - 1;
+    let scroll = scroll.min(lines.len() - view);
+    let below = lines.len() - view - scroll;
+    let marker = cut(
+        &format!(" lines: {scroll} above, {below} below"),
+        width.saturating_sub(1).max(1),
+    );
+    let mut shown = lines[scroll..scroll + view].to_vec();
+    shown.push(paint(&marker, "2", color));
+    (shown, scroll)
+}
+
+/// The state of the pane of a service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cell {
+    /// The pane waits for a person.
+    Waiting,
+    /// A live pane.
+    Open,
+    /// No pane.
+    Closed,
+}
+
+/// A row of the service list.
+pub struct ServiceRow<'a> {
+    pub name: &'a str,
+    pub cell: Cell,
+    pub state: Option<&'a State>,
+}
+
+/// The service list.
+pub struct Services<'a> {
+    pub rows: Vec<ServiceRow<'a>>,
+    /// The Architect and codereview, below the line.
+    pub agents: &'a [&'a str],
+    /// The titles of the git columns: the branch columns, then `files`.
+    pub titles: &'a [String],
+    pub width: usize,
+    pub color: bool,
+    /// The text of the last row: the version.
+    pub version: &'a str,
+    /// A message of the pane, in the place of the version.
+    pub message: &'a str,
+}
+
+/// The title and the width of each git column: the full form, or the short form for a narrow pane.
+fn columns(titles: &[String], short: bool) -> Vec<(String, usize)> {
+    let count = titles.len();
+    titles
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let files = index + 1 == count;
+            match (short, files) {
+                (false, false) => (title.clone(), width_of(title).max(7)),
+                (false, true) => (title.clone(), 5),
+                (true, false) => (cut(title, 1), 4),
+                (true, true) => (cut(title, 1), 3),
+            }
+        })
+        .collect()
+}
+
+/// The cells of a set of columns: each column, and 2 spaces between 2 columns.
+fn columns_width(columns: &[(String, usize)]) -> usize {
+    columns.iter().map(|(_, size)| size).sum::<usize>() + 2 * columns.len().saturating_sub(1)
+}
+
+/// The text and the color of each git column of 1 service.
+fn values(state: Option<&State>, columns: &[(String, usize)]) -> Vec<(String, &'static str)> {
+    let count = columns.len();
+    let mut cells = Vec::new();
+    for (index, (_, size)) in columns.iter().enumerate() {
+        if index + 1 == count {
+            let files = state.and_then(|state| state.files);
+            cells.push(match files {
+                None => ("-".to_string(), GREY),
+                Some(files) => {
+                    let mut text = files.to_string();
+                    // A number with no room: the biggest number that has room, and `+`.
+                    if width_of(&text) > *size {
+                        text = format!("{}+", "9".repeat(size.saturating_sub(1)));
+                    }
+                    (text, if files > 0 { RED } else { GREY })
+                }
+            });
+            continue;
+        }
+        let value = state.and_then(|state| state.branches.get(index).copied().flatten());
+        let Some((ahead, behind)) = value else {
+            cells.push(("-".to_string(), GREY));
+            continue;
+        };
+        let (text, code) = if ahead == 0 && behind == 0 {
+            ("✓".to_string(), GREEN)
+        } else {
+            let mut text = String::new();
+            if ahead > 0 {
+                text.push_str(&format!("↑{ahead}"));
+            }
+            if behind > 0 {
+                text.push_str(&format!("↓{behind}"));
+            }
+            if width_of(&text) > *size {
+                // No room for the numbers: the arrows only.
+                text = format!(
+                    "{}{}",
+                    if ahead > 0 { "↑" } else { "" },
+                    if behind > 0 { "↓" } else { "" }
+                );
+            }
+            (text, YELLOW)
+        };
+        let fetched = state.is_some_and(|state| state.fetched);
+        cells.push((text, if fetched { code } else { GREY }));
+    }
+    cells
+}
+
+/// A thin line for the full width of the pane. It fills each cell of the row, so it has no ESC [ K:
+/// after the last cell, that sequence removes the character of the last cell.
+fn border_row(width: usize, code: &str, color: bool) -> String {
+    paint(&BORDER_CHAR.to_string().repeat(width.max(1)), code, color)
+}
+
+/// The rows of the service list.
+pub fn services(list: &Services) -> Vec<String> {
+    let color = list.color;
+    let inner = list.width.saturating_sub(1).max(4);
+    let end = inner;
+    let title = " SERVICES";
+    // The git columns show when the title and each service name have room next to them.
+    let longest = list
+        .rows
+        .iter()
+        .map(|row| width_of(row.name))
+        .max()
+        .unwrap_or(0);
+    let room = end.saturating_sub(width_of(title).max(3 + longest) + 1);
+    let columns = [false, true]
+        .into_iter()
+        .map(|short| columns(list.titles, short))
+        .find(|columns| !columns.is_empty() && room >= columns_width(columns))
+        .unwrap_or_default();
+    let mut first = paint_row(&cut(title, inner), SERVICE_TITLE, color);
+    if !columns.is_empty() {
+        let head: Vec<String> = columns
+            .iter()
+            .map(|(name, size)| format!("{name:>size$}"))
+            .collect();
+        let head = head.join("  ");
+        let gap = " ".repeat(end - width_of(title) - width_of(&head));
+        first = if color {
+            format!("\x1b[{SERVICE_TITLE}m{title}{gap}\x1b[0;{GREY_ROW}m{head}\x1b[K\x1b[0m")
+        } else {
+            format!("{title}{gap}{head}")
+        };
+    }
+    let mut lines = vec![
+        paint_row("", SERVICE_ROW, color),
+        first,
+        border_row(list.width, BORDER_ROW, color),
+    ];
+    for row in &list.rows {
+        let name = cut(row.name, end.saturating_sub(3).max(1));
+        let mut right = String::new();
+        if !columns.is_empty() {
+            let used = 3 + width_of(&name);
+            right.push_str(&" ".repeat(end.saturating_sub(used + columns_width(&columns))));
+            let cells: Vec<String> = values(row.state, &columns)
+                .into_iter()
+                .zip(&columns)
+                .map(|((text, code), (_, size))| {
+                    let pad = " ".repeat(size.saturating_sub(width_of(&text)));
+                    if color {
+                        format!("{pad}\x1b[{code}m{text}")
+                    } else {
+                        format!("{pad}{text}")
+                    }
+                })
+                .collect();
+            right.push_str(&cells.join("  "));
+        }
+        let (code, mark) = match row.cell {
+            Cell::Waiting => (WAITING_CELL, '!'),
+            Cell::Open => (OPEN_CELL, '+'),
+            Cell::Closed => (CLOSED_CELL, '-'),
+        };
+        lines.push(if color {
+            format!(
+                "\x1b[{SERVICE_ROW}m \x1b[{code}m{CELL_CHAR}\x1b[{SERVICE_ROW}m {name}{right}\x1b[K\x1b[0m"
+            )
+        } else {
+            format!(" {mark} {name}{right}")
+        });
+    }
+    if !list.agents.is_empty() {
+        lines.push(border_row(list.width, SEPARATOR_ROW, color));
+        for agent in list.agents {
+            lines.push(paint_row(
+                &format!(" {}", cut(agent, end.saturating_sub(1))),
+                SERVICE_ROW,
+                color,
+            ));
+        }
+    }
+    lines.push(border_row(list.width, BORDER_ROW, color));
+    if list.message.is_empty() {
+        lines.push(paint_row(
+            &cut(&format!(" {}", list.version), inner),
+            GREY_ROW,
+            color,
+        ));
+    } else {
+        let mut text = format!(
+            " {}",
+            list.message
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        if width_of(&text) > inner {
+            text = cut(&text, inner.saturating_sub(1).max(1)) + "…";
+        }
+        lines.push(paint_row(&text, MESSAGE_ROW, color));
+    }
+    lines
+}
+
+/// The lines of the board pane, and its click areas.
+pub struct PaneFrame {
+    pub lines: Vec<String>,
+    /// The service or the agent of each row of the service list. A row counts from 1 at the top
+    /// of the pane.
+    pub rows: BTreeMap<usize, String>,
+    /// The task of each row with a close cell.
+    pub closes: BTreeMap<usize, String>,
+    /// The scroll position in its limits.
+    pub scroll: usize,
+}
+
+/// The lines of the pane: the task list in the rows above the service list, which does not move.
+pub fn pane(
+    board: &Board,
+    git: &[GitLine],
+    list: &Services,
+    height: usize,
+    scroll: usize,
+) -> PaneFrame {
+    let block = services(list);
+    let room = height.saturating_sub(block.len());
+    let options = Tasks {
+        width: list.width,
+        color: list.color,
+        done: false,
+        head: None,
+        closes: true,
+    };
+    let (full, marks) = tasks(board, git, &options);
+    let (shown, scroll) = scroll_view(&full, room, scroll, list.width, list.color);
+    // The last shown row is the `lines:` row when the list has more lines than the rows.
+    let body = shown.len() - usize::from(full.len() > room && room >= 2);
+    let closes = marks
+        .into_iter()
+        .filter(|(index, _)| *index >= scroll && *index - scroll < body)
+        .map(|(index, id)| (index - scroll + 1, id))
+        .collect();
+    let mut lines = shown;
+    lines.resize(room.max(lines.len()), String::new());
+    let start = lines.len();
+    lines.extend(block);
+    let mut keys: Vec<&str> = list.rows.iter().map(|row| row.name).collect();
+    if !list.agents.is_empty() {
+        keys.push("");
+        keys.extend(list.agents.iter().copied());
+    }
+    let rows = keys
+        .into_iter()
+        .enumerate()
+        .filter(|(_, key)| !key.is_empty())
+        .map(|(index, key)| (start + SERVICE_HEAD_ROWS + 1 + index, key.to_string()))
+        .collect();
+    PaneFrame {
+        lines,
+        rows,
+        closes,
+        scroll,
+    }
+}
+
+/// The column of the close cell of a task in a pane of `width` cells: the last cell of the list.
+/// The first column is 1.
+pub fn close_column(width: usize) -> usize {
+    width.max(MIN_WIDTH) - 1
+}

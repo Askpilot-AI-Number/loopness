@@ -124,7 +124,7 @@ pub fn run(cwd: &Path, text: &[String], popup: bool) -> Result<()> {
 }
 
 /// The time of a line: `2026-12-11T22:15:03Z`.
-fn utc_stamp(seconds: u64) -> String {
+pub fn utc_stamp(seconds: u64) -> String {
     let seconds = seconds as i64;
     let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
     let rest = seconds.rem_euclid(86_400);
@@ -137,7 +137,7 @@ fn utc_stamp(seconds: u64) -> String {
 }
 
 /// The seconds since 1970 of a time of a line. None when the text is not such a time.
-fn parse_stamp(stamp: &str) -> Option<i64> {
+pub fn parse_stamp(stamp: &str) -> Option<i64> {
     let bytes = stamp.as_bytes();
     if bytes.len() != 20
         || bytes[4] != b'-'

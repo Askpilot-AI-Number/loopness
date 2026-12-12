@@ -8,18 +8,15 @@
 use crate::agentcli::PROMPTS;
 use crate::agentcli::screen::{InputState, input_state, shows_dialog};
 use crate::catalog::{self, Cli, Clis};
-use crate::config::Service;
+use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::project::agent_folder;
 use crate::session::{self, Project, agent_window, panes::pane_of};
 use anyhow::{Context, Result, bail};
-use std::fs::{self, OpenOptions};
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The exit codes of `send` and `broadcast`. An error gives 2.
 pub const PENDING: u8 = 3;
@@ -104,44 +101,6 @@ fn is_dispatch(text: &str) -> bool {
     text.strip_prefix('/')
         .and_then(|rest| rest.strip_prefix(DISPATCH))
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
-}
-
-/// The number of uncommitted files in the folder of a service. The folders of the other services
-/// in it do not count: a root service can hold the repositories of other services. None when git
-/// cannot read the folder.
-fn uncommitted(project: &Project, service: &Service) -> Option<usize> {
-    let mut pathspec = vec![".".to_string()];
-    for other in project
-        .config
-        .services
-        .iter()
-        .filter(|other| other.name != service.name)
-    {
-        let inside = if service.path == Path::new(".") {
-            Some(other.path.as_path())
-        } else {
-            other.path.strip_prefix(&service.path).ok()
-        };
-        if let Some(inside) = inside.filter(|inside| !inside.as_os_str().is_empty()) {
-            pathspec.push(format!(":(exclude){}", inside.display()));
-        }
-    }
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(project.root.join(&service.path))
-        .args(["status", "--porcelain", "--"])
-        .args(&pathspec)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter(|line| !line.is_empty())
-            .count(),
-    )
 }
 
 /// The check before the text. A waiting mark can be old: a person who answers a dialog with Esc
@@ -231,54 +190,20 @@ fn submit(tmux: &Tmux, panes: &[(PaneId, &Cli)], length: usize) -> Result<(Vec<D
 
 /// The lock of the messages of a session: 1 `send` or `broadcast` at a time types into its panes.
 /// 2 messages at the same time to 1 pane merge in its input line.
-struct Lock(PathBuf);
-
+const LOCK_FILE: &str = ".loopness/state/send.lock";
 /// The longest wait for the lock. A message takes about 8 seconds at most: the paste wait and 3
 /// Enter presses.
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 /// A lock this old is from a command that stopped.
 const STALE_LOCK: Duration = Duration::from_secs(60);
 
-impl Lock {
-    fn take(root: &Path) -> Result<Lock> {
-        let path = root.join(".loopness/state/send.lock");
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)
-                .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-        }
-        let start = Instant::now();
-        loop {
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(_) => return Ok(Lock(path)),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                    let age = fs::metadata(&path)
-                        .and_then(|meta| meta.modified())
-                        .ok()
-                        .and_then(|time| time.elapsed().ok());
-                    if age.is_some_and(|age| age > STALE_LOCK) {
-                        let _ = fs::remove_file(&path);
-                        continue;
-                    }
-                    if start.elapsed() > LOCK_WAIT {
-                        bail!(
-                            "a different message to the session takes too long: the lock {} stays",
-                            path.display()
-                        );
-                    }
-                    sleep(Duration::from_millis(50));
-                }
-                Err(error) => {
-                    return Err(error).with_context(|| format!("cannot make {}", path.display()));
-                }
-            }
-        }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
+fn lock(root: &Path) -> Result<LockFile> {
+    LockFile::take(
+        &root.join(LOCK_FILE),
+        LOCK_WAIT,
+        STALE_LOCK,
+        "a different message to the session",
+    )
 }
 
 /// The pane of `agent`, with the list of the agents with a pane in the error.
@@ -327,7 +252,10 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
         .find(|service| service.name == agent);
     if let (false, true, Some(service)) = (allow_dirty, is_dispatch(&text), service) {
         let folder = project.root.join(&service.path);
-        if let Some(count) = uncommitted(&project, service).filter(|count| *count > 0) {
+        if let Some(count) =
+            crate::vcs::git::uncommitted(&project.root, &project.config.services, service)
+                .filter(|count| *count > 0)
+        {
             not_sent(&format!("(NOT sent: {count} uncommitted files)"));
             eprintln!(
                 "loopness: `{agent}` has {count} uncommitted files. Commit them first, or send again with --allow-dirty.\n  See them with: git -C {} status --short",
@@ -336,7 +264,7 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
             return Ok(DIRTY);
         }
     }
-    let _lock = Lock::take(&project.root)?;
+    let _lock = lock(&project.root)?;
     match precheck(&tmux, pane, cli)? {
         Check::Ready => {}
         Check::Text => {
@@ -403,7 +331,7 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
     if targets.is_empty() {
         bail!("no agent pane to send to");
     }
-    let _lock = Lock::take(&project.root)?;
+    let _lock = lock(&project.root)?;
     let mut ready = Vec::new();
     let mut skipped = Vec::new();
     for pane in targets {

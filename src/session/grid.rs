@@ -15,6 +15,16 @@ use std::path::{Path, PathBuf};
 
 const GRID_FILE: &str = ".loopness/state/grid.json";
 const PREVIOUS_FILE: &str = ".loopness/state/grid.previous.json";
+/// The name of the board pane in the grid. No agent name can be this text.
+const BOARD_NAME: &str = "@board";
+
+/// The name of a pane in the grid: its agent, or `@board`.
+fn name(pane: &crate::mux::PaneInfo, panes: &[crate::mux::PaneInfo]) -> String {
+    match session::board_of(panes) {
+        Some(board) if board.id == pane.id => BOARD_NAME.to_string(),
+        _ => pane.options[0].clone(),
+    }
+}
 
 /// A cell of the saved grid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,16 +146,29 @@ pub fn apply_saved(tmux: &Tmux, project: &Project, window: &str) -> Result<bool>
     let (_, panes) = agent_window(tmux, project.session())?;
     let in_grid = agents(&saved);
     let mut numbers = BTreeMap::new();
+    // A grid with no board (saved before the board, or with the board closed): the board gets its
+    // place at the right of the Architect.
+    let mut board = None;
     for pane in &panes {
-        let agent = &pane.options[0];
-        if !in_grid.contains(agent) {
+        let agent = name(pane, &panes);
+        if agent == BOARD_NAME && !in_grid.contains(&agent) {
+            board = Some(super::panes::number(&pane.id));
+            continue;
+        }
+        if !in_grid.contains(&agent) {
             return Ok(false);
         }
-        numbers.insert(agent.clone(), super::panes::number(&pane.id));
+        numbers.insert(agent, super::panes::number(&pane.id));
     }
     let Some(mut tree) = node_of(&saved, &numbers) else {
         return Ok(false);
     };
+    if let Some(board) = board {
+        let Some(architect) = numbers.get("architect") else {
+            return Ok(false);
+        };
+        tree = layout::add_side(tree, *architect, board, crate::board::pane::WIDTH_PERCENT);
+    }
     let (_, width, height) = tmux.layout(window)?;
     apply_tree(tmux, window, &mut tree, width, height)?;
     Ok(true)
@@ -158,7 +181,7 @@ pub fn save(cwd: &Path) -> Result<()> {
     let (text, _, _) = tmux.layout(&window)?;
     let names: BTreeMap<u32, String> = panes
         .iter()
-        .map(|pane| (super::panes::number(&pane.id), pane.options[0].clone()))
+        .map(|pane| (super::panes::number(&pane.id), name(pane, &panes)))
         .collect();
     let cell = cell_of(&layout::parse(&text)?, &names)?;
     let path = grid_file(&project.root);
@@ -173,10 +196,11 @@ pub fn save(cwd: &Path) -> Result<()> {
     let mut json = serde_json::to_string_pretty(&cell)?;
     json.push('\n');
     fs::write(&path, json).with_context(|| format!("cannot write {}", path.display()))?;
-    println!(
-        "Saved: the grid of {} panes in {GRID_FILE}.",
-        agents(&cell).len()
-    );
+    let count = agents(&cell)
+        .iter()
+        .filter(|agent| *agent != BOARD_NAME)
+        .count();
+    println!("Saved: the grid of {count} panes in {GRID_FILE}.");
     print!("{}", lines(&cell, 0));
     Ok(())
 }

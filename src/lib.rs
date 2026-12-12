@@ -5,12 +5,14 @@
 
 pub mod agentcli;
 pub mod assets;
+pub mod board;
 pub mod catalog;
 pub mod cli;
 pub mod config;
 pub mod detect;
 pub mod exec;
 pub mod init;
+pub mod lockfile;
 pub mod messaging;
 pub mod mux;
 pub mod output;

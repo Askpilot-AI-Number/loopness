@@ -19,13 +19,16 @@ fn success(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// A project `shop` with the services, and its session in a window of 200 x 50.
+/// A project `shop` with the services, and its session in a window of 200 x 50. The scenarios of
+/// this file check the layout rules with no board: the session closes it. SC157 checks the rules
+/// with the board.
 fn session(services: &[&str]) -> (Sandbox, TmuxServer) {
     let sandbox = Sandbox::complete();
     sandbox.project("shop", services);
     write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
     let server = TmuxServer::new();
     success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+    success(&sandbox.session(&server, "work/shop", &["board", "pane", "close"]));
     server.raw(&[
         "resize-window",
         "-t",
@@ -359,6 +362,8 @@ fn sc115_a_new_session_gets_the_saved_grid() {
     );
     success(&loopness(&sandbox, &server, &["--stop"]));
 
+    // The new session has the board, and the saved grid has none: the board goes to the right of
+    // the Architect.
     success(&loopness(&sandbox, &server, &["--no-attach"]));
     server.raw(&[
         "resize-window",
@@ -379,6 +384,14 @@ fn sc115_a_new_session_gets_the_saved_grid() {
         server.columns("shop"),
         names(&[&["api", "architect"], &["web"]])
     );
+    let panes = server
+        .tmux
+        .panes("shop", &["@loopness-agent", "@loopness-board"])
+        .unwrap();
+    let architect = panes.iter().find(|p| p.options[0] == "architect").unwrap();
+    let board = panes.iter().find(|p| p.options[1] == "1").unwrap();
+    assert_eq!(board.left, architect.left + architect.width + 1);
+    assert_eq!((board.top, board.height), (architect.top, architect.height));
     let now = server.size("shop", "web").0 as f64 / server.size("shop", "api").0 as f64;
     assert!(
         (saved - now).abs() < 0.05,
@@ -395,6 +408,7 @@ fn sc116_an_agent_that_is_not_in_the_saved_grid() {
     success(&loopness(&sandbox, &server, &["--stop"]));
 
     success(&loopness(&sandbox, &server, &["--no-attach"]));
+    success(&loopness(&sandbox, &server, &["board", "pane", "close"]));
     server.raw(&[
         "resize-window",
         "-t",
