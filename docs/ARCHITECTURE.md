@@ -44,10 +44,10 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
 | `src/agentcli/` | S3 | The start command, `hook` and `statusline`, the screen of a pane, the hook files, the model label, `model` |
 | `src/session/` | S4, S8, S9 | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewers (S8); the works (S9) |
-| `src/ui/` | S4b | The title-line buttons (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the program in a popup and the call of a popup (`mod.rs`) |
+| `src/ui/` | S4b, S6b | The title-line buttons and their tooltips (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the CLI, model and effort popup (`model.rs`), the program in a popup and the call of a popup (`mod.rs`) |
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
-| `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`) |
+| `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`) |
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
 | `assets/skills/` | S7, S8, S10 | The skills of the Architect, of a service and of a reviewer; the language packs; the optional packs |
 | `assets/templates/` | S7 | The `AGENTS.md` blocks |

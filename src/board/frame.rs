@@ -27,8 +27,18 @@ const CELL_CHAR: char = '\u{2587}';
 const SEPARATOR_ROW: &str = "38;5;237;48;5;16";
 const BORDER_ROW: &str = "38;5;245;48;5;16";
 const BORDER_CHAR: char = '\u{2500}';
-/// Grey text on black: the titles of the git columns and the version.
+/// Grey text on black: the titles of the git columns, the version and a tooltip.
 const GREY_ROW: &str = "90;48;5;16";
+/// The row below the mouse pointer: white on dark grey.
+const HOVER_ROW: &str = "38;5;231;48;5;237";
+/// The last row when GitHub has a newer version: white on red.
+const NEW_VERSION_ROW: &str = "38;5;231;48;5;160;1";
+/// The blue cell of the CLI, model and effort popup (#0000ff), with 2 empty cells on its left. The
+/// text of a row with no colors has `#` there.
+const BLUE_CELL: &str = "38;2;0;0;255";
+const BLUE_MARK: char = '#';
+const BLUE_GAP: usize = 2;
+const BLUE_SPACE: usize = BLUE_GAP + 1;
 /// A message of the pane, in the place of the version: black on green.
 const MESSAGE_ROW: &str = "38;5;16;48;2;0;200;83";
 /// The rows of the list above its first service: the empty row, the title and the line.
@@ -250,8 +260,16 @@ pub struct Services<'a> {
     pub color: bool,
     /// The text of the last row: the version.
     pub version: &'a str,
+    /// A newer version of loopness: the last row is red, and it names the version.
+    pub newer: Option<&'a str>,
     /// A message of the pane, in the place of the version.
     pub message: &'a str,
+    /// The pane: the blue cell at the end of the row of each agent.
+    pub buttons: bool,
+    /// The service or the agent of the row below the mouse pointer.
+    pub hover: Option<&'a str>,
+    /// The tooltip of the button at the pointer, in the place of the last rows.
+    pub tooltip: &'a str,
 }
 
 /// The title and the width of each git column: the full form, or the short form for a narrow pane.
@@ -338,7 +356,12 @@ fn border_row(width: usize, code: &str, color: bool) -> String {
 pub fn services(list: &Services) -> Vec<String> {
     let color = list.color;
     let inner = list.width.saturating_sub(1).max(4);
-    let end = inner;
+    // The last cell of the text of a row: the blue cell and its 2 empty cells come after it.
+    let end = if list.buttons {
+        inner.saturating_sub(BLUE_SPACE)
+    } else {
+        inner
+    };
     let title = " SERVICES";
     // The git columns show when the title and each service name have room next to them.
     let longest = list
@@ -372,11 +395,31 @@ pub fn services(list: &Services) -> Vec<String> {
         first,
         border_row(list.width, BORDER_ROW, color),
     ];
+    // The background of a row: dark grey below the mouse pointer.
+    let background = |name: &str| {
+        if list.hover == Some(name) {
+            HOVER_ROW
+        } else {
+            SERVICE_ROW
+        }
+    };
+    // The blue cell after `used` cells of a row, with the background of the row.
+    let blue = |used: usize, background: &str| -> String {
+        if !list.buttons {
+            return String::new();
+        }
+        let pad = " ".repeat(end.saturating_sub(used) + BLUE_GAP);
+        if color {
+            format!("{pad}\x1b[{BLUE_CELL}m{CELL_CHAR}\x1b[0;{background}m")
+        } else {
+            format!("{pad}{BLUE_MARK}")
+        }
+    };
     for row in &list.rows {
         let name = cut(row.name, end.saturating_sub(3).max(1));
         let mut right = String::new();
+        let mut used = 3 + width_of(&name);
         if !columns.is_empty() {
-            let used = 3 + width_of(&name);
             right.push_str(&" ".repeat(end.saturating_sub(used + columns_width(&columns))));
             let cells: Vec<String> = values(row.state, &columns)
                 .into_iter()
@@ -391,38 +434,36 @@ pub fn services(list: &Services) -> Vec<String> {
                 })
                 .collect();
             right.push_str(&cells.join("  "));
+            used = end;
         }
         let (code, mark) = match row.cell {
             Cell::Waiting => (WAITING_CELL, '!'),
             Cell::Open => (OPEN_CELL, '+'),
             Cell::Closed => (CLOSED_CELL, '-'),
         };
+        let back = background(row.name);
+        let blue = blue(used, back);
         lines.push(if color {
             format!(
-                "\x1b[{SERVICE_ROW}m \x1b[{code}m{CELL_CHAR}\x1b[{SERVICE_ROW}m {name}{right}\x1b[K\x1b[0m"
+                "\x1b[{back}m \x1b[{code}m{CELL_CHAR}\x1b[{back}m {name}{right}{blue}\x1b[K\x1b[0m"
             )
         } else {
-            format!(" {mark} {name}{right}")
+            format!(" {mark} {name}{right}{blue}")
         });
     }
     if !list.agents.is_empty() {
         lines.push(border_row(list.width, SEPARATOR_ROW, color));
         for agent in list.agents {
-            lines.push(paint_row(
-                &format!(" {}", cut(agent, end.saturating_sub(1))),
-                SERVICE_ROW,
-                color,
-            ));
+            let name = cut(agent, end.saturating_sub(1));
+            let back = background(agent);
+            let blue = blue(1 + width_of(&name), back);
+            lines.push(paint_row(&format!(" {name}{blue}"), back, color));
         }
     }
+    // The rows below the services and the agents: a tooltip can use them.
+    let foot = lines.len();
     lines.push(border_row(list.width, BORDER_ROW, color));
-    if list.message.is_empty() {
-        lines.push(paint_row(
-            &cut(&format!(" {}", list.version), inner),
-            GREY_ROW,
-            color,
-        ));
-    } else {
+    if !list.message.is_empty() {
         let mut text = format!(
             " {}",
             list.message
@@ -434,8 +475,54 @@ pub fn services(list: &Services) -> Vec<String> {
             text = cut(&text, inner.saturating_sub(1).max(1)) + "…";
         }
         lines.push(paint_row(&text, MESSAGE_ROW, color));
+    } else if let Some(newer) = list.newer {
+        // The longest text about the new version that has room.
+        let base = format!(" {}", list.version);
+        let more = [
+            format!("  new version v{newer}"),
+            format!("  new v{newer}"),
+            String::new(),
+        ]
+        .into_iter()
+        .find(|more| width_of(&base) + width_of(more) <= inner)
+        .unwrap_or_default();
+        lines.push(paint_row(
+            &cut(&(base + &more), inner),
+            NEW_VERSION_ROW,
+            color,
+        ));
+    } else {
+        lines.push(paint_row(
+            &cut(&format!(" {}", list.version), inner),
+            GREY_ROW,
+            color,
+        ));
+    }
+    if !list.tooltip.is_empty() {
+        // The tooltip: from the last row up, over the rows below the services.
+        let rows = tooltip_rows(list.tooltip, inner, lines.len() - foot);
+        let at = lines.len() - rows.len();
+        for (index, text) in rows.into_iter().enumerate() {
+            lines[at + index] = paint_row(&format!(" {text}"), GREY_ROW, color);
+        }
     }
     lines
+}
+
+/// The text of a tooltip in rows of `inner` cells with 1 space at the left, `room` rows or fewer.
+/// The last row of a text with no room ends with `…`.
+fn tooltip_rows(text: &str, inner: usize, room: usize) -> Vec<String> {
+    let mut rows = wrap(text, inner.saturating_sub(1).max(1));
+    if rows.is_empty() {
+        rows.push(String::new());
+    }
+    let room = room.max(1);
+    if rows.len() > room {
+        rows.truncate(room);
+        let last = rows.pop().unwrap_or_default();
+        rows.push(cut(&last, inner.saturating_sub(2).max(1)) + "…");
+    }
+    rows
 }
 
 /// The lines of the board pane, and its click areas.
@@ -503,4 +590,60 @@ pub fn pane(
 /// The first column is 1.
 pub fn close_column(width: usize) -> usize {
     width.max(MIN_WIDTH) - 1
+}
+
+/// The column of the blue cell in a pane of `width` cells: the last cell of the service list. The
+/// first column is 1.
+pub fn blue_column(width: usize) -> usize {
+    width.saturating_sub(1).max(4)
+}
+
+/// True for a click or a pointer on the cell `column`, or on the cell on each side of it.
+pub fn near(x: usize, column: usize) -> bool {
+    x.abs_diff(column) <= 1
+}
+
+/// The facts of the tooltips of the board.
+pub struct Tips<'a> {
+    pub board: &'a Board,
+    /// The agents with a live pane.
+    pub opened: &'a [&'a str],
+    /// The label of the CLI of each agent, and the label of its CLI, model and effort:
+    /// (`Claude Code`, `Claude Code · Opus 5.5 / high`).
+    pub runtimes: &'a BTreeMap<String, (String, String)>,
+    /// The Architect and codereview: they have no service pane.
+    pub agents: &'a [&'a str],
+}
+
+/// The tooltip of the button at the pointer (`x`, `y`) of the pane `shown`, or an empty text when
+/// the pointer is on no button. The areas are the areas of the clicks.
+pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips) -> String {
+    if let Some(id) = shown.closes.get(&y) {
+        if near(x, close_column(width)) {
+            let title = tips
+                .board
+                .items
+                .iter()
+                .find(|item| item.id == *id)
+                .map(|item| item.title.as_str())
+                .unwrap_or_default();
+            return format!("Remove {id} from the board: {title}")
+                .trim_end_matches(": ")
+                .to_string();
+        }
+    }
+    let Some(key) = shown.rows.get(&y) else {
+        return String::new();
+    };
+    let (cli, label) = tips.runtimes.get(key).cloned().unwrap_or_default();
+    if near(x, blue_column(width)) {
+        return format!("CLI, model and effort of {key}: {label}. Click to change them.");
+    }
+    if tips.agents.contains(&key.as_str()) {
+        String::new()
+    } else if tips.opened.contains(&key.as_str()) {
+        format!("Go to the pane of {key}.")
+    } else {
+        format!("Open the pane of {key} and start {cli} in it.")
+    }
 }

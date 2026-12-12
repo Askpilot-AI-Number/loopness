@@ -166,34 +166,46 @@ pub fn lines(root: &Path, config: &Config) -> Vec<GitLine> {
 /// The fetch changes only the `origin/...` refs: no local branch, no file and no tag
 /// (`--no-tags`). It does not write `FETCH_HEAD`, which a `git merge FETCH_HEAD` of a person can
 /// read (`--no-write-fetch-head`, git 2.29; checked with git 2.54.0). It starts no maintenance
-/// of the repository. It asks no question, and it stops after `FETCH_TIMEOUT`.
+/// of the repository.
 pub fn fetch(repo: &Path) -> bool {
+    let timeout = FETCH_TIMEOUT;
+    let args = [
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "origin",
+    ];
+    timed(Some(repo), &args, timeout).is_some()
+}
+
+/// Run git with `args` in `folder` (None: the current folder), with no question, and stop it after
+/// `timeout`. The output when git ends with the exit code 0, else None.
+pub fn timed(folder: Option<&Path>, args: &[&str], timeout: Duration) -> Option<String> {
     let mut command = Command::new("git");
+    if let Some(folder) = folder {
+        command.arg("-C").arg(folder);
+    }
     command
-        .arg("-C")
-        .arg(repo)
-        .args([
-            "-c",
-            "gc.auto=0",
-            "-c",
-            "maintenance.auto=false",
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            "origin",
-        ])
+        .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     // `GIT_TERMINAL_PROMPT` does not stop a question of ssh (a passphrase, a new host key): ssh
-    // reads the terminal, and in the process group of the fetch it then stops until the timeout.
+    // reads the terminal, and in the process group of git it then stops until the timeout.
     // BatchMode makes ssh fail at once (git 2.54.0 gives ssh no BatchMode). An ssh command of the
     // person stays.
-    if std::env::var_os("GIT_SSH_COMMAND").is_none()
-        && output(repo, &["config", "--get", "core.sshCommand"]).is_none()
-    {
+    let config = match folder {
+        Some(folder) => output(folder, &["config", "--get", "core.sshCommand"]),
+        None => output(Path::new("."), &["config", "--get", "core.sshCommand"]),
+    };
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() && config.is_none() {
         command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
     // Its own process group: the stop reaches git and the ssh that it started.
@@ -202,25 +214,33 @@ pub fn fetch(repo: &Path) -> bool {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let Ok(mut child) = command.spawn() else {
-        return false;
-    };
+    let mut child = command.spawn().ok()?;
+    // A thread reads the output, so a long output does not stop git.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
+        text
+    });
     let start = Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if start.elapsed() < FETCH_TIMEOUT => {
+            Ok(Some(status)) => {
+                let text = reader.join().unwrap_or_default();
+                return status.success().then_some(text);
+            }
+            Ok(None) if start.elapsed() < timeout => {
                 std::thread::sleep(Duration::from_millis(100));
             }
             _ => break,
         }
     }
     stop(&mut child);
-    false
+    None
 }
 
-/// Stop a fetch: SIGTERM first, so git removes its lock files, then SIGKILL. A lock file that
-/// stays stops each later fetch.
+/// Stop git: SIGTERM first, so git removes its lock files, then SIGKILL. A lock file that stays
+/// stops each later fetch.
 fn stop(child: &mut std::process::Child) {
     #[cfg(unix)]
     {

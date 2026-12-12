@@ -1,0 +1,422 @@
+//! The popup of the blue cell of the board: the AI agent CLI, the model and the effort of an agent
+//! (`docs/scenarios/board.md`). This module draws the rows of the popup and reads its input. It
+//! runs no tmux and no terminal.
+//!
+//! The exit code of a popup cannot hold a CLI, a model and an effort. Save ends the popup with OK,
+//! and the program in the popup writes the selection into the result file of the data.
+
+use crate::agentcli::label::{model_label, pane_label};
+use crate::catalog::Clis;
+use crate::config::Config;
+use crate::detect::program;
+use crate::ui::dialog::{
+    Area, BASE, CANCEL, Event, Frame, OK, TEXT, TITLE, WIDTH, area_at, center, centered, events,
+    fit, heading, row, wrap,
+};
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// The data of the popup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelChoice {
+    pub agent: String,
+    /// The CLI, the model and the effort now: `Claude Code · Opus 5.5 / high`.
+    pub now: String,
+    /// The agent has a live pane.
+    pub running: bool,
+    pub clis: Vec<CliChoice>,
+    /// The runtime of the agent now.
+    pub cli: String,
+    pub model: String,
+    pub effort: String,
+    /// The file that Save writes.
+    pub result: PathBuf,
+}
+
+/// A CLI of the popup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliChoice {
+    pub key: String,
+    pub label: String,
+    /// The program of the CLI is on the `PATH`. A CLI that is not installed is grey.
+    pub installed: bool,
+    pub models: Vec<ModelEntry>,
+    pub default_model: String,
+    pub default_effort: String,
+}
+
+/// A model of a CLI, with its efforts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEntry {
+    pub id: String,
+    pub label: String,
+    pub efforts: Vec<String>,
+}
+
+/// The selection that Save writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Selection {
+    pub cli: String,
+    pub model: String,
+    pub effort: String,
+}
+
+/// The data of the popup of `agent`, from the config and the catalog. `running`: the agent has a
+/// live pane.
+pub fn choice(
+    config: &Config,
+    clis: &Clis,
+    agent: &str,
+    running: bool,
+    result: PathBuf,
+) -> Result<ModelChoice> {
+    let runtime = config.runtime(agent, clis)?;
+    let label = clis
+        .get(&runtime.cli)
+        .map_or(runtime.cli.clone(), |cli| cli.label.clone());
+    let choices = clis
+        .clis
+        .iter()
+        .map(|cli| CliChoice {
+            key: cli.key.clone(),
+            label: cli.label.clone(),
+            installed: program::find(&cli.program).is_some(),
+            // A model with no effort level cannot be in a valid config: no popup offers it.
+            models: cli
+                .models
+                .iter()
+                .filter(|model| !cli.efforts_of(&model.id).is_empty())
+                .map(|model| ModelEntry {
+                    id: model.id.clone(),
+                    label: model_label(&model.id),
+                    efforts: cli.efforts_of(&model.id).to_vec(),
+                })
+                .collect(),
+            default_model: cli.default_model.clone(),
+            default_effort: cli.default_effort.clone(),
+        })
+        .collect();
+    Ok(ModelChoice {
+        agent: agent.to_string(),
+        now: format!("{label} · {}", pane_label(&runtime.model, &runtime.effort)),
+        running,
+        clis: choices,
+        cli: runtime.cli,
+        model: runtime.model,
+        effort: runtime.effort,
+        result,
+    })
+}
+
+// The colors of the buttons: the selection is white on orange (the color of the heading), a CLI
+// that is not installed is grey, and each other button is light grey on dark grey.
+const SELECTED: &str = "38;5;231;48;2;255;136;0;1";
+const CHOICE: &str = "38;5;252;48;5;237";
+const GREY: &str = "38;5;242;48;5;235";
+const LABEL: &str = "38;5;252;48;2;0;0;0;1";
+/// The widths of the buttons, and the space between 2 buttons.
+const CLI_WIDTH: usize = 17;
+const MODEL_WIDTH: usize = 14;
+const MAX_MODEL_WIDTH: usize = 26;
+const EFFORT_WIDTH: usize = 10;
+const GAP: usize = 2;
+/// The answers of the buttons of the rows: the base of each row, plus the index of the button.
+/// They do not end the popup.
+const CLI_AREA: i32 = 1000;
+const MODEL_AREA: i32 = 2000;
+const EFFORT_AREA: i32 = 3000;
+
+/// The popup and its selection: the index of the CLI, of the model and of the effort.
+pub struct ModelView {
+    data: ModelChoice,
+    cli: usize,
+    model: usize,
+    effort: usize,
+}
+
+impl ModelView {
+    /// The popup with the runtime of the agent as its selection.
+    pub fn new(data: ModelChoice) -> ModelView {
+        let mut view = ModelView {
+            cli: 0,
+            model: 0,
+            effort: 0,
+            data,
+        };
+        let now = view
+            .data
+            .clis
+            .iter()
+            .position(|cli| cli.key == view.data.cli)
+            .unwrap_or(0);
+        view.select_cli(now);
+        view
+    }
+
+    fn models(&self) -> &[ModelEntry] {
+        self.data
+            .clis
+            .get(self.cli)
+            .map_or(&[], |cli| cli.models.as_slice())
+    }
+
+    fn efforts(&self) -> &[String] {
+        self.models()
+            .get(self.model)
+            .map_or(&[], |model| model.efforts.as_slice())
+    }
+
+    /// Select a CLI: its model and its effort now, or the defaults of the CLI.
+    fn select_cli(&mut self, index: usize) {
+        self.cli = index;
+        let Some(cli) = self.data.clis.get(index) else {
+            return;
+        };
+        let now = cli.key == self.data.cli;
+        let (model, effort) = if now {
+            (self.data.model.clone(), self.data.effort.clone())
+        } else {
+            (cli.default_model.clone(), cli.default_effort.clone())
+        };
+        self.model = cli
+            .models
+            .iter()
+            .position(|entry| entry.id == model)
+            .unwrap_or(0);
+        self.select_effort(&effort);
+    }
+
+    /// Select a model. The effort stays when the new model has it.
+    fn select_model(&mut self, index: usize) {
+        let before = self.efforts().get(self.effort).cloned().unwrap_or_default();
+        self.model = index;
+        self.select_effort(&before);
+    }
+
+    /// Select the effort `prefer`, else the default effort of the CLI, else the first effort.
+    fn select_effort(&mut self, prefer: &str) {
+        let default = self
+            .data
+            .clis
+            .get(self.cli)
+            .map(|cli| cli.default_effort.clone())
+            .unwrap_or_default();
+        let efforts = self.efforts();
+        self.effort = efforts
+            .iter()
+            .position(|effort| effort == prefer)
+            .or_else(|| efforts.iter().position(|effort| *effort == default))
+            .unwrap_or(0);
+    }
+
+    /// The selection now.
+    pub fn selection(&self) -> Selection {
+        let cli = self.data.clis.get(self.cli);
+        Selection {
+            cli: cli.map(|cli| cli.key.clone()).unwrap_or_default(),
+            model: self
+                .models()
+                .get(self.model)
+                .map(|model| model.id.clone())
+                .unwrap_or_default(),
+            effort: self.efforts().get(self.effort).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// The file that Save writes.
+    pub fn result(&self) -> &PathBuf {
+        &self.data.result
+    }
+
+    fn note(&self) -> &'static str {
+        if self.data.running {
+            "The pane runs now. It starts with the new values the next time that its CLI starts."
+        } else {
+            "The pane starts its CLI with these values when it opens."
+        }
+    }
+
+    /// The width of the widest row of buttons of each CLI, model and effort, in a popup of `width`.
+    fn widest(&self, width: usize) -> usize {
+        let mut widest = row_width(self.data.clis.len(), CLI_WIDTH, width);
+        for cli in &self.data.clis {
+            let labels: Vec<&str> = cli.models.iter().map(|m| m.label.as_str()).collect();
+            widest = widest.max(row_width(labels.len(), model_width(&labels), width));
+            for model in &cli.models {
+                widest = widest.max(row_width(model.efforts.len(), EFFORT_WIDTH, width));
+            }
+        }
+        widest
+    }
+
+    /// The width and the height that the popup needs, in the border of tmux.
+    pub fn size(&self) -> (usize, usize) {
+        let width = WIDTH.max(self.widest(usize::MAX / 2) + 4);
+        let (rows, _) = self.body(width);
+        (width, rows.len() + crate::ui::dialog::FOOTER_ROWS)
+    }
+
+    /// The rows above the footer, and the area of each button.
+    fn body(&self, width: usize) -> (Vec<String>, Vec<(i32, Area)>) {
+        let mut rows = heading(
+            &[format!(
+                "AI agent CLI, model and effort of {}",
+                self.data.agent
+            )],
+            width,
+        );
+        rows.push(centered(&format!("Now: {}", self.data.now), width, TITLE));
+        for line in wrap(self.note(), width.saturating_sub(4).max(10))
+            .into_iter()
+            .take(2)
+        {
+            rows.push(centered(&line, width, TEXT));
+        }
+        rows.push(row(&[]));
+        rows.push(row(&[]));
+        let mut areas = Vec::new();
+        let clis: Vec<&str> = self.data.clis.iter().map(|c| c.label.as_str()).collect();
+        let grey: Vec<bool> = self.data.clis.iter().map(|c| !c.installed).collect();
+        let models: Vec<&str> = self.models().iter().map(|m| m.label.as_str()).collect();
+        let efforts: Vec<&str> = self.efforts().iter().map(String::as_str).collect();
+        // Each row starts at the left edge of the widest row of each CLI, so a row of a different
+        // CLI does not move the rows, and no row goes past the right edge.
+        let left = width.saturating_sub(self.widest(width)) / 2;
+        for (title, labels, selected, size, base, off) in [
+            (
+                "AI agent CLI",
+                &clis,
+                self.cli,
+                CLI_WIDTH,
+                CLI_AREA,
+                &grey[..],
+            ),
+            (
+                "Model",
+                &models,
+                self.model,
+                model_width(&models),
+                MODEL_AREA,
+                &[][..],
+            ),
+            (
+                "Effort",
+                &efforts,
+                self.effort,
+                EFFORT_WIDTH,
+                EFFORT_AREA,
+                &[][..],
+            ),
+        ] {
+            rows.push(row(&[(" ".repeat(left), BASE), (title.to_string(), LABEL)]));
+            let top = rows.len() + 1;
+            let (line, found) = buttons(labels, selected, size, width, top, base, left, off);
+            rows.push(line);
+            rows.push(row(&[]));
+            areas.extend(found);
+        }
+        rows.push(row(&[]));
+        (rows, areas)
+    }
+
+    /// The rows of the popup for `width` x `height` cells, and the area of each answer.
+    pub fn frame(&self, width: usize, height: usize) -> Frame {
+        let (body, areas) = self.body(width);
+        fit(
+            body,
+            areas,
+            &[(OK, "Save")],
+            &[(CANCEL, "Cancel")],
+            width,
+            height,
+        )
+    }
+
+    /// A click on a CLI, a model or an effort changes the selection and gives no answer. A CLI that
+    /// is not installed does nothing. Save (a click, or the key `s`) gives OK, and Cancel (a click,
+    /// or the key `c`) gives Cancel. Each other input does nothing.
+    pub fn answer(&mut self, input: &[u8], areas: &[(i32, Area)]) -> (Option<i32>, Vec<u8>) {
+        let (events, rest) = events(input);
+        for event in events {
+            match event {
+                Event::Press(x, y) => match area_at(areas, x, y) {
+                    Some(answer @ (OK | CANCEL)) => return (Some(answer), Vec::new()),
+                    Some(area) if area >= EFFORT_AREA => {
+                        self.effort = (area - EFFORT_AREA) as usize
+                    }
+                    Some(area) if area >= MODEL_AREA => {
+                        self.select_model((area - MODEL_AREA) as usize)
+                    }
+                    Some(area) if area >= CLI_AREA => {
+                        let index = (area - CLI_AREA) as usize;
+                        let installed = self.data.clis.get(index).is_some_and(|cli| cli.installed);
+                        if installed && index != self.cli {
+                            self.select_cli(index);
+                        }
+                    }
+                    _ => {}
+                },
+                Event::Key(b's' | b'S') => return (Some(OK), Vec::new()),
+                Event::Key(b'c' | b'C') => return (Some(CANCEL), Vec::new()),
+                _ => {}
+            }
+        }
+        (None, rest)
+    }
+}
+
+/// The width of the model buttons of 1 row: its longest label and 3 cells, in the limits.
+fn model_width(labels: &[&str]) -> usize {
+    let longest = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    (longest + 3).clamp(MODEL_WIDTH, MAX_MODEL_WIDTH)
+}
+
+/// The size of the buttons of a row of `count` buttons of `size` cells in a popup of `width`: a
+/// narrow popup gives each button fewer cells.
+fn button_size(count: usize, size: usize, width: usize) -> usize {
+    let count = count.max(1);
+    size.min(width.saturating_sub(4 + GAP * (count - 1)) / count)
+        .max(4)
+}
+
+/// The width of a row of `count` buttons of `size` cells in a popup of `width`.
+fn row_width(count: usize, size: usize, width: usize) -> usize {
+    let size = button_size(count, size, width);
+    count * size + count.saturating_sub(1) * GAP
+}
+
+/// 1 row of buttons from the column `start`: the row, and the area of each button. A button of
+/// `grey` is grey.
+#[allow(clippy::too_many_arguments)]
+fn buttons(
+    labels: &[&str],
+    selected: usize,
+    size: usize,
+    width: usize,
+    top: usize,
+    base: i32,
+    start: usize,
+    grey: &[bool],
+) -> (String, Vec<(i32, Area)>) {
+    let size = button_size(labels.len(), size, width);
+    let mut parts = vec![(" ".repeat(start), BASE)];
+    let mut areas = Vec::new();
+    for (index, label) in labels.iter().enumerate() {
+        if index > 0 {
+            parts.push((" ".repeat(GAP), BASE));
+        }
+        let style = if index == selected {
+            SELECTED
+        } else if grey.get(index).copied().unwrap_or(false) {
+            GREY
+        } else {
+            CHOICE
+        };
+        let label: String = label.chars().take(size.saturating_sub(2)).collect();
+        parts.push((center(&label, size), style));
+        let left = start + index * (size + GAP) + 1;
+        areas.push((base + index as i32, (left, left + size - 1, top, top)));
+    }
+    (row(&parts), areas)
+}

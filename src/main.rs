@@ -96,6 +96,11 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             pane,
             client,
         } => loopness::ui::buttons::click(action, &pane, &client),
+        Command::Tooltip {
+            action,
+            pane,
+            client,
+        } => loopness::ui::buttons::tooltip(action, &pane, &client),
         Command::Popup { data } => return loopness::ui::run(&data),
         Command::Send {
             allow_dirty,

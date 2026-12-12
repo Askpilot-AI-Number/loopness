@@ -7,11 +7,13 @@
 
 pub mod buttons;
 pub mod dialog;
+pub mod model;
 
 use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
 use anyhow::{Context, Result, bail};
 use dialog::{LogView, Popup};
+use model::{ModelChoice, ModelView, Selection};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,12 +21,14 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// The data of the program in a popup: a dialog, or the loop log of a file.
+/// The data of the program in a popup: a dialog, the loop log of a file, or the CLI, model and
+/// effort popup.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum Data {
     Dialog(Popup),
     Log { log: PathBuf },
+    Model { model: ModelChoice },
 }
 
 /// Show the popup on the screen of the client, and wait for the answer.
@@ -38,6 +42,29 @@ pub fn show_log(tmux: &Tmux, client: &str, file: &Path) -> Result<()> {
         log: file.to_path_buf(),
     };
     open(tmux, client, &data, LogView::SIZE).map(drop)
+}
+
+/// Show the CLI, model and effort popup, and wait. The selection after Save, or None.
+pub fn ask_model(tmux: &Tmux, client: &str, data: &ModelChoice) -> Result<Option<Selection>> {
+    let size = ModelView::new(data.clone()).size();
+    let _ = std::fs::remove_file(&data.result);
+    let answer = open(
+        tmux,
+        client,
+        &Data::Model {
+            model: data.clone(),
+        },
+        size,
+    )?;
+    let text = std::fs::read_to_string(&data.result).ok();
+    let _ = std::fs::remove_file(&data.result);
+    if answer != dialog::OK {
+        return Ok(None);
+    }
+    let text = text.context("the popup wrote no selection")?;
+    Ok(Some(
+        serde_json::from_str(&text).context("the selection of the popup is not valid")?,
+    ))
 }
 
 fn open(tmux: &Tmux, client: &str, data: &Data, size: (usize, usize)) -> Result<i32> {
@@ -70,6 +97,7 @@ pub fn run(data: &str) -> Result<u8> {
     let answer = match &data {
         Data::Dialog(popup) => serve(popup, &mut out),
         Data::Log { log } => serve_log(log, &mut out),
+        Data::Model { model } => serve_model(model, &mut out),
     };
     let _ = write!(out, "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m");
     let _ = out.flush();
@@ -98,6 +126,41 @@ fn serve(popup: &Popup, out: &mut impl Write) -> i32 {
                     return answer;
                 }
                 pending = rest;
+            }
+        }
+    }
+}
+
+/// Draw the CLI, model and effort popup, and wait for Save or Cancel. Save writes the selection
+/// into the result file of the data.
+fn serve_model(data: &ModelChoice, out: &mut impl Write) -> i32 {
+    let mut view = ModelView::new(data.clone());
+    let mut input = std::io::stdin();
+    let mut pending = Vec::new();
+    let mut last = String::new();
+    loop {
+        let (width, height) = terminal_size().unwrap_or((60, 12));
+        let frame = view.frame(width, height);
+        if !draw(out, &frame.rows, height, &mut last) {
+            return dialog::CANCEL;
+        }
+        let mut buffer = [0u8; 1024];
+        match input.read(&mut buffer) {
+            Ok(0) | Err(_) => return dialog::CANCEL,
+            Ok(count) => {
+                pending.extend_from_slice(&buffer[..count]);
+                let (answer, rest) = view.answer(&pending, &frame.areas);
+                match answer {
+                    Some(dialog::OK) => {
+                        let text = serde_json::to_string(&view.selection()).unwrap_or_default();
+                        return match std::fs::write(view.result(), text) {
+                            Ok(()) => dialog::OK,
+                            Err(_) => dialog::CANCEL,
+                        };
+                    }
+                    Some(answer) => return answer,
+                    None => pending = rest,
+                }
             }
         }
     }

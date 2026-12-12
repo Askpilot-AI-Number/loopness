@@ -71,9 +71,9 @@ pub struct MapItem {
 }
 
 // The colors: the parameters of an SGR escape sequence.
-const BASE: &str = "38;5;231;48;2;0;0;0";
-const TITLE: &str = "38;5;231;48;2;0;0;0;1";
-const TEXT: &str = "38;5;252;48;2;0;0;0";
+pub(crate) const BASE: &str = "38;5;231;48;2;0;0;0";
+pub(crate) const TITLE: &str = "38;5;231;48;2;0;0;0;1";
+pub(crate) const TEXT: &str = "38;5;252;48;2;0;0;0";
 const HEADING: &str = "38;2;255;255;255;48;2;255;136;0;1";
 const HEADING_FILL: &str = "38;2;255;255;255;48;2;255;136;0";
 const FOOTER_BG: &str = "48;2;28;28;28";
@@ -90,7 +90,7 @@ const PLACE: &str = "38;2;10;132;255;48;5;236;1";
 /// The footer: its rows, the width of a button label, the space between 2 buttons, and the space
 /// from the edge. The first footer row is empty. A button is 3 rows: its label between 2 rows of
 /// half blocks in its color.
-const FOOTER_ROWS: usize = 4;
+pub(crate) const FOOTER_ROWS: usize = 4;
 const BUTTON_WIDTH: usize = 14;
 const BUTTON_GAP: usize = 4;
 const FOOTER_MARGIN: usize = 2;
@@ -99,7 +99,7 @@ const BUTTON_BOTTOM: &str = "▀";
 /// The empty rows after a heading.
 const HEADING_GAP: usize = 2;
 /// The width of the question and of the refusal.
-const WIDTH: usize = 64;
+pub(crate) const WIDTH: usize = 64;
 /// The move map: the width of a column, the space between 2 columns, the smallest width.
 const COLUMN_WIDTH: usize = 22;
 const COLUMN_GAP: usize = 2;
@@ -262,7 +262,7 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 /// The text `text` with `width` characters or fewer, in the middle of a field of `width`.
-fn center(text: &str, width: usize) -> String {
+pub(crate) fn center(text: &str, width: usize) -> String {
     let text: String = text.chars().take(width).collect();
     let space = width - text.chars().count();
     format!(
@@ -274,7 +274,7 @@ fn center(text: &str, width: usize) -> String {
 
 /// A row of the black area: each part is a text and its color. The color fills the row to the
 /// right edge (`ESC [ K`).
-fn row(parts: &[(String, &str)]) -> String {
+pub(crate) fn row(parts: &[(String, &str)]) -> String {
     fill(parts, BASE)
 }
 
@@ -287,7 +287,7 @@ fn fill<C: AsRef<str>>(parts: &[(String, C)], background: &str) -> String {
     text
 }
 
-fn centered(text: &str, width: usize, color: &str) -> String {
+pub(crate) fn centered(text: &str, width: usize, color: &str) -> String {
     let text: String = text.chars().take(width.saturating_sub(1)).collect();
     let space = (width.saturating_sub(text.chars().count())) / 2;
     row(&[(" ".repeat(space), BASE), (text, color)])
@@ -295,7 +295,7 @@ fn centered(text: &str, width: usize, color: &str) -> String {
 
 /// The heading: an orange row, each line of the title in the middle, an orange row, then the empty
 /// rows after it.
-fn heading(lines: &[String], width: usize) -> Vec<String> {
+pub(crate) fn heading(lines: &[String], width: usize) -> Vec<String> {
     let empty: &[(String, &str)] = &[];
     let mut rows = vec![fill(empty, HEADING_FILL)];
     for line in lines {
@@ -313,7 +313,7 @@ fn heading(lines: &[String], width: usize) -> Vec<String> {
 
 /// The rows of the popup for `height` rows: the body, then the footer with the buttons at the
 /// bottom. A body that is too long loses its last rows. The areas of the footer move with it.
-fn fit(
+pub(crate) fn fit(
     mut body: Vec<String>,
     body_areas: Vec<(i32, Area)>,
     positive: &[(i32, &str)],
@@ -493,6 +493,11 @@ pub(crate) enum Event {
     Key(u8),
     /// A wheel turn or a scroll key.
     Scroll(Scroll),
+    /// A movement of the mouse to a column and a row, with no button or with a button held.
+    Motion(usize, usize),
+    /// The mouse event of no real button (255) that a command types into a pane to wake its
+    /// program (`src/ui/buttons.rs`).
+    Wake,
 }
 
 /// A change of the view of the log popup.
@@ -539,6 +544,11 @@ pub(crate) fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
                         .collect();
                     match (last, fields.as_slice()) {
                         (b'M', [0, x, y]) => events.push(Event::Press(*x, *y)),
+                        (b'M', [255, _, _]) => events.push(Event::Wake),
+                        // Bit 32: a movement. Bit 64 with it is not a movement but the wheel.
+                        (b'M', [button, x, y]) if button & 32 != 0 && button & 64 == 0 => {
+                            events.push(Event::Motion(*x, *y));
+                        }
                         (b'M', [64, _, _]) => events.push(Event::Scroll(Scroll::Rows(-WHEEL_ROWS))),
                         (b'M', [65, _, _]) => events.push(Event::Scroll(Scroll::Rows(WHEEL_ROWS))),
                         _ => {}
@@ -579,7 +589,7 @@ pub(crate) fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
 }
 
 /// The answer of the area at the column `x` and the row `y`.
-fn area_at(areas: &[(i32, Area)], x: usize, y: usize) -> Option<i32> {
+pub(crate) fn area_at(areas: &[(i32, Area)], x: usize, y: usize) -> Option<i32> {
     areas
         .iter()
         .find(|(_, (left, right, top, bottom))| {

@@ -194,7 +194,11 @@ fn sc151_the_frame_of_the_service_list() {
         width,
         color: true,
         version: "loopness v0.0.1",
+        newer: None,
         message,
+        buttons: false,
+        hover: None,
+        tooltip: "",
     };
 
     let lines = frame::services(&list(60, ""));
@@ -272,6 +276,179 @@ fn sc151_the_frame_of_the_service_list() {
     assert_eq!(strip(last), " api: the pane did not open");
     let long = frame::services(&list(20, "api: a message that is too long for the row"));
     assert_eq!(strip(long.last().unwrap()), " api: a message th…");
+}
+
+/// The service list of the pane, with the blue cells, the hover row and a tooltip.
+fn pane_list<'a>(
+    rows: Vec<ServiceRow<'a>>,
+    titles: &'a [String],
+    width: usize,
+    hover: Option<&'a str>,
+    tooltip: &'a str,
+) -> Services<'a> {
+    Services {
+        rows,
+        agents: &["architect", "codereview"],
+        titles,
+        width,
+        color: true,
+        version: "loopness v0.0.1",
+        newer: None,
+        message: "",
+        buttons: true,
+        hover,
+        tooltip,
+    }
+}
+
+#[test]
+fn sc165_the_frame_of_the_hover_row_and_of_a_tooltip() {
+    let state = State {
+        branches: vec![Some((0, 0))],
+        files: Some(0),
+        fetched: true,
+    };
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = || {
+        vec![
+            ServiceRow {
+                name: "api",
+                cell: Cell::Open,
+                state: Some(&state),
+            },
+            ServiceRow {
+                name: "web",
+                cell: Cell::Closed,
+                state: Some(&state),
+            },
+        ]
+    };
+
+    let lines = frame::services(&pane_list(rows(), &titles, 40, Some("api"), "Short tip."));
+
+    let plain: Vec<String> = lines.iter().map(|line| strip(line)).collect();
+    // The hover row is dark grey, and the other rows stay black.
+    assert!(
+        lines[3].starts_with("\x1b[38;5;231;48;5;237m"),
+        "{:?}",
+        lines[3]
+    );
+    assert!(
+        lines[4].starts_with("\x1b[38;5;231;48;5;16m"),
+        "{:?}",
+        lines[4]
+    );
+    // The blue cell is the last cell of the row, after 2 empty cells, also for an agent.
+    for at in [3, 4, 6, 7] {
+        assert!(lines[at].contains("\x1b[38;2;0;0;255m▇"), "{:?}", lines[at]);
+        assert_eq!(
+            plain[at].chars().count(),
+            frame::blue_column(40),
+            "{:?}",
+            plain[at]
+        );
+        assert!(plain[at].ends_with("  ▇"), "{:?}", plain[at]);
+    }
+    assert!(
+        plain[3].ends_with("✓      0  ▇"),
+        "the columns end before the blue cell"
+    );
+    // The tooltip in the last row, in grey.
+    assert_eq!(plain.last().unwrap(), " Short tip.");
+    assert!(lines.last().unwrap().starts_with("\x1b[90;48;5;16m"));
+    assert_eq!(
+        plain[plain.len() - 2],
+        "─".repeat(40),
+        "the line above stays"
+    );
+
+    let long = "Open the pane of api and start Claude Code in it, then wait.";
+    let plain: Vec<String> = frame::services(&pane_list(rows(), &titles, 40, None, long))
+        .iter()
+        .map(|line| strip(line))
+        .collect();
+    assert_eq!(
+        plain[plain.len() - 2],
+        " Open the pane of api and start Claude"
+    );
+    assert_eq!(plain[plain.len() - 1], " Code in it, then wait.");
+    let longer = "Open the pane of api and start Claude Code in it. Then wait for the input line of its CLI, and send the task.";
+    let plain: Vec<String> = frame::services(&pane_list(rows(), &titles, 40, None, longer))
+        .iter()
+        .map(|line| strip(line))
+        .collect();
+    assert!(plain.last().unwrap().ends_with('…'), "{plain:?}");
+    let before = strip(&frame::services(&pane_list(rows(), &titles, 40, None, ""))[3]);
+    assert_eq!(plain[3], before, "the service rows do not move");
+}
+
+#[test]
+fn sc166_the_tooltip_of_each_button_of_the_board() {
+    let mut board = Board::default();
+    board
+        .items
+        .push(item("B1", "api", "Add login", Status::Planned));
+    let state = State::default();
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = vec![
+        ServiceRow {
+            name: "api",
+            cell: Cell::Open,
+            state: Some(&state),
+        },
+        ServiceRow {
+            name: "web",
+            cell: Cell::Closed,
+            state: Some(&state),
+        },
+    ];
+    let width = 50;
+    let shown = frame::pane(
+        &board,
+        &[],
+        &pane_list(rows, &titles, width, None, ""),
+        30,
+        0,
+    );
+    let row_of = |key: &str| *shown.rows.iter().find(|(_, k)| *k == key).unwrap().0;
+    let close_row = *shown.closes.keys().next().unwrap();
+    let mut runtimes = std::collections::BTreeMap::new();
+    for agent in ["api", "web", "architect", "codereview"] {
+        runtimes.insert(
+            agent.to_string(),
+            (
+                "Claude Code".to_string(),
+                "Claude Code · Opus 5.5 / high".to_string(),
+            ),
+        );
+    }
+    let tips = frame::Tips {
+        board: &board,
+        opened: &["api", "architect"],
+        runtimes: &runtimes,
+        agents: &["architect", "codereview"],
+    };
+    let tip = |x: usize, y: usize| frame::tooltip(x, y, width, &shown, &tips);
+
+    assert_eq!(
+        tip(frame::close_column(width), close_row),
+        "Remove B1 from the board: Add login"
+    );
+    assert_eq!(tip(10, close_row), "", "the text of a task is no button");
+    assert_eq!(
+        tip(frame::blue_column(width), row_of("api")),
+        "CLI, model and effort of api: Claude Code · Opus 5.5 / high. Click to change them."
+    );
+    assert_eq!(tip(5, row_of("api")), "Go to the pane of api.");
+    assert_eq!(
+        tip(5, row_of("web")),
+        "Open the pane of web and start Claude Code in it."
+    );
+    assert_eq!(tip(5, row_of("architect")), "");
+    assert_eq!(
+        tip(frame::blue_column(width) + 1, row_of("architect")),
+        "CLI, model and effort of architect: Claude Code · Opus 5.5 / high. Click to change them."
+    );
 }
 
 #[cfg(unix)]
@@ -704,7 +881,11 @@ mod sandbox {
             width: 60,
             color: true,
             version: "loopness v0.0.1",
+            newer: None,
             message: "",
+            buttons: false,
+            hover: None,
+            tooltip: "",
         });
         assert!(
             lines[3].contains("\x1b[90m↑1") && lines[3].contains("\x1b[90m↑"),
@@ -894,7 +1075,8 @@ mod sandbox {
         let server = TmuxServer::new();
         let script = format!(
             "cd '{}' && env -i PATH='{}' HOME='{}' GIT_CONFIG_GLOBAL='{}' GIT_CONFIG_NOSYSTEM=1 \
-             TERM=xterm-256color LOOPNESS_TMUX_SOCKET={} LOOPNESS_TMUX_CONFIG=/dev/null '{}'; sleep 600",
+             TERM=xterm-256color LOOPNESS_TMUX_SOCKET={} LOOPNESS_TMUX_CONFIG=/dev/null \
+             LOOPNESS_VERSION_CHECK=0 '{}'; sleep 600",
             sandbox.path("work/shop").display(),
             sandbox.path("bin").display(),
             sandbox.path("home").display(),
@@ -1181,5 +1363,206 @@ mod sandbox {
         let archive = read(&sandbox.path("work/shop/.loopness/state/board-archive.jsonl"));
         assert_eq!(archive.lines().count(), 2);
         terminal.wait_gone(" B2 ");
+    }
+
+    /// The column and the row of the blue cell of the row of `name` in the board pane.
+    fn blue_cell(terminal: &Terminal, server: &TmuxServer, marker: &str) -> (usize, usize) {
+        let board = board_pane(server).unwrap();
+        let (_, row) = terminal.find_in(marker, marker.trim());
+        (board.left + frame::blue_column(board.width), row)
+    }
+
+    #[test]
+    fn sc164_the_blue_cell() {
+        let (sandbox, server, terminal) = attached(&["api"], 0);
+        settled(&terminal, &server);
+        // A change of the config after the start of the board: the popup shows it.
+        success(&run(
+            &sandbox,
+            &server,
+            &["model", "api", "--model", "claude-fable-5-2"],
+        ));
+        let (x, y) = blue_cell(&terminal, &server, "▇ api");
+        // The pointer on the blue cell gives its tooltip. The click ends it, so the message of
+        // the save shows.
+        terminal.motion(x, y);
+        terminal.wait_for("Click to change them.");
+
+        terminal.click(x, y);
+
+        terminal.wait_for("AI agent CLI, model and effort of api");
+        terminal.wait_for("Now: Claude Code · Fable 5.2 / high");
+        terminal.click_text("Sonnet 5.5", "Sonnet 5.5");
+        terminal.click_text("medium", "low");
+        terminal.click_text(" Save ", "Save");
+        terminal.wait_gone("AI agent CLI, model and effort of api");
+        terminal.wait_for("api: Claude Code · Sonnet 5.5 / low");
+        let config = read(&sandbox.path("work/shop/.loopness/loopness.toml"));
+        let saved = loopness::config::load(&sandbox.real("work/shop")).unwrap();
+        let api = saved.service("api").unwrap();
+        assert_eq!(api.model.as_deref(), Some("claude-sonnet-5-5"), "{config}");
+        assert_eq!(api.effort.as_deref(), Some("low"), "{config}");
+        // Cancel changes nothing.
+        terminal.click(x, y);
+        terminal.wait_for("Now: Claude Code · Sonnet 5.5 / low");
+        terminal.click_text("Opus 5.5", "Opus 5.5");
+        let codereview = blue_cell(&terminal, &server, " codereview");
+        terminal.keys(&["c"]);
+        terminal.wait_gone("AI agent CLI, model and effort of api");
+        // A click at once after the end of a popup opens the next popup.
+        terminal.click(codereview.0, codereview.1);
+        assert_eq!(
+            read(&sandbox.path("work/shop/.loopness/loopness.toml")),
+            config
+        );
+        terminal.wait_for("AI agent CLI, model and effort of codereview");
+        terminal.keys(&["c"]);
+        terminal.wait_gone("AI agent CLI, model and effort of codereview");
+    }
+
+    #[test]
+    fn sc167_the_hover_in_the_pane() {
+        let (_sandbox, server, terminal) = attached(&["api"], 0);
+        settled(&terminal, &server);
+        let (x, y) = terminal.find_in("▇ api", "api");
+
+        terminal.motion(x, y);
+
+        terminal.wait_for("Open the pane of api and start Claude Code in it.");
+        let colors = terminal.screen_with_colors();
+        let row = colors.lines().nth(y - 1).unwrap();
+        assert!(row.contains("48;5;237"), "the dark grey row: {row:?}");
+        sleep(Duration::from_millis(1500));
+        assert!(
+            terminal.screen().contains("Open the pane of api"),
+            "a movement on a cell that is not an edge: the tooltip stays"
+        );
+        let board = board_pane(&server).unwrap();
+        terminal.motion(board.left + 1, y);
+        let start = Instant::now();
+        terminal.wait_gone("Open the pane of api");
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+        terminal.wait_for("loopness v0.0.1");
+    }
+
+    #[test]
+    fn sc168_the_tooltips_of_the_title_line_buttons() {
+        if !buttons_tmux() {
+            eprintln!("note: the tmux on the PATH is older than 3.7: no title-line buttons.");
+            return;
+        }
+        let (sandbox, server, terminal) = attached(&["api"], 0);
+        success(&run(&sandbox, &server, &["pane", "open", "api"]));
+        settled(&terminal, &server);
+        let api = agent(&server, "api");
+        // The pointer was on the board before: its tooltip stays 20 seconds, but a right-click on
+        // a title line means that the pointer left the board.
+        let (x, y) = terminal.find_in("▇ api", "api");
+        terminal.motion(x, y);
+        terminal.wait_for("Go to the pane of api.");
+
+        terminal.right_click(api.left + 5, api.top);
+
+        terminal.wait_for("Close the pane of api.");
+        let architect = agent(&server, "architect");
+        terminal.right_click(architect.left + 5, architect.top);
+        terminal.wait_for("Close the full session shop");
+        // A board pane in copy mode gets no keys: it stays in copy mode.
+        let board = board_pane(&server).unwrap();
+        server.raw(&["copy-mode", "-t", &board.id.0]);
+        terminal.right_click(api.left + 8, api.top);
+        sleep(Duration::from_millis(1000));
+        assert_eq!(
+            server.raw(&[
+                "display-message",
+                "-p",
+                "-t",
+                &board.id.0,
+                "#{pane_in_mode}"
+            ]),
+            "1"
+        );
+        server.raw(&["send-keys", "-t", &board.id.0, "-X", "cancel"]);
+        // With no board pane: the message line of the client.
+        success(&run(&sandbox, &server, &["board", "pane", "close"]));
+        let api = agent(&server, "api");
+        sleep(Duration::from_millis(500));
+        terminal.right_click(api.left + 11, api.top);
+        terminal.wait_for("Zoom the pane of api: it fills the window.");
+    }
+
+    /// `loopness board show` with the version check on, and `releases` as the repository.
+    fn show_with(sandbox: &Sandbox, check: &str, releases: &Path) -> String {
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .args(["board", "show"])
+            .env("LOOPNESS_VERSION_CHECK", check)
+            .env("LOOPNESS_RELEASES", releases)
+            .output()
+            .expect("run loopness");
+        success(&output)
+    }
+
+    #[test]
+    fn sc169_the_version_check() {
+        let sandbox = project();
+        std::fs::create_dir_all(sandbox.path("work/tags")).unwrap();
+        sandbox.git("work/tags", &["init", "--quiet", "-b", "main"]);
+        write(&sandbox.path("work/tags/README.md"), "loopness\n");
+        commit_all(&sandbox, "work/tags", "release");
+        sandbox.git(
+            "work",
+            &["init", "--bare", "--quiet", "-b", "main", "old.git"],
+        );
+        sandbox.git(
+            "work",
+            &["init", "--bare", "--quiet", "-b", "main", "new.git"],
+        );
+        for tag in ["v0.0.0", "v0.0.1", "20261212"] {
+            sandbox.git("work/tags", &["tag", tag]);
+        }
+        let old = sandbox.path("work/old.git");
+        sandbox.git(
+            "work/tags",
+            &["push", "--quiet", &old.to_string_lossy(), "--tags"],
+        );
+        sandbox.git("work/tags", &["tag", "v0.0.2"]);
+        sandbox.git("work/tags", &["tag", "not-a-version"]);
+        let new = sandbox.path("work/new.git");
+        sandbox.git(
+            "work/tags",
+            &["push", "--quiet", &new.to_string_lossy(), "--tags"],
+        );
+        let last = |text: String| text.lines().last().unwrap_or_default().to_string();
+
+        assert_eq!(
+            last(show_with(&sandbox, "1", &new)),
+            " loopness v0.0.1  new version v0.0.2"
+        );
+
+        assert_eq!(last(show_with(&sandbox, "1", &old)), " loopness v0.0.1");
+        let nowhere = sandbox.path("work/nowhere.git");
+        assert_eq!(last(show_with(&sandbox, "1", &nowhere)), " loopness v0.0.1");
+        assert_eq!(last(show_with(&sandbox, "0", &new)), " loopness v0.0.1");
+        // In a terminal, the row of a newer version is white on red.
+        let titles = vec!["main".to_string(), "files".to_string()];
+        let list = Services {
+            newer: Some("0.0.2"),
+            ..super::pane_list(Vec::new(), &titles, 60, None, "")
+        };
+        let lines = frame::services(&list);
+        assert!(
+            lines
+                .last()
+                .unwrap()
+                .starts_with("\x1b[38;5;231;48;5;160;1m loopness v0.0.1  new version v0.0.2"),
+            "{:?}",
+            lines.last()
+        );
     }
 }

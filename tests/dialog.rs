@@ -284,3 +284,228 @@ fn strip(row: &str) -> String {
     }
     text.trim_end().to_string()
 }
+
+/// The CLIs of the popup tests: Claude Code and Codex are installed, Grok Build is not.
+fn model_choice(model: &str, effort: &str, running: bool) -> loopness::ui::model::ModelChoice {
+    use loopness::ui::model::{CliChoice, ModelChoice, ModelEntry};
+    let entry = |id: &str, label: &str, efforts: &[&str]| ModelEntry {
+        id: id.to_string(),
+        label: label.to_string(),
+        efforts: efforts.iter().map(|e| e.to_string()).collect(),
+    };
+    let all = ["low", "medium", "high", "xhigh", "max"];
+    let cli =
+        |key: &str, label: &str, installed: bool, models: Vec<ModelEntry>, model: &str| CliChoice {
+            key: key.to_string(),
+            label: label.to_string(),
+            installed,
+            models,
+            default_model: model.to_string(),
+            default_effort: "medium".to_string(),
+        };
+    ModelChoice {
+        agent: "api".to_string(),
+        now: "Claude Code · Opus 5.5 / high".to_string(),
+        running,
+        clis: vec![
+            cli(
+                "claude",
+                "Claude Code",
+                true,
+                vec![
+                    entry("claude-opus-5-5", "Opus 5.5", &all),
+                    entry("claude-sonnet-5-5", "Sonnet 5.5", &all),
+                    entry("claude-haiku-5-5", "Haiku 5.5", &["low", "high"]),
+                ],
+                "claude-opus-5-5",
+            ),
+            cli(
+                "codex",
+                "Codex",
+                true,
+                vec![entry("gpt-5.5", "Gpt 5.5", &["low", "medium", "high"])],
+                "gpt-5.5",
+            ),
+            cli(
+                "wide",
+                "Wide CLI",
+                true,
+                vec![
+                    entry("w1", "Mistral Medium Latest", &["none", "high"]),
+                    entry("w2", "Deepseek V4 Flash One", &["none", "high"]),
+                    entry("w3", "Zai Glm 5.3 Flash Two", &["low", "high"]),
+                    entry("w4", "Mistral Large 4.0 Three", &["low", "high"]),
+                    entry("w5", "Another Long Model Five", &["low", "high"]),
+                ],
+                "w1",
+            ),
+            cli(
+                "grok",
+                "Grok Build",
+                false,
+                vec![entry("grok-5", "Grok 5", &["low", "high"])],
+                "grok-5",
+            ),
+        ],
+        cli: "claude".to_string(),
+        model: model.to_string(),
+        effort: effort.to_string(),
+        result: std::path::PathBuf::from("result.json"),
+    }
+}
+
+/// A press of the left mouse button on the button `label` of the frame: the first `label` in a row
+/// that is not the `Now:` row.
+fn click_label(frame: &Frame, label: &str) -> Vec<u8> {
+    for (index, row) in frame.rows.iter().enumerate() {
+        let plain = strip(row);
+        if plain.contains("Now:") {
+            continue;
+        }
+        if let Some(at) = plain.find(label) {
+            let column = plain[..at].chars().count() + 1 + label.chars().count() / 2;
+            return format!("\x1b[<0;{column};{}M", index + 1).into_bytes();
+        }
+    }
+    panic!("no `{label}` in the frame");
+}
+
+#[test]
+fn sc162_the_frame_of_the_model_popup() {
+    use loopness::ui::model::ModelView;
+    let view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
+    let (width, height) = view.size();
+
+    let frame = view.frame(width, height);
+
+    let plain: Vec<String> = frame.rows.iter().map(|row| strip(row)).collect();
+    assert_eq!(frame.rows.len(), height);
+    assert!(plain[1].contains("AI agent CLI, model and effort of api"));
+    let now = plain
+        .iter()
+        .position(|row| row.contains("Now: Claude Code · Opus 5.5 / high"));
+    assert!(now.is_some(), "{plain:#?}");
+    let note = &plain[now.unwrap() + 1];
+    assert!(note.contains("The pane runs now."), "{note}");
+    // The style of the button of `label`: the last escape sequence before it.
+    let style = |label: &str| -> String {
+        let row = frame
+            .rows
+            .iter()
+            .find(|row| row.contains(label) && !row.contains("Now:"))
+            .unwrap();
+        let at = row.find(label).unwrap();
+        let start = row[..at].rfind("\x1b[").unwrap();
+        row[start..].split('m').next().unwrap().to_string()
+    };
+    for label in ["Claude Code", "Opus 5.5", "high"] {
+        assert_eq!(
+            style(label),
+            "\x1b[38;5;231;48;2;255;136;0;1",
+            "{label}: orange"
+        );
+    }
+    assert_eq!(style("Codex"), "\x1b[38;5;252;48;5;237");
+    assert_eq!(
+        style("Grok Build"),
+        "\x1b[38;5;242;48;5;235",
+        "not installed: grey"
+    );
+    for (_, area) in &frame.areas {
+        assert!(inside(area, width, height), "{area:?}");
+    }
+
+    let view = ModelView::new(model_choice("claude-haiku-5-5", "low", false));
+    let (width, height) = view.size();
+    let plain: Vec<String> = view
+        .frame(width, height)
+        .rows
+        .iter()
+        .map(|row| strip(row))
+        .collect();
+    assert!(
+        plain
+            .iter()
+            .any(|row| row.contains("The pane starts its CLI with these values when it opens."))
+    );
+
+    // A CLI with a model row that is wider than the CLI row: each button is in the popup, with
+    // its full label.
+    let mut view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
+    let (width, height) = view.size();
+    let shown = view.frame(width, height);
+    view.answer(&click_label(&shown, "Wide CLI"), &shown.areas);
+    let shown = view.frame(width, height);
+    for (_, area) in &shown.areas {
+        assert!(
+            inside(area, width, height),
+            "{area:?} in {width} x {height}"
+        );
+    }
+    let plain: Vec<String> = shown.rows.iter().map(|row| strip(row)).collect();
+    for label in ["Mistral Medium Latest", "Another Long Model Five"] {
+        assert!(
+            plain.iter().any(|row| row.contains(label)),
+            "{label}: {plain:#?}"
+        );
+    }
+}
+
+#[test]
+fn sc163_the_answers_of_the_model_popup() {
+    use loopness::ui::model::{ModelView, Selection};
+    let selection = |cli: &str, model: &str, effort: &str| Selection {
+        cli: cli.to_string(),
+        model: model.to_string(),
+        effort: effort.to_string(),
+    };
+    let mut view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
+    let (width, height) = view.size();
+    let frame = |view: &ModelView| view.frame(width, height);
+
+    let click = click_label(&frame(&view), "Codex");
+    assert_eq!(view.answer(&click, &frame(&view).areas).0, None);
+    assert_eq!(view.selection(), selection("codex", "gpt-5.5", "medium"));
+    let click = click_label(&frame(&view), "Claude Code");
+    view.answer(&click, &frame(&view).areas);
+    assert_eq!(
+        view.selection(),
+        selection("claude", "claude-opus-5-5", "high")
+    );
+    let click = click_label(&frame(&view), "Grok Build");
+    view.answer(&click, &frame(&view).areas);
+    assert_eq!(
+        view.selection().cli,
+        "claude",
+        "a CLI that is not installed does nothing"
+    );
+    let click = click_label(&frame(&view), "Sonnet 5.5");
+    view.answer(&click, &frame(&view).areas);
+    assert_eq!(
+        view.selection(),
+        selection("claude", "claude-sonnet-5-5", "high")
+    );
+    let click = click_label(&frame(&view), "Claude Code");
+    view.answer(&click, &frame(&view).areas);
+    assert_eq!(
+        view.selection(),
+        selection("claude", "claude-sonnet-5-5", "high"),
+        "a click on the selected CLI keeps the selection"
+    );
+
+    let shown = frame(&view);
+    assert_eq!(
+        view.answer(b"\x1b", &shown.areas).0,
+        None,
+        "Escape does nothing"
+    );
+    assert_eq!(view.answer(b"\x1b[<0;1;1M", &shown.areas).0, None);
+    assert_eq!(view.answer(b"x", &shown.areas).0, None);
+    assert_eq!(view.answer(&press(&shown, OK), &shown.areas).0, Some(OK));
+    assert_eq!(view.answer(b"s", &shown.areas).0, Some(OK));
+    assert_eq!(
+        view.answer(&press(&shown, CANCEL), &shown.areas).0,
+        Some(CANCEL)
+    );
+    assert_eq!(view.answer(b"c", &shown.areas).0, Some(CANCEL));
+}
