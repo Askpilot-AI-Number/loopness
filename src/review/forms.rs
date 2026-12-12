@@ -75,7 +75,10 @@ fn file_of(path: &str, place: &Place) -> Option<String> {
     if path.is_empty() {
         return None;
     }
-    if !path.starts_with('/') {
+    // A path of a container starts with `/`. On Windows, a path of this computer starts with a
+    // drive, for example `C:\`.
+    let absolute = path.starts_with('/') || Path::new(path).is_absolute();
+    if !absolute {
         if is_file(path) {
             return Some(path.to_string());
         }
@@ -84,7 +87,7 @@ fn file_of(path: &str, place: &Place) -> Option<String> {
             .filter(|_| !place.prefix.is_empty())?;
         return is_file(rest).then(|| rest.to_string());
     }
-    if place.container {
+    if place.container && path.starts_with('/') {
         // A path of the container: the longest end of it that is a file of the service.
         let mut rest = path;
         while let Some(at) = rest.find('/') {
