@@ -25,7 +25,7 @@ If the agents cannot trust that a fix of your findings gets the approval, the re
 
 - **Before the first review,** be thorough. Take your time. It is your only chance to find each problem.
 - **In a re-review,** work from the table of the first findings. For each finding: fixed or not fixed? Then read the diff of each fix for regressions. Nothing more.
-- **Run the checks of the service again** (`lead.md`, "The checks of the service"). A check that is red after the fix is a regression.
+- **Run the gate again** (`lead.md`, "The gate"). A check that is red after the fix is a regression.
 - **A fix changes the test of a scenario with a `Reproduces:` line:** run the test on the old code again (`part-scenarios.md`). If it now passes on the old code, or does not run there, that is a regression of the fix.
 - **Each finding passes and there is no regression:** the verdict is **APPROVED**. Nothing more.
 

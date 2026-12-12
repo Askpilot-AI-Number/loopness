@@ -1,0 +1,17 @@
+unformatted: File would be reformatted
+  --> style.py:1:10
+   |
+   - def ugly( a ):
+   -   return a
+1  + def ugly(a):
+2  +     return a
+3  |
+--------------------------------------------------------------------------------
+8  |
+   - def worse( c ):
+   -   return c
+9  + def worse(c):
+10 +     return c
+   |
+
+1 file would be reformatted

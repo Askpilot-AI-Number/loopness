@@ -1,0 +1,2 @@
+src/calc.py:8: error: Incompatible types in assignment (expression has type "int", variable has type "str")  [assignment]
+Found 1 error in 1 file (checked 2 source files)

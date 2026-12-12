@@ -52,9 +52,9 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/session/` | S4, S8a, S9 | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewer panes and their scheduled close (`reviewer.rs`, S8a); the works (S9) |
 | `src/ui/` | S4b, S6b | The title-line buttons and their tooltips (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the CLI, model and effort popup (`model.rs`), the program in a popup and the call of a popup (`mod.rs`) |
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
-| `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
+| `src/exec/` | S5, S8b | The exec modes: host, docker-exec, compose-run. `exec::command` builds the command of a service for `exec` and `gate` (S8b) |
 | `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`) |
-| `src/review/` | S8b, S8c, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
+| `src/review/` | S8b, S8c, S10 | The gate (`gate.rs`) and the locations in the output of a tool (`forms.rs`, S8b); the review runner, the review box and the review numbers (S8c); the CRAP score (S10) |
 | `assets/skills/` | S7a, S7b, S7c, S8a, S10 | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the optional packs (S10) |
 | `assets/packs/` | S7c | The curated language packs. `pack` of a language in `languages.toml` selects 1, and a service gets it as its skill `language-pack` |
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |

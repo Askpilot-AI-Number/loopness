@@ -1,0 +1,9 @@
+Diff in /srv/forms/rs/src/lib.rs:2:
+     v.len() == 0
+ }
+ 
+[31m-pub fn ugly( a:u8 )->u8{a}
+(B[m[32m+pub fn ugly(a: u8) -> u8 {
+(B[m[32m+    a
+(B[m[32m+}
+(B[m 

@@ -1,0 +1,6 @@
+
+/w/src/a.ts
+  2:15  error  Parsing error: Missing initializer in const declaration
+
+✖ 1 problem (1 error, 0 warnings)
+

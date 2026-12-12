@@ -8,8 +8,8 @@ Use this form for the **first** review. For a re-review, use the form of `re-rev
 ### Summary
 <2 or 3 sentences: what you reviewed, the general result, the most important findings.>
 
-### Checks
-<Each check of the service, its command and its result: lint, format, types, tests.>
+### Gate
+<The verdict of the gate, and the result of each check: lint, format, types, tests.>
 
 ### Security checks
 <The 9 result lines of `security-checks.md`.>

@@ -102,7 +102,7 @@ Given the start command of Claude Code
 When loopness makes the settings of the Architect
 Then `permissions.allow` has a rule for `loopness send`, `loopness board`, `loopness capture` and `loopness reviewer`
 And it has no rule for `loopness exec`, `loopness init` or `loopness update`
-And the settings of the service `api` have the rules for `loopness send` and `loopness capture`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open` or `loopness reviewer`: only the Architect does these steps
+And the settings of the service `api` have the rules for `loopness send`, `loopness capture` and `loopness gate`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open` or `loopness reviewer`: only the Architect does these steps
 
 ### SC180 — A service folder that is missing for a time
 

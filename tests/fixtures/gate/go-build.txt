@@ -1,0 +1,2 @@
+# types
+./a.go:4:9: cannot use "one" (untyped string constant) as int value in return statement

@@ -64,3 +64,7 @@
 - `reviewer close` needs the REVIEW COMPLETE report of the reviewer, or `--force`. A busy reviewer closes when it is idle.
 - `loopness send` gives FIXED from a service to the reviewer of that service, and it marks a reviewer when its REVIEW COMPLETE report arrives. A fix round of a reviewer gets no check of uncommitted files.
 - The skills of a reviewer: `codereview` (the checks of the service, the 4 parts, the 9 security checks, the fix rounds and REVIEW COMPLETE) and `communicate`. The Architect opens and closes the reviewers, and Claude Code runs `loopness reviewer` of the Architect with no question.
+- `loopness gate SERVICE`: the tool checks of a review, with no AI. It runs the commands `lint`, `format`, `types` and `tests` of the service profile at the same time, and it reports only the problems on the changed lines. Exit 0 is green, 3 is red and 4 is incomplete. `--base`, `--only`, `--out DIR` and `--json`.
+- The gate reads the locations in the output of the check tools of the 5 language packs. Each form was checked with the real tool (`docs/pack-checks.md`).
+- The reviewer runs the gate first. A service can run `loopness gate` with no question of Claude Code.
+- The format commands of the Python and Go packs print a diff, so the gate knows each line that the formatter changes.

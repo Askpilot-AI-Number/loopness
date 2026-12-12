@@ -1,0 +1,721 @@
+//! `loopness gate SERVICE`: the tool checks of a review, with no AI (decision D11,
+//! `docs/scenarios/gate.md`).
+//!
+//! The gate runs the commands `lint`, `format`, `types` and `tests` of the service profile at the
+//! same time, in the place of the exec mode of the service. It reads the locations in their output
+//! (`forms.rs`), and a location counts only on a line that the change adds or changes. So old
+//! problems of a repository do not stop the review of a small change.
+
+use super::forms::{self, Location, Place};
+use crate::config::{Exec, Service};
+use crate::exec;
+use crate::session;
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+/// The checks of the gate, in the order of the report.
+pub const CHECKS: [&str; 4] = ["lint", "format", "types", "tests"];
+/// The time limit of each check, in seconds. The checks run at the same time, and a check can
+/// wait for a lock of an other check (for example the build folder), so each has the same limit.
+const LIMIT: f64 = 1800.0;
+/// A test gives a smaller time limit, in seconds.
+const ENV_TIMEOUT: &str = "LOOPNESS_GATE_TIMEOUT";
+/// After the end of a check, the time to read the rest of its output. A process that the check
+/// started in a group of its own can keep the output open.
+const READ_WAIT: Duration = Duration::from_secs(2);
+/// The exit code of `sh` for a command that is not there. `sh` then prints 1 line.
+const NOT_FOUND: i32 = 127;
+/// The last lines of the output in the report.
+const TAIL_LINES: usize = 40;
+/// The most items of 1 list in the report.
+const MAX_ITEMS: usize = 50;
+
+/// The exit code of each verdict. An error of the gate is 2, as each error of loopness.
+pub const GREEN: u8 = 0;
+pub const RED: u8 = 3;
+pub const INCOMPLETE: u8 = 4;
+
+/// The changed lines of each changed file. `None`: a new file, so each line.
+type Changed = BTreeMap<String, Option<BTreeSet<usize>>>;
+
+#[derive(Serialize)]
+struct CheckResult {
+    check: &'static str,
+    status: &'static str,
+    summary: String,
+    seconds: f64,
+    findings: Vec<String>,
+    near: Vec<String>,
+    other: usize,
+    others: Vec<String>,
+    tail: String,
+}
+
+#[derive(Serialize)]
+struct Report {
+    service: String,
+    folder: String,
+    base: String,
+    verdict: &'static str,
+    seconds: f64,
+    changed_files: Vec<String>,
+    checks: Vec<CheckResult>,
+}
+
+/// The data that each check of 1 gate reads.
+struct Work {
+    root: PathBuf,
+    service: Service,
+    folder: PathBuf,
+    /// The path of the service folder from the root of its repository (`git rev-parse
+    /// --show-prefix`).
+    prefix: String,
+    changed: Changed,
+    new: BTreeSet<String>,
+    /// True when the change deletes a file.
+    deleted: bool,
+}
+
+/// The result of 1 command.
+struct Run {
+    code: Option<i32>,
+    output: String,
+    seconds: f64,
+    timeout: bool,
+}
+
+/// `loopness gate SERVICE [--base REF] [--only CHECKS] [--out DIR] [--json]`. The result is the
+/// exit code of the verdict.
+pub fn run(
+    cwd: &Path,
+    name: &str,
+    base: &str,
+    only: Option<&str>,
+    out: Option<&Path>,
+    json: bool,
+) -> Result<u8> {
+    let project = session::project(cwd, None)?;
+    let Some(service) = project.config.service(name) else {
+        let names: Vec<&str> = project
+            .config
+            .services
+            .iter()
+            .map(|service| service.name.as_str())
+            .collect();
+        bail!(
+            "`{name}` is not a service of the project. The services: {}",
+            names.join(", ")
+        );
+    };
+    let selected = selected(only)?;
+    let folder = project.root.join(&service.path);
+    let (start, prefix) = git_ready(&folder, base)?;
+    container_runs(service)?;
+    let clock = Instant::now();
+    let (changed, new, deleted) = changed(&folder, &start)?;
+    let work = Arc::new(Work {
+        root: project.root.clone(),
+        service: service.clone(),
+        folder: folder.clone(),
+        prefix,
+        changed,
+        new,
+        deleted,
+    });
+    let limit = std::env::var(ENV_TIMEOUT)
+        .ok()
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|seconds| *seconds > 0.0)
+        .unwrap_or(LIMIT);
+
+    let jobs: Vec<(&'static str, std::thread::JoinHandle<Result<CheckResult>>)> = selected
+        .into_iter()
+        .map(|check| {
+            let command = service
+                .checks
+                .set()
+                .into_iter()
+                .find(|(name, _)| *name == check)
+                .map(|(_, command)| command.to_string());
+            let work = Arc::clone(&work);
+            let job =
+                std::thread::spawn(move || check_one(check, command.as_deref(), &work, limit));
+            (check, job)
+        })
+        .collect();
+    let mut checks = Vec::new();
+    for (check, job) in jobs {
+        let result = job
+            .join()
+            .map_err(|_| anyhow::anyhow!("the check {check} stopped"))??;
+        checks.push(result);
+    }
+    let verdict = if checks.iter().any(|check| check.status == "fail") {
+        "red"
+    } else if checks.iter().any(|check| check.status == "error") {
+        "incomplete"
+    } else {
+        "green"
+    };
+    let report = Report {
+        service: service.name.clone(),
+        folder: folder.to_string_lossy().into_owned(),
+        base: base.to_string(),
+        verdict,
+        seconds: round(clock.elapsed().as_secs_f64()),
+        changed_files: work.changed.keys().cloned().collect(),
+        checks,
+    };
+    if let Some(out) = out {
+        std::fs::create_dir_all(out)
+            .with_context(|| format!("cannot make the folder {}", out.display()))?;
+        let text = out.join("gate.md");
+        std::fs::write(&text, markdown(&report))
+            .with_context(|| format!("cannot write {}", text.display()))?;
+        let data = out.join("gate.json");
+        std::fs::write(
+            &data,
+            format!("{}\n", serde_json::to_string_pretty(&report)?),
+        )
+        .with_context(|| format!("cannot write {}", data.display()))?;
+        println!("{}. Report: {}", one_line(&report), text.display());
+    } else if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", markdown(&report));
+    }
+    Ok(match verdict {
+        "red" => RED,
+        "incomplete" => INCOMPLETE,
+        _ => GREEN,
+    })
+}
+
+/// The checks of `--only`, in the order of `CHECKS`. With no `--only`, each check.
+fn selected(only: Option<&str>) -> Result<Vec<&'static str>> {
+    let Some(list) = only else {
+        return Ok(CHECKS.to_vec());
+    };
+    let mut named = Vec::new();
+    for word in list
+        .split(',')
+        .map(str::trim)
+        .filter(|word| !word.is_empty())
+    {
+        if !CHECKS.contains(&word) {
+            bail!(
+                "`{word}` is not a check of the gate. The checks: {}",
+                CHECKS.join(", ")
+            );
+        }
+        named.push(word);
+    }
+    if named.is_empty() {
+        bail!("--only names no check. The checks: {}", CHECKS.join(", "));
+    }
+    Ok(CHECKS
+        .into_iter()
+        .filter(|check| named.contains(check))
+        .collect())
+}
+
+fn round(seconds: f64) -> f64 {
+    (seconds * 10.0).round() / 10.0
+}
+
+fn git(folder: &Path, args: &[&str]) -> Result<std::process::Output> {
+    Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(["-c", "core.quotePath=false"])
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .context("cannot run git")
+}
+
+/// The text of a git command that must succeed.
+fn git_text(folder: &Path, args: &[&str]) -> Result<String> {
+    let output = git(folder, args)?;
+    if !output.status.success() {
+        bail!(
+            "git {} failed in {}: {}",
+            args.join(" "),
+            folder.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The commit to compare with, and the path of the service folder in its repository. The commit
+/// is the merge base of `base` and `HEAD`: a change of the base branch after the start of the
+/// work is not a change of the work. For `HEAD`, it is `HEAD`.
+fn git_ready(folder: &Path, base: &str) -> Result<(String, String)> {
+    if !git(folder, &["rev-parse", "--show-toplevel"])?
+        .status
+        .success()
+    {
+        bail!(
+            "{} is not in a git repository: the gate finds the changed lines with git",
+            folder.display()
+        );
+    }
+    let commit = format!("{base}^{{commit}}");
+    if !git(folder, &["rev-parse", "--verify", "--quiet", &commit])?
+        .status
+        .success()
+    {
+        bail!(
+            "`{base}` is not a commit of the repository of {}",
+            folder.display()
+        );
+    }
+    let start = git_text(folder, &["merge-base", base, "HEAD"])?;
+    let prefix = git_text(folder, &["rev-parse", "--show-prefix"])?;
+    Ok((start.trim().to_string(), prefix.trim().to_string()))
+}
+
+/// A `docker-exec` service needs its container: `docker exec` cannot start it.
+fn container_runs(service: &Service) -> Result<()> {
+    if service.exec != Exec::DockerExec {
+        return Ok(());
+    }
+    let Some(container) = service.container.as_deref() else {
+        return Ok(());
+    };
+    let output = Command::new("docker")
+        .args(["inspect", "-f", "{{.State.Running}}", container])
+        .stdin(Stdio::null())
+        .output()
+        .context("cannot run docker")?;
+    if String::from_utf8_lossy(&output.stdout).trim() != "true" {
+        bail!(
+            "the container `{container}` of `{}` does not run. Start it, then run the gate again.",
+            service.name
+        );
+    }
+    Ok(())
+}
+
+/// The paths of a git command that gives them with NUL between them.
+fn paths(folder: &Path, args: &[&str]) -> Result<Vec<String>> {
+    Ok(git_text(folder, args)?
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// The changed files and their changed lines, the new files (the files that git does not track,
+/// and the files that the change adds), and true when the change deletes a file. A moved file
+/// keeps its old lines. The paths are relative to the service folder.
+fn changed(folder: &Path, start: &str) -> Result<(Changed, BTreeSet<String>, bool)> {
+    let names = |filter: &str| -> Result<Vec<String>> {
+        let filter = format!("--diff-filter={filter}");
+        paths(
+            folder,
+            &[
+                "diff",
+                "--find-renames",
+                "--relative",
+                "-z",
+                "--name-only",
+                &filter,
+                start,
+                "--",
+            ],
+        )
+    };
+    let mut changed = Changed::new();
+    for path in names("d")? {
+        changed.insert(path, Some(BTreeSet::new()));
+    }
+    let mut new: BTreeSet<String> = names("A")?.into_iter().collect();
+    let deleted = !names("D")?.is_empty();
+    for path in paths(
+        folder,
+        &["ls-files", "-z", "--others", "--exclude-standard"],
+    )? {
+        new.insert(path.clone());
+        changed.insert(path, None);
+    }
+    changed.retain(|path, _| folder.join(path).is_file());
+    let diff = git_text(
+        folder,
+        &[
+            "diff",
+            "--find-renames",
+            "--relative",
+            "--no-color",
+            "--no-ext-diff",
+            "-U0",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            start,
+            "--",
+        ],
+    )?;
+    // With -U0, a hunk `@@ -a,b +c,d @@` has b `-` lines and d `+` lines, and no other line. The
+    // gate skips them by their count, so a changed line that starts with `++ ` is not a header.
+    let mut current: Option<String> = None;
+    let mut lines = diff.lines();
+    while let Some(line) = lines.next() {
+        if let Some(target) = line.strip_prefix("+++ ") {
+            let target = target.split('\t').next().unwrap_or(target);
+            current = target.strip_prefix("b/").map(str::to_string);
+            continue;
+        }
+        let Some(hunk) = line.strip_prefix("@@ ") else {
+            continue;
+        };
+        let side = |sign: char| -> (usize, usize) {
+            let part = hunk
+                .split_whitespace()
+                .find(|part| part.starts_with(sign))
+                .map_or("", |part| &part[1..]);
+            match part.split_once(',') {
+                Some((first, count)) => (first.parse().unwrap_or(0), count.parse().unwrap_or(0)),
+                None => (part.parse().unwrap_or(0), 1),
+            }
+        };
+        let (_, removed) = side('-');
+        let (first, added) = side('+');
+        if let Some(Some(lines)) = current.as_ref().and_then(|file| changed.get_mut(file)) {
+            lines.extend(first..first + added);
+        }
+        let mut left = removed + added;
+        while left > 0 {
+            let Some(body) = lines.next() else { break };
+            // `\ No newline at end of file` is not a line of the hunk.
+            if !body.starts_with('\\') {
+                left -= 1;
+            }
+        }
+    }
+    Ok((changed, new, deleted))
+}
+
+/// Run 1 command, and keep its output. At the time limit, stop the command and each process that
+/// it started. After the end of the command, stop the processes that it left, and read the rest
+/// of the output for `READ_WAIT` at most.
+fn run_command(mut command: Command, limit: f64) -> Result<Run> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let start = Instant::now();
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("cannot start `{program}`"))?;
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let (done, ended) = mpsc::channel();
+    let pipes: Vec<Box<dyn Read + Send>> = [
+        child
+            .stdout
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let readers = pipes.len();
+    for mut pipe in pipes {
+        let (output, done) = (Arc::clone(&output), done.clone());
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 8192];
+            while let Ok(count) = pipe.read(&mut buffer) {
+                if count == 0 {
+                    break;
+                }
+                if let Ok(mut bytes) = output.lock() {
+                    bytes.extend_from_slice(&buffer[..count]);
+                }
+            }
+            let _ = done.send(());
+        });
+    }
+    let mut timeout = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if start.elapsed().as_secs_f64() >= limit {
+            timeout = true;
+            stop(&mut child);
+            break child.wait()?;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    stop(&mut child);
+    let wait_end = Instant::now() + READ_WAIT;
+    for _ in 0..readers {
+        let left = wait_end.saturating_duration_since(Instant::now());
+        if ended.recv_timeout(left).is_err() {
+            break;
+        }
+    }
+    let output = output
+        .lock()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    Ok(Run {
+        code: status.code(),
+        output,
+        seconds: round(start.elapsed().as_secs_f64()),
+        timeout,
+    })
+}
+
+/// Stop a command and each process of its group. The `kill` of `sh` stops a group: the gate
+/// needs `sh` already, and a `kill` program is not on each `PATH`.
+fn stop(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let _ = Command::new("sh")
+            .args(["-c", &format!("kill -KILL -{}", child.id())])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+}
+
+/// The last lines of `text`.
+fn tail(text: &str) -> String {
+    let plain = forms::plain(text);
+    let lines: Vec<&str> = plain.trim_end().lines().collect();
+    lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
+}
+
+fn check_one(
+    check: &'static str,
+    command: Option<&str>,
+    work: &Work,
+    limit: f64,
+) -> Result<CheckResult> {
+    let result = |status: &'static str, summary: String| CheckResult {
+        check,
+        status,
+        summary,
+        seconds: 0.0,
+        findings: Vec::new(),
+        near: Vec::new(),
+        other: 0,
+        others: Vec::new(),
+        tail: String::new(),
+    };
+    let Some(command) = command else {
+        return Ok(result("skip", "no command in the service profile".into()));
+    };
+    let tests = check == "tests";
+    if !tests && work.changed.is_empty() && !work.deleted {
+        return Ok(result("skip", "no changed file".into()));
+    }
+    // The newline ends a comment at the end of the command. `2>&1` keeps the order of the output.
+    let line = format!("{{ {command}\n}} 2>&1");
+    let shell = ["sh".to_string(), "-c".to_string(), line];
+    let done = run_command(exec::command(&work.root, &work.service, &shell)?, limit)?;
+    let mut found = result("pass", String::new());
+    found.seconds = done.seconds;
+    let code = done.code.unwrap_or(-1);
+    if done.timeout {
+        found.status = "error";
+        found.summary = format!("the time limit of {limit:.0} seconds: the check stopped");
+        found.tail = tail(&done.output);
+        return Ok(found);
+    }
+    let output_lines = done
+        .output
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count();
+    if code == NOT_FOUND && output_lines == 1 {
+        found.status = "missing";
+        found.summary = "exit 127: the tool is not there".into();
+        found.tail = tail(&done.output);
+        return Ok(found);
+    }
+    if tests {
+        let last = forms::plain(&done.output)
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(|line| line.chars().take(200).collect::<String>());
+        if code == 0 {
+            found.summary = last.unwrap_or_else(|| "the tests passed".into());
+        } else {
+            found.status = "fail";
+            found.summary = last.unwrap_or_else(|| format!("the tests stopped with exit {code}"));
+            found.tail = tail(&done.output);
+        }
+        return Ok(found);
+    }
+    let place = Place {
+        folder: &work.folder,
+        prefix: &work.prefix,
+        container: work.service.exec != Exec::Host,
+    };
+    let locations = forms::locations(&done.output, &place);
+    for location in &locations {
+        let item = item(location);
+        let list = match work.changed.get(&location.file) {
+            None => {
+                found.other += 1;
+                &mut found.others
+            }
+            Some(lines) => {
+                let mine = match (lines, location.lines.is_empty()) {
+                    (None, _) => true,
+                    (Some(_), true) => work.new.contains(&location.file),
+                    (Some(lines), false) => location.lines.iter().any(|line| lines.contains(line)),
+                };
+                if mine {
+                    &mut found.findings
+                } else {
+                    &mut found.near
+                }
+            }
+        };
+        if !list.contains(&item) {
+            list.push(item);
+        }
+    }
+    let (mine, near) = (found.findings.len(), found.near.len());
+    found.findings.truncate(MAX_ITEMS);
+    found.near.truncate(MAX_ITEMS);
+    found.others.truncate(MAX_ITEMS);
+    if mine > 0 {
+        found.status = "fail";
+    } else if code != 0 && locations.is_empty() {
+        found.status = "error";
+        found.summary = format!(
+            "the tool stopped with exit {code}, and its output names no file of the service"
+        );
+        found.tail = tail(&done.output);
+        return Ok(found);
+    }
+    found.summary = format!(
+        "{mine} on the changed lines, {near} on other lines of the changed files, {} in other files",
+        found.other
+    );
+    Ok(found)
+}
+
+/// The text of a location in the report: the file, the first line, and the text.
+fn item(location: &Location) -> String {
+    let text: String = location.text.chars().take(300).collect();
+    match location.lines.first() {
+        Some(line) => format!("{}:{line}: {text}", location.file),
+        None => format!("{}: {text}", location.file),
+    }
+}
+
+fn one_line(report: &Report) -> String {
+    let parts: Vec<String> = report
+        .checks
+        .iter()
+        .map(|check| format!("{} {}", check.check, check.status))
+        .collect();
+    format!(
+        "loopness gate {}: {} ({})",
+        report.service,
+        report.verdict.to_uppercase(),
+        parts.join(", ")
+    )
+}
+
+/// A part of the report with a list. Plain text items: the text of a tool can have a backtick.
+fn list(lines: &mut Vec<String>, title: String, note: &str, items: &[String]) {
+    if items.is_empty() {
+        return;
+    }
+    lines.push(String::new());
+    lines.push(title);
+    lines.push(String::new());
+    if !note.is_empty() {
+        lines.push(note.to_string());
+        lines.push(String::new());
+    }
+    lines.extend(items.iter().map(|item| format!("- {item}")));
+}
+
+fn markdown(report: &Report) -> String {
+    let mut lines = vec![
+        format!(
+            "# Gate: {} — {}",
+            report.service,
+            report.verdict.to_uppercase()
+        ),
+        String::new(),
+        format!("- Folder: `{}`", report.folder),
+        format!(
+            "- Base: `{}`. Changed files: {}.",
+            report.base,
+            report.changed_files.len()
+        ),
+        format!("- Time: {:.0} seconds.", report.seconds),
+        String::new(),
+        "| Check | Status | Seconds | Result |".to_string(),
+        "|---|---|---|---|".to_string(),
+    ];
+    for check in &report.checks {
+        lines.push(format!(
+            "| {} | {} | {:.0} | {} |",
+            check.check, check.status, check.seconds, check.summary
+        ));
+    }
+    for check in &report.checks {
+        list(
+            &mut lines,
+            format!("## {}: the findings on the changed lines", check.check),
+            "",
+            &check.findings,
+        );
+        list(
+            &mut lines,
+            format!(
+                "## {}: other lines of the changed files (for the reviewer, not red)",
+                check.check
+            ),
+            "A problem here can be an effect of the change, for example an import that is now unused.",
+            &check.near,
+        );
+        list(
+            &mut lines,
+            format!(
+                "## {}: other files (for the reviewer, not red)",
+                check.check
+            ),
+            "A problem here can be an effect of the change, for example a caller of a changed function. An old problem is not a finding of the change.",
+            &check.others,
+        );
+        if !check.tail.is_empty() {
+            lines.push(String::new());
+            lines.push(format!("## {}: the last lines of the output", check.check));
+            lines.push(String::new());
+            lines.push("```text".to_string());
+            lines.push(check.tail.clone());
+            lines.push("```".to_string());
+        }
+    }
+    lines.join("\n") + "\n"
+}

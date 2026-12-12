@@ -278,7 +278,11 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         );
     }
     let api = allow("api");
-    for rule in ["Bash(loopness send *)", "Bash(loopness capture *)"] {
+    for rule in [
+        "Bash(loopness send *)",
+        "Bash(loopness capture *)",
+        "Bash(loopness gate *)",
+    ] {
         assert!(api.iter().any(|r| r == rule), "{rule}: {api:?}");
     }
     for command in [

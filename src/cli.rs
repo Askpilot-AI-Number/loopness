@@ -162,6 +162,24 @@ pub enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         text: Vec<String>,
     },
+    /// Run the tool checks of a review, with no AI: lint, format, types and tests of the service
+    /// profile. Only a problem on a changed line makes the gate red.
+    Gate {
+        /// The service.
+        service: String,
+        /// The changed lines against this git commit.
+        #[arg(long, default_value = "HEAD")]
+        base: String,
+        /// Only these checks, with a comma between them: lint, format, types, tests.
+        #[arg(long)]
+        only: Option<String>,
+        /// Write gate.md and gate.json into this folder, and print 1 line.
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+        /// Print the report as JSON.
+        #[arg(long, conflicts_with = "out")]
+        json: bool,
+    },
     /// Run a command for a service: on this computer or in Docker, as its exec mode says.
     Exec {
         /// The service. The default is the service of this pane.
