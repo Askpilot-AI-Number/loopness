@@ -21,10 +21,15 @@ fn success(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// The only pane of the session.
+/// The pane of the Architect. The session has 2 panes: the Architect and the board.
 fn architect(server: &TmuxServer, session: &str) -> PaneId {
-    let panes = server.tmux.panes(session, &[]).unwrap();
-    assert_eq!(panes.len(), 1, "{panes:?}");
+    let panes = server
+        .tmux
+        .panes(session, &["@loopness-agent", "@loopness-board"])
+        .unwrap();
+    assert_eq!(panes.len(), 2, "{panes:?}");
+    assert_eq!(panes[1].options[1], "1", "the board: {panes:?}");
+    assert_eq!(panes[0].options[0], "architect");
     panes[0].id.clone()
 }
 

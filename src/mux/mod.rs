@@ -88,12 +88,25 @@ pub trait Mux {
     /// The version of the multiplexer program, for example `3.7c`.
     fn version(&self) -> Result<String>;
 
-    /// Make the session `name` with 1 window `window` and 1 pane that runs `spec`.
-    fn create_session(&self, name: &str, window: &str, spec: &PaneSpec) -> Result<PaneId>;
+    /// Make the session `name` with 1 window `window` and 1 pane that runs `spec`. `size` is the
+    /// width and the height of the window: None for the default of the multiplexer.
+    fn create_session(
+        &self,
+        name: &str,
+        window: &str,
+        size: Option<(usize, usize)>,
+        spec: &PaneSpec,
+    ) -> Result<PaneId>;
 
-    /// Make a new pane from a part of `target`: at its right (`side`) or below it. The focus does
-    /// not change.
-    fn split(&self, target: &PaneId, side: bool, spec: &PaneSpec) -> Result<PaneId>;
+    /// Make a new pane from a part of `target`: at its right (`side`) or below it. `percent` is the
+    /// part of `target` that the new pane gets: None for the half. The focus does not change.
+    fn split(
+        &self,
+        target: &PaneId,
+        side: bool,
+        percent: Option<usize>,
+        spec: &PaneSpec,
+    ) -> Result<PaneId>;
 
     /// Start `spec` again in a pane whose program ended.
     fn respawn(&self, pane: &PaneId, spec: &PaneSpec) -> Result<()>;
@@ -151,6 +164,7 @@ pub trait Mux {
     /// The window of the pane becomes the current window, and the pane the active pane.
     fn focus(&self, pane: &PaneId) -> Result<()>;
 
-    /// The names of the clients that show the session `session`.
+    /// The names of the clients that show the session `session`: the client with the newest
+    /// activity first.
     fn clients(&self, session: &str) -> Result<Vec<String>>;
 }

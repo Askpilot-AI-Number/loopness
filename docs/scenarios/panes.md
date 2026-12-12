@@ -5,6 +5,7 @@ The tests are in `tests/panes.rs`. They run on Linux and macOS, with a private t
 
 - The Architect opens the pane of a service when it needs it, with `loopness pane open` (decision D7). A pane runs its AI agent CLI as its pane command.
 - A saved grid is the layout of a window with agent names in place of the panes, in `.loopness/state/grid.json`. When each agent with a pane is in the saved grid, `pane open` and `pane close` give the window the saved grid of these agents. Else the rules of `docs/scenarios/layout.md` apply.
+- These scenarios check the rules with no board: the tests close the board pane first, except SC115. SC157 of `docs/scenarios/board.md` checks the rules with the board.
 
 ## Scenarios
 
@@ -89,6 +90,7 @@ And the output of `grid show` names each agent with its size
 Given a saved grid with the Architect at the bottom of column 1 and `api` at the top, and `web` in a narrower column 2
 When a new session opens the panes of `web` and `api`
 Then the window has the saved positions of the 3 panes, and the ratios of the saved grid
+And the board of the new session goes to the right of the Architect: the saved grid has no board
 
 ### SC116 — An agent that is not in the saved grid
 

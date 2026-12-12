@@ -14,8 +14,8 @@ The tests are in `tests/session.rs`. They run on Linux and macOS, with tmux 3.2 
 
 Given a project `shop` with the Architect on Claude Code
 When a person runs `loopness --no-attach` in the project
-Then the server has the session `shop` with 1 window `agents` and 1 pane
-And the pane runs the start command of the Architect in `.loopness/the-architect`, with `LOOPNESS_CLI=claude` and `LOOPNESS_AGENT=architect`
+Then the server has the session `shop` with 1 window `agents` and 2 panes: the Architect, and the board at its right (`docs/scenarios/board.md`)
+And the pane of the Architect runs the start command of the Architect in `.loopness/the-architect`, with `LOOPNESS_CLI=claude` and `LOOPNESS_AGENT=architect`
 And the pane has `@loopness-agent = architect` and `@loopness-model = Opus 5.5 / high`
 And the session has `mouse on` and `status off`, and the window has the title line on top and `remain-on-exit on`
 
@@ -23,7 +23,7 @@ And the session has `mouse on` and `status off`, and the window has the title li
 
 Given the session `shop` runs
 When a person runs `loopness --no-attach` again
-Then the server still has 1 session `shop` with 1 pane
+Then the server still has 1 session `shop` with the same 2 panes
 
 ### SC95 — The project from the registry
 

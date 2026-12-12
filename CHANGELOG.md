@@ -33,3 +33,12 @@
 - `loopness broadcast`, `loopness capture` and `loopness focus`.
 - The loop log `.loopness/state/loop.log`: `loopness log` prints it, `loopness log TEXT` adds a line, and `loopness log --popup` shows it in a popup.
 - `loopness exec`: a command for a service, on the computer (`host`), in its container (`docker-exec`), or in a new container of its compose service (`compose-run`).
+- The board: the task list of the Architect in `.loopness/state/board.json`. `loopness board add|set|edit|rm|clear|list|show`. The board keeps the 3 newest done tasks, and the older ones go to `.loopness/state/board-archive.jsonl`.
+- The board pane at the right of the Architect pane: the tasks, the GIT section, and the service list with the state of each pane and the git columns of the git flow. The pane fetches each repository each 2 minutes, and the fetch changes only the `origin/...` refs.
+- A click on a service in the board opens its pane, or makes its pane the active pane. A click on the red cell of a task asks, then removes the task. The wheel moves a long task list.
+- The commit of a SHIP task: the board sees the commit in the service folder, marks the task as done, and sends `COMMITTED` to the Architect. `loopness board check` checks at once.
+- The 2 buttons of the board title line (tmux 3.7 or newer): clear the board, and show the loop log.
+- A new session gets the size of the terminal, so the board keeps its width when the terminal attaches.
+- The dirty check of `send` does not count the files of `.loopness/` for a service with the path `.`: the Architect writes its task bundles there.
+- A saved grid with no board still applies: the board goes to the right of the Architect.
+- `send` and the board commands share 1 kind of lock file: 2 board changes at the same time do not lose a task.

@@ -1,6 +1,7 @@
 //! `loopness position`: show the grid of the panes, swap 2 panes, or move 1 pane
 //! (`docs/scenarios/panes.md`), with the layout tree.
 
+use crate::board::frame::MIN_WIDTH as BOARD_MIN_WIDTH;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::session::layout::{self, Node};
 use crate::session::panes::{number, pane_of};
@@ -12,9 +13,9 @@ use std::path::Path;
 /// A new column only when each column keeps this width, in characters.
 const MIN_COLUMN_WIDTH: usize = 40;
 
-/// The columns of the agent panes: the panes with the same left edge.
+/// The columns of the agent panes: the panes with the same left edge. The board is not in them.
 fn grid(panes: &[PaneInfo]) -> Vec<Vec<u32>> {
-    let cells: Vec<(u32, usize, usize)> = panes
+    let cells: Vec<(u32, usize, usize)> = session::layout_panes(panes)
         .iter()
         .map(|pane| (number(&pane.id), pane.left, pane.top))
         .collect();
@@ -65,6 +66,11 @@ pub fn change(tmux: &Tmux, window: &str, panes: &[PaneInfo], args: &[String]) ->
             }
         }
     };
+    if session::board_of(panes).is_some() && args.iter().take(2).any(|arg| arg == "architect") {
+        bail!(
+            "the Architect does not move: the board stays at its right. `loopness board pane close` closes the board."
+        );
+    }
     match args {
         [a, b] => {
             let (pa, pb) = (find(a)?, find(b)?);
@@ -170,13 +176,27 @@ fn move_pane(
         .get(column.wrapping_sub(1))
         .and_then(|cells| cells.get(row.wrapping_sub(1)))
         .copied();
+    let architect = pane_of(panes, "architect").map(|pane| number(&pane.id));
+    let board_column = session::board_of(panes).and_then(|_| {
+        columns
+            .iter()
+            .position(|cells| architect.is_some_and(|id| cells.contains(&id)))
+            .map(|index| index + 1)
+    });
     let (text, width, height) = tmux.layout(window)?;
-    let tree = layout::parse(&text)?;
+    let tree = session::grouped(layout::parse(&text)?, panes);
     let mut tree: Node = match target {
         Some(target) if target == id => {
             return Ok(format!(
                 "Nothing to do: `{agent}` is at column {column}, row {row} already."
             ));
+        }
+        // In the column of the Architect with the board: a swap with the Architect puts the board
+        // at the right of a different pane. The tree moves the pane past the cell of the Architect
+        // and the board.
+        Some(target) if own_column == column && board_column == Some(column) => {
+            let rest = session::grouped(without(tree, id)?, panes);
+            layout::stack_cell(rest, &session::cell_of(panes, target), id, own_row < row)?
         }
         Some(_) if own_column == column => {
             // In its own column: 1 row at a time, so each other pane keeps its order and each
@@ -197,7 +217,7 @@ fn move_pane(
         }
         Some(target) => {
             let rest = without(tree, id)?;
-            layout::stack(rest, target, id, false)?
+            layout::stack_cell(rest, &session::cell_of(panes, target), id, false)?
         }
         None if (1..=count).contains(&column) && row == columns[column - 1].len() + 1 => {
             let last = *columns[column - 1].last().unwrap_or(&id);
@@ -207,7 +227,7 @@ fn move_pane(
                 ));
             }
             let rest = without(tree, id)?;
-            layout::stack(rest, last, id, true)?
+            layout::stack_cell(rest, &session::cell_of(panes, last), id, true)?
         }
         None if column == count + 1 && row == 1 => {
             if own_column == count && columns[count - 1].len() == 1 {
@@ -226,7 +246,19 @@ fn move_pane(
                     "no space for column {column}: each column gets {each} characters, and the minimum is {MIN_COLUMN_WIDTH}"
                 );
             }
-            let rest = without(tree, id)?;
+            // The board keeps its part of the column of the Architect.
+            if let (Some(board), Some(architect)) =
+                (session::board_of(panes), pane_of(panes, "architect"))
+            {
+                let cell = architect.width + 1 + board.width;
+                let share = each * board.width / cell.max(1);
+                if share < BOARD_MIN_WIDTH {
+                    bail!(
+                        "no space for column {column}: the board needs {BOARD_MIN_WIDTH} characters, and it gets {share}"
+                    );
+                }
+            }
+            let rest = session::grouped(without(tree, id)?, panes);
             let mut tree = layout::add_column(rest, id, new_count - 1);
             layout::equal_columns(&mut tree);
             tree

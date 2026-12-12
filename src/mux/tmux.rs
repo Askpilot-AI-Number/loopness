@@ -224,22 +224,37 @@ impl Mux for Tmux {
         Ok(version.to_string())
     }
 
-    fn create_session(&self, name: &str, window: &str, spec: &PaneSpec) -> Result<PaneId> {
-        let id = self.ok_spec(
-            &["new-session", "-d", "-s", name, "-n", window],
-            spec,
-            &["-P", "-F", "#{pane_id}"],
-        )?;
+    fn create_session(
+        &self,
+        name: &str,
+        window: &str,
+        size: Option<(usize, usize)>,
+        spec: &PaneSpec,
+    ) -> Result<PaneId> {
+        let mut args = vec!["new-session", "-d", "-s", name, "-n", window];
+        let size = size.map(|(width, height)| (width.to_string(), height.to_string()));
+        if let Some((width, height)) = &size {
+            args.extend(["-x", width, "-y", height]);
+        }
+        let id = self.ok_spec(&args, spec, &["-P", "-F", "#{pane_id}"])?;
         Ok(PaneId(id.trim().to_string()))
     }
 
-    fn split(&self, target: &PaneId, side: bool, spec: &PaneSpec) -> Result<PaneId> {
+    fn split(
+        &self,
+        target: &PaneId,
+        side: bool,
+        percent: Option<usize>,
+        spec: &PaneSpec,
+    ) -> Result<PaneId> {
         let direction = if side { "-h" } else { "-v" };
-        let id = self.ok_spec(
-            &["split-window", "-d", direction, "-t", &target.0],
-            spec,
-            &["-P", "-F", "#{pane_id}"],
-        )?;
+        let mut args = vec!["split-window", "-d", direction, "-t", &target.0];
+        // `-l` with `%` came in tmux 3.1 (the CHANGES file of tmux; checked with tmux 3.7c).
+        let size = percent.map(|percent| format!("{percent}%"));
+        if let Some(size) = &size {
+            args.extend(["-l", size]);
+        }
+        let id = self.ok_spec(&args, spec, &["-P", "-F", "#{pane_id}"])?;
         Ok(PaneId(id.trim().to_string()))
     }
 
@@ -439,8 +454,20 @@ impl Mux for Tmux {
 
     fn clients(&self, session: &str) -> Result<Vec<String>> {
         let target = format!("={session}");
-        let text = self.ok(&["list-clients", "-t", &target, "-F", "#{client_name}"])?;
-        Ok(text.lines().map(str::to_string).collect())
+        let text = self.ok(&[
+            "list-clients",
+            "-t",
+            &target,
+            "-F",
+            "#{client_activity}\t#{client_name}",
+        ])?;
+        let mut clients: Vec<(u64, String)> = text
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(time, name)| (time.parse().unwrap_or(0), name.to_string()))
+            .collect();
+        clients.sort_by_key(|client| std::cmp::Reverse(client.0));
+        Ok(clients.into_iter().map(|(_, name)| name).collect())
     }
 
     fn attach(&self, name: &str) -> Result<()> {

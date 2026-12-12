@@ -2,7 +2,7 @@
 
 loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
+The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. S4 and S6 have 2 parts (a and b), and each part has its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
 
 ## Sessions
 
@@ -15,9 +15,10 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S4a | Sessions and panes | The launcher with `--project`, `--no-attach` and `--stop`, the own tmux server, the layout rules, `pane open\|close\|list`, the title line, `position`, `grid`, the automatic `/loopness-init` at the first run, the sessions of more than 1 project, the minimum tmux version 3.2 | done |
 | S4b | The title-line buttons and the popups | The buttons of the title line, the popups (question, refusal, move map), the fallback for a tmux older than 3.7 (`pane minimize` and `pane zoom`). The tooltips of the buttons move to S6, with the board | done |
 | S5 | Messages and exec | `send` with its delivery check and exit codes, `broadcast`, `capture`, `focus`, the loop log and its popup, `exec` (host, docker-exec, compose-run) | done |
-| S6 | Board | The board commands, the board pane (tasks, git section, service list, click to open a pane, git columns from the git flow, tooltips of the board and of the title-line buttons, version check), the popup for CLI, model and effort, the reviewers popup, the commit detection for SHIP tasks | next |
+| S6a | Board | The board commands, the board pane as a side pane of the Architect (tasks, git section, service list, click to open a pane, git columns from the git flow), the commit detection for SHIP tasks, the 2 buttons of the board title line (clear, loop log) | done |
+| S6b | Board popups and tooltips | The popup for CLI, model and effort (also for codereview), the hover row, the tooltips of the board and of the title-line buttons, the version check (`git ls-remote --tags` of the loopness repository) | next |
 | S7 | Skills and instructions | The `AGENTS.md` templates with the CLI table, the Architect skills, the service skills, the git skills, the language packs, the full `/loopness-init` flow, the question of `init` for the writing rule (D17) | planned |
-| S8 | Code review | `reviewer open\|list\|close`, the review box, the gate, `review start` (solo and parts), the `codereview` skill, the task index, the review numbers | planned |
+| S8 | Code review | `reviewer open\|list\|close`, the review box, the gate, `review start` (solo and parts), the reviewers popup (the lead and each part), the `codereview` skill, the task index, the review numbers | planned |
 | S9 | Works | A git worktree for each repository (also a repository with more than 1 service), `work open\|close\|remove\|sync\|list` (`loopness --work NAME` runs `work open`, and `--close` runs `work close`), the work rows and popups of the board, `exec` in a work | planned |
 | S10 | Metrics and packs | The CRAP score for the curated languages, the 4 optional packs with their config sections, `pack list\|on\|off` | planned |
 | S11 | End-to-end check | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker), each of the 5 CLIs in a pane, a full loop from the plan to SHIP, the Linux and WSL checks | planned |

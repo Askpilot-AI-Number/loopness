@@ -17,9 +17,9 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
   .loopness/
     loopness.toml               the project: name, git flow, VCS owner, services, agent defaults, reviewers, packs
     loopness.lock               the hash of each installed file
-    the-architect/              AGENTS.md, skills, tasks/, .board/
+    the-architect/              AGENTS.md, skills, tasks/
     codereview/                 AGENTS.md, skills, tasks/
-    state/                      the agent list of the sessions, the pane grid, the initialized mark (git ignores it)
+    state/                      the board and its archive, the loop log, the pane grid, the initialized mark (git ignores it)
     works/<name>/               the state and the worktrees of a work (git ignores it)
   <service folders>             the AGENTS.md block, .agents/skills (role skills and the language pack), CLI settings
 ~/.config/loopness/             projects.toml (the project registry), the local CLI catalog, the defaults of the person
@@ -40,13 +40,14 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/init/` | S2 | The questions, the plan and the apply step of `init`; the managed files; `update` and `diff` |
 | `src/project.rs` | S2 | `info`, `where`, `projects`, `service add\|list\|remove` |
 | `src/output.rs` | S2 | The lines that the commands show to a person |
+| `src/lockfile.rs` | S6a | A lock file between the commands of a project: the messages of `send`, and the changes of the board |
 | `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
 | `src/agentcli/` | S3 | The start command, `hook` and `statusline`, the screen of a pane, the hook files, the model label, `model` |
 | `src/session/` | S4, S8, S9 | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewers (S8); the works (S9) |
 | `src/ui/` | S4b | The title-line buttons (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the program in a popup and the call of a popup (`mod.rs`) |
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
-| `src/board/` | S6 | The board model, its commands and its pane |
+| `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`) |
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
 | `assets/skills/` | S7, S8, S10 | The skills of the Architect, of a service and of a reviewer; the language packs; the optional packs |
 | `assets/templates/` | S7 | The `AGENTS.md` blocks |
@@ -118,7 +119,8 @@ The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with th
 6. **The project owns its facts.** The service profile in `loopness.toml` and the `local.md` files hold the commands, the rules and the scope of each service. `loopness update` never changes them.
 7. **The update rule.** `loopness.lock` holds the hash of each installed file. A file that nobody changed gets the new version. A file with a local change stays, and loopness shows the difference and asks.
 8. **No language in the code.** The gate runs the commands of the service profile and reads standard report formats. A language pack is text and data.
-9. **The hot path.** `loopness hook` and `loopness statusline` run on each tool call of a CLI. `main` sends them on a fast path: no full parse of the command line, no load of the project config, 1 tmux call. Measured in S3 (release build, tmux 3.7c, macOS): about 5 ms for each call, with the start of the process and the tmux call.
+9. **The board is a side pane.** The board pane is at the right of the Architect pane, and it has no agent: `send`, `broadcast` and `pane list` do not see it. The layout rules treat the Architect and the board as 1 cell. The board is not a column and not a place of the move map, and the Architect does not move while the board is open. The board file is in `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check of a SHIP task needs a clean folder.
+10. **The hot path.** `loopness hook` and `loopness statusline` run on each tool call of a CLI. `main` sends them on a fast path: no full parse of the command line, no load of the project config, 1 tmux call. Measured in S3 (release build, tmux 3.7c, macOS): about 5 ms for each call, with the start of the process and the tmux call.
 
 ## The protocol words
 
@@ -132,6 +134,7 @@ The agents use these words in their messages. The commands and the skills read t
 | `/codereview <scope>` | the Architect | a reviewer | Review this change. |
 | `FIXED` | a service agent | the reviewer | The findings are corrected. |
 | `REVIEW COMPLETE` | the reviewer | the Architect | The review is complete. The verdict is `SHIP` or `DO NOT SHIP`. |
+| `COMMITTED <service>: <commit> <subject>` | the board | the Architect | The person committed the work of a SHIP task. The task is done on the board. |
 
 ## The task bundle
 

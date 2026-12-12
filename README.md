@@ -57,23 +57,23 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 
 | Feature | What it does | Status |
 |---|---|---|
-| Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | in work: the start command, the hooks and `model` are done (S3); the panes come with S4 |
-| CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | planned (S6) |
+| Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | done (S3, S4a) |
+| CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | planned (S6b) |
 | Each programming language | loopness finds the main language of each repository. It installs a language pack: the patterns, the test rules and the tool commands of that language. | planned (S7) |
 | `loopness doctor` | Checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing. | done (S1) |
 | `loopness init` | Finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs. Asks for your services, and it can make a new service with its git repository and its GitHub repository. | done (S2) |
 | Missing tools | init shows each missing tool with its install command, and it asks before it installs. | done (S2) |
 | AI init | The first run of a project starts `/loopness-init` in the Architect pane. The Architect reads your repositories and writes the facts of each service: commands, rules and scope. | planned (S7) |
-| The session | 1 tmux window with a pane for each agent. Each pane has a title line with buttons: close, minimize, zoom and move. | planned (S4) |
-| The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | planned (S6) |
-| Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | planned (S5) |
+| The session | 1 tmux window with a pane for each agent. Each pane has a title line with buttons: close, minimize, zoom and move. | done (S4a, S4b) |
+| The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | done (S6a); the tooltips: planned (S6b) |
+| Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | done (S5) |
 | Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | planned (S9) |
 | The code review | 1 reviewer for each review, with a clean context. A large change gets 4 review parts: correctness, scenarios, tests and security. | planned (S8) |
 | The quality gate | The tool checks of a review, with no AI: lint, format, types, tests and coverage. It reports only the problems on the changed lines. | planned (S8) |
 | Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | planned (S7) |
-| Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | init: done (S2); skills and board: planned (S6, S7) |
-| Docker | If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. | planned (S5) |
-| More than 1 project | Each project has its own sessions. You can run the sessions of 2 projects at the same time. | planned (S4) |
+| Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | init and board: done (S2, S6a); skills: planned (S7) |
+| Docker | If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. | done (S5) |
+| More than 1 project | Each project has its own sessions. You can run the sessions of 2 projects at the same time. | done (S4a) |
 | Optional packs | Sentry fix, LangSmith fix, Linear tasks and release status. Each pack is off until you turn it on. | planned (S10) |
 | 1 fast binary | loopness is 1 Rust program. It has no runtime that you must install. | in work |
 
@@ -164,11 +164,12 @@ my-project/
 
 The board is the side pane of the Architect.
 
-- The task list: each task with its service and its status, from "planned" to "done".
-- The service list: 1 row for each service. The row shows if the service has a pane, if its agent works, and if it waits for you.
-- The git columns of each service: the commits that are not on the remote, the commits that are not released, and the number of changed files.
-- A click on a service opens its pane. A click on its blue cell opens the popup for the CLI, the model and the effort level.
-- When you commit the work of a task, the board sees the commit, and it marks the task as done.
+- The task list: each task with its service and its status, from "planned" to "done". The Architect keeps it with `loopness board`. A click on the red cell of a task removes it, after a question.
+- The service list: 1 row for each service. The cell before the name is green when the service has a pane, red when its pane waits for you, and dark grey with no pane.
+- The git columns of each service come from your git flow: the commits that are not on the remote, the commits that are not released, and the number of uncommitted files. The board fetches each repository each 2 minutes. The fetch changes only the `origin/...` refs, never your branches or your files.
+- A click on a service opens its pane, or makes its pane the active pane. The blue cell of the CLI, model and effort popup comes in S6b.
+- When you commit the work of a SHIP task, the board sees the commit, marks the task as done, and tells the Architect.
+- The 2 buttons of its title line (tmux 3.7 or newer): red clears the board, and magenta shows the loop log.
 
 ## Works: 2 tasks at the same time
 
@@ -195,7 +196,7 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log` and `exec`.
+This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec` and `board`.
 
 | Command | What it does |
 |---|---|
@@ -220,7 +221,8 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness position` | Show the grid of the panes. `position A B` swaps 2 panes. `position A COLUMN ROW` moves 1 pane. |
 | `loopness grid save\|show\|apply\|undo` | Save your grid of the panes. Each new session then uses it. |
 | `loopness reviewer open\|close\|list` | Open, close or list the reviewers. |
-| `loopness board ...` | Add, change and show the tasks of the board. |
+| `loopness board add\|set\|edit\|rm\|clear\|list\|show` | Add, change and show the tasks of the board. `board check` looks for the commit of each SHIP task now. |
+| `loopness board pane open\|close` | Open or close the board pane. |
 | `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. `--agent SERVICE` selects the service. |
 | `loopness gate SERVICE` | Run the tool checks of a review. |
 

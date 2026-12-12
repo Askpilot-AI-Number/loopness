@@ -232,7 +232,7 @@ fn text_lines(
 
 /// The words of `text` in lines of `width` characters or fewer. A longer word continues on the
 /// next lines.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
@@ -486,7 +486,7 @@ fn map_rows(map: &MoveMap, width: usize) -> (Vec<String>, Vec<(i32, Area)>) {
 
 /// An event of the input of a popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Event {
+pub(crate) enum Event {
     /// A press of the left mouse button at a column and a row (from 1).
     Press(usize, usize),
     /// A key that is not part of a sequence.
@@ -497,7 +497,7 @@ enum Event {
 
 /// A change of the view of the log popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Scroll {
+pub(crate) enum Scroll {
     Rows(i64),
     PageUp,
     PageDown,
@@ -510,7 +510,7 @@ const WHEEL_ROWS: i64 = 3;
 
 /// The events of the input, and the rest of the input that can be the start of a sequence. A
 /// lone Escape, a report of the terminal and an unknown sequence give no event.
-fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
+pub(crate) fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
     let mut events = Vec::new();
     let mut at = 0;
     while at < input.len() {
