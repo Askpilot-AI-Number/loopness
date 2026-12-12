@@ -115,6 +115,7 @@ loopness exec sh -c '<the tests command> <the test files of your change>'
 - If a command has a single quote, put the full line in double quotes, and protect each `$` and each backtick in it with `\`.
 
 - Run `lint`, `format` and `types` when the profile has them. The `format` command only checks: it changes no file.
+- `loopness gate <service> --only lint,format,types` runs these 3 checks as the reviewer runs them, and it reports only the problems on the lines that you changed. Exit 0 is green, 3 is red, 4 is incomplete (a tool stopped), and 2 means that the gate cannot run. Read the report that it prints for each check that is not `pass`.
 - Run only the tests of your change: the test files of the code that you changed, and the tests of the scenarios. Give the test files to the `tests` command when the test tool takes them. Do not run the full suite: the review runs it.
 - Run the checks after the last change of the code, and before you write `.communication.md`. Each fix round changes the code, so run them again before each FIXED report.
 - Each check must pass. If a failure is not in the code that you changed, write it in `.communication.md` and under `Blockers / questions`.

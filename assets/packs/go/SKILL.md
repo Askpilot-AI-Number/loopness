@@ -12,7 +12,7 @@ This pack gives the usual form of each command of Go. The repository decides: us
 | Check | The usual command | Note |
 |---|---|---|
 | `lint` | `go vet ./...` | A repository with its own linter config uses that linter: look at its CI. |
-| `format` | `test -z "$(gofmt -l .)"` | It changes no file. `gofmt -l` lists each file that is not formatted. `gofmt -w` rewrites files: it is not a check. |
+| `format` | `out=$(gofmt -d .); printf '%s\n' "$out"; test -z "$out"` | It changes no file. It prints each line that the formatter changes, and gives exit 1 for a file that is not formatted. `gofmt -w` rewrites files: it is not a check. |
 | `types` | `go build ./...` | The compiler checks the types. |
 | `tests` | `go test ./...` | `./...` is each package under the folder. With no `./...`, only the package of the folder runs. |
 | `coverage` | `go test -coverprofile=coverage.out ./...` | It writes the coverage format of Go (the first line is `mode: set`). |

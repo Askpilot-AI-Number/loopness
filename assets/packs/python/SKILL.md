@@ -12,7 +12,7 @@ This pack gives the usual form of each command of Python. The repository decides
 | Check | The usual command | Note |
 |---|---|---|
 | `lint` | `ruff check .` | Never add `--fix`: it changes files. |
-| `format` | `ruff format --check .` | It changes no file. `ruff format .` without `--check` rewrites files: it is not a check. |
+| `format` | `ruff format --diff .` | It changes no file. It prints each line that the formatter changes, and gives exit 1. `--check` names only the first change of each file. `ruff format .` with no `--diff` or `--check` rewrites files: it is not a check. |
 | `types` | `mypy .` | Some repositories check only a folder, for example `mypy src`. |
 | `tests` | `pytest` | |
 | `coverage` | `pytest --cov=. --cov-report=xml` | The package `pytest-cov`. It writes `coverage.xml` in the Cobertura format. |

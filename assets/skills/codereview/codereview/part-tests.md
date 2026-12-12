@@ -2,7 +2,7 @@
 
 You check that the tests find a fault in the changed code: the mutants and the strength of the tests. Write each finding in the form of `finding-format.md`.
 
-This part needs tests that pass: a mutant needs a suite that passes. If the tests of the checks do not pass, do this part in the next round.
+This part needs tests that pass: a mutant needs a suite that passes. If the tests of the gate do not pass, do this part in the next round.
 
 ## The test rules of the service
 

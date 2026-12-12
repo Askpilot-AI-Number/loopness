@@ -88,3 +88,23 @@ Session S7c checked each fact on 2026-12-12, with a small project of 1 function 
 | Fact | Version | Source |
 |---|---|---|
 | `git archive HEAD \| tar -x -C "$d"` writes the files of `HEAD` into a temporary folder, and it changes no file of the working tree. With the test file of the change copied into that folder, the test of a bug scenario failed on the old code. | git 2.54.0 | live |
+
+## The output of the checks: the forms that `loopness gate` reads (S8b, 2026-12-12)
+
+The outputs are in `tests/fixtures/gate/`. Each fixture has the real output of the tool, except that `/srv/forms` replaces the folder of the check.
+
+| Fact | Version | Source |
+|---|---|---|
+| `ruff check` gives the message line, then ` --> path:line:col`. With `--output-format concise`, it gives `path:line:col: CODE message`. | ruff 0.17.7 | live (uvx) |
+| `ruff format --check` gives ` --> path:line:col` at the first line that the formatter changes, and exit 1. It gives 1 location for each file: the next hunks of the file come after a line of `-` with no location. | ruff 0.17.7 | live (uvx) |
+| `ruff format --diff` prints a unified diff (`--- path`, `+++ path`, `@@ -a,b +c,d @@`) with each hunk, gives exit 1, and changes no file. | ruff 0.17.7 | live (uvx) |
+| `mypy` gives `path:line: error: message`. | mypy 2.4.1 | live (uvx) |
+| `cargo clippy` and `cargo check` give the message line, then ` --> path:line:col`. | cargo 1.99.1 | live |
+| `cargo fmt --check` gives `Diff in <absolute path>:<line>:`, then a diff with color codes, also when the output is not a terminal. The line is the first line of context: the changed lines are the `-` lines below it. | cargo 1.99.1 | live |
+| ESLint gives the absolute path of the file on its own line, then 1 row `line:col  error  message  rule` for each problem. | ESLint 9.39.5 | image `node:lts` |
+| `prettier --check` gives `[warn] path` for each file that is not formatted. | Prettier 3.10.2 | image `node:lts` |
+| `tsc --noEmit` gives `path(line,col): error TS<code>: message` when the output is not a terminal. | TypeScript 7.0.2 | image `node:lts` |
+| `go vet` and `go build` give `path:line:col: message` (`go build` writes `./path`). | go 1.27.5 | image `golang:latest` |
+| `out=$(gofmt -d .); printf '%s\n' "$out"; test -z "$out"` prints `diff a.go.orig a.go`, then a unified diff of each file that is not formatted, and gives exit 1. | go 1.27.5 | image `golang:latest` |
+| `test -z "$(gofmt -l .)"` prints nothing. `out=$(gofmt -l .); printf '%s\n' "$out"; test -z "$out"` prints each file that is not formatted, and gives exit 1. | go 1.27.5 | image `golang:latest` |
+| `mvn -q compile` gives `[ERROR] <absolute path>:[line,col] message`, and it gives each error 2 times. | Maven 3.10.2, Temurin 21 | image `maven:3-eclipse-temurin-21` |

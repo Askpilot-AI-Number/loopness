@@ -160,6 +160,22 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             print,
             command,
         } => return loopness::exec::run(cwd, agent.as_deref(), print, &command),
+        Command::Gate {
+            service,
+            base,
+            only,
+            out,
+            json,
+        } => {
+            return loopness::review::gate::run(
+                cwd,
+                &service,
+                &base,
+                only.as_deref(),
+                out.as_deref(),
+                json,
+            );
+        }
         Command::Model {
             agent,
             cli,

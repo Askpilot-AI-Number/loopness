@@ -17,7 +17,7 @@ The Architect sends `/codereview <scope>` to your reviewer pane. You are the lea
 
 | File | What it holds |
 |---|---|
-| `lead.md` | The loop, the reviewer pane, the checks of the service, the steps of solo mode, the merge of the findings, the fix rounds and REVIEW COMPLETE. |
+| `lead.md` | The loop, the reviewer pane, the gate, the steps of solo mode, the merge of the findings, the fix rounds and REVIEW COMPLETE. |
 | `part-correctness.md` | Plan verification first, then logic, errors, data, performance and the traps of the language. |
 | `part-scenarios.md` | Each scenario of the service against its test and the code, and the test of a bug on the old code. |
 | `part-tests.md` | The mutants and the strength of the tests. |

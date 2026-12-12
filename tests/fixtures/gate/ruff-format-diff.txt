@@ -1,0 +1,19 @@
+--- style.py
++++ style.py
+@@ -1,10 +1,10 @@
+-def ugly( a ):
+-  return a
++def ugly(a):
++    return a
+ 
+ 
+ def fine(b):
+     return b
+ 
+ 
+-def worse( c ):
+-  return c
++def worse(c):
++    return c
+
+1 file would be reformatted

@@ -66,6 +66,7 @@ loopness exec --agent <service> sh -c '<the command>'
 
 - If a command fails because a tool or a package is missing, show the install command, and ask: "Install `<package>` in `<service>` now? Yes or no?" Run it only after a yes. It changes the build file and the lock file of the repository: the person commits them.
 - If a command changes a file (a format or a lint command with a fix), it is not a check: find its check form.
+- Prefer a format check that prints the lines that it changes, for example a diff. `loopness gate` then knows if the change made the problem. A check that names only the file is red only for a new file.
 - If a command takes a long time, tell the person how long.
 - **The files of loopness and a format check.** A format check that reads Markdown files also checks the files of loopness: `.claude/`, `AGENTS.md` and `CLAUDE.md`. Examples: `prettier --check .`, and `ruff format` with the Python code blocks of Markdown. Then the CI of the repository fails after the commit of the loopness files. If a check of the repository does that, propose to the person the ignore lines that the language pack gives, and ask: "Add them to `<the ignore file>` of `<service>`? Yes or no?" Add them only after a yes.
 

@@ -1,0 +1,15 @@
+diff a.go.orig a.go
+--- a.go.orig
++++ a.go
+@@ -1,9 +1,9 @@
+ package forms
+ 
+-func Ugly( a int )int{return a}
++func Ugly(a int) int { return a }
+ 
+ func Fine(b int) int {
+ 	return b
+ }
+ 
+-func Worse( c int )int{return c}
++func Worse(c int) int { return c }

@@ -1,6 +1,6 @@
 # The lead reviewer
 
-You are the lead of a review when the Architect sends `/codereview <scope>`. You own the review from the dispatch to REVIEW COMPLETE: the checks, the 4 parts, the merge of the findings, the fix rounds and the report.
+You are the lead of a review when the Architect sends `/codereview <scope>`. You own the review from the dispatch to REVIEW COMPLETE: the gate, the 4 parts, the merge of the findings, the fix rounds and the report.
 
 ## Your place in the loop
 
@@ -78,20 +78,34 @@ Code that looks wrong in 20 lines is often correct in its context.
    - "full review": the full service, the most critical areas first.
 3. Before you report odd code, check how it fits the rest of the code. A "wrong" pattern can be the convention of the repository.
 
-## The checks of the service
+## The gate
 
-The commands of the service profile (`loopness info` shows them under the service) are the tool checks of the review: `lint`, `format`, `types` and `tests`. Run each one 1 time in the place where the service runs its commands. Run the tests in the background, because a full suite can take a long time (see "A background command" in the CLI table of your block):
+`loopness gate <service>` runs the tool checks of the review with no AI: the commands `lint`, `format`, `types` and `tests` of the service profile, in the place where the service runs its commands. Only a problem on a line that the change adds or changes makes the gate red.
 
-```bash
-loopness exec --agent <service> sh -c '<the command>'
-```
+1. For each service of your scope, start the gate in the background, because a full test suite can take a long time (see "A background command" in the CLI table of your block):
 
-- **Only the changed lines count.** A diagnostic of `lint`, `format` or `types` on a line that the change adds or changes is a finding. A diagnostic on a different line of a changed file can be an effect of the change, for example an import that is now unused: then it is a finding. An old diagnostic is not a finding of the change.
-- **The tests** run the full suite. A test that fails is a finding of the service.
-- **A red check** (a finding on a changed line, or a test that fails): send these findings to the service as a fix round before the rest of the review. The DONE report said that the checks pass. A red suite makes the other findings noise.
-- **A check with no command** in the profile: run what the language pack of the service gives, and write the command in your review text.
-- **A check that cannot run** (a tool that is missing, a container that does not run): it is not a finding of the service. Tell the Architect the cause, and do that check by reading.
-- **Each FIXED round:** run the checks again.
+   ```bash
+   loopness gate <service> --out tasks/<your task folder>/gate-<service>
+   ```
+
+   The gate compares the working tree with `HEAD`. For committed work, for example a branch or a pull request, give the base branch: `--base main`. The gate then compares with the merge base. With no change against the base, lint, format and types are `skip: no changed file`: check the base before you trust a green gate.
+
+2. Read `gate.md` in that folder. Do not run the checks of the gate yourself: the gate did it.
+
+Act on its exit code:
+
+- **0, green:** each check is `pass`, `skip` or `missing`. A `missing` check names a tool that is not there: tell the Architect, and do that check by reading.
+- **3, red:** each finding on a changed line, and each test that fails, is a finding of the service. The DONE report said that the checks pass, and a red suite makes the other findings noise. So send these findings to the service as a fix round before the rest of the review.
+- **4, incomplete:** a check is `error`: the tool stopped, or the time limit came. It is not a finding of the service. Do that check yourself, and tell the Architect the cause.
+- **2, the gate cannot run:** for example, no git repository, or a container that does not run. Tell the Architect the cause. Then run the commands of the profile yourself (`loopness info` shows them) with `loopness exec --agent <service> sh -c '<the command>'`.
+
+Read the lists of the report too:
+
+- **"Other lines of the changed files":** a problem there can be an effect of the change, for example an import that is now unused. Then it is your finding. An old problem is not a finding of the change.
+- **"Other files":** a problem there can also be an effect of the change, for example a caller of a function whose signature changed. Then it is your finding. Compare with the old code when you are not sure.
+- **A check with no command** in the profile is `skip`. Run what the language pack of the service gives, and write the command in your review text.
+
+**Each FIXED round:** run the gate again.
 
 ## The 9 security checks
 
@@ -106,19 +120,19 @@ Each review does the 9 checks of `security-checks.md`, on each change.
 
 You do the 4 parts yourself. Each part has its own file and its own checks. Do the parts 1 at a time, and complete 1 part before you start the next. The cause: a pass with 1 focus finds more than 1 general pass.
 
-1. **The checks of the service:** start the tests first, in the background. They run while you do step 2.
-2. **Security and rules:** `part-security.md`, with the 9 checks of `security-checks.md`. It does not need the test results, so it fills the wait.
-3. **Correctness:** `part-correctness.md`, after the checks: read their results first. Plan verification comes first. On drift, stop and ask the person.
-4. **Scenarios:** `part-scenarios.md`. It uses the test results of the checks.
+1. **The gate:** start it first, in the background ("The gate"). It runs while you do step 2.
+2. **Security and rules:** `part-security.md`, with the 9 checks of `security-checks.md`. It does not need the gate, so it fills the wait.
+3. **Correctness:** `part-correctness.md`, after the gate: read its report first. Plan verification comes first. On drift, stop and ask the person.
+4. **Scenarios:** `part-scenarios.md`. It uses the test results of the gate.
 5. **Tests:** `part-tests.md`. It needs tests that pass.
 6. **The merge:** see "Merge the findings".
 7. Write the review with `output-template.md`.
 8. For each finding of Medium or above, make the task folder and send the fix round: `task-file-template.md`.
-9. For each re-review: `re-review-protocol.md`. Run the checks again for each FIXED round.
+9. For each re-review: `re-review-protocol.md`. Run the gate again for each FIXED round.
 
 ## Merge the findings
 
-1. Put the findings of the checks and of the 4 parts in 1 list. Add each line for the lead that is a real problem.
+1. Put the findings of the gate and of the 4 parts in 1 list. Add each line for the lead that is a real problem.
 2. Remove the duplicates. 2 findings are 1 finding when they have the same cause.
 3. Apply `what-not-to-flag.md` to each finding.
 4. Set the severity of each finding with `severity-levels.md`.
