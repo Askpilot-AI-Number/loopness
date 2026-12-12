@@ -8,13 +8,16 @@
 pub mod buttons;
 pub mod dialog;
 pub mod model;
+pub mod reviewers;
 
 use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
 use anyhow::{Context, Result, bail};
 use dialog::{LogView, Popup};
 use model::{ModelChoice, ModelView, Selection};
+use reviewers::{ReviewersChoice, ReviewersView};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -29,6 +32,7 @@ enum Data {
     Dialog(Popup),
     Log { log: PathBuf },
     Model { model: ModelChoice },
+    Reviewers { reviewers: ReviewersChoice },
 }
 
 /// Show the popup on the screen of the client, and wait for the answer.
@@ -67,6 +71,33 @@ pub fn ask_model(tmux: &Tmux, client: &str, data: &ModelChoice) -> Result<Option
     ))
 }
 
+/// Show the reviewers popup, and wait. The selection of each reviewer after Save, or None.
+pub fn ask_reviewers(
+    tmux: &Tmux,
+    client: &str,
+    data: &ReviewersChoice,
+) -> Result<Option<BTreeMap<String, Selection>>> {
+    let size = ReviewersView::new(data.clone()).size();
+    let _ = std::fs::remove_file(&data.result);
+    let answer = open(
+        tmux,
+        client,
+        &Data::Reviewers {
+            reviewers: data.clone(),
+        },
+        size,
+    )?;
+    let text = std::fs::read_to_string(&data.result).ok();
+    let _ = std::fs::remove_file(&data.result);
+    if answer != dialog::OK {
+        return Ok(None);
+    }
+    let text = text.context("the popup wrote no selection")?;
+    Ok(Some(
+        serde_json::from_str(&text).context("the selection of the popup is not valid")?,
+    ))
+}
+
 fn open(tmux: &Tmux, client: &str, data: &Data, size: (usize, usize)) -> Result<i32> {
     let (screen_width, screen_height) = tmux.client_size(client)?;
     let (width, height) = size;
@@ -75,13 +106,50 @@ fn open(tmux: &Tmux, client: &str, data: &Data, size: (usize, usize)) -> Result<
     let height = height.min(screen_height.saturating_sub(2)).max(1) + 2;
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     let program = program.to_string_lossy();
-    let data = hex(&serde_json::to_vec(data)?);
-    tmux.popup(client, width, height, &[&program, "popup", &data])
+    let json = serde_json::to_vec(data)?;
+    let data = hex(&json);
+    // tmux 3.7c refuses a command of about 16 KiB ("command too long"): large data goes in a file.
+    // The popup ends before `popup` returns, so the file is removed after it, also after an error.
+    if data.len() <= MAX_ARGUMENT {
+        return tmux.popup(client, width, height, &[&program, "popup", &data]);
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    let path = std::env::temp_dir().join(format!(
+        "loopness-popup-{}-{nanos}.json",
+        std::process::id()
+    ));
+    write_private(&path, &json)
+        .with_context(|| format!("cannot write the data of the popup to {}", path.display()))?;
+    let marked = format!("{FILE_MARK}{}", path.display());
+    let answer = tmux.popup(client, width, height, &[&program, "popup", &marked]);
+    let _ = std::fs::remove_file(&path);
+    answer
 }
+
+/// Write the new file `path` that only its owner can read: the temporary folder of Linux is
+/// shared.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
+}
+
+/// The longest data of a popup in the command line of tmux, in bytes.
+const MAX_ARGUMENT: usize = 8000;
+/// The start of the data of a popup that is in a file: the path of the file comes after it.
+const FILE_MARK: &str = "@";
 
 /// The hidden command `popup`: the program in a popup. The result is the answer.
 pub fn run(data: &str) -> Result<u8> {
-    let bytes = unhex(data).context("the data of the popup is not valid")?;
+    let bytes = match data.strip_prefix(FILE_MARK) {
+        Some(path) => std::fs::read(path)
+            .with_context(|| format!("cannot read the data of the popup in {path}"))?,
+        None => unhex(data).context("the data of the popup is not valid")?,
+    };
     let data: Data =
         serde_json::from_slice(&bytes).context("the data of the popup is not valid")?;
     let saved = stty(&["-g"])?;
@@ -98,6 +166,7 @@ pub fn run(data: &str) -> Result<u8> {
         Data::Dialog(popup) => serve(popup, &mut out),
         Data::Log { log } => serve_log(log, &mut out),
         Data::Model { model } => serve_model(model, &mut out),
+        Data::Reviewers { reviewers } => serve_reviewers(reviewers, &mut out),
     };
     let _ = write!(out, "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m");
     let _ = out.flush();
@@ -153,6 +222,41 @@ fn serve_model(data: &ModelChoice, out: &mut impl Write) -> i32 {
                 match answer {
                     Some(dialog::OK) => {
                         let text = serde_json::to_string(&view.selection()).unwrap_or_default();
+                        return match std::fs::write(view.result(), text) {
+                            Ok(()) => dialog::OK,
+                            Err(_) => dialog::CANCEL,
+                        };
+                    }
+                    Some(answer) => return answer,
+                    None => pending = rest,
+                }
+            }
+        }
+    }
+}
+
+/// Draw the reviewers popup, and wait for Save or Cancel. Save writes the selection of each
+/// reviewer into the result file of the data.
+fn serve_reviewers(data: &ReviewersChoice, out: &mut impl Write) -> i32 {
+    let mut view = ReviewersView::new(data.clone());
+    let mut input = std::io::stdin();
+    let mut pending = Vec::new();
+    let mut last = String::new();
+    loop {
+        let (width, height) = terminal_size().unwrap_or((60, 12));
+        let frame = view.frame(width, height);
+        if !draw(out, &frame.rows, height, &mut last) {
+            return dialog::CANCEL;
+        }
+        let mut buffer = [0u8; 1024];
+        match input.read(&mut buffer) {
+            Ok(0) | Err(_) => return dialog::CANCEL,
+            Ok(count) => {
+                pending.extend_from_slice(&buffer[..count]);
+                let (answer, rest) = view.answer(&pending, &frame.areas);
+                match answer {
+                    Some(dialog::OK) => {
+                        let text = serde_json::to_string(&view.selections()).unwrap_or_default();
                         return match std::fs::write(view.result(), text) {
                             Ok(()) => dialog::OK,
                             Err(_) => dialog::CANCEL,

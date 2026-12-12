@@ -58,7 +58,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | Feature | What it does | Status |
 |---|---|---|
 | Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | done (S3, S4a) |
-| CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | done (S6b) |
+| CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. The blue cell of `codereview` sets the reviewer and each review part. | done (S6b, S8d) |
 | Each programming language | loopness finds the main language of each repository. It installs a language pack: the usual check commands, the test name of a scenario and the traps of that language. Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack. For a different language, `/loopness-init` writes a pack from a template. | done (S7c) |
 | `loopness doctor` | Checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing. | done (S1) |
 | `loopness init` | Finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs. Asks for your services, and it can make a new service with its git repository and its GitHub repository. | done (S2) |
@@ -173,6 +173,7 @@ The board is the side pane of the Architect.
 - The git columns of each service come from your git flow: the commits that are not on the remote, the commits that are not released, and the number of uncommitted files. The board fetches each repository each 2 minutes. The fetch changes only the `origin/...` refs, never your branches or your files.
 - A click on a service opens its pane, or makes its pane the active pane.
 - A click on the blue cell at the end of a row opens the popup for the CLI, the model and the effort level of that agent. The pane of the agent gets the new values at the next start of its CLI.
+- The blue cell of `codereview` opens the reviewers popup: a top row selects the lead reviewer or 1 of the 4 review parts, and each one can have its own CLI, model and effort level. A part with the values of the lead follows a change of the lead.
 - The row below the mouse pointer is dark grey, and the last row tells what the button below the pointer does.
 - The last row shows the loopness version. It is red when the loopness repository has a newer release tag. The board checks each 10 minutes: `LOOPNESS_VERSION_CHECK=0` stops the check, and `LOOPNESS_RELEASES` gives a different repository, for example a mirror.
 - When you commit the work of a SHIP task, the board sees the commit, marks the task as done, and tells the Architect.
@@ -196,6 +197,8 @@ A work is a second session for 1 task: `loopness --work NAME`.
 - After `REVIEW COMPLETE`, the Architect closes the reviewer: `loopness reviewer close codereview-api`. If the reviewer still works, it closes when it is idle.
 - Each finding has a location, a failure scenario, the evidence and a severity level.
 - The review ends with `SHIP` or `DO NOT SHIP`.
+- `loopness review numbers` shows the numbers of each review: the minutes to `REVIEW COMPLETE`, the fix rounds, the findings and the verdict. They come from the events that loopness records in `.loopness/state/reviews.jsonl`.
+- `tasks/INDEX.md` of the codereview folder has 1 line for each past review. A reviewer reads it before it sets a severity. `loopness reviewer close` writes it again.
 
 ## Skills and instruction files
 
@@ -271,6 +274,7 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. `--agent SERVICE` selects the service. |
 | `loopness gate SERVICE` | Run the tool checks of a review, with no AI. Exit 0 is green, 3 is red (a problem on a changed line, or a test that fails), 4 is incomplete (a tool stopped). `--out DIR` writes `gate.md` and `gate.json`. |
 | `loopness review start\|wait-gate\|status\|stop` | Select the mode of a review, and run parts mode: the gate and 4 part sessions at the same time. The lead reviewer runs it. |
+| `loopness review numbers\|index` | Show the numbers of the reviews, or write the task index of past reviews. |
 
 ## Roadmap, contributions and license
 

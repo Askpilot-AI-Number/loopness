@@ -389,6 +389,17 @@ pub enum ReviewAction {
         /// The review folder.
         folder: String,
     },
+    /// Show the numbers of the reviews: the time, the fix rounds, the findings and the verdict.
+    Numbers {
+        /// Only the reviews from this date (YYYY-MM-DD, UTC).
+        #[arg(long)]
+        since: Option<String>,
+        /// Print the numbers as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write tasks/INDEX.md of the codereview folder: 1 line for each past review.
+    Index,
     /// The runner of parts mode.
     #[command(hide = true)]
     Run { folder: String },

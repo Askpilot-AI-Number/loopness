@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165 and SC166 use no tmux and no sandbox: they run on each system. SC162 and SC163 are in `tests/dialog.rs`, and they run on each system.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165 and SC166 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220 and SC221 are in `tests/dialog.rs`, and they run on each system.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -221,7 +221,7 @@ Then the popup shows the model of the config now
 And after a different model and effort, then Save, the popup writes the selection into its result file, and the board writes it into the table of `api` in `loopness.toml`
 And the last row of the board shows the new values, also when the pointer was on the blue cell before the click
 And Cancel in the popup of `api` changes nothing
-And a click on the blue cell of `codereview` at once after the end of that popup opens the popup of `codereview`
+And a click on the blue cell of `codereview` at once after the end of that popup opens the reviewers popup (SC222)
 
 ### SC165 — The frame of the hover row and of a tooltip
 
@@ -264,3 +264,33 @@ Given a releases repository with the tag `v0.0.2`
 When a person runs `loopness board show` with `LOOPNESS_RELEASES` set to that repository
 Then the last row is `loopness v0.0.1  new version v0.0.2`, white on red in a terminal
 And a repository with only older tags or with a tag that is not `vX.Y.Z`, a repository that fails, or `LOOPNESS_VERSION_CHECK=0` gives the row `loopness v0.0.1`
+
+### SC220 — The frame of the reviewers popup
+
+The blue cell of `codereview` opens the reviewers popup: the AI agent CLI, the model and the effort of the lead and of each part of parts mode (`docs/scenarios/reviewers.md`).
+
+Given the lead on Claude Code with Opus 5.5 and `high`, and the tests part with Haiku 5.5 and `low`
+When the popup draws its frame
+Then the heading is `AI agent CLI, model and effort of each reviewer`, and the note says that a part that runs keeps its model
+And the selector row has Lead, Correctness, Scenarios, Tests and Security, with Lead in orange
+And the rows of the CLIs, the models and the efforts show the selection of the lead
+
+### SC221 — The answers of the reviewers popup
+
+Given the reviewers popup of SC220
+When the person clicks Tests in the selector row
+Then the rows show the selection of the tests part: Haiku 5.5 and `low`
+And a click on Sonnet 5.5 changes the tests part, and a click on Lead shows Opus 5.5 again
+And a click on Codex for the lead also moves each part with the selection of the lead to Codex, and the tests part keeps Sonnet 5.5
+And Save, or the key `s`, ends the popup with OK, and the result file has the 5 selections, with Sonnet 5.5 for `codereview.tests`
+And Cancel, or the key `c`, ends it with Cancel
+
+### SC222 — The blue cell of codereview
+
+Given the board pane
+When the person clicks the blue cell of `codereview`, selects Sonnet 5.5 for the lead and Haiku 5.5 for the tests part, then Save
+Then `loopness.toml` has the model of the lead in `[agents.codereview]` and the CLI, the model and the effort of the part in `[reviewers.parts.tests]`
+And the last row of the board says `Saved: codereview, codereview.tests.`
+And when the person then selects Codex for the lead and Save, the lead runs Codex, the tests part keeps Claude Code with Haiku 5.5, and the security part runs Codex
+And the config change of 1 Save is 1 write: all of it, or none
+

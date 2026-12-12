@@ -72,3 +72,8 @@
 - `loopness review wait-gate`, `status` and `stop`.
 - The review box: the place of a reviewer in the grid shows the lead, the gate and each part. The lead works in a hidden window. A click on a row shows its window, and the back button of a hidden window shows the panes again.
 - `send`, `capture` and `focus` find a pane in a hidden window too.
+- Each part of a review can have its own CLI, model and effort: `[reviewers.parts.<part>]`, and `loopness model codereview.<part>`.
+- The reviewers popup: the blue cell of `codereview` in the board selects the CLI, the model and the effort of the lead and of each part.
+- The review events in `.loopness/state/reviews.jsonl`, and `loopness review numbers`: the time, the fix rounds, the findings and the verdict of each review.
+- The task index `tasks/INDEX.md` of the codereview folder: `loopness review index`, and after each `reviewer close`. The lead writes its review into `review.md` of its task folder.
+- A popup with large data gets it in a file: tmux refuses a command of about 16 KiB.

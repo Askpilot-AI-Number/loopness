@@ -14,6 +14,7 @@ use crate::catalog;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Tmux};
 use crate::project::agent_folder;
+use crate::review::numbers::{self, Event};
 use crate::session::panes::{self, number, pane_of};
 use crate::session::{
     self, BOX, Project, agent_window, apply_tree, layout, named_panes, set_agent_options,
@@ -102,20 +103,50 @@ pub fn reviews(tmux: &Tmux, panes: &[PaneInfo], name: &str, service: &str) -> bo
 /// True when `text` is a REVIEW COMPLETE report: it starts with the words of the report, also
 /// after a sign such as `[codereview-api]`.
 pub fn is_report(text: &str) -> bool {
-    let text = text.trim_start();
-    let text = text
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once(']'))
-        .map_or(text, |(_, rest)| rest.trim_start());
-    text.starts_with(REPORT)
+    unsigned(text).starts_with(REPORT)
 }
 
-/// Mark the pane of `sender` when it is a reviewer: it sent its REVIEW COMPLETE report.
-pub fn mark_report(tmux: &Tmux, panes: &[PaneInfo], sender: &str) -> Result<()> {
+/// `text` with no sign such as `[api]` at its start: the skills tell an agent to sign a message.
+fn unsigned(text: &str) -> &str {
+    let text = text.trim_start();
+    text.strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .map_or(text, |(_, rest)| rest.trim_start())
+}
+
+/// Mark the pane of `sender` when it is a reviewer: it sent its REVIEW COMPLETE report `text`.
+/// The `report` event has its findings and its verdict.
+pub fn mark_report(
+    root: &Path,
+    tmux: &Tmux,
+    panes: &[PaneInfo],
+    sender: &str,
+    text: &str,
+) -> Result<()> {
     if let Some(pane) = pane_of(panes, sender).filter(|pane| is_reviewer(tmux, pane)) {
         tmux.set_pane_option(&pane.id, COMPLETE, "1")?;
+        let mut event = Event::new("report", sender);
+        (event.findings, event.verdict) = numbers::report_values(text);
+        numbers::record(root, &event);
     }
     Ok(())
+}
+
+/// The event of a message that a reviewer got: its review (`/codereview`, not the prompt of a part)
+/// or a fix round of its service (`FIXED`).
+pub fn record_message(root: &Path, tmux: &Tmux, recipient: &PaneInfo, text: &str) {
+    if !is_reviewer(tmux, recipient) {
+        return;
+    }
+    let text = unsigned(text);
+    let event = if text.starts_with("/codereview") && !text.starts_with("/codereview part") {
+        "dispatch"
+    } else if text.starts_with("FIXED") {
+        "fixed"
+    } else {
+        return;
+    };
+    numbers::record(root, &Event::new(event, name_of(recipient)));
 }
 
 /// True when the reviewer sent its REVIEW COMPLETE report: `send` marks the pane only when the
@@ -263,6 +294,9 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         &project.root,
         &format!("reviewer opened: {name} for {}", wanted.join(", ")),
     );
+    let mut event = Event::new("opened", &name);
+    event.services = wanted.iter().map(|service| service.to_string()).collect();
+    numbers::record(&project.root, &event);
     println!("Opened: the reviewer `{name}` for {}.", wanted.join(", "));
     let home = wanted
         .iter()
@@ -374,6 +408,7 @@ pub fn close_in(cwd: &Path, name: &str, force: bool) -> Result<String> {
             &project.root,
             &format!("reviewer closed: {name} (its lead was gone)"),
         );
+        closed(&project, name, true);
         return Ok(format!(
             "Closed: the box of the reviewer `{name}`. Its lead was gone."
         ));
@@ -422,6 +457,7 @@ pub fn close_in(cwd: &Path, name: &str, force: bool) -> Result<String> {
             if force { " (forced)" } else { "" }
         ),
     );
+    closed(&project, name, force);
     Ok(format!("Closed: the reviewer `{name}`."))
 }
 
@@ -448,6 +484,15 @@ fn close_all(project: &Project, tmux: &Tmux, lead: &PaneInfo, name: &str) -> Res
         panes::close_pane(project, tmux, name, true)?;
     }
     Ok(())
+}
+
+/// The end of a review: its `closed` event, and the task index. A failure of the index stops no
+/// close.
+fn closed(project: &Project, name: &str, forced: bool) {
+    let mut event = Event::new("closed", name);
+    event.forced = forced;
+    numbers::record(&project.root, &event);
+    let _ = crate::review::index::write(project);
 }
 
 /// True when `pane` is a review box.
@@ -557,6 +602,7 @@ pub fn close_when_idle(cwd: &Path, name: &str) -> Result<()> {
                 &project.root,
                 &format!("reviewer {name} closed (scheduled)"),
             );
+            closed(&project, name, false);
             return Ok(());
         }
         if start.elapsed().as_secs_f64() >= limit {

@@ -509,3 +509,136 @@ fn sc163_the_answers_of_the_model_popup() {
     );
     assert_eq!(view.answer(b"c", &shown.areas).0, Some(CANCEL));
 }
+
+/// The reviewers popup: the lead on Opus 5.5 / high, the tests part on Haiku 5.5 / low.
+fn reviewers_choice() -> loopness::ui::reviewers::ReviewersChoice {
+    use loopness::ui::model::ModelChoice;
+    use loopness::ui::reviewers::{ReviewerChoice, ReviewersChoice};
+    let entry = |key: &str, title: &str, model: &str, effort: &str| ReviewerChoice {
+        key: key.to_string(),
+        title: title.to_string(),
+        model: ModelChoice {
+            agent: key.to_string(),
+            ..model_choice(model, effort, false)
+        },
+    };
+    ReviewersChoice {
+        reviewers: vec![
+            entry("codereview", "Lead", "claude-opus-5-5", "high"),
+            entry(
+                "codereview.correctness",
+                "Correctness",
+                "claude-opus-5-5",
+                "high",
+            ),
+            entry(
+                "codereview.scenarios",
+                "Scenarios",
+                "claude-opus-5-5",
+                "high",
+            ),
+            entry("codereview.tests", "Tests", "claude-haiku-5-5", "low"),
+            entry("codereview.security", "Security", "claude-opus-5-5", "high"),
+        ],
+        result: std::path::PathBuf::from("result.json"),
+    }
+}
+
+/// The style of the first button `label` of the frame: the last escape sequence before it.
+fn style_of(frame: &Frame, label: &str) -> String {
+    let row = frame.rows.iter().find(|row| row.contains(label)).unwrap();
+    let at = row.find(label).unwrap();
+    let start = row[..at].rfind("\x1b[").unwrap();
+    row[start..].split('m').next().unwrap().to_string()
+}
+
+const ORANGE: &str = "\x1b[38;5;231;48;2;255;136;0;1";
+
+#[test]
+fn sc220_the_frame_of_the_reviewers_popup() {
+    use loopness::ui::reviewers::ReviewersView;
+    let view = ReviewersView::new(reviewers_choice());
+    let (width, height) = view.size();
+
+    let frame = view.frame(width, height);
+
+    let plain: Vec<String> = frame.rows.iter().map(|row| strip(row)).collect();
+    assert_eq!(frame.rows.len(), height);
+    assert!(
+        plain[1].contains("AI agent CLI, model and effort of each reviewer"),
+        "{plain:#?}"
+    );
+    assert!(
+        plain
+            .iter()
+            .any(|row| row.contains("A part that runs keeps its model."))
+    );
+    let selector = plain
+        .iter()
+        .find(|row| row.contains("Lead") && row.contains("Security"))
+        .expect("the selector row");
+    for title in ["Correctness", "Scenarios", "Tests"] {
+        assert!(selector.contains(title), "{selector}");
+    }
+    for label in ["Lead", "Claude Code", "Opus 5.5", "high"] {
+        assert_eq!(style_of(&frame, label), ORANGE, "{label}: orange");
+    }
+    assert_ne!(style_of(&frame, "Tests"), ORANGE);
+    for (_, area) in &frame.areas {
+        assert!(inside(area, width, height), "{area:?}");
+    }
+}
+
+#[test]
+fn sc221_the_answers_of_the_reviewers_popup() {
+    use loopness::ui::model::Selection;
+    use loopness::ui::reviewers::ReviewersView;
+    let mut view = ReviewersView::new(reviewers_choice());
+    let (width, height) = view.size();
+    let frame = |view: &ReviewersView| view.frame(width, height);
+
+    let click = click_label(&frame(&view), "Tests");
+    assert_eq!(view.answer(&click, &frame(&view).areas).0, None);
+
+    let shown = frame(&view);
+    assert_eq!(style_of(&shown, "Tests"), ORANGE);
+    assert_eq!(style_of(&shown, "Haiku 5.5"), ORANGE);
+    assert_eq!(style_of(&shown, "low"), ORANGE);
+    let click = click_label(&shown, "Sonnet 5.5");
+    view.answer(&click, &shown.areas);
+    let click = click_label(&frame(&view), "Lead");
+    view.answer(&click, &frame(&view).areas);
+    assert_eq!(style_of(&frame(&view), "Opus 5.5"), ORANGE);
+    let selections = view.selections();
+    assert_eq!(selections.len(), 5);
+    assert_eq!(
+        selections["codereview.tests"],
+        Selection {
+            cli: "claude".to_string(),
+            model: "claude-sonnet-5-5".to_string(),
+            effort: "low".to_string(),
+        }
+    );
+    assert_eq!(selections["codereview"].model, "claude-opus-5-5");
+    // A part with the values of the lead follows a change of the lead; a part with its own
+    // values keeps them.
+    let click = click_label(&frame(&view), "Codex");
+    view.answer(&click, &frame(&view).areas);
+    let selections = view.selections();
+    assert_eq!(selections["codereview"].cli, "codex");
+    assert_eq!(
+        selections["codereview.correctness"],
+        selections["codereview"]
+    );
+    assert_eq!(selections["codereview.tests"].model, "claude-sonnet-5-5");
+    let click = click_label(&frame(&view), "Claude Code");
+    view.answer(&click, &frame(&view).areas);
+    let shown = frame(&view);
+    assert_eq!(view.answer(&press(&shown, OK), &shown.areas).0, Some(OK));
+    assert_eq!(view.answer(b"s", &shown.areas).0, Some(OK));
+    assert_eq!(
+        view.answer(&press(&shown, CANCEL), &shown.areas).0,
+        Some(CANCEL)
+    );
+    assert_eq!(view.answer(b"c", &shown.areas).0, Some(CANCEL));
+}

@@ -257,3 +257,65 @@ fn sc45_an_edit_keeps_the_text_of_the_person() {
         "no new service in:\n{after}"
     );
 }
+
+#[test]
+fn sc218_the_runtime_of_a_review_part() {
+    use loopness::config::edit::AgentChange;
+    let root = TempDir::new().unwrap();
+    let path = root.path().join(".loopness/loopness.toml");
+    write(
+        &path,
+        &config_with("[agents.codereview]\nmodel = \"claude-sonnet-5-5\"\n"),
+    );
+    let change = AgentChange {
+        cli: None,
+        model: Some("claude-haiku-5-5"),
+        effort: Some("low"),
+    };
+
+    loopness::agentcli::model::run(root.path(), "codereview.tests", &change).unwrap();
+
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("[reviewers.parts.tests]"), "{text}");
+    let clis = loopness::catalog::clis().unwrap();
+    let config = config::load(root.path()).unwrap();
+    let tests = config.runtime("codereview.tests", &clis).unwrap();
+    assert_eq!(
+        (
+            tests.cli.as_str(),
+            tests.model.as_str(),
+            tests.effort.as_str()
+        ),
+        ("claude", "claude-haiku-5-5", "low")
+    );
+    assert_eq!(
+        tests.sources,
+        [
+            "agents.cli",
+            "reviewers.parts.tests.model",
+            "reviewers.parts.tests.effort"
+        ]
+    );
+    let security = config.runtime("codereview.security", &clis).unwrap();
+    assert_eq!(security.model, "claude-sonnet-5-5");
+    assert_eq!(security.sources[1], "agents.codereview.model");
+    // A part whose own CLI is the CLI that the lead runs keeps the model of the lead.
+    let pinned = config::parse(
+        &config_with(
+            "[agents.codereview]\nmodel = \"claude-sonnet-5-5\"\n\n[reviewers.parts.security]\ncli = \"claude\"\n",
+        ),
+        &path,
+    )
+    .unwrap();
+    let security = pinned.runtime("codereview.security", &clis).unwrap();
+    assert_eq!(security.model, "claude-sonnet-5-5");
+    assert_eq!(security.sources[1], "agents.codereview.model");
+    let error = error_of(&config_with(
+        "[reviewers.parts.style]\nmodel = \"claude-haiku-5-5\"\n",
+    ));
+    assert!(
+        error.contains("reviewers.parts.style")
+            && error.contains("correctness, scenarios, tests, security"),
+        "{error}"
+    );
+}

@@ -193,3 +193,50 @@ Given the reviewer `codereview-api` in parts mode, and a CLI of the part that sh
 When the runner sends the part prompt, and `send` types nothing
 Then the part is `error: the prompt did not arrive (send exit 4)` at once, with no wait for its time limit
 And `PARTS DONE` gives `security error`
+
+## The runtime of a part, the events, the numbers and the index (S8d)
+
+- A part starts with the runtime of its key `codereview.<part>` (`docs/scenarios/config.md`, SC218).
+- **The events of a review:** loopness adds 1 JSON line to `.loopness/state/reviews.jsonl` for each event. A failure to write the line stops no command.
+  - `opened`: `reviewer open`, with the services.
+  - `mode`: `review start`, with the mode, the cause and the folder.
+  - `dispatch`: `send` delivers a text that starts with `/codereview` to a reviewer. A part prompt (`/codereview part`) is not a dispatch.
+  - `fixed`: `send` delivers a text that starts with `FIXED` to a reviewer, also after a sign such as `[api]`.
+  - `report`: `send` marks a REVIEW COMPLETE report. It has the findings raised, fixed and accepted from `Findings: <n> raised, <n> fixed, <n> accepted as-is`, and the verdict from `Verdict: SHIP` or `Verdict: DO NOT SHIP`.
+  - `closed`: `reviewer close` and the scheduled close, with `forced`.
+- **`loopness review numbers [--since YYYY-MM-DD] [--json]`** gives the numbers of each review from the event file. A review is the events of 1 reviewer from its `opened` to its `closed`. `loopness --stop` closes no reviewer, so the next `opened` of the same name also ends a review.
+- **The task index:** `loopness review index` writes `tasks/INDEX.md` of the folder of `codereview`, with 1 line for each task folder `YYYY-MM-DD-<name>`. `reviewer close` writes it too.
+
+### SC219 — A part starts with its runtime
+
+Given the reviewer `codereview-api` in parts mode, and `[reviewers.parts.tests] model = "claude-haiku-5-5"`
+When the runner starts the tests part
+Then the title line of the tests part has the model Haiku 5.5, and the security part has the model of `codereview`
+And `loopness pane open codereview.tests` fails with the exit code 2: a part key is not an agent of a pane
+
+### SC223 — The events of a review
+
+Given the reviewer `codereview-api` of the service `api`
+When the Architect sends `/codereview review api`, the lead runs `loopness review start api --folder r1`, `api` sends `[api] FIXED api`, the lead sends a REVIEW COMPLETE report with `Findings: 3 raised, 2 fixed, 1 accepted as-is.` and `Verdict: SHIP`, and the Architect closes the reviewer
+Then `.loopness/state/reviews.jsonl` has the events `opened`, `dispatch`, `mode`, `fixed`, `report` and `closed` of `codereview-api`, in that order
+And the `report` event has the findings 3, 2 and 1, and the verdict `SHIP`
+
+### SC224 — The review numbers
+
+Given an event file with:
+- a complete review of `codereview-api` (dispatch at 10:00, 1 FIXED, report at 10:30 with `Findings: 3 raised, 2 fixed, 1 accepted as-is.` and `SHIP`);
+- 2 opens of `codereview-web` with no close between them, the second in parts mode;
+- a review of `codereview-db` with a forced close and no report.
+
+When a person runs `loopness review numbers`
+Then the table has 1 line for each review, with `30` minutes, 1 fix round, `3/2/1` and `SHIP` for `codereview-api`
+And the first review of `codereview-web` and the review of `codereview-db` show `ended`, and the second review of `codereview-web` shows `open`
+And the summary gives 4 reviews (1 complete, 2 ended with no report, 1 open), 1 review in parts mode, and 1 accepted of 3 raised
+And `--since` with a later date gives no review, and `--json` gives the same data as JSON
+
+### SC225 — The task index
+
+Given the task folders `2026-12-10-api-filters` (a task file `api.md` with a High row and a Medium row, the same High row again in `review.md`, and `Verdict: SHIP`) and `2026-12-11-web-login` (no finding)
+When a person runs `loopness review index`
+Then `tasks/INDEX.md` has 2 lines, the newest first: `2026-12-11 | web | login | — | — |` and `2026-12-10 | api | filters | 1H 1M | SHIP |`
+And `loopness reviewer close` writes the index too

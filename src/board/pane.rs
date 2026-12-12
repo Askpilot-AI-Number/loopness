@@ -11,7 +11,7 @@ use crate::board::frame::{self, Cell, GitLine, ServiceRow, Services};
 use crate::board::git::{self, State};
 use crate::board::{self, Board, version};
 use crate::catalog::{self, Clis};
-use crate::config::edit::AgentChange;
+use crate::config::edit::{self, AgentChange};
 use crate::config::{self, Config};
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
 use crate::session::{self, Project, agent_window, apply_tree, layout, panes};
@@ -279,6 +279,11 @@ enum Asking {
     Remove(String, Receiver<Result<i32>>),
     /// The CLI, model and effort popup of an agent, and the runtime of the agent at the start.
     Model(String, Selection, Receiver<Result<Option<Selection>>>),
+    /// The reviewers popup, and the runtime of each reviewer at the start.
+    Reviewers(
+        BTreeMap<String, Selection>,
+        Receiver<Result<Option<BTreeMap<String, Selection>>>>,
+    ),
 }
 
 /// The state of the program of the pane between 2 frames.
@@ -388,6 +393,15 @@ impl Watch {
                 }
                 Err(TryRecvError::Disconnected) => {}
             },
+            Some(Asking::Reviewers(now, answer)) => match answer.try_recv() {
+                Ok(Ok(Some(chosen))) => self.save_reviewers(&now, &chosen),
+                Ok(Ok(None)) => {}
+                Ok(Err(error)) => self.tell(format!("codereview: {error:#}")),
+                Err(TryRecvError::Empty) => {
+                    self.asking = Some(Asking::Reviewers(now, answer));
+                }
+                Err(TryRecvError::Disconnected) => {}
+            },
             None => {}
         }
         if self
@@ -409,12 +423,90 @@ impl Watch {
         }
     }
 
+    /// Write the selections of the reviewers popup into the config, in 1 edit: all of them, or
+    /// none. A part with the values of the lead gets no table, so it follows the lead. A part with
+    /// different values gets its CLI, its model and its effort: the popup showed them at Save.
+    fn save_reviewers(
+        &mut self,
+        now: &BTreeMap<String, Selection>,
+        chosen: &BTreeMap<String, Selection>,
+    ) {
+        // A part that follows the lead changes with the lead: the message names only the lead.
+        let lead = chosen.get("codereview");
+        let lead_changed = lead != now.get("codereview");
+        let changed: Vec<&str> = chosen
+            .iter()
+            .filter(|(key, selection)| now.get(*key) != Some(*selection))
+            .filter(|(key, selection)| {
+                *key == "codereview" || !lead_changed || Some(*selection) != lead
+            })
+            .map(|(key, _)| key.as_str())
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        if let Err(error) = self.write_reviewers(now, chosen) {
+            return self.tell(format!("codereview: {error:#}"));
+        }
+        self.tell(format!(
+            "Saved: {}. A reviewer gets it at its next start.",
+            changed.join(", ")
+        ));
+    }
+
+    fn write_reviewers(
+        &mut self,
+        now: &BTreeMap<String, Selection>,
+        chosen: &BTreeMap<String, Selection>,
+    ) -> Result<()> {
+        let (Some(lead_now), Some(lead)) = (now.get("codereview"), chosen.get("codereview")) else {
+            return Ok(());
+        };
+        let root = self.project.root.clone();
+        let mut document = edit::open(&root)?;
+        if lead != lead_now {
+            let other = lead.cli != lead_now.cli;
+            let change = AgentChange {
+                cli: other.then_some(lead.cli.as_str()),
+                model: (other || lead.model != lead_now.model).then_some(lead.model.as_str()),
+                effort: (other || lead.effort != lead_now.effort).then_some(lead.effort.as_str()),
+            };
+            edit::set_agent(&mut document, "codereview", &change, &lead_now.cli);
+        }
+        for part in crate::config::REVIEW_PARTS {
+            let key = format!("{}{part}", crate::config::PART_KEY);
+            let Some(selection) = chosen.get(&key) else {
+                continue;
+            };
+            let values = (selection != lead).then_some([
+                selection.cli.as_str(),
+                selection.model.as_str(),
+                selection.effort.as_str(),
+            ]);
+            edit::set_part(&mut document, part, values);
+        }
+        let (config, _) = model::commit(&root, &document, &self.clis)?;
+        self.project.config = config;
+        self.runtimes = runtimes(&self.project.config, &self.clis);
+        Ok(())
+    }
+
     /// Write the selection of the popup of `agent` into the config. A selection that is the same
     /// as now changes nothing.
     fn save_model(&mut self, agent: &str, now: &Selection, chosen: &Selection) {
         if chosen == now {
             return;
         }
+        match self.write_model(agent, now, chosen) {
+            Ok(label) => self.tell(format!(
+                "{agent}: {label}. The pane gets it at its next start."
+            )),
+            Err(error) => self.tell(format!("{agent}: {error:#}")),
+        }
+    }
+
+    /// Write 1 selection that changed into the config. The result is the label of the new values.
+    fn write_model(&mut self, agent: &str, now: &Selection, chosen: &Selection) -> Result<String> {
         // A different CLI needs its model and its effort. The same CLI changes only the values
         // that changed, so a value from `[agents]` stays there.
         let other = chosen.cli != now.cli;
@@ -424,18 +516,11 @@ impl Watch {
             effort: (other || chosen.effort != now.effort).then_some(chosen.effort.as_str()),
         };
         let root = self.project.root.clone();
-        match model::set(&root, &self.project.config, &self.clis, agent, &change) {
-            Ok((config, _)) => {
-                self.project.config = config;
-                self.runtimes = runtimes(&self.project.config, &self.clis);
-                let (_, label) =
-                    runtime_label(&self.clis, &chosen.cli, &chosen.model, &chosen.effort);
-                self.tell(format!(
-                    "{agent}: {label}. The pane gets it at its next start."
-                ));
-            }
-            Err(error) => self.tell(format!("{agent}: {error:#}")),
-        }
+        let (config, _) = model::set(&root, &self.project.config, &self.clis, agent, &change)?;
+        self.project.config = config;
+        self.runtimes = runtimes(&self.project.config, &self.clis);
+        let (_, label) = runtime_label(&self.clis, &chosen.cli, &chosen.model, &chosen.effort);
+        Ok(label)
     }
 
     /// The time until the next read of the state.
@@ -596,12 +681,51 @@ impl Watch {
         self.asking = Some(Asking::Remove(id, receiver));
     }
 
-    /// Show the CLI, model and effort popup of `agent`. Only 1 popup shows at a time.
+    /// Show the reviewers popup: the lead and each part of a review. Only 1 popup shows at a time.
+    fn ask_reviewers(&mut self) {
+        let result = self
+            .project
+            .root
+            .join(format!(".loopness/state/popup-{}.json", std::process::id()));
+        let data = match ui::reviewers::choice(&self.project.config, &self.clis, result) {
+            Ok(data) => data,
+            Err(error) => return self.tell(format!("codereview: {error:#}")),
+        };
+        let Some(client) = self.client("codereview") else {
+            return;
+        };
+        let now: BTreeMap<String, Selection> = data
+            .reviewers
+            .iter()
+            .map(|reviewer| {
+                let model = &reviewer.model;
+                (
+                    reviewer.key.clone(),
+                    Selection {
+                        cli: model.cli.clone(),
+                        model: model.model.clone(),
+                        effort: model.effort.clone(),
+                    },
+                )
+            })
+            .collect();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(ui::ask_reviewers(&Tmux::loopness(), &client, &data));
+        });
+        self.asking = Some(Asking::Reviewers(now, receiver));
+    }
+
+    /// Show the CLI, model and effort popup of `agent`. Only 1 popup shows at a time. The popup of
+    /// `codereview` is the reviewers popup.
     fn ask_model(&mut self, agent: &str) {
         if self.asking.is_some() {
             return;
         }
         self.read_config();
+        if agent == "codereview" {
+            return self.ask_reviewers();
+        }
         let result = self
             .project
             .root

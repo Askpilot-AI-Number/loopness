@@ -26,6 +26,7 @@ use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
 use crate::project::agent_folder;
 use crate::review::gate;
+use crate::review::numbers::{self, Event};
 use crate::session::panes::{self, pane_of};
 use crate::session::reviewer::{self, CAUSE, FOLDER, LEAD, MODE, PART};
 use crate::session::{self, Project, named_panes, set_agent_options};
@@ -38,7 +39,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The parts, in the order of the box.
-pub const PARTS: [&str; 4] = ["correctness", "scenarios", "tests", "security"];
+pub const PARTS: [&str; 4] = crate::config::REVIEW_PARTS;
 /// The part that starts only after the gate: the gate report is part of its input.
 const AFTER_GATE: &str = "correctness";
 /// The time between 2 reads of the runner, in seconds. A test gives a smaller time.
@@ -272,6 +273,11 @@ pub fn start(
             ),
         ),
     };
+    let mut event = Event::new("mode", &lead);
+    event.mode = if parts { "parts" } else { "solo" }.to_string();
+    event.cause.clone_from(&cause);
+    event.folder = folder_of(&project, folder)?.to_string_lossy().into_owned();
+    numbers::record(&project.root, &event);
     if !parts {
         tmux.set_pane_option(&lead_pane.id, MODE, "solo")?;
         tmux.set_pane_option(&lead_pane.id, CAUSE, &cause)?;
@@ -786,11 +792,13 @@ impl Runner {
             .count())
     }
 
-    /// Start 1 part: a hidden window with the AI agent CLI of `codereview`, then the part prompt.
+    /// Start 1 part: a hidden window with the runtime of `codereview.<part>`, then the part prompt.
     /// The result is the pane and the exit code of `send` for the prompt.
     fn start_part(&self, part: &str) -> Result<Option<(PaneId, i32)>> {
         let clis = catalog::clis()?;
-        let runtime = self.project.config.runtime("codereview", &clis)?;
+        // The runtime of the part: `[reviewers.parts.<part>]`, else the runtime of `codereview`.
+        let key = format!("{}{part}", crate::config::PART_KEY);
+        let runtime = self.project.config.runtime(&key, &clis)?;
         let cli = clis
             .get(&runtime.cli)
             .context("the runtime has a CLI of the catalog")?;
