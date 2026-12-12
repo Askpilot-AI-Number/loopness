@@ -502,6 +502,8 @@ impl Watch {
 
     /// A press of the left mouse button at the column `x` and the row `y` of the pane.
     fn press(&mut self, x: usize, y: usize, width: usize, shown: &frame::PaneFrame) {
+        // A popup that ended just now: its answer first, so this click can open the next popup.
+        self.collect();
         // After a click, the tooltip goes: the message of the click shows in its place.
         self.pointer = None;
         if let Some(id) = shown.closes.get(&y) {

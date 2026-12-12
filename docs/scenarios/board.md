@@ -221,7 +221,7 @@ Then the popup shows the model of the config now
 And after a different model and effort, then Save, the popup writes the selection into its result file, and the board writes it into the table of `api` in `loopness.toml`
 And the last row of the board shows the new values, also when the pointer was on the blue cell before the click
 And Cancel in the popup of `api` changes nothing
-And the blue cell of `codereview` opens the popup of `codereview`
+And a click on the blue cell of `codereview` at once after the end of that popup opens the popup of `codereview`
 
 ### SC165 — The frame of the hover row and of a tooltip
 

@@ -1406,15 +1406,15 @@ mod sandbox {
         terminal.click(x, y);
         terminal.wait_for("Now: Claude Code · Sonnet 5.5 / low");
         terminal.click_text("Opus 5.5", "Opus 5.5");
-        terminal.click_text(" Cancel ", "Cancel");
+        let codereview = blue_cell(&terminal, &server, " codereview");
+        terminal.keys(&["c"]);
         terminal.wait_gone("AI agent CLI, model and effort of api");
+        // A click at once after the end of a popup opens the next popup.
+        terminal.click(codereview.0, codereview.1);
         assert_eq!(
             read(&sandbox.path("work/shop/.loopness/loopness.toml")),
             config
         );
-        // The blue cell of codereview.
-        let (x, y) = blue_cell(&terminal, &server, " codereview");
-        terminal.click(x, y);
         terminal.wait_for("AI agent CLI, model and effort of codereview");
         terminal.keys(&["c"]);
         terminal.wait_gone("AI agent CLI, model and effort of codereview");
