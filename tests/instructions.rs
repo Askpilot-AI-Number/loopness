@@ -28,13 +28,6 @@ fn architect_skills() -> Vec<String> {
     skills_of("architect")
 }
 
-/// The bytes of the skill `skill` of the role `role`: its own skill, or a shared skill.
-fn skill_asset(role: &str, skill: &str) -> &'static [u8] {
-    assets::get(&format!("skills/{role}/{skill}/SKILL.md"))
-        .or_else(|| assets::get(&format!("skills/shared/{skill}/SKILL.md")))
-        .unwrap_or_else(|| panic!("no skill {skill} of {role}"))
-}
-
 /// The text of the asset `path`.
 fn asset(path: &str) -> &'static str {
     std::str::from_utf8(assets::get(path).expect("the asset exists")).expect("UTF-8")
@@ -215,13 +208,20 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
 
 #[cfg(unix)]
 mod sandbox {
-    use super::{architect_skills, skill_asset, skills_of};
+    use super::{architect_skills, skills_of};
     use crate::common::{Sandbox, read, write};
     use loopness::assets::block::BEGIN;
     use loopness::catalog;
     use loopness::config::lock::Lock;
     use std::fs;
     use std::path::Path;
+
+    /// The bytes of the skill `skill` of the role `role`: its own skill, or a shared skill.
+    fn skill_asset(role: &str, skill: &str) -> &'static [u8] {
+        loopness::assets::get(&format!("skills/{role}/{skill}/SKILL.md"))
+            .or_else(|| loopness::assets::get(&format!("skills/shared/{skill}/SKILL.md")))
+            .unwrap_or_else(|| panic!("no skill {skill} of {role}"))
+    }
 
     /// The 3 agent folders of a project with the service `api`, and the first line of their block.
     const FOLDERS: [(&str, &str); 3] = [
