@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 pub const WINDOW: &str = "agents";
 /// The oldest tmux version that the session works with (`docs/scenarios/session.md`, SC99).
 pub const MIN_TMUX: &str = "3.2";
-/// The file that `/loopness-init` writes when it ran (session S7).
+/// The file that `/loopness-init` writes when it ran (session S7b).
 pub const INITIALIZED: &str = ".loopness/state/initialized";
 /// The time that the first run waits for the input line of the Architect.
 const FIRST_RUN_TIMEOUT: Duration = Duration::from_secs(600);

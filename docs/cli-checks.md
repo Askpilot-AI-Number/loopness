@@ -113,3 +113,25 @@ Antigravity CLI updated itself from 1.5.20 to 1.5.29 between 2026-12-11 morning 
 | The trust question of a folder: "Do you trust the contents of this project?", "↑/↓ Navigate · enter Confirm". | devkit (1.5.20) |
 | Antigravity CLI reads the skills of `.agents/skills`. | live |
 | A skill starts with `/<name>`. The program has `SkillsManager.GetCachedSlashSkills` and "The user has explicitly invoked the (%s) skill". The live check stopped at the trust question of a new folder: loopness does not answer it for the person. | program text |
+
+## Instruction files, skills and features (2026-12-12)
+
+Session S7a checked these facts with the installed versions: Claude Code 2.1.346, Codex 0.172.0, Grok Build 1.0.106, Mistral Vibe 3.1.5, Antigravity CLI 1.5.29. The live checks ran in the print mode of each CLI, in a probe folder with an `AGENTS.md`, a 1-line `CLAUDE.md` (`@AGENTS.md`), a skill in `.claude/skills`, and the link `.agents/skills` → `../.claude/skills`. A prompt asked for a word of `AGENTS.md` and for the skills, with no tool.
+
+| Fact | Source |
+|---|---|
+| Claude Code: a `CLAUDE.md` with the line `@AGENTS.md` loads `AGENTS.md`. With no `CLAUDE.md`, Claude Code does not read `AGENTS.md`. | live (with no tool) |
+| Claude Code does not load an instruction file from a folder that looks like the scratchpad of a session (`claude/s/<12 digits>/scratchpad`). Its debug log says so. A check must use a different folder. | live (`--debug-file`) |
+| Claude Code: a skill of a real `.claude/skills` folder starts with `/<name>`. | live |
+| Claude Code: `--settings '{"permissions":{"allow":[…]}}'` lets the commands of the rules run with no question. `Bash(loopness send *)` and `Bash(loopness board:*)` both match, also a command with no argument (`loopness info` matches `Bash(loopness info *)`). A command with no rule (`loopness exec api ls`) gets no approval in the default mode. | live (`--permission-mode default`) |
+| Claude Code: the rules of `--settings` add to the rules of the person: a rule of `.claude/settings.local.json` of the folder and a rule of `--settings` both applied in 1 session. | live |
+| Claude Code: the tools `EnterPlanMode` and `ExitPlanMode` (the plan step; the person approves the plan in a dialog), `AskUserQuestion` and `Agent` (subagents). | live (the tools of an interactive session) |
+| Codex, Mistral Vibe and Antigravity CLI read the `AGENTS.md` of the folder, and the skills of `.agents/skills` when it is a link to `../.claude/skills`. | live |
+| Grok Build reads `AGENTS.md` and `CLAUDE.md` of each folder from the git root to the working folder, in a trusted folder. It does not read a folder that git ignores. | live (`grok inspect`) |
+| Grok Build shows a skill of `.claude/skills` as `[claude] [disabled]`. With the link `.agents/skills`, the skill is a project skill. | live (`grok inspect`) |
+| `/clear` starts a new conversation in each CLI. Codex: "clear the terminal and start a new chat". | program text (Codex, Grok Build, Vibe), live (Claude Code, Antigravity CLI: S3) |
+| Codex: the tool `spawn_agent` (subagents). Only the person can start Plan mode: "explicit user input can enter Plan mode". | live (the tool list), program text |
+| Grok Build: the tools `enter_plan_mode`, `exit_plan_mode`, `ask_user_question` and `spawn_subagent`. | live (the tool list) |
+| Mistral Vibe: the tools `ask_user_question` and `task` (a subagent), in `vibe/core/tools/builtins/`. Vibe has no plan tool. | program text |
+| Antigravity CLI: the tools `ask_question` and `invoke_subagent`. Plan is a start mode (`--mode plan`), not a tool of the agent. | live (the tool list), help |
+| Claude Code: when a `CLAUDE.md` of a parent folder imports a file outside the working folder (for example the `@AGENTS.md` of a service at the project root, for the Architect in `.loopness/the-architect`), Claude Code asks 1 time at the start: "Allow external CLAUDE.md file imports?". The `@AGENTS.md` of the working folder itself is not an external import. `loopness send` sees the question as a dialog ("enter to confirm"). | live |

@@ -21,7 +21,12 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
     codereview/                 AGENTS.md, skills, tasks/
     state/                      the board and its archive, the loop log, the pane grid, the initialized mark (git ignores it)
     works/<name>/               the state and the worktrees of a work (git ignores it)
-  <service folders>             the AGENTS.md block, .agents/skills (role skills and the language pack), CLI settings
+  <agent folder>                the Architect, codereview or a service:
+    AGENTS.md                   the managed block of the role, with the CLI table and the writing rule
+    CLAUDE.md                   1 line: @AGENTS.md (Claude Code reads CLAUDE.md)
+    .claude/skills/             the skills of the role, next to the skills of the person
+    .agents/skills              a link to ../.claude/skills for the other CLIs, in .git/info/exclude
+    <hook file of a CLI>        S3, in .git/info/exclude
 ~/.config/loopness/             projects.toml (the project registry), the local CLI catalog, the defaults of the person
 ```
 
@@ -37,7 +42,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/detect/` | S1 | The system, the tools, the git user, the GitHub account and its organizations, the AI agent CLIs, the languages, Docker; `doctor` |
 | `src/assets/` | S1 | The embedded skills and templates, the render of a template, the sync with the lock file |
 | `src/mux/` | S1 | The `Mux` trait and the tmux backend |
-| `src/init/` | S2 | The questions, the plan and the apply step of `init`; the managed files; `update` and `diff` |
+| `src/init/` | S2, S7a | The questions, the plan and the apply step of `init`; `update` and `diff`; the managed files, blocks and links of each agent folder, and the CLI table (`managed.rs`, S7a) |
 | `src/project.rs` | S2 | `info`, `where`, `projects`, `service add\|list\|remove` |
 | `src/output.rs` | S2 | The lines that the commands show to a person |
 | `src/lockfile.rs` | S6a | A lock file between the commands of a project: the messages of `send`, and the changes of the board |
@@ -49,9 +54,9 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
 | `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`) |
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
-| `assets/skills/` | S7, S8, S10 | The skills of the Architect, of a service and of a reviewer; the language packs; the optional packs |
-| `assets/templates/` | S7 | The `AGENTS.md` blocks |
-| `assets/catalog/` | S1, S3, S7 | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7 adds the rows of the CLI table. |
+| `assets/skills/` | S7a, S7b, S8, S10 | The skills of the Architect (S7a), of a service and the language packs (S7b), of a reviewer (S8); the optional packs (S10) |
+| `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
+| `assets/catalog/` | S1, S3, S7a | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. |
 
 ## The files of loopness
 
@@ -76,6 +81,7 @@ owner = "my-account"      # the account or an organization of a new repository
 cli = "claude"            # a key of assets/catalog/clis.toml
 model = "claude-opus-5-5" # used only by the agents with the same CLI
 effort = "high"
+ste = true                # decision D17: the blocks have the rules of Simplified Technical English
 
 [agents.architect]        # optional; also [agents.codereview]
 model = "claude-fable-5-2"
@@ -101,7 +107,7 @@ The answers file of `loopness init --answers FILE` has the keys of `loopness.tom
 loopness = "0.0.1"   # the version of the last sync
 
 [files]
-"the-architect/.agents/skills/teamwork/SKILL.md" = "<sha256>"
+".loopness/the-architect/.claude/skills/product/SKILL.md" = "<sha256>"
 
 [blocks]
 "api/AGENTS.md" = "<sha256>"   # the managed block in the file, not the full file
@@ -115,7 +121,7 @@ The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with th
 2. **An AI agent CLI is data first.** `assets/catalog/clis.toml` holds the program, the flags for the model and the effort, the models, the effort levels, the skills folder, the marks of its screen and its hook events. An adapter has code only for a behavior that data cannot describe.
 3. **A pane has its state in tmux pane options.** The hook of each CLI sets them: `@loopness-state` (busy or idle), `@loopness-prompts` (the number of prompts), `@loopness-waiting` (1 when the CLI waits for a person). The status line command sets `@loopness-model`. The launcher sets `@loopness-agent`, `@loopness-cli` and `@loopness-title` (the title line). No command reads a state file for them. A hook acts only in a pane with `LOOPNESS_CLI` equal to its CLI, so the hooks of 1 CLI that a different CLI reads change nothing.
 4. **A message has a delivery check.** `send` looks at the pane before it types. It types nothing into a pane that waits for a person. After Enter, it makes sure that the CLI took the message. The exit code tells the result.
-5. **An installed file is the same in each project.** A skill has no absolute path and no value of a session. `loopness info` and `loopness where` give the values at run time. So `loopness update` can replace a skill, and a worktree needs no changed copy.
+5. **A skill is the same in each project.** A skill and a block have no absolute path and no value of a session. `loopness info` and `loopness where` give the values at run time. So `loopness update` can replace a skill, and a worktree needs no changed copy. A block has only the CLI table of the catalog and the writing rule of the project.
 6. **The project owns its facts.** The service profile in `loopness.toml` and the `local.md` files hold the commands, the rules and the scope of each service. `loopness update` never changes them.
 7. **The update rule.** `loopness.lock` holds the hash of each installed file. A file that nobody changed gets the new version. A file with a local change stays, and loopness shows the difference and asks.
 8. **No language in the code.** The gate runs the commands of the service profile and reads standard report formats. A language pack is text and data.

@@ -342,6 +342,10 @@ fn sc59_init_in_a_terminal() {
     answer("Make a new service? Its name, or empty for no:", "");
     answer("Model? [", "");
     answer("Effort? [", "");
+    answer(
+        "Do the agents write in Simplified Technical English (ASD-STE100)? [Y/n]",
+        "",
+    );
     answer("Apply this plan? [Y/n]", "");
     wait_for(&server.tmux, &pane, "exit=0");
 

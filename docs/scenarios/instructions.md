@@ -1,0 +1,124 @@
+# Scenarios: the instruction files and the skills
+
+Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
+The tests are in `tests/instructions.rs`. SC178 and SC179 use no sandbox: they run on each system. The other tests run on Linux and macOS.
+
+`loopness init` and `loopness update` install the instruction files and the skills into each agent folder: `.loopness/the-architect`, `.loopness/codereview` and the folder of each service. They use the lock rules of `docs/scenarios/assets.md`.
+
+| Target in an agent folder | What it holds |
+|---|---|
+| `AGENTS.md` | The managed block of the role: the Architect, codereview or a service. The block has the CLI table, and the writing rule when it is on. |
+| `CLAUDE.md` | The 1 line `@AGENTS.md`. Claude Code reads `CLAUDE.md`, and the other 4 CLIs read `AGENTS.md` (`docs/cli-checks.md`). |
+| `.claude/skills/<skill>/SKILL.md` | The skills of the role. In this version, only the Architect has skills. |
+| `.agents/skills` | A link to `../.claude/skills`, for the CLIs that read `.agents/skills`. Git does not see it: it is in `.git/info/exclude`. |
+
+- Each agent folder gets the files of each CLI of the loopness catalog. The CLI of a pane can change with the popup of the board, and the pane then needs no `update`. A CLI of the local catalog of a person adds nothing: git keeps the files, and each person must get the same files.
+- A service whose folder is missing gets nothing, and its entries stay in the lock.
+- The writing rule is the key `ste` of `[agents]` in `loopness.toml` (decision D17). The default is `true`.
+
+## Scenarios
+
+### SC170 — The instruction files of a new project
+
+Given a folder with the git repository `api`
+When a person runs `loopness init` with an answers file
+Then `.loopness/the-architect/AGENTS.md`, `.loopness/codereview/AGENTS.md` and `api/AGENTS.md` each have the managed block of their role
+And each of the 3 folders has a `CLAUDE.md` with the 1 line `@AGENTS.md`
+And `.loopness/the-architect/.claude/skills/` has each skill of the Architect
+And `.loopness/the-architect/.agents/skills` is a link to `../.claude/skills`
+And the lock has each block and each file
+
+### SC171 — The text of the person stays
+
+Given a service `api` with an `AGENTS.md` that has the text of the person, and its own skill `deploy` in `.claude/skills`
+When a person runs `loopness init`
+Then `api/AGENTS.md` has the text of the person, and then the managed block
+And `api/.claude/skills/deploy/SKILL.md` does not change
+And `api/.agents/skills` is a link to `../.claude/skills`, so it shows the skill `deploy`
+
+### SC172 — A CLAUDE.md with text becomes AGENTS.md
+
+Given a service `api` with a `CLAUDE.md` that has the text of the person, and no `AGENTS.md`
+When a person runs `loopness init --dry-run`
+Then the plan has the lines `rename api/CLAUDE.md → api/AGENTS.md` and `add api/CLAUDE.md`, and no file changes
+And when a person runs `loopness init`, `api/AGENTS.md` has the text of the person and then the managed block
+And `api/CLAUDE.md` has the 1 line `@AGENTS.md`
+
+### SC173 — A CLAUDE.md and an AGENTS.md with text
+
+Given a service `api` with a `CLAUDE.md` and an `AGENTS.md`, each with the text of the person
+When a person runs `loopness init`
+Then `api/CLAUDE.md` does not change
+And the output has a note that tells the person to move the text of `api/CLAUDE.md` into `api/AGENTS.md`
+And a service `web` whose `CLAUDE.md` has text and the line `@AGENTS.md` gets no change of `CLAUDE.md` and no note
+And a service `db` whose `CLAUDE.md` is a link to its `AGENTS.md` gets no change of `CLAUDE.md` and no note
+And when a person adds text to the managed `CLAUDE.md` of `api2` and keeps its line `@AGENTS.md`, `loopness update` keeps the file and asks nothing
+
+### SC174 — A real .agents/skills folder
+
+Given a service `api` with its own skill in `.claude/skills`, and a real folder `.agents/skills` with a different skill
+When a person runs `loopness init`
+Then `api/.agents/skills` is still the folder of the person
+And the output has a note that names `api/.agents/skills`
+
+### SC175 — Git does not see the link
+
+Given a project with the service `api`, a git repository, after `loopness init`
+When a person runs `git status` in `api`
+Then the output has `AGENTS.md` and `CLAUDE.md`
+And it does not have `.agents`
+And `.git/info/exclude` of `api` has the line `/.agents/skills`
+
+### SC176 — The CLI table
+
+Given a local catalog of the person with the CLI `mine`
+When a person runs `loopness init`
+Then the CLI table of the block of `api` has 1 column for each CLI of the loopness catalog, and no column `mine`
+And it has the row `Start a skill` with the skill call of each CLI, and 1 row for each feature of the catalog
+And a feature with no value of a CLI is `not available`
+
+### SC177 — The writing rule
+
+Given a new project
+When a person runs `loopness init` with no `ste` answer
+Then `loopness.toml` has `ste = true`, and each block has the section of Simplified Technical English
+And with `ste = false` in the answers file, no block has the section
+And when a person sets `ste = true` again and runs `loopness update`, each block has the section again
+
+### SC178 — The installed text is complete
+
+Given the skills and the blocks of the binary
+When the test reads them
+Then each skill starts with front matter that has `name`, equal to its folder name, and `description`
+And each `loopness <command>` in a skill or a block is a command of loopness: `loopness <command> --help` exits with 0
+And each skill that the block of the Architect names is a skill of the Architect
+And no text has an absolute path
+
+### SC179 — Claude Code runs the commands of the loop with no question
+
+Given the start command of Claude Code
+When loopness makes the settings of the Architect
+Then `permissions.allow` has a rule for `loopness send`, `loopness board` and `loopness capture`
+And it has no rule for `loopness exec`, `loopness init` or `loopness update`
+And the settings of the service `api` have the rules for `loopness send` and `loopness capture`, and no rule for `loopness board`, `loopness broadcast` or `loopness pane open`: only the Architect does these steps
+
+### SC180 — A service folder that is missing for a time
+
+Given a project with the service `api`, after `loopness init`
+When the folder of `api` is missing, a person runs `loopness update`, the folder comes back, the person sets `ste = false`, and the person runs `loopness update`
+Then the lock still has the entries of `api` after the first update
+And after the second update, the block of `api` has no section of Simplified Technical English: loopness replaced the block, because nobody changed it
+
+### SC181 — A removed service keeps its CLAUDE.md
+
+Given a project with the services `api` and `web`, after `loopness init`
+When a person runs `loopness service remove web`, then `loopness update`
+Then `web/CLAUDE.md` is still there, so Claude Code still reads `web/AGENTS.md`
+And the lock has no entry of `web`
+
+### SC182 — The services with files to commit
+
+Given a project with the service `api`, a git repository, and the service `docs`, a folder with no git repository
+When a person runs `loopness init`
+Then the output tells the person to commit the new loopness files of `api`
+And it does not name `docs`

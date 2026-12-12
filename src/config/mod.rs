@@ -92,6 +92,13 @@ pub struct Agents {
     pub architect: Option<AgentSettings>,
     /// The values of the reviewers.
     pub codereview: Option<AgentSettings>,
+    /// The agents write in Simplified Technical English (decision D17). The default is true.
+    #[serde(default = "on")]
+    pub ste: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 /// The CLI, the model and the effort of 1 agent. A value that is not there comes from `[agents]`.

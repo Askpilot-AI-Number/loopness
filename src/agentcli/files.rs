@@ -62,7 +62,7 @@ pub fn install(root: &Path, config: &Config, clis: &Clis) -> Result<Vec<String>>
             let relative = path.strip_prefix(root).unwrap_or(&path);
             changed.push(crate::config::path_text(relative));
         }
-        exclude(&folder, file)?;
+        exclude(&folder, file, EXCLUDE_COMMENT)?;
     }
     Ok(changed)
 }
@@ -138,9 +138,9 @@ fn pretty(value: &Value) -> String {
     text
 }
 
-/// Add the hook file `file` of `folder` to `.git/info/exclude` of its repository. A folder that is
-/// not in a git repository: no change.
-fn exclude(folder: &Path, file: &str) -> Result<()> {
+/// Add the path `file` of `folder` to `.git/info/exclude` of its repository. The line `comment`
+/// comes before the first path of its kind. A folder that is not in a git repository: no change.
+pub fn exclude(folder: &Path, file: &str, comment: &str) -> Result<()> {
     let Some(git) = program::find("git") else {
         return Ok(());
     };
@@ -176,8 +176,8 @@ fn exclude(folder: &Path, file: &str) -> Result<()> {
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
-    if !text.lines().any(|line| line == EXCLUDE_COMMENT) {
-        text.push_str(EXCLUDE_COMMENT);
+    if !text.lines().any(|line| line == comment) {
+        text.push_str(comment);
         text.push('\n');
     }
     text.push_str(&pattern);

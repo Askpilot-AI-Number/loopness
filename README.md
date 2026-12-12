@@ -59,19 +59,20 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 |---|---|---|
 | Each AI agent CLI | Each pane can run a different CLI: Claude Code, Codex, Grok Build, Mistral Vibe or Antigravity CLI. You can add a CLI in a catalog file. | done (S3, S4a) |
 | CLI, model and effort popup | A click on the blue cell of a service opens a popup. You select the CLI, then the model and the effort level of that CLI. | done (S6b) |
-| Each programming language | loopness finds the main language of each repository. It installs a language pack: the patterns, the test rules and the tool commands of that language. | planned (S7) |
+| Each programming language | loopness finds the main language of each repository. It installs a language pack: the patterns, the test rules and the tool commands of that language. | planned (S7b) |
 | `loopness doctor` | Checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing. | done (S1) |
 | `loopness init` | Finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs. Asks for your services, and it can make a new service with its git repository and its GitHub repository. | done (S2) |
 | Missing tools | init shows each missing tool with its install command, and it asks before it installs. | done (S2) |
-| AI init | The first run of a project starts `/loopness-init` in the Architect pane. The Architect reads your repositories and writes the facts of each service: commands, rules and scope. | planned (S7) |
+| AI init | The first run of a project starts `/loopness-init` in the Architect pane. The Architect reads your repositories and writes the facts of each service: commands, rules and scope. | planned (S7b) |
 | The session | 1 tmux window with a pane for each agent. Each pane has a title line with buttons: close, minimize, zoom and move. | done (S4a, S4b) |
 | The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | done (S6a, S6b) |
 | Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | done (S5) |
 | Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | planned (S9) |
 | The code review | 1 reviewer for each review, with a clean context. A large change gets 4 review parts: correctness, scenarios, tests and security. | planned (S8) |
 | The quality gate | The tool checks of a review, with no AI: lint, format, types, tests and coverage. It reports only the problems on the changed lines. | planned (S8) |
-| Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | planned (S7) |
-| Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | init and board: done (S2, S6a); skills: planned (S7) |
+| Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | Architect skills and the `AGENTS.md` blocks: done (S7a); service skills: planned (S7b) |
+| The writing rule | The agents write in Simplified Technical English. init asks, and the default is on. | done (S7a) |
+| Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | init and board: done (S2, S6a); skills: planned (S7b) |
 | Docker | If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. | done (S5) |
 | More than 1 project | Each project has its own sessions. You can run the sessions of 2 projects at the same time. | done (S4a) |
 | Optional packs | Sentry fix, LangSmith fix, Linear tasks and release status. Each pack is off until you turn it on. | planned (S10) |
@@ -148,7 +149,8 @@ my-project/
 - Each CLI tells loopness its state (busy or idle) through its hooks, and Claude Code, Codex, Grok Build and Mistral Vibe also tell when they wait for you. Antigravity CLI sends no event when it waits: loopness reads its screen. Claude Code and Codex get the hooks in their start command. Grok Build, Mistral Vibe and Antigravity CLI get a hook file in the agent folder, and loopness adds that file to `.git/info/exclude`.
 - Codex runs a new hook only after you review it. The first Codex pane in a folder shows "Hooks need review": review the loopness hooks 1 time.
 - [docs/cli-checks.md](docs/cli-checks.md) has each fact about each CLI, with its version and the date of the check.
-- A CLI does not have each feature. Each `AGENTS.md` has a table that tells the agent how its CLI does each feature, and what to do when the CLI does not have it.
+- A CLI does not have each feature. Each `AGENTS.md` block has a table that tells the agent how each CLI does each feature, for example the plan step or a question to you. A skill says what to do when the CLI does not have a feature.
+- Claude Code gets the commands of the loop as allowed commands in its start settings. Each agent can run `loopness info`, `where`, `doctor`, `diff`, `send`, `capture`, `focus`, `log` and `pane list` with no question. Only the Architect can also run `broadcast`, `board`, `pane open`, `position` and `grid` with no question. `loopness exec`, `init`, `update`, `service`, `model`, `pane close` and `--stop` still ask you. Your own permission rules stay.
 
 ## The session
 
@@ -194,9 +196,18 @@ A work is a second session for 1 task: `loopness --work NAME`.
 ## Skills and instruction files
 
 - A skill is a folder with instructions for 1 type of task. Examples: `teamwork` (take work from the Architect), `development-workflow` (build and test), `codereview`, `gitpush`.
-- loopness copies the skills of each role into the folder of each agent. The text of a skill is the same for each project and each language.
-- The facts of your project are in files that your project owns: the service profile in `loopness.toml`, and a `local.md` next to a skill. `/loopness-init` writes their first version.
-- The rules of each agent are in `AGENTS.md`. loopness writes 1 marked block in the `AGENTS.md` of each service, and it changes only that block.
+- loopness copies the skills of each role into the folder of each agent: `.claude/skills/<skill>/`. The text of a skill is the same for each project and each language. Your own skills in that folder stay.
+- `.agents/skills` is a link to `.claude/skills`: Claude Code reads `.claude/skills`, and the other 4 CLIs read `.agents/skills`. Git does not see the link: loopness adds it to `.git/info/exclude`. A real `.agents/skills` folder of yours stays, and loopness tells you that it makes no link there.
+- The rules of each agent are in `AGENTS.md`. loopness writes 1 marked block in the `AGENTS.md` of each agent folder: the Architect, `codereview` and each service. It changes only that block, so your own text before and after it stays.
+- Claude Code reads `CLAUDE.md`, not `AGENTS.md`. So each agent folder also gets a `CLAUDE.md` with the 1 line `@AGENTS.md`. A `CLAUDE.md` with your text and no `AGENTS.md` becomes `AGENTS.md` (init shows the rename in its plan). With text in both files, loopness changes neither, and it tells you to merge them.
+- With a service at the project root (`path = "."`), Claude Code asks 1 time in each agent folder below it if it can load the `AGENTS.md` of the root: "Allow external CLAUDE.md file imports?".
+- After `init` or `update`, commit the new files of loopness in each service repository: init and update name the services. A `/teamwork` dispatch refuses a service with uncommitted files, and the board sees the commit of a SHIP task only in a clean folder.
+- After `loopness service add`, run `loopness update`: it installs the files of the new service.
+- A service whose folder is missing for a time keeps its entries in the lock. A service that you remove keeps its `CLAUDE.md`, so Claude Code still reads its `AGENTS.md`.
+- The blocks have the CLIs of the loopness catalog only: git keeps the blocks, so a CLI of your local catalog does not go into them.
+- The writing rule: `ste = true` in `[agents]` of `loopness.toml` puts the rules of Simplified Technical English into each block. `ste = false` removes them at the next `loopness update`.
+- The facts of your project are in files that your project owns: the service profile in `loopness.toml`, and a `local.md` next to a skill. `/loopness-init` writes their first version (S7b).
+- The Architect has these skills: `product` (plan a feature and write its scenarios and task files), `delegate` (send the work and keep the board current), `communicate` (read the pane of an agent), `discussion` (talk, change nothing), `clearall` (clear each agent pane), `pane-position` and `pane-save-grid`.
 
 ## Commands
 

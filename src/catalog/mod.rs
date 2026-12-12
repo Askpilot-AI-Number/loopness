@@ -80,7 +80,20 @@ pub struct Docker {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clis {
+    /// The folder of an agent folder that holds the skills (decision D16).
+    pub skills_home: String,
+    /// The features that the skills name with a neutral word: the rows of the CLI table.
+    #[serde(default)]
+    pub features: Vec<Feature>,
     pub clis: Vec<Cli>,
+}
+
+/// A feature that the skills name with a neutral word.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feature {
+    pub key: String,
+    pub title: String,
 }
 
 /// 1 AI agent CLI.
@@ -112,6 +125,20 @@ pub struct Cli {
     pub hooks: Hooks,
     pub statusline: Option<StatusLine>,
     pub screen: Screen,
+    /// How the CLI does each feature: a text for each key of [`Clis::features`].
+    #[serde(default)]
+    pub capabilities: BTreeMap<String, String>,
+    /// The instruction file of a CLI that does not read `AGENTS.md`.
+    pub instructions: Option<Instructions>,
+}
+
+/// The instruction file that a CLI reads in place of `AGENTS.md`, and its 1 line that loads
+/// `AGENTS.md`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Instructions {
+    pub file: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -143,6 +170,12 @@ pub struct Settings {
     #[serde(default)]
     pub status_line: bool,
     pub trust_key: Option<String>,
+    /// The permission rules of the commands that run with no question, for each agent.
+    #[serde(default)]
+    pub allow: Vec<String>,
+    /// The rules for the Architect only: the steps that only the Architect does.
+    #[serde(default)]
+    pub allow_architect: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

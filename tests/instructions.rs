@@ -1,0 +1,609 @@
+//! The scenarios of `docs/scenarios/instructions.md`.
+
+mod common;
+
+use loopness::agentcli::start::start_command;
+use loopness::assets;
+use loopness::catalog;
+use loopness::config::Runtime;
+use std::path::Path;
+use std::process::Command;
+
+/// The name of each skill of the Architect in the binary.
+fn architect_skills() -> Vec<String> {
+    assets::files()
+        .filter_map(|(path, _)| path.strip_prefix("skills/architect/"))
+        .filter_map(|rest| rest.strip_suffix("/SKILL.md"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The text of the asset `path`.
+fn asset(path: &str) -> &'static str {
+    std::str::from_utf8(assets::get(path).expect("the asset exists")).expect("UTF-8")
+}
+
+/// The text assets that loopness installs as instructions: the skills and the blocks.
+fn instruction_assets() -> Vec<(&'static str, &'static str)> {
+    assets::files()
+        .filter(|(path, _)| path.starts_with("skills/") || path.starts_with("templates/agents/"))
+        .map(|(path, bytes)| (path, std::str::from_utf8(bytes).expect("UTF-8")))
+        .collect()
+}
+
+/// Each `loopness ...` command of `text`: in a code span, or in a line of a code block.
+fn commands(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut block = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            block = !block;
+            continue;
+        }
+        if block {
+            let code = line.split(" #").next().unwrap_or_default().trim();
+            if code.starts_with("loopness ") {
+                found.push(code.to_string());
+            }
+            continue;
+        }
+        for (index, part) in line.split('`').enumerate() {
+            if index % 2 == 1 && part.starts_with("loopness ") {
+                found.push(part.to_string());
+            }
+        }
+    }
+    found
+}
+
+/// The command words of `loopness <words> ...`: the words before the first argument that is not
+/// a lower-case word.
+fn words(command: &str) -> Vec<&str> {
+    command
+        .split_whitespace()
+        .skip(1)
+        .take_while(|word| {
+            word.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && word.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+        })
+        .collect()
+}
+
+/// The names of the skills in the list of the block of the Architect: each line `- `name`: ...`
+/// of its section `### The skills`.
+fn named_skills(block: &str) -> Vec<String> {
+    block
+        .split("### The skills")
+        .nth(1)
+        .expect("the block has the section The skills")
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.starts_with('#'))
+        .filter_map(|line| line.strip_prefix("- `"))
+        .filter_map(|rest| rest.split('`').next())
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn sc178_the_installed_text_is_complete() {
+    let skills = architect_skills();
+    assert!(!skills.is_empty());
+    for (path, text) in instruction_assets() {
+        if let Some(rest) = path.strip_prefix("skills/") {
+            let folder = rest.split('/').nth(1).expect("skills/<role>/<skill>/");
+            let front = text
+                .strip_prefix("---\n")
+                .and_then(|rest| rest.split("\n---\n").next())
+                .unwrap_or_else(|| panic!("{path}: no front matter"));
+            assert!(
+                front.lines().any(|line| line == format!("name: {folder}")),
+                "{path}: the name is not {folder}"
+            );
+            assert!(
+                front
+                    .lines()
+                    .any(|line| line.starts_with("description: ") && line.len() > 40),
+                "{path}: no description"
+            );
+            assert!(
+                !text.contains("{{loopness:"),
+                "{path}: a skill has no token"
+            );
+        }
+        for word in ["/Users/", "/home/", "C:\\"] {
+            assert!(!text.contains(word), "{path}: an absolute path ({word})");
+        }
+        for command in commands(text) {
+            let words = words(&command);
+            if words.is_empty() {
+                continue;
+            }
+            let output = Command::new(env!("CARGO_BIN_EXE_loopness"))
+                .args(&words)
+                .arg("--help")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{path}: `{command}` is not a command of loopness: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+    let mut named = named_skills(asset("templates/agents/architect.md"));
+    named.sort();
+    let mut installed = skills.clone();
+    installed.sort();
+    assert_eq!(named, installed);
+}
+
+#[test]
+fn sc179_claude_code_runs_the_commands_of_the_loop() {
+    let clis = catalog::clis_with(None).unwrap();
+    let cli = clis.get("claude").unwrap();
+    let runtime = Runtime {
+        cli: "claude".to_string(),
+        model: cli.default_model.clone(),
+        effort: cli.default_effort.clone(),
+        sources: Default::default(),
+    };
+
+    let allow = |agent: &str| -> Vec<String> {
+        let command = start_command(cli, &runtime, Path::new("/work/shop/x"), agent, None);
+        let at = command.args.iter().position(|a| a == "--settings").unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&command.args[at + 1]).unwrap();
+        settings["permissions"]["allow"]
+            .as_array()
+            .expect("a list of rules")
+            .iter()
+            .map(|rule| rule.as_str().unwrap().to_string())
+            .collect()
+    };
+
+    let architect = allow("architect");
+
+    for rule in [
+        "Bash(loopness send *)",
+        "Bash(loopness board *)",
+        "Bash(loopness capture *)",
+    ] {
+        assert!(architect.iter().any(|r| r == rule), "{rule}: {architect:?}");
+    }
+    for command in ["loopness exec", "loopness init", "loopness update"] {
+        assert!(
+            !architect.iter().any(|rule| rule.contains(command)),
+            "{command}: {architect:?}"
+        );
+    }
+    let api = allow("api");
+    for rule in ["Bash(loopness send *)", "Bash(loopness capture *)"] {
+        assert!(api.iter().any(|r| r == rule), "{rule}: {api:?}");
+    }
+    for command in ["loopness board", "loopness broadcast", "loopness pane open"] {
+        assert!(
+            !api.iter().any(|rule| rule.contains(command)),
+            "{command}: {api:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+mod sandbox {
+    use super::architect_skills;
+    use crate::common::{Sandbox, read, write};
+    use loopness::assets;
+    use loopness::assets::block::BEGIN;
+    use loopness::catalog;
+    use loopness::config::lock::Lock;
+    use std::fs;
+    use std::path::Path;
+
+    /// The 3 agent folders of a project with the service `api`, and the first line of their block.
+    const FOLDERS: [(&str, &str); 3] = [
+        (".loopness/the-architect", "## loopness: the Architect"),
+        (".loopness/codereview", "## loopness: the reviewer"),
+        ("api", "## loopness: a service"),
+    ];
+
+    /// Run `loopness init` in `work` with the answers `answers` and the arguments `extra`. The
+    /// result is the standard output. The run must work.
+    fn init(sandbox: &Sandbox, answers: &str, extra: &[&str]) -> String {
+        write(&sandbox.path("answers.toml"), answers);
+        let path = sandbox.path("answers.toml");
+        let mut args = vec!["init", "--answers", path.to_str().unwrap()];
+        args.extend(extra);
+        let output = sandbox.loopness("work", &args);
+        assert!(
+            output.status.success(),
+            "exit {:?}\n{}\n{}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    const ANSWERS: &str = "[project]\nname = \"shop\"\n";
+
+    fn link(path: &Path) -> String {
+        fs::read_link(path)
+            .unwrap_or_else(|_| panic!("{} is a link", path.display()))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn sc170_the_instruction_files_of_a_new_project() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let lock = Lock::load(&sandbox.path("work")).unwrap();
+        for (folder, first) in FOLDERS {
+            let agents = read(&sandbox.path(&format!("work/{folder}/AGENTS.md")));
+            assert!(agents.starts_with(BEGIN), "{folder}: {agents}");
+            assert!(agents.contains(first), "{folder}: {agents}");
+            assert_eq!(
+                read(&sandbox.path(&format!("work/{folder}/CLAUDE.md"))),
+                "@AGENTS.md\n"
+            );
+            assert!(lock.blocks.contains_key(&format!("{folder}/AGENTS.md")));
+            assert!(lock.files.contains_key(&format!("{folder}/CLAUDE.md")));
+        }
+        for skill in architect_skills() {
+            let path = format!(".loopness/the-architect/.claude/skills/{skill}/SKILL.md");
+            assert_eq!(
+                fs::read(sandbox.path(&format!("work/{path}"))).unwrap(),
+                assets::get(&format!("skills/architect/{skill}/SKILL.md")).unwrap()
+            );
+            assert!(lock.files.contains_key(&path), "{path}");
+        }
+        assert_eq!(
+            link(&sandbox.path("work/.loopness/the-architect/.agents/skills")),
+            "../.claude/skills"
+        );
+        assert!(
+            !sandbox.path("work/api/.agents").exists(),
+            "a service with no skills gets no link"
+        );
+    }
+
+    #[test]
+    fn sc171_the_text_of_the_person_stays() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        write(
+            &sandbox.path("work/api/AGENTS.md"),
+            "# API rules\n\nUse tabs.\n",
+        );
+        let skill = "---\nname: deploy\ndescription: Deploy the API.\n---\n";
+        write(
+            &sandbox.path("work/api/.claude/skills/deploy/SKILL.md"),
+            skill,
+        );
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let agents = read(&sandbox.path("work/api/AGENTS.md"));
+        assert!(
+            agents.starts_with(&format!("# API rules\n\nUse tabs.\n\n{BEGIN}")),
+            "{agents}"
+        );
+        assert_eq!(
+            read(&sandbox.path("work/api/.claude/skills/deploy/SKILL.md")),
+            skill
+        );
+        assert_eq!(
+            link(&sandbox.path("work/api/.agents/skills")),
+            "../.claude/skills"
+        );
+        assert_eq!(
+            read(&sandbox.path("work/api/.agents/skills/deploy/SKILL.md")),
+            skill
+        );
+    }
+
+    #[test]
+    fn sc172_a_claude_md_with_text_becomes_agents_md() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        write(&sandbox.path("work/api/CLAUDE.md"), "# API rules\n");
+
+        let plan = init(&sandbox, ANSWERS, &["--dry-run"]);
+
+        assert!(
+            plan.contains("rename   api/CLAUDE.md → api/AGENTS.md")
+                && plan.contains("add      api/CLAUDE.md"),
+            "{plan}"
+        );
+        assert_eq!(read(&sandbox.path("work/api/CLAUDE.md")), "# API rules\n");
+        assert!(!sandbox.path("work/api/AGENTS.md").exists());
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let agents = read(&sandbox.path("work/api/AGENTS.md"));
+        assert!(
+            agents.starts_with(&format!("# API rules\n\n{BEGIN}")),
+            "{agents}"
+        );
+        assert_eq!(read(&sandbox.path("work/api/CLAUDE.md")), "@AGENTS.md\n");
+    }
+
+    #[test]
+    fn sc173_a_claude_md_and_an_agents_md_with_text() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        sandbox.repository("work/web");
+        write(&sandbox.path("work/api/CLAUDE.md"), "# Claude rules\n");
+        write(&sandbox.path("work/api/AGENTS.md"), "# Agent rules\n");
+        let import = "@AGENTS.md";
+        let web = format!("# Web rules\n\n{import}\n");
+        write(&sandbox.path("work/web/CLAUDE.md"), &web);
+        sandbox.repository("work/db");
+        write(&sandbox.path("work/db/AGENTS.md"), "# DB rules\n");
+        std::os::unix::fs::symlink("AGENTS.md", sandbox.path("work/db/CLAUDE.md")).unwrap();
+        sandbox.repository("work/api2");
+
+        let output = init(&sandbox, ANSWERS, &[]);
+
+        assert_eq!(
+            read(&sandbox.path("work/api/CLAUDE.md")),
+            "# Claude rules\n"
+        );
+        assert!(
+            output.contains("api/CLAUDE.md has text")
+                && output.contains("Move its text into api/AGENTS.md"),
+            "{output}"
+        );
+        assert_eq!(read(&sandbox.path("work/web/CLAUDE.md")), web);
+        assert!(!output.contains("web/CLAUDE.md"), "{output}");
+        assert!(read(&sandbox.path("work/web/AGENTS.md")).contains(BEGIN));
+        assert_eq!(link(&sandbox.path("work/db/CLAUDE.md")), "AGENTS.md");
+        assert!(!output.contains("db/CLAUDE.md"), "{output}");
+
+        let api2 = sandbox.path("work/api2/CLAUDE.md");
+        let own = format!("{import}\n\n# More rules of the person\n");
+        write(&api2, &own);
+        let output = sandbox.loopness("work", &["update"]);
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{text}");
+        assert!(
+            !text.contains("changed  api2/CLAUDE.md") && !text.contains("keep     api2/CLAUDE.md"),
+            "{text}"
+        );
+        assert_eq!(read(&api2), own);
+    }
+
+    #[test]
+    fn sc174_a_real_agents_skills_folder() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        write(
+            &sandbox.path("work/api/.claude/skills/deploy/SKILL.md"),
+            "---\nname: deploy\ndescription: Deploy the API.\n---\n",
+        );
+        let other = "---\nname: other\ndescription: An other skill.\n---\n";
+        write(
+            &sandbox.path("work/api/.agents/skills/other/SKILL.md"),
+            other,
+        );
+
+        let output = init(&sandbox, ANSWERS, &[]);
+
+        let meta = fs::symlink_metadata(sandbox.path("work/api/.agents/skills")).unwrap();
+        assert!(meta.is_dir() && !meta.file_type().is_symlink());
+        assert_eq!(
+            read(&sandbox.path("work/api/.agents/skills/other/SKILL.md")),
+            other
+        );
+        assert!(
+            output.contains("api/.agents/skills is not a link to ../.claude/skills"),
+            "{output}"
+        );
+    }
+
+    #[test]
+    fn sc175_git_does_not_see_the_link() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        write(
+            &sandbox.path("work/api/.claude/skills/deploy/SKILL.md"),
+            "---\nname: deploy\ndescription: Deploy the API.\n---\n",
+        );
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let output = sandbox
+            .command(sandbox.path("bin/git"))
+            .current_dir(sandbox.path("work/api"))
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .output()
+            .unwrap();
+        let status = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            status.contains("AGENTS.md") && status.contains("CLAUDE.md"),
+            "{status}"
+        );
+        assert!(!status.contains(".agents"), "{status}");
+        let exclude = read(&sandbox.path("work/api/.git/info/exclude"));
+        assert!(
+            exclude.lines().any(|line| line == "/.agents/skills"),
+            "{exclude}"
+        );
+    }
+
+    #[test]
+    fn sc177_the_writing_rule() {
+        const SECTION: &str = "Simplified Technical English";
+        let blocks = |sandbox: &Sandbox| -> Vec<String> {
+            FOLDERS
+                .iter()
+                .map(|(folder, _)| read(&sandbox.path(&format!("work/{folder}/AGENTS.md"))))
+                .collect()
+        };
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let config = read(&sandbox.path("work/.loopness/loopness.toml"));
+        assert!(config.contains("ste = true"), "{config}");
+        for block in blocks(&sandbox) {
+            assert!(block.contains(SECTION), "{block}");
+        }
+
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        init(&sandbox, "[agents]\nste = false\n", &[]);
+        for block in blocks(&sandbox) {
+            assert!(!block.contains(SECTION), "{block}");
+        }
+
+        let path = sandbox.path("work/.loopness/loopness.toml");
+        write(&path, &read(&path).replace("ste = false", "ste = true"));
+        let output = sandbox.loopness("work", &["update"]);
+        assert!(output.status.success());
+        for block in blocks(&sandbox) {
+            assert!(block.contains(SECTION), "{block}");
+        }
+    }
+
+    /// The rows of the CLI table in the block of `text`: the cells of each line that starts with
+    /// `| `. The line `|---|...` is not a row.
+    fn table(text: &str) -> Vec<Vec<String>> {
+        text.lines()
+            .filter(|line| line.starts_with("| "))
+            .map(|line| {
+                line.trim_matches('|')
+                    .split(" | ")
+                    .map(|cell| cell.trim().to_string())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sc176_the_cli_table() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        write(
+            &sandbox.path("home/.config/loopness/clis.toml"),
+            "[[clis]]\nkey = \"mine\"\nlabel = \"Mine\"\nprogram = \"mine\"\nversion_args = [\"--version\"]\n\
+             url = \"https://example.org\"\nmodels = [{ id = \"m1\" }]\nefforts = [\"low\"]\ndefault_model = \"m1\"\n\
+             default_effort = \"low\"\nskills_dir = \".mine/skills\"\nskill_call = \":<skill>\"\npaste_wait_ms = [500, 500, 5000]\n\
+             [clis.start]\nmodel = [\"--model\", \"<model>\"]\n[clis.capabilities]\nclear = \"the key Ctrl+L\"\n\
+             [clis.instructions]\nfile = \"MINE.md\"\ntext = \"@AGENTS.md\"\n\
+             [clis.hooks]\ndelivery = \"vibe-toml\"\nfile = \".mine/hooks.toml\"\nevent_key = \"event\"\n\
+             [clis.screen]\ninput = \"line\"\nprompt_mark = \">\"\n",
+        );
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let rows = table(&read(&sandbox.path("work/api/AGENTS.md")));
+        assert_eq!(
+            rows[0],
+            [
+                "Feature",
+                "Claude Code (`claude`)",
+                "Codex (`codex`)",
+                "Grok Build (`grok`)",
+                "Mistral Vibe (`vibe`)",
+                "Antigravity CLI (`antigravity`)"
+            ]
+        );
+        assert_eq!(
+            rows[1],
+            [
+                "Start a skill",
+                "`/<skill>`",
+                "`$<skill>`",
+                "`/<skill>`",
+                "`/<skill>`",
+                "`/<skill>`"
+            ]
+        );
+        let clis = catalog::clis_with(None).unwrap();
+        let titles: Vec<&str> = rows[2..].iter().map(|row| row[0].as_str()).collect();
+        let features: Vec<&str> = clis.features.iter().map(|f| f.title.as_str()).collect();
+        assert_eq!(titles, features);
+        for row in &rows[2..] {
+            assert_eq!(row.len(), 6, "{row:?}");
+        }
+        let plan = rows
+            .iter()
+            .find(|row| row[0].starts_with("The plan step"))
+            .unwrap();
+        assert_eq!(plan[2], "not available", "Codex has no plan tool");
+        assert!(!sandbox.path("work/api/MINE.md").exists());
+        assert!(!sandbox.path("work/.loopness/the-architect/.mine").exists());
+    }
+
+    #[test]
+    fn sc180_a_service_folder_that_is_missing_for_a_time() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        init(&sandbox, ANSWERS, &[]);
+        fs::rename(sandbox.path("work/api"), sandbox.path("away")).unwrap();
+
+        let output = sandbox.loopness("work", &["update"]);
+
+        assert!(output.status.success());
+        let lock = Lock::load(&sandbox.path("work")).unwrap();
+        assert!(lock.blocks.contains_key("api/AGENTS.md"), "{lock:?}");
+        assert!(lock.files.contains_key("api/CLAUDE.md"), "{lock:?}");
+        fs::rename(sandbox.path("away"), sandbox.path("work/api")).unwrap();
+        let path = sandbox.path("work/.loopness/loopness.toml");
+        write(&path, &read(&path).replace("ste = true", "ste = false"));
+        let output = sandbox.loopness("work", &["update"]);
+        assert!(output.status.success());
+        let block = read(&sandbox.path("work/api/AGENTS.md"));
+        assert!(!block.contains("Simplified Technical English"), "{block}");
+    }
+
+    #[test]
+    fn sc181_a_removed_service_keeps_its_claude_md() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        sandbox.repository("work/web");
+        init(&sandbox, ANSWERS, &[]);
+
+        let output = sandbox.loopness("work", &["service", "remove", "web"]);
+        assert!(output.status.success());
+        let output = sandbox.loopness("work", &["update"]);
+
+        assert!(output.status.success());
+        assert_eq!(read(&sandbox.path("work/web/CLAUDE.md")), "@AGENTS.md\n");
+        let lock = Lock::load(&sandbox.path("work")).unwrap();
+        assert!(
+            !lock
+                .files
+                .keys()
+                .chain(lock.blocks.keys())
+                .any(|path| path.starts_with("web/")),
+            "{lock:?}"
+        );
+    }
+
+    #[test]
+    fn sc182_the_services_with_files_to_commit() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        fs::create_dir_all(sandbox.path("work/docs")).unwrap();
+
+        let output = init(
+            &sandbox,
+            "[project]\nname = \"shop\"\n\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n\
+             [[services]]\nname = \"docs\"\npath = \"docs\"\nexec = \"host\"\n",
+            &[],
+        );
+
+        let note = output
+            .lines()
+            .find(|line| line.contains("commit the new loopness files"))
+            .unwrap_or_else(|| panic!("no note: {output}"));
+        assert!(note.contains("api"), "{note}");
+        assert!(!note.contains("docs"), "{note}");
+    }
+}

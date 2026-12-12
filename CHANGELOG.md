@@ -12,7 +12,7 @@
 - `loopness init`. It asks for the project name, the git flow, the GitHub owner, the services, the exec mode of each service and the AI agent CLI. It can install a missing tool, and it can make a new service with `git init` and a GitHub repository. `--answers FILE` gives the answers, and `--dry-run` shows the plan only.
 - The new keys of `loopness.toml`: `[git]`, `[vcs]`, `[agents]`, and `exec` and `container` for each service. loopness keeps the comments of the person when it writes the file.
 - The project registry, and `loopness projects`.
-- `loopness update` and `loopness diff`: the managed files of the project. In this version, the only managed file is `.loopness/.gitignore`.
+- `loopness update` and `loopness diff`: the managed files of the project.
 - `loopness service add|list|remove`, `loopness info` and `loopness where AGENT`.
 - The data of the 5 AI agent CLIs in `clis.toml`: the models, the efforts, the start command, the hook events, the status line and the screen marks. `docs/cli-checks.md` has each fact with its version and its date.
 - A local CLI catalog `~/.config/loopness/clis.toml`: add a CLI, or change the values of a CLI.
@@ -21,7 +21,7 @@
 - `loopness model AGENT`, and the model and effort questions of `init`. Each agent can have its own CLI, model and effort.
 - `loopness`: it starts the tmux session of the project with the Architect pane, or attaches to it. `--project NAME`, `--no-attach` and `--stop`. 2 projects have 2 sessions on the same loopness tmux server.
 - The title line of each pane: the agent, its CLI and its model.
-- At the first run of a project, loopness types `/loopness-init` into the Architect pane after the input line of its CLI shows. It types nothing while the CLI asks a question. The skill comes in S7.
+- At the first run of a project, loopness types `/loopness-init` into the Architect pane after the input line of its CLI shows. It types nothing while the CLI asks a question. The skill comes in S7b.
 - `loopness pane open|close|list`. The pane of an agent runs its AI agent CLI. A new pane goes to a new column at the right, or to the bottom of the column with the fewest panes. The other panes keep the ratio of their sizes.
 - `loopness position` and `loopness grid save|show|apply|undo`.
 - loopness needs tmux 3.2 or newer. `doctor` shows a `fail` line for an older tmux.
@@ -46,3 +46,9 @@
 - The version check of the board: `git ls-remote --tags` of the loopness repository each 10 minutes. `LOOPNESS_VERSION_CHECK=0` stops it, and `LOOPNESS_RELEASES` gives a different repository.
 - The close button of the Architect writes its loop log line before the session ends. Before, the end of the tmux server could stop the button command first.
 - `send` and the board commands share 1 kind of lock file: 2 board changes at the same time do not lose a task.
+- The instruction files of each agent folder (the Architect, `codereview` and each service): the loopness block of the role in `AGENTS.md`, a 1-line `CLAUDE.md` (`@AGENTS.md`), the skills in `.claude/skills`, and the link `.agents/skills` → `../.claude/skills` in `.git/info/exclude`. `init` and `update` install them with the lock rules. A `CLAUDE.md` with text and no `AGENTS.md` becomes `AGENTS.md`.
+- The CLI table in each block: how each CLI starts a skill, clears its context, does the plan step, asks the person and starts a subagent. The data is `[[features]]` and `[clis.capabilities]` in `clis.toml`.
+- The writing rule (decision D17): `ste = true` in `[agents]`. init asks for it, and the default is on.
+- The skills of the Architect: `product`, `delegate`, `communicate`, `discussion`, `clearall`, `pane-position` and `pane-save-grid`.
+- Claude Code runs the commands of the loop with no question: `permissions.allow` in its start settings. The Architect also gets `broadcast`, `board`, `pane open`, `position` and `grid`. `loopness exec`, `init`, `update` and `pane close` still ask.
+- `loopness service add` tells the person to run `loopness update`.

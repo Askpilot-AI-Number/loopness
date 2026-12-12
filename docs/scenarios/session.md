@@ -34,7 +34,7 @@ And with no `--project` and no terminal, the error names `shop` and `blog`
 
 ### SC96 — The first run
 
-`/loopness-init` (session S7) reads the repositories of the project. Until it ran, the project has no `.loopness/state/initialized`.
+`/loopness-init` (session S7b) reads the repositories of the project. Until it ran, the project has no `.loopness/state/initialized`.
 
 Given a project with no `.loopness/state/initialized`
 When a person runs `loopness --no-attach`

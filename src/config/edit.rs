@@ -105,7 +105,7 @@ pub fn set_vcs(document: &mut DocumentMut, vcs: Option<&Vcs>) {
 }
 
 /// The default CLI, model and effort of the agents.
-pub fn set_agents(document: &mut DocumentMut, cli: &str, model: &str, effort: &str) {
+pub fn set_agents(document: &mut DocumentMut, cli: &str, model: &str, effort: &str, ste: bool) {
     let table = table(
         document,
         "agents",
@@ -114,6 +114,17 @@ pub fn set_agents(document: &mut DocumentMut, cli: &str, model: &str, effort: &s
     set(table, "cli", Some(cli));
     set(table, "model", Some(model));
     set(table, "effort", Some(effort));
+    match table.get_mut("ste").and_then(Item::as_value_mut) {
+        Some(old) if old.as_bool() == Some(ste) => {}
+        Some(old) => {
+            let decor = old.decor().clone();
+            *old = Value::from(ste);
+            *old.decor_mut() = decor;
+        }
+        None => {
+            table.insert("ste", toml_edit::value(ste));
+        }
+    }
 }
 
 /// The values that `loopness model` sets for 1 agent. A value that is None does not change. A CLI

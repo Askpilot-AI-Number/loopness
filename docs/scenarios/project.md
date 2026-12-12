@@ -25,6 +25,7 @@ And `loopness where nobody` gives an error that names the 3 agents, and the exit
 Given a project, and the folder `worker` with a `Dockerfile`
 When a person runs `loopness service add worker`
 Then the config has the service `worker` with the path `worker`, `exec = "docker-exec"` and `container = "worker"`
+And the output tells the person to run `loopness update`, which installs the loopness files of the service
 And `loopness service add worker` a second time gives an error, because the name exists
 And `loopness service add worker --name jobs --exec compose-run --container queue` adds the service `jobs` with these values
 And `loopness service add .` adds the project root with the name of the project
