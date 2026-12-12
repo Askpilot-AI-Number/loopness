@@ -30,6 +30,17 @@ And `loopness service add worker` a second time gives an error, because the name
 And `loopness service add worker --name jobs --exec compose-run --container queue` adds the service `jobs` with these values
 And `loopness service add .` adds the project root with the name of the project
 
+### SC184 — The service profile
+
+Given a project with the services `api` and `web`, and a comment of the person in the table of `api`
+When a person runs `loopness service set api --tests "cargo test" --lint "cargo clippy"`
+Then the table `[services.checks]` of `api` has `tests` and `lint`, and the comment stays
+And `loopness service set api --lint ""` removes `lint`
+And `loopness info` shows `tests: cargo test` under the service `api`
+And when the last command goes, the table stays, with the comment of the person above it
+And for `checks = { lint = "old" }` (an inline table) of `web`, the command fails with the exit code 2, tells the person to write a `[services.checks]` table, and changes nothing
+And `loopness service set nope --tests x` fails with the exit code 2, and the error names the services `api` and `web`
+
 ### SC68 — service list
 
 Given a project with the services `api` (`host`) and `web` (`compose-run`, container `web`)

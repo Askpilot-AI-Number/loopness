@@ -326,6 +326,27 @@ pub enum ServiceAction {
     },
     /// List the services.
     List,
+    /// Set the commands of the checks of a service: the service profile. Each command is a line for
+    /// `sh -c`. An empty value removes a command.
+    Set {
+        /// The name of the service.
+        name: String,
+        /// The command of the lint check.
+        #[arg(long)]
+        lint: Option<String>,
+        /// The command of the format check. It changes no file.
+        #[arg(long)]
+        format: Option<String>,
+        /// The command of the type check.
+        #[arg(long)]
+        types: Option<String>,
+        /// The command of the tests.
+        #[arg(long)]
+        tests: Option<String>,
+        /// The command of the tests with the coverage report.
+        #[arg(long)]
+        coverage: Option<String>,
+    },
     /// Remove a service from the config. Its folder stays.
     Remove {
         /// The name of the service.

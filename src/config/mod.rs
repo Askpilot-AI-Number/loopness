@@ -136,6 +136,42 @@ pub struct Service {
     pub cli: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The service profile: the commands of the checks (decision D11).
+    #[serde(default)]
+    pub checks: Checks,
+}
+
+/// The commands of the checks of a service: `[services.checks]`. A check with no command is not
+/// set.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Checks {
+    pub lint: Option<String>,
+    pub format: Option<String>,
+    pub types: Option<String>,
+    pub tests: Option<String>,
+    pub coverage: Option<String>,
+}
+
+impl Checks {
+    /// The name of each check, in the order of the config.
+    pub const NAMES: [&str; 5] = ["lint", "format", "types", "tests", "coverage"];
+
+    /// Each check that has a command: its name and its command.
+    pub fn set(&self) -> Vec<(&'static str, &str)> {
+        let commands = [
+            &self.lint,
+            &self.format,
+            &self.types,
+            &self.tests,
+            &self.coverage,
+        ];
+        Self::NAMES
+            .into_iter()
+            .zip(commands)
+            .filter_map(|(name, command)| command.as_deref().map(|command| (name, command)))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -198,6 +234,7 @@ impl Service {
             cli: None,
             model: None,
             effort: None,
+            checks: Checks::default(),
         }
     }
 

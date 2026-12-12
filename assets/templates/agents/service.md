@@ -11,6 +11,19 @@ Before you start a task, find the mode of the session:
 
 `$LOOPNESS_AGENT` is set in each pane of a loopness session: it is the name of your agent. Then use the `communicate` skill to talk to the other agents. With no `$LOOPNESS_AGENT`, the session is standalone. `loopness info` gives the facts of the project.
 
+### The skills
+
+- `teamwork`: take work from the Architect: read the task bundle, build, and report.
+- `development-workflow`: plan, build test-first, and document. It has the rules of a dispatched session and the formats of the reports.
+- `communicate`: send a report or a question to an other agent, and read its pane.
+- `discussion`: a discussion only. Change no file.
+- `gitpush`: commit on a feature branch, then open a pull request and merge it. Only when the person asks.
+- `gitbranchpush`: commit and push the branch, with no pull request. Only when the person asks.
+- `gitpr`: release the integration branch to the release branch. Only when the person asks.
+- `gitbranchpr`: release the current branch to the release branch. Only when the person asks.
+
+A skill can have a `local.md` in its folder: the rules of this repository for that skill. Read it with the skill.
+
 ### Keep the change small
 
 These rules apply to each change of code.

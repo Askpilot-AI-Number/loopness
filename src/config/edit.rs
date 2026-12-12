@@ -209,6 +209,50 @@ pub fn set_services(document: &mut DocumentMut, services: &[Service]) {
     put_services(document, new);
 }
 
+/// Change the checks of the service `name` (`[services.checks]`). For each check: None keeps it,
+/// an empty text removes it, and a text sets it. False if the config has no such service. An error
+/// for an inline table `checks = { ... }`: loopness cannot keep its form. A table with no check
+/// stays, so a comment of the person in it stays.
+pub fn set_checks(
+    document: &mut DocumentMut,
+    name: &str,
+    changes: &[(&str, Option<&str>)],
+) -> anyhow::Result<bool> {
+    let Some(service) = document
+        .get_mut("services")
+        .and_then(Item::as_array_of_tables_mut)
+        .and_then(|services| {
+            services
+                .iter_mut()
+                .find(|table| table.get("name").and_then(Item::as_str) == Some(name))
+        })
+    else {
+        return Ok(false);
+    };
+    if !service.contains_key("checks") {
+        let mut checks = Table::new();
+        checks
+            .decor_mut()
+            .set_prefix("\n# The service profile: the commands of the checks of this service.\n");
+        service.insert("checks", Item::Table(checks));
+    }
+    let Some(checks) = service.get_mut("checks").and_then(Item::as_table_mut) else {
+        anyhow::bail!(
+            "the checks of `{name}` are an inline table. Write them as a `[services.checks]` table, then run the command again"
+        );
+    };
+    for (key, change) in changes {
+        match change {
+            None => {}
+            Some("") => {
+                checks.remove(key);
+            }
+            Some(command) => set(checks, key, Some(command)),
+        }
+    }
+    Ok(true)
+}
+
 /// Add `service` after the last service.
 pub fn add_service(document: &mut DocumentMut, service: &Service) {
     let mut services = document

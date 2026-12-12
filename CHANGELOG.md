@@ -52,3 +52,7 @@
 - The skills of the Architect: `product`, `delegate`, `communicate`, `discussion`, `clearall`, `pane-position` and `pane-save-grid`.
 - Claude Code runs the commands of the loop with no question: `permissions.allow` in its start settings. The Architect also gets `broadcast`, `board`, `pane open`, `position` and `grid`. `loopness exec`, `init`, `update` and `pane close` still ask.
 - `loopness service add` tells the person to run `loopness update`.
+- The skills of a service: `teamwork`, `development-workflow`, `communicate`, `discussion`, `gitpush`, `gitbranchpush`, `gitpr` and `gitbranchpr`. The git skills read the branches of the git flow from `loopness info`. `discussion` is a shared skill of the Architect and the services.
+- The service profile: `[services.checks]` with the commands `lint`, `format`, `types`, `tests` and `coverage`. `loopness service set` writes them, and `loopness info` shows them.
+- `local.md` in the folder of a skill: the rules of the repository for that skill. The project owns it.
+- 2 more rows of the CLI table: a background command, and a command outside the sandbox.

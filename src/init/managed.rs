@@ -193,10 +193,17 @@ fn add_folder(
             }),
         }
     }
-    let prefix = format!("skills/{}/", role.name());
+    // The skills of the role, and the shared skills of the Architect and the services.
+    let mut prefixes = vec![format!("skills/{}/", role.name())];
+    if !matches!(role, Role::Codereview) {
+        prefixes.push("skills/shared/".to_string());
+    }
     let mut has_skills = false;
     for (name, bytes) in assets::files() {
-        if let Some(rest) = name.strip_prefix(&prefix) {
+        if let Some(rest) = prefixes
+            .iter()
+            .find_map(|prefix| name.strip_prefix(prefix.as_str()))
+        {
             has_skills = true;
             package.managed.push(Managed {
                 kind: Kind::File,

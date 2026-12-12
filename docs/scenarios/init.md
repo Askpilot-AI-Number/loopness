@@ -86,10 +86,10 @@ And with an answers file that has no `install`, brew got no command, and the out
 
 Git keeps the config, so a run of init by 1 person must not change the values of the team.
 
-Given a project with the integration flow, the CLI `claude`, the GitHub owner `acme`, the service `api` with a comment of the person on its line, and a comment of the person on its own line
+Given a project with the integration flow, the CLI `claude`, the GitHub owner `acme`, the service `api` with a comment of the person on its line and the check `tests = "cargo test"`, and a comment of the person on its own line
 And a computer with only Codex on the `PATH`, and gh signed in to the account `octo`
 When a person runs `loopness init` again with no answers and no terminal
-Then the config keeps the integration flow, the CLI `claude`, the owner `acme`, the service `api` and the 2 comments of the person
+Then the config keeps the integration flow, the CLI `claude`, the owner `acme`, the service `api` with its check, and the 2 comments of the person
 
 ### SC59 — init in a terminal
 

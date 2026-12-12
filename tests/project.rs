@@ -129,6 +129,89 @@ fn sc67_service_add() {
 }
 
 #[test]
+fn sc184_the_service_profile() {
+    let sandbox = Sandbox::complete();
+    project(&sandbox, "work", "");
+    std::fs::create_dir_all(sandbox.path("work/api")).unwrap();
+    std::fs::create_dir_all(sandbox.path("work/web")).unwrap();
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    write(
+        &path,
+        &(read(&path)
+            + "\n[[services]]\nname = \"api\" # the API of the shop\npath = \"api\"\nexec = \"host\"\n\n\
+               [[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\n"),
+    );
+
+    let (_, error, code) = run(
+        &sandbox,
+        "work",
+        &[
+            "service",
+            "set",
+            "api",
+            "--tests",
+            "cargo test",
+            "--lint",
+            "cargo clippy",
+        ],
+    );
+
+    assert_eq!(code, 0, "{error}");
+    let text = read(&path);
+    assert!(text.contains("# the API of the shop"), "{text}");
+    let api = config::load(&sandbox.path("work")).unwrap();
+    let checks = &api.service("api").unwrap().checks;
+    assert_eq!(checks.tests.as_deref(), Some("cargo test"));
+    assert_eq!(checks.lint.as_deref(), Some("cargo clippy"));
+    let (_, error, code) = run(&sandbox, "work", &["service", "set", "api", "--lint", ""]);
+    assert_eq!(code, 0, "{error}");
+    let api = config::load(&sandbox.path("work")).unwrap();
+    assert_eq!(api.service("api").unwrap().checks.lint, None);
+    let (info, _, _) = run(&sandbox, "work", &["info"]);
+    let at = info.find("service api:").expect("the line of api");
+    assert!(
+        info[at..].lines().nth(1) == Some("  tests: cargo test"),
+        "{info}"
+    );
+    // A comment of the person in the table stays, also when the last command goes.
+    let text = read(&path);
+    assert!(!text.contains("D11"), "{text}");
+    write(
+        &path,
+        &text.replace(
+            "[services.checks]\n",
+            "# Same as the CI.\n[services.checks]\n",
+        ),
+    );
+    let (_, error, code) = run(&sandbox, "work", &["service", "set", "api", "--tests", ""]);
+    assert_eq!(code, 0, "{error}");
+    let text = read(&path);
+    assert!(text.contains("# Same as the CI."), "{text}");
+    let api = config::load(&sandbox.path("work")).unwrap();
+    assert_eq!(api.service("api").unwrap().checks.set(), []);
+    // An inline table is refused: loopness cannot keep its form.
+    write(
+        &path,
+        &read(&path).replace(
+            "name = \"web\"\n",
+            "name = \"web\"\nchecks = { lint = \"old\" }\n",
+        ),
+    );
+    let before = read(&path);
+    let (_, error, code) = run(&sandbox, "work", &["service", "set", "web", "--tests", "x"]);
+    assert_eq!(code, 2);
+    assert!(error.contains("[services.checks]"), "{error}");
+    assert_eq!(read(&path), before);
+    let (_, error, code) = run(
+        &sandbox,
+        "work",
+        &["service", "set", "nope", "--tests", "x"],
+    );
+    assert_eq!(code, 2);
+    assert!(error.contains("api, web"), "{error}");
+}
+
+#[test]
 fn sc68_service_list() {
     let sandbox = Sandbox::complete();
     project(&sandbox, "work", API_AND_WEB);

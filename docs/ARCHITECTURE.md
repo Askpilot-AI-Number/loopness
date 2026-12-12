@@ -25,6 +25,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
     AGENTS.md                   the managed block of the role, with the CLI table and the writing rule
     CLAUDE.md                   1 line: @AGENTS.md (Claude Code reads CLAUDE.md)
     .claude/skills/             the skills of the role, next to the skills of the person
+    .claude/skills/<skill>/local.md   the rules of the repository for that skill (the project owns it)
     .agents/skills              a link to ../.claude/skills for the other CLIs, in .git/info/exclude
     <hook file of a CLI>        S3, in .git/info/exclude
 ~/.config/loopness/             projects.toml (the project registry), the local CLI catalog, the defaults of the person
@@ -54,7 +55,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
 | `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`) |
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
-| `assets/skills/` | S7a, S7b, S8, S10 | The skills of the Architect (S7a), of a service and the language packs (S7b), of a reviewer (S8); the optional packs (S10) |
+| `assets/skills/` | S7a, S7b, S7c, S8, S10 | The skills of the Architect (S7a), of a service (S7b), the shared skills of both (`shared/`, S7b), the language packs (S7c), the skill of a reviewer (S8), the optional packs (S10) |
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
 | `assets/catalog/` | S1, S3, S7a | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. |
 
@@ -92,6 +93,13 @@ path = "api"              # `.` or a relative path with no `..`
 exec = "compose-run"      # decision D12: "host", "docker-exec" or "compose-run"
 cli = "codex"             # optional: cli, model and effort of the agent of the service
 container = "api"         # only with docker-exec (the container) or compose-run (the compose service)
+
+[services.checks]         # optional: the service profile (decision D11). `loopness service set` writes it
+lint = "uv run ruff check ."
+format = "uv run ruff format --check ."   # a check: it changes no file
+types = "uv run mypy src"
+tests = "uv run pytest"
+coverage = "uv run pytest --cov"
 ```
 
 The registry `$XDG_CONFIG_HOME/loopness/projects.toml`, else `~/.config/loopness/projects.toml`, has the name and the absolute root of each project on the computer. A name belongs to 1 root.
