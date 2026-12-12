@@ -55,7 +55,8 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
 | `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`) |
 | `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
-| `assets/skills/` | S7a, S7b, S7c, S8, S10 | The skills of the Architect (S7a), of a service (S7b), the shared skills of both (`shared/`, S7b), the language packs (S7c), the skill of a reviewer (S8), the optional packs (S10) |
+| `assets/skills/` | S7a, S7b, S7c, S8, S10 | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skill of a reviewer (S8), the optional packs (S10) |
+| `assets/packs/` | S7c | The curated language packs. `pack` of a language in `languages.toml` selects 1, and a service gets it as its skill `language-pack` |
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
 | `assets/catalog/` | S1, S3, S7a | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. |
 
@@ -93,6 +94,7 @@ path = "api"              # `.` or a relative path with no `..`
 exec = "compose-run"      # decision D12: "host", "docker-exec" or "compose-run"
 cli = "codex"             # optional: cli, model and effort of the agent of the service
 container = "api"         # only with docker-exec (the container) or compose-run (the compose service)
+language = "python"       # optional: a key of languages.toml. It selects the language pack (decision D10)
 
 [services.checks]         # optional: the service profile (decision D11). `loopness service set` writes it
 lint = "uv run ruff check ."

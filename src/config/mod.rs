@@ -132,6 +132,8 @@ pub struct Service {
     pub exec: Exec,
     /// The container (`docker-exec`) or the compose service (`compose-run`).
     pub container: Option<String>,
+    /// The main language: a key of `assets/catalog/languages.toml`. It selects the language pack.
+    pub language: Option<String>,
     /// The AI agent CLI, the model and the effort of the agent of the service.
     pub cli: Option<String>,
     pub model: Option<String>,
@@ -231,6 +233,7 @@ impl Service {
             path,
             exec,
             container,
+            language: None,
             cli: None,
             model: None,
             effort: None,
@@ -356,9 +359,23 @@ impl Config {
             self.runtime(agent, &clis)?;
         }
         let mut names = HashSet::new();
+        let languages = crate::catalog::languages()?;
         for (index, service) in self.services.iter().enumerate() {
             let key = format!("services[{index}]");
             check_name(&format!("{key}.name"), &service.name)?;
+            if let Some(language) = &service.language {
+                if languages.get(language).is_none() {
+                    let keys: Vec<&str> = languages
+                        .languages
+                        .iter()
+                        .map(|language| language.key.as_str())
+                        .collect();
+                    bail!(
+                        "{key}.language: `{language}` is not a key of the language catalog. The languages: {}",
+                        keys.join(", ")
+                    );
+                }
+            }
             if AGENTS.contains(&service.name.as_str()) {
                 bail!(
                     "{key}.name: `{}` is the name of an agent of each project",

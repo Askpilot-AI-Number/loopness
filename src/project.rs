@@ -47,6 +47,7 @@ pub fn info(cwd: &Path) -> Result<()> {
         None => println!("GitHub owner: none"),
     }
     println!("AI agent CLI: {}", config.agents.cli);
+    let languages = catalog::languages()?;
     for service in &config.services {
         println!(
             "service {}: {} ({})",
@@ -54,6 +55,12 @@ pub fn info(cwd: &Path) -> Result<()> {
             service_folder(&root, service).display(),
             exec_text(service)
         );
+        if let Some(language) = &service.language {
+            let label = languages
+                .get(language)
+                .map_or(language.as_str(), |language| language.label.as_str());
+            println!("  language: {language} ({label})");
+        }
         for (check, command) in service.checks.set() {
             println!("  {check}: {command}");
         }
@@ -173,7 +180,12 @@ pub fn service_add(
         (_, Some(container)) => Some(container.to_string()),
         (_, None) => Some(name.clone()),
     };
-    let service = Service::new(name, relative, exec, container);
+    let mut service = Service::new(name, relative, exec, container);
+    service.language = init::detect_language(
+        crate::detect::program::find("git").as_deref(),
+        &root.join(&service.path),
+        &catalog::languages()?,
+    );
     let mut document = edit::open(&root)?;
     edit::add_service(&mut document, &service);
     save_checked(&root, &document)?;
@@ -190,12 +202,32 @@ pub fn service_add(
     Ok(())
 }
 
-/// `loopness service set NAME`: change the commands of the checks of a service.
-pub fn service_set(cwd: &Path, name: &str, changes: &[(&str, Option<&str>)]) -> Result<()> {
+/// `loopness service set NAME`: change the language and the commands of the checks of a service.
+pub fn service_set(
+    cwd: &Path,
+    name: &str,
+    language: Option<&str>,
+    changes: &[(&str, Option<&str>)],
+) -> Result<()> {
     let root = config::require_root(cwd)?;
     let config = config::load(&root)?;
+    if let Some(key) = language.filter(|key| !key.is_empty()) {
+        let languages = catalog::languages()?;
+        if languages.get(key).is_none() {
+            let keys: Vec<&str> = languages
+                .languages
+                .iter()
+                .map(|language| language.key.as_str())
+                .collect();
+            bail!("no language `{key}`. The languages: {}", keys.join(", "));
+        }
+    }
     let mut document = edit::open(&root)?;
-    if !edit::set_checks(&mut document, name, changes)? {
+    // A change of the language only writes no checks table.
+    let checks = changes.iter().any(|(_, change)| change.is_some());
+    if (checks && !edit::set_checks(&mut document, name, changes)?)
+        || !edit::set_language(&mut document, name, language)
+    {
         let names: Vec<_> = config
             .services
             .iter()
@@ -205,8 +237,11 @@ pub fn service_set(cwd: &Path, name: &str, changes: &[(&str, Option<&str>)]) -> 
     }
     save_checked(&root, &document)?;
     let config = config::load(&root)?;
-    let checks = config
-        .service(name)
+    let service = config.service(name);
+    if let Some(language) = service.and_then(|service| service.language.as_deref()) {
+        println!("service {name}: language = {language}");
+    }
+    let checks = service
         .map(|service| service.checks.set())
         .unwrap_or_default();
     if checks.is_empty() {

@@ -1,7 +1,7 @@
 # Scenarios: the instruction files and the skills
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/instructions.rs`. SC178 and SC179 use no sandbox: they run on each system. The other tests run on Linux and macOS.
+The tests are in `tests/instructions.rs`. SC178, SC179 and SC188 use no sandbox: they run on each system. The other tests run on Linux and macOS.
 
 `loopness init` and `loopness update` install the instruction files and the skills into each agent folder: `.loopness/the-architect`, `.loopness/codereview` and the folder of each service. They use the lock rules of `docs/scenarios/assets.md`.
 
@@ -10,6 +10,7 @@ The tests are in `tests/instructions.rs`. SC178 and SC179 use no sandbox: they r
 | `AGENTS.md` | The managed block of the role: the Architect, codereview or a service. The block has the CLI table, and the writing rule when it is on. |
 | `CLAUDE.md` | The 1 line `@AGENTS.md`. Claude Code reads `CLAUDE.md`, and the other 4 CLIs read `AGENTS.md` (`docs/cli-checks.md`). |
 | `.claude/skills/<skill>/SKILL.md` | The skills of the role. The Architect and each service also get the shared skills (`discussion`). `codereview` gets its skill in S8. |
+| `.claude/skills/language-pack/SKILL.md` | A service only: the language pack of its `language` (decision D10). A language with no curated pack gets none: `/loopness-init` writes one from a template, and the project owns it. |
 | `.claude/skills/<skill>/local.md` | Not managed: the rules of the repository for that skill. The project owns it. |
 | `.agents/skills` | A link to `../.claude/skills`, for the CLIs that read `.agents/skills`. Git does not see it: it is in `.git/info/exclude`. |
 
@@ -139,3 +140,29 @@ Given a project with the service `api`, after `loopness init`, and a `local.md` 
 When a person runs `loopness update` and `loopness diff`
 Then the `local.md` does not change, and `diff` says `No local change.`
 And when the package removes a skill whose folder has a `local.md`, `update` deletes the `SKILL.md` and keeps the `local.md` and its folder
+
+### SC187 — The language pack
+
+Given a project with the services `api` (`language = "rust"`), `web` (`language = "javascript"`) and `tool` (`language = "kotlin"`)
+When a person runs `loopness update`
+Then `api/.claude/skills/language-pack/SKILL.md` has the Rust pack, and `web/.claude/skills/language-pack/SKILL.md` has the TypeScript pack
+And `tool` gets no `language-pack`
+And after `loopness service set api --language go` and `loopness update`, the file of `api` has the Go pack
+And after `loopness service set api --language kotlin` and `loopness update`, `api` has no `language-pack`, because nobody changed the Go pack
+
+### SC188 — The packs are complete
+
+Given the language catalog and the packs of the binary
+When the test reads them
+Then each `pack` value of the catalog has a pack in `packs/`, and each pack has a language
+And each pack has the front matter `name: language-pack` and a description
+And each pack has a part for the checks with `lint`, `format`, `types`, `tests` and `coverage`, a part for the test name of a scenario, and a part for the tests of the change
+And the folder of the skill `loopness-init` has `pack-template.md`, with the same parts
+
+### SC189 — The end of /loopness-init
+
+Given a project with no `.loopness/state/initialized`
+When a person runs `loopness init --done`
+Then `.loopness/state/initialized` exists, and the output says that the next session does not type `/loopness-init`
+And in a folder with no project, the command fails with the exit code 2
+

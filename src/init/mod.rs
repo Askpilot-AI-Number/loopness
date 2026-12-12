@@ -219,7 +219,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     let can_make_repository = matches!(account, Some(Account::SignedIn { .. })) && vcs.is_some();
 
     section("Services");
-    let (services, new_services) = services(
+    let (mut services, new_services) = services(
         &root,
         &name,
         &answers,
@@ -229,6 +229,28 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         &tools.docker,
         &ask,
     )?;
+    // The language of a service of the config stays as the config has it, also no language: it is
+    // a value of the person. An answers file can give a new value. A new service gets the main
+    // language of its files.
+    let languages = catalog::languages()?;
+    for service in services
+        .iter_mut()
+        .filter(|service| service.language.is_none())
+    {
+        match current
+            .as_ref()
+            .and_then(|config| config.service(&service.name))
+        {
+            Some(old) => service.language = old.language.clone(),
+            None => {
+                service.language = detect_language(
+                    found.get("git").map(|git| git.path.as_path()),
+                    &root.join(&service.path),
+                    &languages,
+                );
+            }
+        }
+    }
 
     section("Agents");
     let cli = agent_cli(
@@ -378,6 +400,31 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     line("ok", &format!("registry: {}", registry_path.display()));
     println!("\nDone. `loopness doctor` checks the project.");
     Ok(())
+}
+
+/// `loopness init --done`: write the mark that `/loopness-init` ran. Then the first run of a session
+/// types no `/loopness-init` (`session::first_run`).
+pub fn done(cwd: &Path) -> Result<()> {
+    let root = config::require_root(cwd)?;
+    let mark = root.join(crate::session::INITIALIZED);
+    if let Some(folder) = mark.parent() {
+        fs::create_dir_all(folder)
+            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
+    }
+    fs::write(&mark, "ok\n").with_context(|| format!("cannot write {}", mark.display()))?;
+    println!("Done: /loopness-init ran. The next session does not type /loopness-init.");
+    Ok(())
+}
+
+/// The main language of the files of `folder` that git knows: a key of the language catalog. None
+/// with no git, outside a git repository, or with no file of a known language.
+pub fn detect_language(
+    git: Option<&Path>,
+    folder: &Path,
+    languages: &catalog::Languages,
+) -> Option<String> {
+    let found = crate::detect::git::languages(git?, folder, languages).ok()?;
+    found.first().map(|(language, _)| language.key.clone())
 }
 
 /// Make a new service: its folder with `git init`, and its GitHub repository. If a step fails, the

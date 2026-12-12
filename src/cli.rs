@@ -49,6 +49,9 @@ pub enum Command {
         /// Show the plan, and change nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Record that /loopness-init ran: the next session does not type it. Change nothing else.
+        #[arg(long, conflicts_with_all = ["answers", "dry_run"])]
+        done: bool,
     },
     /// Bring the managed files of this loopness version into the project.
     Update {
@@ -326,11 +329,14 @@ pub enum ServiceAction {
     },
     /// List the services.
     List,
-    /// Set the commands of the checks of a service: the service profile. Each command is a line for
-    /// `sh -c`. An empty value removes a command.
+    /// Set the language and the commands of the checks of a service: the service profile. Each
+    /// command is a line for `sh -c`. An empty value removes the language or a command.
     Set {
         /// The name of the service.
         name: String,
+        /// The main language: a key of the language catalog. It selects the language pack.
+        #[arg(long)]
+        language: Option<String>,
         /// The command of the lint check.
         #[arg(long)]
         lint: Option<String>,

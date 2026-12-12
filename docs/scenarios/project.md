@@ -41,6 +41,18 @@ And when the last command goes, the table stays, with the comment of the person 
 And for `checks = { lint = "old" }` (an inline table) of `web`, the command fails with the exit code 2, tells the person to write a `[services.checks]` table, and changes nothing
 And `loopness service set nope --tests x` fails with the exit code 2, and the error names the services `api` and `web`
 
+### SC186 — The language of a service
+
+Given a folder with the git repository `api` with a `.rs` file
+When a person runs `loopness init`
+Then the service `api` has `language = "rust"` in `loopness.toml`, and `loopness info` shows `language: rust (Rust)` under it
+And when a person sets `language = "go"`, then runs `loopness init` again, the value `go` stays, also with an answers file that gives the service `api` with no language
+And `loopness service add tools` for a git folder with `.py` files gives the service `language = "python"`
+And `loopness service set api --language python` changes it, and it writes no `[services.checks]` table
+And `--language ""` removes it, and `loopness init` again does not find it again
+And `--language nope` fails with the exit code 2 and lists the languages
+And a `language = "Rust"` (not a key) in `loopness.toml` makes `loopness info` fail with the exit code 2, and the error lists the languages
+
 ### SC68 — service list
 
 Given a project with the services `api` (`host`) and `web` (`compose-run`, container `web`)

@@ -46,9 +46,17 @@ fn main() -> ExitCode {
 fn run(command: Command, cwd: &Path) -> Result<u8> {
     match command {
         Command::Doctor => return loopness::detect::doctor::run(cwd),
-        Command::Init { answers, dry_run } => {
-            let options = init::Options { answers, dry_run };
-            init::run(cwd, &options)?;
+        Command::Init {
+            answers,
+            dry_run,
+            done,
+        } => {
+            if done {
+                init::done(cwd)?;
+            } else {
+                let options = init::Options { answers, dry_run };
+                init::run(cwd, &options)?;
+            }
         }
         Command::Update {
             dry_run,
@@ -72,6 +80,7 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             ServiceAction::List => project::service_list(cwd)?,
             ServiceAction::Set {
                 name,
+                language,
                 lint,
                 format,
                 types,
@@ -80,6 +89,7 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             } => project::service_set(
                 cwd,
                 &name,
+                language.as_deref(),
                 &[
                     ("lint", lint.as_deref()),
                     ("format", format.as_deref()),

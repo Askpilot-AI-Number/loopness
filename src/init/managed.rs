@@ -108,6 +108,7 @@ pub fn package(root: &Path, config: &Config, clis: &Clis, lock: &Lock) -> Result
         (Role::Architect, AGENT_FOLDERS[0].to_string()),
         (Role::Codereview, AGENT_FOLDERS[1].to_string()),
     ];
+    let languages = crate::catalog::languages()?;
     for service in &config.services {
         let folder = match service.path_text().as_str() {
             "." => String::new(),
@@ -118,6 +119,20 @@ pub fn package(root: &Path, config: &Config, clis: &Clis, lock: &Lock) -> Result
             package
                 .services
                 .push((service.name.clone(), folder.clone()));
+            // The language pack of the service: the skill `language-pack` (decision D10).
+            let pack = service
+                .language
+                .as_deref()
+                .and_then(|key| languages.get(key))
+                .and_then(|language| language.pack.as_deref());
+            if let Some(pack) = pack {
+                let asset = format!("packs/{pack}/SKILL.md");
+                package.managed.push(Managed {
+                    kind: Kind::File,
+                    path: join(&folder, &join(&clis.skills_home, "language-pack/SKILL.md")),
+                    content: self::asset(&asset)?.to_vec(),
+                });
+            }
             folders.push((Role::Service, folder));
         } else {
             package.missing.push(folder);

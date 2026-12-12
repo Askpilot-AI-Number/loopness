@@ -33,10 +33,14 @@ fn asset(path: &str) -> &'static str {
     std::str::from_utf8(assets::get(path).expect("the asset exists")).expect("UTF-8")
 }
 
-/// The text assets that loopness installs as instructions: the skills and the blocks.
+/// The text assets that loopness installs as instructions: the skills, the packs and the blocks.
 fn instruction_assets() -> Vec<(&'static str, &'static str)> {
     assets::files()
-        .filter(|(path, _)| path.starts_with("skills/") || path.starts_with("templates/agents/"))
+        .filter(|(path, _)| {
+            path.starts_with("skills/")
+                || path.starts_with("packs/")
+                || path.starts_with("templates/agents/")
+        })
         .map(|(path, bytes)| (path, std::str::from_utf8(bytes).expect("UTF-8")))
         .collect()
 }
@@ -104,7 +108,10 @@ fn sc178_the_installed_text_is_complete() {
     let skills = architect_skills();
     assert!(!skills.is_empty());
     for (path, text) in instruction_assets() {
-        if let Some(rest) = path.strip_prefix("skills/") {
+        if let Some(rest) = path
+            .strip_prefix("skills/")
+            .filter(|rest| rest.ends_with("/SKILL.md"))
+        {
             let folder = rest.split('/').nth(1).expect("skills/<role>/<skill>/");
             let front = text
                 .strip_prefix("---\n")
@@ -153,6 +160,81 @@ fn sc178_the_installed_text_is_complete() {
             skills_of(role),
             "the skills that the {role} block names"
         );
+    }
+}
+
+/// The parts that a language pack and the pack template must have: the title of each part.
+const PACK_PARTS: [&str; 3] = [
+    "## The checks",
+    "## The test name of a scenario",
+    "## The tests of the change",
+];
+
+#[test]
+fn sc188_the_packs_are_complete() {
+    let languages = catalog::languages().unwrap();
+    let mut packs: Vec<String> = languages
+        .languages
+        .iter()
+        .filter_map(|language| language.pack.clone())
+        .collect();
+    packs.sort();
+    packs.dedup();
+    let mut assets: Vec<String> = assets::files()
+        .filter_map(|(path, _)| path.strip_prefix("packs/"))
+        .filter_map(|rest| rest.strip_suffix("/SKILL.md"))
+        .map(str::to_string)
+        .collect();
+    assets.sort();
+    assert_eq!(
+        packs, assets,
+        "each pack has a language, and each language pack exists"
+    );
+    let mut texts: Vec<(String, &str)> = assets
+        .iter()
+        .map(|pack| {
+            (
+                format!("packs/{pack}/SKILL.md"),
+                asset(&format!("packs/{pack}/SKILL.md")),
+            )
+        })
+        .collect();
+    texts.push((
+        "skills/architect/loopness-init/pack-template.md".to_string(),
+        asset("skills/architect/loopness-init/pack-template.md"),
+    ));
+    for (path, text) in texts {
+        let front = text
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split("\n---\n").next())
+            .unwrap_or_else(|| panic!("{path}: no front matter"));
+        assert!(
+            front.lines().any(|line| line == "name: language-pack"),
+            "{path}: the name is not language-pack"
+        );
+        assert!(
+            front
+                .lines()
+                .any(|line| line.starts_with("description: ") && line.len() > 40),
+            "{path}: no description"
+        );
+        for part in PACK_PARTS {
+            assert!(
+                text.lines().any(|line| line == part),
+                "{path}: no part `{part}`"
+            );
+        }
+        let checks = text
+            .split("## The checks")
+            .nth(1)
+            .and_then(|rest| rest.split("\n## ").next())
+            .unwrap_or_default();
+        for check in ["lint", "format", "types", "tests", "coverage"] {
+            assert!(
+                checks.contains(&format!("`{check}`")),
+                "{path}: the checks have no `{check}`"
+            );
+        }
     }
 }
 
@@ -709,5 +791,68 @@ mod sandbox {
         assert!(diff.contains("No local change."), "{diff}");
         assert!(!sandbox.path(&format!("work/{old}")).exists());
         assert_eq!(read(&old_local), "# Old rules\n");
+    }
+
+    #[test]
+    fn sc187_the_language_pack() {
+        let sandbox = Sandbox::complete();
+        for folder in ["api", "web", "tool"] {
+            sandbox.repository(&format!("work/{folder}"));
+        }
+        init(&sandbox, ANSWERS, &[]);
+        let path = sandbox.path("work/.loopness/loopness.toml");
+        let mut text = read(&path);
+        for (name, language) in [("api", "rust"), ("web", "javascript"), ("tool", "kotlin")] {
+            text = text.replace(
+                &format!("name = \"{name}\"\n"),
+                &format!("name = \"{name}\"\nlanguage = \"{language}\"\n"),
+            );
+        }
+        write(&path, &text);
+
+        let output = sandbox.loopness("work", &["update"]);
+
+        assert!(output.status.success());
+        let pack = |service: &str| {
+            fs::read(sandbox.path(&format!(
+                "work/{service}/.claude/skills/language-pack/SKILL.md"
+            )))
+            .ok()
+        };
+        let asset = |pack: &str| {
+            loopness::assets::get(&format!("packs/{pack}/SKILL.md")).map(<[u8]>::to_vec)
+        };
+        assert_eq!(pack("api"), asset("rust"));
+        assert_eq!(pack("web"), asset("typescript"));
+        assert_eq!(pack("tool"), None);
+        let output = sandbox.loopness("work", &["service", "set", "api", "--language", "go"]);
+        assert!(output.status.success());
+        let output = sandbox.loopness("work", &["update"]);
+        assert!(output.status.success());
+        assert_eq!(pack("api"), asset("go"));
+        let output = sandbox.loopness("work", &["service", "set", "api", "--language", "kotlin"]);
+        assert!(output.status.success());
+        let output = sandbox.loopness("work", &["update"]);
+        assert!(output.status.success());
+        assert_eq!(pack("api"), None);
+    }
+
+    #[test]
+    fn sc189_the_end_of_loopness_init() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        init(&sandbox, ANSWERS, &[]);
+        let mark = sandbox.path("work/.loopness/state/initialized");
+        assert!(!mark.exists());
+
+        let output = sandbox.loopness("work", &["init", "--done"]);
+
+        assert!(output.status.success());
+        assert!(mark.is_file());
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("does not type /loopness-init"), "{text}");
+        fs::create_dir_all(sandbox.path("elsewhere")).unwrap();
+        let output = sandbox.loopness("elsewhere", &["init", "--done"]);
+        assert_eq!(output.status.code(), Some(2));
     }
 }
