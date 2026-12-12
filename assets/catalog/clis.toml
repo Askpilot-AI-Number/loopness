@@ -3,6 +3,12 @@
 # A person can add or change a CLI in the local catalog `~/.config/loopness/clis.toml`.
 # A new key there adds a CLI. An existing key changes only the values that the local entry gives.
 #
+# skills_home       The folder of an agent folder that holds the skills (decision D16). loopness writes
+#                   each skill there. Each other `skills_dir` of a CLI is a link to it.
+#
+# [[features]]      The features that the skills and the AGENTS.md blocks name with a neutral word.
+#   key, title      The CLI table of each AGENTS.md block has 1 row for each feature.
+#
 # [[clis]]
 #   key             The name of the CLI in loopness and in loopness.toml.
 #   label           The name of the CLI for a person.
@@ -16,7 +22,8 @@
 #   default_model   The model of an agent that gives no model.
 #   default_effort  The effort of an agent that gives no effort.
 #   skills_dir      The folder of the skills that the CLI reads, in an agent folder.
-#   skill_call      The text that starts a skill: <skill> is the name of the skill.
+#   skill_call      The text that starts a skill: <skill> is the name of the skill. It is the row
+#                   "Start a skill" of the CLI table.
 #   paste_wait_ms   The wait before the Enter of a message, in milliseconds: [base, for each 1000
 #                   characters, most]. The CLI must read the paste before the Enter.
 #   second_enter    Optional. true when a second Enter on an empty input line changes nothing, also
@@ -34,6 +41,15 @@
 #   hooks           The hooks of loopness are in it, in the form of Claude Code.
 #   status_line     The status line command of loopness is in it.
 #   trust_key       The key of a list of trusted folders. The folder of the agent goes into it.
+#   allow           The permission rules of the commands that run with no question, for each agent.
+#   allow_architect The rules for the Architect only: the steps that only the Architect does.
+#
+# [clis.capabilities]  How the CLI does each feature of [[features]]: a text for each key. A feature
+#                   with no text is "not available" in the CLI table.
+#
+# [clis.instructions]  Only for a CLI that does not read AGENTS.md. `file` is the instruction file that
+#                   the CLI reads in an agent folder. loopness writes it with the 1 line `text`, which
+#                   makes the CLI load AGENTS.md.
 #
 # [clis.hooks]      How the CLI tells loopness its state: `loopness hook <key>` (docs/scenarios/agentcli.md).
 #   delivery        "settings" (in [clis.settings]), "config" (in <hooks-toml>) or a file format:
@@ -58,6 +74,24 @@
 #   busy_marks, trust_marks   A text on the screen that shows that the CLI works, or asks for trust.
 #   dialog_marks    A text in the last 8 rows with text that shows a dialog that waits for a person.
 #                   Never type into a dialog: a key or a text in it can approve a command.
+
+skills_home = ".claude/skills"
+
+[[features]]
+key = "clear"
+title = "Clear the context"
+
+[[features]]
+key = "plan_step"
+title = "The plan step (the person approves the plan)"
+
+[[features]]
+key = "question"
+title = "Ask the person a question"
+
+[[features]]
+key = "subagents"
+title = "Subagents"
 
 [[clis]]
 key = "claude"
@@ -91,6 +125,34 @@ args = ["--settings", "<settings>"]
 [clis.settings]
 hooks = true
 status_line = true
+# The commands of the loop run with no question. `exec`, `init`, `update`, `service`, `model`,
+# `pane close` and `--stop` still ask: `exec` runs each command.
+allow = [
+  "Bash(loopness info *)",
+  "Bash(loopness where *)",
+  "Bash(loopness doctor *)",
+  "Bash(loopness diff *)",
+  "Bash(loopness send *)",
+  "Bash(loopness capture *)",
+  "Bash(loopness focus *)",
+  "Bash(loopness log *)",
+  "Bash(loopness pane list *)",
+]
+allow_architect = [
+  "Bash(loopness broadcast *)",
+  "Bash(loopness board *)",
+  "Bash(loopness pane open *)",
+  "Bash(loopness position *)",
+  "Bash(loopness grid *)",
+]
+[clis.capabilities]
+clear = "`/clear`"
+plan_step = "plan mode: call `EnterPlanMode`, write the plan, then call `ExitPlanMode`. The person approves the plan in its dialog."
+question = "the `AskUserQuestion` tool"
+subagents = "the `Agent` tool"
+[clis.instructions]
+file = "CLAUDE.md"
+text = "@AGENTS.md"
 [clis.hooks]
 delivery = "settings"
 event_key = "hook_event_name"
@@ -145,6 +207,9 @@ effort = ["-c", "model_reasoning_effort=\"<effort>\""]
 trust = ["-c", "projects={<folder-toml>={trust_level=\"trusted\"}}"]
 # The hooks of loopness need a review by a person 1 time: Codex shows "Hooks need review".
 args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "--no-alt-screen"]
+[clis.capabilities]
+clear = "`/clear`"
+subagents = "the `spawn_agent` tool"
 [clis.hooks]
 delivery = "config"
 event_key = "hook_event_name"
@@ -180,6 +245,11 @@ model = ["-m", "<model>"]
 effort = ["--effort", "<effort>"]
 trust = ["--trust"]
 args = ["--no-alt-screen"]
+[clis.capabilities]
+clear = "`/clear`"
+plan_step = "call `enter_plan_mode`, write the plan, then call `exit_plan_mode`"
+question = "the `ask_user_question` tool"
+subagents = "the `spawn_subagent` tool"
 [clis.hooks]
 delivery = "claude-json"
 file = ".grok/hooks/loopness.json"
@@ -227,6 +297,10 @@ script = "curl -LsSf https://mistral.ai/vibe/install.sh | bash"
 model = ["--model", "<model>"]
 effort = ["--thinking", "<effort>"]
 trust = ["--trust"]
+[clis.capabilities]
+clear = "`/clear`"
+question = "the `ask_user_question` tool"
+subagents = "the `task` tool"
 [clis.hooks]
 delivery = "vibe-toml"
 file = ".vibe/hooks.toml"
@@ -273,6 +347,10 @@ args = ["--settings", "<settings>"]
 [clis.settings]
 status_line = true
 trust_key = "trustedWorkspaces"
+[clis.capabilities]
+clear = "`/clear`"
+question = "the `ask_question` tool"
+subagents = "the `invoke_subagent` tool"
 [clis.hooks]
 delivery = "antigravity-json"
 file = ".agents/hooks.json"

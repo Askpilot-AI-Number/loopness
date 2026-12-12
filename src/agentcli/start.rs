@@ -31,7 +31,7 @@ pub fn start_command(
         ("<name>", name.unwrap_or_default().to_string()),
         ("<folder>", folder_text.clone()),
         ("<folder-toml>", toml_string(&folder_text)),
-        ("<settings>", settings(cli, &folder_text)),
+        ("<settings>", settings(cli, &folder_text, agent)),
         ("<hooks-toml>", hooks_toml(cli)),
     ];
     let fill = |template: &String| {
@@ -83,9 +83,9 @@ pub fn claude_hooks(cli: &Cli) -> Value {
     Value::Object(events)
 }
 
-/// The JSON of `<settings>`: the hooks, the status line and the trusted folder that `[clis.settings]`
-/// asks for.
-fn settings(cli: &Cli, folder: &str) -> String {
+/// The JSON of `<settings>`: the hooks, the status line, the trusted folder and the permission
+/// rules that `[clis.settings]` asks for. The Architect also gets the rules of its own steps.
+fn settings(cli: &Cli, folder: &str, agent: &str) -> String {
     let mut map = Map::new();
     if let Some(settings) = &cli.settings {
         if settings.hooks {
@@ -100,6 +100,14 @@ fn settings(cli: &Cli, folder: &str) -> String {
         }
         if let Some(key) = &settings.trust_key {
             map.insert(key.clone(), json!([folder]));
+        }
+        // Claude Code 2.1.346 adds these rules to the rules of the person (docs/cli-checks.md).
+        let mut allow = settings.allow.clone();
+        if agent == "architect" {
+            allow.extend(settings.allow_architect.iter().cloned());
+        }
+        if !allow.is_empty() {
+            map.insert("permissions".to_string(), json!({ "allow": allow }));
         }
     }
     Value::Object(map).to_string()

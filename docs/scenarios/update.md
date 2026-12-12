@@ -3,7 +3,7 @@
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
 The tests are in `tests/update.rs`. They run on Linux and macOS.
 
-`loopness update` installs the managed files of the installed loopness into the project, with the lock rules of `docs/scenarios/assets.md`. In this version, the only managed file is `.loopness/.gitignore`. `loopness diff` shows the difference between a changed file and its managed version.
+`loopness update` installs the managed files of the installed loopness into the project, with the lock rules of `docs/scenarios/assets.md`. These scenarios use the managed file `.loopness/.gitignore`. `docs/scenarios/instructions.md` has the instruction files and the skills. `loopness diff` shows the difference between a changed file and its managed version.
 
 ## Scenarios
 

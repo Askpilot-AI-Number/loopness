@@ -29,6 +29,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The question of the writing rule (decision D17).
+const STE_QUESTION: &str = "Do the agents write in Simplified Technical English (ASD-STE100)?";
+
 /// The 2 agent folders of each project, relative to the project root.
 pub const AGENT_FOLDERS: [&str; 2] = [".loopness/the-architect", ".loopness/codereview"];
 
@@ -86,6 +89,7 @@ struct AnswerAgents {
     cli: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    ste: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -246,13 +250,23 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         entry,
         &ask,
     );
+    let ste = match answers.agents.ste {
+        Some(ste) => {
+            ask.answered(STE_QUESTION, if ste { "yes" } else { "no" });
+            ste
+        }
+        None => ask.yes_no(
+            STE_QUESTION,
+            current.as_ref().is_none_or(|config| config.agents.ste),
+        ),
+    };
 
     // The new config, checked before any change.
     let mut document = edit::open(&root)?;
     edit::set_project(&mut document, &name);
     edit::set_git(&mut document, &git);
     edit::set_vcs(&mut document, vcs.as_ref());
-    edit::set_agents(&mut document, &cli, &model, &effort);
+    edit::set_agents(&mut document, &cli, &model, &effort, ste);
     let mut all = services.clone();
     all.extend(
         new_services
@@ -281,8 +295,12 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     };
     println!("  {:<9}{CONFIG_FILE} ({state})", "config");
     let mut lock = Lock::load(&root)?;
-    let steps = sync::plan(&root, &managed::files(), &lock)?;
-    update::print_steps(&steps);
+    // The managed files come from the CLI catalog of loopness only (`managed.rs`).
+    let embedded = crate::catalog::clis_with(None)?;
+    let package = managed::package(&root, &config, &embedded, &lock)?;
+    let mut steps = sync::plan(&root, &package.managed, &lock)?;
+    managed::keep(&mut steps, &package);
+    update::print_plan(&package, &steps);
     let folders: Vec<&str> = AGENT_FOLDERS
         .into_iter()
         .filter(|folder| !root.join(folder).is_dir())
@@ -339,7 +357,15 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     }
     edit::save(&root, &document)?;
     line("ok", CONFIG_FILE);
-    update::apply(&root, &steps, &mut lock, None, &ask)?;
+    update::install(
+        &root,
+        &config,
+        &embedded,
+        &mut lock,
+        &package.renames,
+        None,
+        &ask,
+    )?;
     line("ok", "the managed files");
     for folder in folders {
         fs::create_dir_all(root.join(folder))

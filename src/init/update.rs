@@ -2,10 +2,14 @@
 //! project.
 
 use crate::assets::sync::{self, Action, Decision, Step};
-use crate::config::{self, lock::Lock};
+use crate::catalog::{self, Clis};
+use crate::config::{self, Config, lock::Lock};
 use crate::init::ask::{self, Asker};
-use crate::init::managed;
-use anyhow::Result;
+use crate::init::managed::{self, Package};
+use crate::output::line;
+use crate::vcs::git;
+use anyhow::{Context, Result};
+use std::fs;
 use std::path::Path;
 
 /// Install the managed files into the project of `cwd`. With `dry_run`, show the steps only.
@@ -14,17 +18,22 @@ use std::path::Path;
 pub fn update(cwd: &Path, dry_run: bool, on_conflict: Option<Decision>) -> Result<()> {
     let root = config::require_root(cwd)?;
     let config = config::load(&root)?;
+    let clis = catalog::clis_with(None)?;
     let mut lock = Lock::load(&root)?;
-    let steps = sync::plan(&root, &managed::files(), &lock)?;
-    print_steps(&steps);
+    let package = managed::package(&root, &config, &clis, &lock)?;
+    let mut steps = sync::plan(&root, &package.managed, &lock)?;
+    managed::keep(&mut steps, &package);
+    print_plan(&package, &steps);
     if dry_run {
         println!("Dry run: no change.");
         return Ok(());
     }
-    apply(
+    install(
         &root,
-        &steps,
+        &config,
+        &clis,
         &mut lock,
+        &package.renames,
         on_conflict,
         &Asker::new(ask::terminal()),
     )?;
@@ -41,28 +50,99 @@ pub fn install_hook_files(root: &Path, config: &config::Config) -> Result<()> {
     Ok(())
 }
 
-/// Show each step that changes something.
-pub fn print_steps(steps: &[Step]) {
+/// Show each rename, each step that changes something, each link and each note.
+pub fn print_plan(package: &Package, steps: &[Step]) {
     let mut shown = false;
+    for (from, to) in &package.renames {
+        println!("  {:<9}{from} → {to}", "rename");
+        // The rename makes the place of the 1-line instruction file free.
+        println!("  {:<9}{from}", "add");
+        shown = true;
+    }
     for step in steps.iter().filter(|step| step.action != Action::Same) {
         println!("  {:<9}{}", word(step.action), step.path);
+        shown = true;
+    }
+    for link in &package.links {
+        let path = if link.folder.is_empty() {
+            link.path.clone()
+        } else {
+            format!("{}/{}", link.folder, link.path)
+        };
+        println!("  {:<9}{path} → {}", "link", link.target);
         shown = true;
     }
     if !shown {
         println!("  The managed files are up to date.");
     }
+    for note in &package.notes {
+        line("note", note);
+    }
 }
 
-/// Do the steps, and write the lock file.
-pub fn apply(
+/// Install the package: do the renames, then plan the sync again and apply it, then make the
+/// links. Write the lock file. A dispatch refuses a service with uncommitted files, so the end
+/// tells the person which services have new files.
+pub fn install(
     root: &Path,
-    steps: &[Step],
+    config: &Config,
+    clis: &Clis,
     lock: &mut Lock,
+    renames: &[(String, String)],
     on_conflict: Option<Decision>,
     ask: &Asker,
 ) -> Result<()> {
-    sync::apply(root, steps, lock, |step| decide(step, on_conflict, ask))?;
-    lock.save(root)
+    for (from, to) in renames {
+        fs::rename(root.join(from), root.join(to))
+            .with_context(|| format!("cannot rename {from} to {to}"))?;
+    }
+    let package = managed::package(root, config, clis, lock)?;
+    let mut steps = sync::plan(root, &package.managed, lock)?;
+    managed::keep(&mut steps, &package);
+    let mut written: Vec<String> = renames.iter().map(|(_, to)| to.clone()).collect();
+    sync::apply(root, &steps, lock, |step| {
+        let decision = decide(step, on_conflict, ask);
+        if decision == Decision::Replace {
+            written.push(step.path.clone());
+        }
+        decision
+    })?;
+    written.extend(
+        steps
+            .iter()
+            .filter(|step| matches!(step.action, Action::Add | Action::Update))
+            .map(|step| step.path.clone()),
+    );
+    lock.save(root)?;
+    for note in managed::make_links(root, &package.links)? {
+        line("note", &note);
+    }
+    // A service with path `.` does not count the files of `.loopness/` (as `send` and the board).
+    let services: Vec<&str> = package
+        .services
+        .iter()
+        .filter(|(name, folder)| {
+            let wrote = written.iter().any(|path| match folder.as_str() {
+                "" => !path.starts_with(".loopness/"),
+                folder => path.starts_with(&format!("{folder}/")),
+            });
+            wrote
+                && config.service(name).is_some_and(|service| {
+                    git::uncommitted(root, &config.services, service).is_some_and(|count| count > 0)
+                })
+        })
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !services.is_empty() {
+        line(
+            "note",
+            &format!(
+                "commit the new loopness files of {}: a /teamwork dispatch refuses a service with uncommitted files, and the board sees the commit of a SHIP task only in a clean folder",
+                services.join(", ")
+            ),
+        );
+    }
+    Ok(())
 }
 
 /// The decision for a file that a person changed.
@@ -98,9 +178,10 @@ fn decide(step: &Step, on_conflict: Option<Decision>, ask: &Asker) -> Decision {
 /// Show the difference of each file that a person changed.
 pub fn diff(cwd: &Path) -> Result<()> {
     let root = config::require_root(cwd)?;
-    config::load(&root)?;
+    let config = config::load(&root)?;
     let lock = Lock::load(&root)?;
-    let steps = sync::plan(&root, &managed::files(), &lock)?;
+    let package = managed::package(&root, &config, &catalog::clis_with(None)?, &lock)?;
+    let steps = sync::plan(&root, &package.managed, &lock)?;
     let changed: Vec<_> = steps
         .iter()
         .filter(|step| step.action == Action::Changed)

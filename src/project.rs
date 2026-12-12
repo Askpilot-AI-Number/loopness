@@ -180,6 +180,10 @@ pub fn service_add(
         service.path_text(),
         exec_text(&service)
     );
+    println!(
+        "Run `loopness update` to install the loopness files of {}: its AGENTS.md block and CLAUDE.md.",
+        service.name
+    );
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 
 loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. S4 and S6 have 2 parts (a and b), and each part has its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
+The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. S4, S6 and S7 have 2 parts (a and b), and each part has its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
 
 ## Sessions
 
@@ -17,7 +17,8 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S5 | Messages and exec | `send` with its delivery check and exit codes, `broadcast`, `capture`, `focus`, the loop log and its popup, `exec` (host, docker-exec, compose-run) | done |
 | S6a | Board | The board commands, the board pane as a side pane of the Architect (tasks, git section, service list, click to open a pane, git columns from the git flow), the commit detection for SHIP tasks, the 2 buttons of the board title line (clear, loop log) | done |
 | S6b | Board popups and tooltips | The popup for CLI, model and effort (also for codereview), the hover row, the tooltips of the board and of the title-line buttons, the version check (`git ls-remote --tags` of the loopness repository) | done |
-| S7 | Skills and instructions | The `AGENTS.md` templates with the CLI table, the Architect skills, the service skills, the git skills, the language packs, the full `/loopness-init` flow, the question of `init` for the writing rule (D17) | next |
+| S7a | Instruction files and the Architect | The `AGENTS.md` blocks of the 3 roles with the CLI table, the 1-line `CLAUDE.md`, the skills folder and its link, the question of `init` for the writing rule (D17), the Architect skills, the commands of the loop as allowed commands of Claude Code | done |
+| S7b | Service skills and `/loopness-init` | The service skills, the git skills, the language packs, the service profile, `local.md`, the full `/loopness-init` flow | next |
 | S8 | Code review | `reviewer open\|list\|close`, the review box, the gate, `review start` (solo and parts), the reviewers popup (the lead and each part), the `codereview` skill, the task index, the review numbers | planned |
 | S9 | Works | A git worktree for each repository (also a repository with more than 1 service), `work open\|close\|remove\|sync\|list` (`loopness --work NAME` runs `work open`, and `--close` runs `work close`), the work rows and popups of the board, `exec` in a work | planned |
 | S10 | Metrics and packs | The CRAP score for the curated languages, the 4 optional packs with their config sections, `pack list\|on\|off` | planned |
@@ -43,8 +44,8 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | D13 | Git flow | init asks: trunk-based (1 branch), or an integration branch and a release branch. The git skills and the board columns read the answer from the config. |
 | D14 | VCS host | A `VcsHost` trait. Version 0.1.0 has GitHub only, through `gh`. init asks: the account of the person or an organization. |
 | D15 | Tools | A data catalog `assets/catalog/tools.toml`: how to find each tool, and how to install it on each system. Necessary: git, tmux, 1 AI agent CLI. Optional: gh, Docker, and the tools of the optional packs. init shows the install command and asks before it runs it. |
-| D16 | Instruction files | `AGENTS.md` in each agent folder. Where Claude Code runs, a 1-line `CLAUDE.md` (`@AGENTS.md`) is next to it. The skills folder is `.agents/skills`; `.claude/skills` is a link to it. S3 checked it (`docs/cli-checks.md`): Claude Code 2.1.345 reads `.claude/skills` as a link, and it does not read `.agents/skills`; the other 4 CLIs read `.agents/skills`. |
-| D17 | Writing rule | The Simplified Technical English rule for the agents is an option of init. The default is on. |
+| D16 | Instruction files | `AGENTS.md` in each agent folder, with a 1-line `CLAUDE.md` (`@AGENTS.md`) next to it: Claude Code 2.1.346 does not read `AGENTS.md` with no `CLAUDE.md` (`docs/cli-checks.md`). Each agent folder gets both, because the CLI of a pane can change. A `CLAUDE.md` with text and no `AGENTS.md` becomes `AGENTS.md`. The skills are in `.claude/skills`, next to the skills of the repository, and `.agents/skills` is a link to it for the other 4 CLIs. Git does not see the link (`.git/info/exclude`). S7a changed the direction of the link (answer of the maintainer, 2026-12-12): a repository can have its own `.claude/skills` folder, and a link cannot take its place. |
+| D17 | Writing rule | The Simplified Technical English rule for the agents is an option of init: `ste` in `[agents]` of `loopness.toml`. The default is on. |
 | D18 | Guards | A general "protected commands" guard is a later idea. It is not in version 0.1.0. |
 | D19 | Commits | The author of each commit is the person who runs the session. No AI attribution line. Each session: 1 branch `s<n>-<topic>` and 1 pull request. The maintainer merges. |
 | D20 | Repository | `Askpilot-AI-Number/loopness`, public. License: MIT. The leak scan runs before each push and in CI. |

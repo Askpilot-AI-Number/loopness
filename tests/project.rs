@@ -78,8 +78,9 @@ fn sc67_service_add() {
     project(&sandbox, "work", "");
     write(&sandbox.path("work/worker/Dockerfile"), "FROM alpine\n");
 
-    let (_, error, code) = run(&sandbox, "work", &["service", "add", "worker"]);
+    let (output, error, code) = run(&sandbox, "work", &["service", "add", "worker"]);
     assert_eq!(code, 0, "{error}");
+    assert!(output.contains("loopness update"), "{output}");
 
     let config = config::load(&sandbox.path("work")).unwrap();
     let worker = config.service("worker").expect("the service worker");
