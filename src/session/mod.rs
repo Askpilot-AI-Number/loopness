@@ -8,6 +8,7 @@ pub mod grid;
 pub mod layout;
 pub mod panes;
 pub mod position;
+pub mod reviewer;
 
 use crate::agentcli::label::pane_label;
 use crate::agentcli::screen::{InputState, input_state, shows_dialog};

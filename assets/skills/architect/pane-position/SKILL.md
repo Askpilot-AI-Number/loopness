@@ -15,7 +15,7 @@ The agent panes are in 1 window, in a grid of columns. This skill changes the po
 | `/pane-position <agent> <column> <row>` | The pane moves to the position. |
 | `/pane-position` | Show the grid. Change nothing. |
 
-- An agent is the name of an agent: `architect`, `codereview`, or the name of a service. If the person uses a different name, find the agent with `loopness pane list`.
+- An agent is the name of an agent: `architect`, the name of a service, or the name of a reviewer pane (`codereview-<service>`). If the person uses a different name, find the agent with `loopness pane list`.
 - Column 1 is the left column. Row 1 is the top row of its column.
 
 ## What a move does

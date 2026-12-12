@@ -2,7 +2,8 @@ use anyhow::Result;
 use clap::Parser;
 use loopness::assets::sync::Decision;
 use loopness::cli::{
-    BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PaneAction, ServiceAction,
+    BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PaneAction, ReviewerAction,
+    ServiceAction,
 };
 use loopness::{init, project};
 use std::path::Path;
@@ -110,6 +111,18 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             PaneAction::List => loopness::session::panes::list(cwd)?,
             PaneAction::Minimize { agent } => loopness::session::panes::minimize(cwd, &agent)?,
             PaneAction::Zoom { agent } => loopness::session::panes::zoom(cwd, &agent)?,
+        },
+        Command::Reviewer { action } => match action {
+            ReviewerAction::Open { services, name } => {
+                loopness::session::reviewer::open(cwd, &services, name.as_deref())?
+            }
+            ReviewerAction::List => loopness::session::reviewer::list(cwd)?,
+            ReviewerAction::Close { name, force } => {
+                loopness::session::reviewer::close(cwd, &name, force)?
+            }
+            ReviewerAction::CloseWhenIdle { name } => {
+                loopness::session::reviewer::close_when_idle(cwd, &name)?
+            }
         },
         Command::Position { args } => loopness::session::position::run(cwd, &args)?,
         Command::Grid { action } => match action {

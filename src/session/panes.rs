@@ -68,7 +68,7 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
 
 /// Make a new pane for `spec` in the window. It starts as a part of the largest pane, but not of
 /// the board: the board then gets 1 new size only, from the place of the new pane.
-fn add(tmux: &Tmux, panes: &[PaneInfo], spec: &crate::mux::PaneSpec) -> Result<PaneId> {
+pub(crate) fn add(tmux: &Tmux, panes: &[PaneInfo], spec: &crate::mux::PaneSpec) -> Result<PaneId> {
     let agents = session::layout_panes(panes);
     for side in [false, true] {
         let source = agents
@@ -83,7 +83,7 @@ fn add(tmux: &Tmux, panes: &[PaneInfo], spec: &crate::mux::PaneSpec) -> Result<P
 
 /// Give the new pane its place: the saved grid when it applies, else the rules of a new pane.
 /// `panes` and `before` are the panes and the layout of the window before the new pane.
-fn place(
+pub(crate) fn place(
     tmux: &Tmux,
     project: &Project,
     window: &str,
@@ -130,7 +130,7 @@ fn place(
 }
 
 /// Wait until the CLI of the pane shows its input line or a dialog, and tell the result.
-fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String {
+pub(crate) fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String {
     let start = Instant::now();
     while start.elapsed() < START_TIMEOUT {
         if let Ok(screen) = tmux.capture(pane) {

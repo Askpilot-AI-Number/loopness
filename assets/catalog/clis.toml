@@ -152,6 +152,7 @@ allow_architect = [
   "Bash(loopness pane open *)",
   "Bash(loopness position *)",
   "Bash(loopness grid *)",
+  "Bash(loopness reviewer *)",
 ]
 [clis.capabilities]
 clear = "`/clear`"

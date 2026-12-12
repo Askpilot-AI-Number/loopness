@@ -5,11 +5,11 @@ description: Send work to the AI agents of the loopness session with loopness se
 
 # delegate: send work to the agents
 
-The loopness session has 1 pane for each agent that works: the Architect (you), the agent of each service with a pane, and `codereview` when a review runs. Each pane runs an AI agent CLI. This skill changes a request of the person into the correct `loopness send` or `loopness broadcast` command, and it keeps the board current. The `communicate` skill covers the other direction: read a pane, and find the cause of a failure.
+The loopness session has 1 pane for each agent that works: the Architect (you), the agent of each service with a pane, and 1 reviewer pane for each review that runs. Each pane runs an AI agent CLI. This skill changes a request of the person into the correct `loopness send` or `loopness broadcast` command, and it keeps the board current. The `communicate` skill covers the other direction: read a pane, and find the cause of a failure.
 
 ## The agents
 
-`loopness info` gives the services of the project, and `loopness pane list` gives each agent with the state of its pane. The name of an agent is the name that `loopness send` takes: `architect`, `codereview`, or the name of a service. If the person uses a different name, for example "the api", find the service in `loopness info`. If you are not sure, ask the person: list the names.
+`loopness info` gives the services of the project, and `loopness pane list` gives each agent with the state of its pane. The name of an agent is the name that `loopness send` takes: `architect`, the name of a reviewer pane (`codereview-<service>`), or the name of a service. If the person uses a different name, for example "the api", find the service in `loopness info`. If you are not sure, ask the person: list the names.
 
 - **A report to the Architect is not a dispatch.** DONE, BLOCKED and the answer to a question go as plain text: no `/teamwork` and no suffix. The same applies to FIXED (to `codereview`) and REVIEW COMPLETE (to you).
 - **"everyone", "all agents", "broadcast"** is the case of all agents.
@@ -25,7 +25,7 @@ Each work message to a service agent starts with `/teamwork ` before the instruc
 - For a task bundle, give its folder: `/teamwork tasks/2026-05-08-feature/`.
 - If the instruction already starts with `/teamwork`, do not add a second one.
 
-2 kinds of message have no `/teamwork`: a message to `codereview` (next section), and a question or a diagnosis.
+2 kinds of message have no `/teamwork`: a review (next section), and a question or a diagnosis.
 
 ### A question or a diagnosis: plain text
 
@@ -36,14 +36,16 @@ A question is not a task. Send it as plain text, with no `/teamwork` and no suff
 
 ## The codereview exception
 
-**`codereview` gets its own prefix `/codereview `, and no suffix.** `codereview` has no `teamwork` skill. `/codereview` starts its review procedure.
+**A review gets its own prefix `/codereview `, and no suffix.** A reviewer has no `teamwork` skill. `/codereview` starts its review procedure.
+
+**1 reviewer pane for 1 review.** Open a new reviewer pane for each review: `loopness reviewer open <service>`. The pane gets the name `codereview-<service>`, it starts with a clean context, and it opens directly below the pane of the service. `reviewer open` prints the name and the line to send:
 
 ```bash
-loopness pane open codereview
-loopness send codereview "/codereview review the changes in <service> for task tasks/<bundle>/"
+loopness reviewer open <service>
+loopness send codereview-<service> "/codereview review the changes in <service> for task tasks/<bundle>/"
 ```
 
-Give `codereview` all that it needs to start cold:
+Give the reviewer all that it needs to start cold:
 
 - the service, the branch, and whether the changes are committed or still in the working tree;
 - the folder of the task bundle, also its `CONTRACT.md`;
@@ -51,7 +53,15 @@ Give `codereview` all that it needs to start cold:
 - the place for the findings: usually `.communication.md` of the bundle;
 - for a partial review, the scope: which service, which files, and what is not built yet.
 
-**1 review at a time.** The `codereview` pane does 1 review at a time. Before a new review, make sure that the pane is idle and has no open review (`loopness capture codereview 30`), then send `/clear` to it. A review then starts with a clean context.
+### The reviewer panes
+
+- **1 reviewer for 1 service, or for services that depend on each other.** For 2 independent services, open 2 reviewers: they run at the same time. For services that depend on each other, open 1 reviewer for all of them: `loopness reviewer open api web`. Its name is `codereview-api-web`, or give a shorter name with `--name`.
+- **A service has 1 reviewer at a time.** `reviewer open` refuses a service that has a reviewer.
+- **The limit.** `[reviewers] limit` in `loopness.toml` is the most reviewers at the same time (the default is 3). At the limit, `reviewer open` refuses. Wait for a REVIEW COMPLETE report, close that reviewer, then open the next one.
+- **FIXED goes to the reviewer.** A service sends FIXED to `codereview`, and `loopness send` gives it to the reviewer of that service.
+- **Close the reviewer after its REVIEW COMPLETE report:** `loopness reviewer close codereview-<service>`. `reviewer close` refuses a reviewer that sent no report. If the reviewer still works (it writes its notes), the close waits until the pane is idle: the output says `Scheduled`. Do not wait for it.
+- **`--force`** closes a reviewer with no report. Use it only when the person tells you to.
+- `loopness reviewer list` gives each reviewer, its services, its time and its report.
 
 ## Service panes: open before the dispatch, /clear at the end
 
@@ -83,9 +93,9 @@ Each service has the `development-workflow` skill with this protocol, and `coder
 
 1. You send the build to each service that has work, with no question to the person. A service with no pane gets its pane first.
 2. Each service reports **DONE** to you, as plain text.
-3. You send the review to `codereview`, with `/codereview` and no suffix. The time is your decision: as soon as the work of 1 service can be reviewed, or when the full bundle is in.
-4. `codereview` sends its findings to the services. They report **FIXED** to `codereview`, never to you.
-5. `codereview` reports **REVIEW COMPLETE** to you 1 time, with the verdict SHIP or DO NOT SHIP. After SHIP, you send `/clear` to the pane of each service of the review.
+3. You open a reviewer (`loopness reviewer open <service>`), and you send the review to it, with `/codereview` and no suffix. The time is your decision: as soon as the work of 1 service can be reviewed, or when the full bundle is in.
+4. The reviewer sends its findings to the services. They report **FIXED** to `codereview`, never to you. `loopness send` gives FIXED to the reviewer of the service.
+5. The reviewer reports **REVIEW COMPLETE** to you 1 time, with the verdict SHIP or DO NOT SHIP. Then you close the reviewer (`loopness reviewer close <name>`). After SHIP, you send `/clear` to the pane of each service of the review.
 
 **The review of 1 service alone is correct,** and it is usually the better default: it runs in parallel, and the full work ends sooner. Wait for the rest of the bundle only when the services depend on each other, so a review of 1 part alone gives only noise about the missing part. For a partial review, name the scope.
 
@@ -237,8 +247,8 @@ Answer to the person: `Sent to api: /teamwork add an endpoint /healthz that give
 A review:
 
 ```bash
-loopness pane open codereview
-loopness send codereview "/codereview review the changes in api for task tasks/2026-07-14-filters/: branch main, changes not committed. Verify the contract points in CONTRACT.md. Write the findings in .communication.md of the bundle."
+loopness reviewer open api
+loopness send codereview-api "/codereview review the changes in api for task tasks/2026-07-14-filters/: branch main, changes not committed. Verify the contract points in CONTRACT.md. Write the findings in .communication.md of the bundle."
 ```
 
 ## Be careful with

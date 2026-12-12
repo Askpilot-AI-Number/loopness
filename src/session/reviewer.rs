@@ -1,0 +1,467 @@
+//! `loopness reviewer open|list|close` (`docs/scenarios/reviewers.md`): 1 pane of the agent
+//! `codereview` for 1 review, with a clean context.
+//!
+//! The name of a reviewer is `codereview-<service>`, or `codereview-<NAME>`. Its pane runs the AI
+//! agent CLI of `codereview` in the folder of `codereview`, with `LOOPNESS_AGENT` = its name. A
+//! service reports FIXED to `codereview`, and `send` gives the message to the reviewer of that
+//! service. A reviewer reports REVIEW COMPLETE to the Architect, and `send` marks its pane.
+
+use crate::agentcli::TITLE;
+use crate::agentcli::start::start_command;
+use crate::catalog;
+use crate::messaging::log;
+use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Tmux};
+use crate::project::agent_folder;
+use crate::session::panes::{self, number, pane_of};
+use crate::session::{self, Project, agent_window, apply_tree, layout, set_agent_options};
+use anyhow::{Context, Result, bail};
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The pane option of a reviewer pane: the services of its review, with a space between.
+pub const REVIEW: &str = "@loopness-review";
+/// The pane option with the time of the open, in seconds since 1970.
+const OPENED: &str = "@loopness-review-opened";
+/// The pane option that `send` sets when the reviewer sends REVIEW COMPLETE to the Architect.
+pub const COMPLETE: &str = "@loopness-review-complete";
+/// The pane option of a scheduled close: the start time of its job.
+const SCHEDULED: &str = "@loopness-review-close";
+/// The start of the name of each reviewer.
+pub const PREFIX: &str = crate::config::REVIEWER_PREFIX;
+/// The text that starts the report of a reviewer to the Architect.
+const REPORT: &str = "REVIEW COMPLETE";
+/// The step and the limit of a scheduled close, in seconds. A test gives smaller values.
+const ENV_STEP: &str = "LOOPNESS_REVIEW_CLOSE_STEP";
+const ENV_LIMIT: &str = "LOOPNESS_REVIEW_CLOSE_LIMIT";
+const STEP: f64 = 10.0;
+const LIMIT: f64 = 1800.0;
+
+/// A reviewer pane and the services of its review.
+struct Reviewer<'a> {
+    pane: &'a PaneInfo,
+    services: Vec<String>,
+}
+
+fn name_of(pane: &PaneInfo) -> &str {
+    pane.options.first().map_or("", String::as_str)
+}
+
+/// The services of the review of `pane`. Empty: the pane is not a reviewer pane.
+fn services_of(tmux: &Tmux, pane: &PaneInfo) -> Vec<String> {
+    tmux.pane_option(&pane.id, REVIEW)
+        .ok()
+        .flatten()
+        .map(|text| text.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+fn reviewers<'a>(tmux: &Tmux, panes: &'a [PaneInfo]) -> Vec<Reviewer<'a>> {
+    panes
+        .iter()
+        .filter(|pane| name_of(pane).starts_with(PREFIX))
+        .map(|pane| Reviewer {
+            pane,
+            services: services_of(tmux, pane),
+        })
+        .filter(|reviewer| !reviewer.services.is_empty())
+        .collect()
+}
+
+/// The reviewer of `service`, for a message of that service to `codereview`.
+pub fn reviewer_for(tmux: &Tmux, panes: &[PaneInfo], service: &str) -> Option<String> {
+    reviewers(tmux, panes)
+        .into_iter()
+        .find(|reviewer| reviewer.services.iter().any(|name| name == service))
+        .map(|reviewer| name_of(reviewer.pane).to_string())
+}
+
+/// True when `pane` is a reviewer pane.
+pub fn is_reviewer(tmux: &Tmux, pane: &PaneInfo) -> bool {
+    name_of(pane).starts_with(PREFIX) && !services_of(tmux, pane).is_empty()
+}
+
+/// True when the reviewer `name` has `service` in its review.
+pub fn reviews(tmux: &Tmux, panes: &[PaneInfo], name: &str, service: &str) -> bool {
+    reviewers(tmux, panes).iter().any(|reviewer| {
+        name_of(reviewer.pane) == name && reviewer.services.iter().any(|s| s == service)
+    })
+}
+
+/// True when `text` is a REVIEW COMPLETE report: it starts with the words of the report, also
+/// after a sign such as `[codereview-api]`.
+pub fn is_report(text: &str) -> bool {
+    let text = text.trim_start();
+    let text = text
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .map_or(text, |(_, rest)| rest.trim_start());
+    text.starts_with(REPORT)
+}
+
+/// Mark the pane of `sender` when it is a reviewer: it sent its REVIEW COMPLETE report.
+pub fn mark_report(tmux: &Tmux, panes: &[PaneInfo], sender: &str) -> Result<()> {
+    if let Some(pane) = pane_of(panes, sender).filter(|pane| is_reviewer(tmux, pane)) {
+        tmux.set_pane_option(&pane.id, COMPLETE, "1")?;
+    }
+    Ok(())
+}
+
+/// True when the reviewer sent its REVIEW COMPLETE report: `send` marks the pane only when the
+/// CLI of the Architect took the report. A command line on the screen is not a report: `send` can
+/// refuse it, for example when the pane of the Architect waits for a person.
+fn report_sent(tmux: &Tmux, pane: &PaneInfo) -> bool {
+    tmux.pane_option(&pane.id, COMPLETE)
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("1")
+}
+
+fn limit(project: &Project) -> usize {
+    project.config.reviewers.limit
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
+}
+
+/// `loopness reviewer open SERVICE… [--name NAME]`.
+pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
+    let (project, tmux) = session::running(cwd)?;
+    let mut wanted: Vec<&str> = Vec::new();
+    for service in services {
+        if project.config.service(service).is_none() {
+            let names: Vec<&str> = project
+                .config
+                .services
+                .iter()
+                .map(|service| service.name.as_str())
+                .collect();
+            bail!(
+                "`{service}` is not a service of the project. The services: {}",
+                names.join(", ")
+            );
+        }
+        if !wanted.contains(&service.as_str()) {
+            wanted.push(service);
+        }
+    }
+    let name = format!("{PREFIX}{}", name.unwrap_or(&wanted.join("-")));
+    let valid = name.len() <= 48
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !valid {
+        bail!(
+            "`{name}` is not a name of a pane. Use lower case letters, digits and `-`, 48 characters or fewer. Give a short --name."
+        );
+    }
+    let (window, panes) = agent_window(&tmux, project.session())?;
+    let open_now = reviewers(&tmux, &panes);
+    for reviewer in &open_now {
+        let taken: Vec<&str> = wanted
+            .iter()
+            .copied()
+            .filter(|service| reviewer.services.iter().any(|name| name == service))
+            .collect();
+        if !taken.is_empty() {
+            bail!(
+                "{} has the reviewer `{}` already. 1 service has 1 review at a time.",
+                taken.join(", "),
+                name_of(reviewer.pane)
+            );
+        }
+    }
+    if pane_of(&panes, &name).is_some() {
+        bail!("a pane with the name `{name}` exists. Give a different --name, or close it first.");
+    }
+    if open_now.len() >= limit(&project) {
+        let listed: Vec<String> = open_now
+            .iter()
+            .map(|reviewer| {
+                format!(
+                    "{} ({})",
+                    name_of(reviewer.pane),
+                    reviewer.services.join(" ")
+                )
+            })
+            .collect();
+        bail!(
+            "the limit of {} reviewers is reached: {}. Wait for a REVIEW COMPLETE, close that reviewer, then try again.",
+            limit(&project),
+            listed.join(", ")
+        );
+    }
+    let clis = catalog::clis()?;
+    let runtime = project.config.runtime("codereview", &clis)?;
+    let cli = clis
+        .get(&runtime.cli)
+        .context("the runtime has a CLI of the catalog")?;
+    let folder = agent_folder(&project.root, &project.config, "codereview")
+        .context("the project has the agent codereview")?;
+    if !folder.is_dir() {
+        bail!(
+            "the folder of `codereview` does not exist: {}. `loopness update` makes it.",
+            folder.display()
+        );
+    }
+    let start = start_command(cli, &runtime, &folder, &name, None);
+    let mut env = start.env;
+    env.extend(tmux.pane_environment());
+    let mut command = vec![start.program];
+    command.extend(start.args);
+    let spec = PaneSpec {
+        dir: folder,
+        command,
+        env,
+    };
+    let before = tmux.layout(&window)?;
+    let pane = panes::add(&tmux, &panes, &spec)?;
+    set_agent_options(&tmux, &pane, &name, &runtime, cli)?;
+    let titles: Vec<String> = wanted
+        .iter()
+        .map(|service| service.to_uppercase())
+        .collect();
+    tmux.set_pane_option(
+        &pane,
+        TITLE,
+        &format!("REVIEW: {} · {}", titles.join(" + "), cli.label),
+    )?;
+    tmux.set_pane_option(&pane, REVIEW, &wanted.join(" "))?;
+    tmux.set_pane_option(&pane, OPENED, &now().to_string())?;
+    log::write(
+        &project.root,
+        &format!("reviewer opened: {name} for {}", wanted.join(", ")),
+    );
+    println!("Opened: the reviewer `{name}` for {}.", wanted.join(", "));
+    let home = wanted
+        .iter()
+        .find_map(|service| pane_of(&panes, service).filter(|pane| !pane.dead));
+    let placed = match home {
+        Some(home) => below(&tmux, &window, &panes, before, home, &pane)
+            .map(|()| format!("The pane is directly below the pane of {}.", name_of(home))),
+        None => panes::place(&tmux, &project, &window, &panes, before, &pane, &name).map(|()| {
+            format!(
+                "No pane of {} is open: the reviewer pane has the place of a new pane.",
+                wanted.join(", ")
+            )
+        }),
+    };
+    match placed {
+        Ok(text) => println!("{text}"),
+        Err(error) => println!(
+            "{name}: the pane did not get its place ({error:#}). `loopness position` can move it."
+        ),
+    }
+    println!("{}", panes::wait(&tmux, &pane, &name, cli));
+    // `send` changes `/codereview` into the skill call of the CLI. A skill call such as
+    // `$codereview` in double quotes is a variable of the shell.
+    println!("Send the review with: loopness send {name} \"/codereview …\"");
+    Ok(())
+}
+
+/// Put the new pane directly below `home`, in its column. A pane below `home` goes down 1 row.
+fn below(
+    tmux: &Tmux,
+    window: &str,
+    panes: &[PaneInfo],
+    before: (String, usize, usize),
+    home: &PaneInfo,
+    pane: &PaneId,
+) -> Result<()> {
+    let (text, width, height) = before;
+    let tree = session::grouped(layout::parse(&text)?, panes);
+    let mut tree = layout::stack_cell(
+        tree,
+        &session::cell_of(panes, number(&home.id)),
+        number(pane),
+        true,
+    )?;
+    apply_tree(tmux, window, &mut tree, width, height)
+}
+
+/// `loopness reviewer list`.
+pub fn list(cwd: &Path) -> Result<()> {
+    let (project, tmux) = session::running(cwd)?;
+    let (_, panes) = agent_window(&tmux, project.session())?;
+    let open_now = reviewers(&tmux, &panes);
+    println!("Reviewers: {} of {}", open_now.len(), limit(&project));
+    for reviewer in open_now {
+        let pane = reviewer.pane;
+        let state = match pane.options.get(1).map(String::as_str) {
+            _ if pane.dead => "ended",
+            Some("") | None => "-",
+            Some(state) => state,
+        };
+        let minutes = tmux
+            .pane_option(&pane.id, OPENED)
+            .ok()
+            .flatten()
+            .and_then(|text| text.parse::<u64>().ok())
+            .map_or("?".to_string(), |opened| {
+                format!("{} min", now().saturating_sub(opened) / 60)
+            });
+        let mut done = if report_sent(&tmux, pane) {
+            "REVIEW COMPLETE sent".to_string()
+        } else {
+            "review in work".to_string()
+        };
+        if scheduled(&tmux, pane).is_some() {
+            done.push_str("  close scheduled");
+        }
+        println!(
+            "  {}  services: {}  state: {state}  open: {minutes}  {done}",
+            name_of(pane),
+            reviewer.services.join(" ")
+        );
+    }
+    Ok(())
+}
+
+/// `loopness reviewer close NAME [--force]`.
+pub fn close(cwd: &Path, name: &str, force: bool) -> Result<()> {
+    let (project, tmux) = session::running(cwd)?;
+    let (_, panes) = agent_window(&tmux, project.session())?;
+    let Some(pane) = pane_of(&panes, name) else {
+        let names: Vec<&str> = reviewers(&tmux, &panes)
+            .iter()
+            .map(|reviewer| name_of(reviewer.pane))
+            .collect();
+        let names = if names.is_empty() {
+            "none".to_string()
+        } else {
+            names.join(", ")
+        };
+        bail!("no pane with the name `{name}`. The reviewers: {names}");
+    };
+    if !is_reviewer(&tmux, pane) {
+        bail!(
+            "`{name}` is not a reviewer pane. `loopness reviewer close` closes only a pane that `loopness reviewer open` made."
+        );
+    }
+    if !force {
+        let busy = pane.options.get(1).map(String::as_str) == Some("busy") && !pane.dead;
+        if !report_sent(&tmux, pane) {
+            if busy {
+                bail!(
+                    "`{name}` is busy and sent no REVIEW COMPLETE report to the Architect: its review is in work. Use --force only to stop a review."
+                );
+            }
+            bail!(
+                "`{name}` sent no REVIEW COMPLETE report to the Architect: `loopness send` did not deliver one. See its pane with: loopness capture {name} 60. Use --force to close it with no report."
+            );
+        }
+        if busy {
+            schedule(&project, &tmux, pane, name)?;
+            println!("Scheduled: the reviewer {name} closes when it is idle.");
+            return Ok(());
+        }
+    }
+    panes::close_pane(&project, &tmux, name, true)?;
+    log::write(
+        &project.root,
+        &format!(
+            "reviewer closed: {name}{}",
+            if force { " (forced)" } else { "" }
+        ),
+    );
+    println!("Closed: the reviewer `{name}`.");
+    Ok(())
+}
+
+/// The start time of the job of a scheduled close of `pane`, if it has one.
+fn scheduled(tmux: &Tmux, pane: &PaneInfo) -> Option<f64> {
+    tmux.pane_option(&pane.id, SCHEDULED)
+        .ok()
+        .flatten()
+        .and_then(|text| text.parse().ok())
+}
+
+fn seconds(variable: &str, default: f64) -> f64 {
+    std::env::var(variable)
+        .ok()
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|value| *value > 0.0)
+        .unwrap_or(default)
+}
+
+/// Start the job of a scheduled close in the tmux server. A job of the server continues after this
+/// command ends, but it gets the environment of the server, not of this command (tmux 3.7c). So
+/// the command line of the job gives the folder of the project and the loopness variables, as
+/// assignments of `sh`: the `PATH` of the server can have no `env` program.
+///
+/// tmux 3.7c expands the command as a format (`#S`, `#{...}`), so each `#` is doubled. A job that
+/// fails or prints shows its end in view mode in a pane, also in the pane of an other project, for
+/// example when the session stops while the job waits. So the job prints nothing and ends with 0.
+fn schedule(project: &Project, tmux: &Tmux, pane: &PaneInfo, name: &str) -> Result<()> {
+    let step = seconds(ENV_STEP, STEP);
+    let limit = seconds(ENV_LIMIT, LIMIT);
+    let time = now() as f64;
+    if scheduled(tmux, pane).is_some_and(|start| time - start < limit + 3.0 * step) {
+        return Ok(());
+    }
+    tmux.set_pane_option(&pane.id, SCHEDULED, &format!("{time:.0}"))?;
+    let program = std::env::current_exe().context("cannot find the loopness program")?;
+    let mut variables: Vec<(String, String)> = tmux.pane_environment();
+    for variable in [ENV_STEP, ENV_LIMIT, "PATH", "HOME", "XDG_CONFIG_HOME"] {
+        if let Ok(value) = std::env::var(variable) {
+            variables.push((variable.to_string(), value));
+        }
+    }
+    let assignments: Vec<String> = variables
+        .iter()
+        .map(|(key, value)| format!("{key}={}", session::shell_quote(value)))
+        .collect();
+    let command = format!(
+        "{{ cd {} && {} {} reviewer close-when-idle {}; }} >/dev/null 2>&1; true",
+        session::shell_quote(&project.root.to_string_lossy()),
+        assignments.join(" "),
+        session::shell_quote(&program.to_string_lossy()),
+        session::shell_quote(name)
+    );
+    tmux.run_background(&command.replace('#', "##"))
+}
+
+/// The hidden command `reviewer close-when-idle NAME`: the job of a scheduled close. Wait until the
+/// reviewer is not busy, then close it. After the limit, close nothing. Stop at once when the pane
+/// or its mark is gone. When the session stops, the job ends with an error that nobody sees.
+pub fn close_when_idle(cwd: &Path, name: &str) -> Result<()> {
+    let (project, tmux) = session::running(cwd)?;
+    let step = seconds(ENV_STEP, STEP);
+    let limit = seconds(ENV_LIMIT, LIMIT);
+    let start = Instant::now();
+    loop {
+        let (_, panes) = agent_window(&tmux, project.session())?;
+        let Some(pane) = pane_of(&panes, name) else {
+            return Ok(());
+        };
+        if scheduled(&tmux, pane).is_none() {
+            return Ok(());
+        }
+        let busy = pane.options.get(1).map(String::as_str) == Some("busy") && !pane.dead;
+        if !busy {
+            panes::close_pane(&project, &tmux, name, true)?;
+            log::write(
+                &project.root,
+                &format!("reviewer {name} closed (scheduled)"),
+            );
+            return Ok(());
+        }
+        if start.elapsed().as_secs_f64() >= limit {
+            tmux.set_pane_option(&pane.id, SCHEDULED, "")?;
+            let text = if limit >= 60.0 {
+                format!("{} minutes", limit / 60.0)
+            } else {
+                format!("{limit} seconds")
+            };
+            log::write(
+                &project.root,
+                &format!("reviewer {name} still busy after {text}; not closed"),
+            );
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_secs_f64(step));
+    }
+}

@@ -98,6 +98,11 @@ pub enum Command {
         #[command(subcommand)]
         action: PaneAction,
     },
+    /// Open, close or list the reviewer panes: 1 pane of codereview for 1 review.
+    Reviewer {
+        #[command(subcommand)]
+        action: ReviewerAction,
+    },
     /// Show the grid of the panes, swap 2 panes (AGENT AGENT), or move 1 pane (AGENT COLUMN ROW).
     Position {
         /// No argument, 2 agents, or an agent, a column and a row (each from 1).
@@ -286,6 +291,32 @@ pub enum PaneAction {
     Minimize { agent: String },
     /// The pane of an agent fills the window, or the zoom ends.
     Zoom { agent: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReviewerAction {
+    /// Open a reviewer pane for 1 review, and start the AI agent CLI of codereview in it.
+    Open {
+        /// The service of the review. Give more than 1 when the services depend on each other.
+        #[arg(required = true)]
+        services: Vec<String>,
+        /// The name after `codereview-`. The default is the names of the services.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// List the reviewer panes.
+    List,
+    /// Close a reviewer pane after its REVIEW COMPLETE report. A busy reviewer closes later.
+    Close {
+        /// The name of the reviewer, for example codereview-api.
+        name: String,
+        /// Close a reviewer that is busy or that sent no REVIEW COMPLETE.
+        #[arg(long)]
+        force: bool,
+    },
+    /// The job of a scheduled close.
+    #[command(hide = true)]
+    CloseWhenIdle { name: String },
 }
 
 #[derive(Debug, Subcommand)]

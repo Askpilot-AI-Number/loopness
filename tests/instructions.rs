@@ -267,6 +267,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "Bash(loopness send *)",
         "Bash(loopness board *)",
         "Bash(loopness capture *)",
+        "Bash(loopness reviewer *)",
     ] {
         assert!(architect.iter().any(|r| r == rule), "{rule}: {architect:?}");
     }
@@ -280,7 +281,12 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
     for rule in ["Bash(loopness send *)", "Bash(loopness capture *)"] {
         assert!(api.iter().any(|r| r == rule), "{rule}: {api:?}");
     }
-    for command in ["loopness board", "loopness broadcast", "loopness pane open"] {
+    for command in [
+        "loopness board",
+        "loopness broadcast",
+        "loopness pane open",
+        "loopness reviewer",
+    ] {
         assert!(
             !api.iter().any(|rule| rule.contains(command)),
             "{command}: {api:?}"
@@ -290,7 +296,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
 
 #[cfg(unix)]
 mod sandbox {
-    use super::{architect_skills, skills_of};
+    use super::{architect_skills, named_skills, skills_of};
     use crate::common::{Sandbox, read, write};
     use loopness::assets::block::BEGIN;
     use loopness::catalog;
@@ -752,7 +758,55 @@ mod sandbox {
                 .path("work/.loopness/the-architect/.claude/skills/discussion/SKILL.md")
                 .is_file()
         );
-        assert!(!sandbox.path("work/.loopness/codereview/.claude").exists());
+        assert!(
+            !sandbox
+                .path("work/.loopness/codereview/.claude/skills/discussion")
+                .exists()
+        );
+    }
+
+    #[test]
+    fn sc196_the_skills_of_codereview() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let mut named = named_skills(&read(&sandbox.path("work/.loopness/codereview/AGENTS.md")));
+        named.sort();
+        assert_eq!(named, ["codereview", "communicate"]);
+        let files: Vec<(&str, &[u8])> = loopness::assets::files()
+            .filter_map(|(path, bytes)| {
+                path.strip_prefix("skills/codereview/")
+                    .map(|rest| (rest, bytes))
+            })
+            .collect();
+        for skill in &named {
+            assert!(
+                files
+                    .iter()
+                    .any(|(rest, _)| *rest == format!("{skill}/SKILL.md"))
+            );
+        }
+        assert!(files.iter().any(|(rest, _)| *rest == "codereview/lead.md"));
+        assert!(
+            files
+                .iter()
+                .any(|(rest, _)| rest.starts_with("codereview/part-"))
+        );
+        for (rest, bytes) in &files {
+            assert_eq!(
+                fs::read(sandbox.path(&format!("work/.loopness/codereview/.claude/skills/{rest}")))
+                    .unwrap(),
+                *bytes,
+                "{rest}"
+            );
+        }
+        assert!(
+            sandbox
+                .path("work/.loopness/codereview/.agents/skills/codereview/SKILL.md")
+                .is_file()
+        );
     }
 
     #[test]

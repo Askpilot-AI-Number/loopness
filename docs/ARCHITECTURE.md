@@ -49,13 +49,13 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/lockfile.rs` | S6a | A lock file between the commands of a project: the messages of `send`, and the changes of the board |
 | `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
 | `src/agentcli/` | S3 | The start command, `hook` and `statusline`, the screen of a pane, the hook files, the model label, `model` |
-| `src/session/` | S4, S8, S9 | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewers (S8); the works (S9) |
+| `src/session/` | S4, S8a, S9 | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewer panes and their scheduled close (`reviewer.rs`, S8a); the works (S9) |
 | `src/ui/` | S4b, S6b | The title-line buttons and their tooltips (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the CLI, model and effort popup (`model.rs`), the program in a popup and the call of a popup (`mod.rs`) |
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5 | The exec modes: host, docker-exec, compose-run |
 | `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`) |
-| `src/review/` | S8, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
-| `assets/skills/` | S7a, S7b, S7c, S8, S10 | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skill of a reviewer (S8), the optional packs (S10) |
+| `src/review/` | S8b, S8c, S10 | The gate, the review runner, the review box, the review numbers, the CRAP score |
+| `assets/skills/` | S7a, S7b, S7c, S8a, S10 | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the optional packs (S10) |
 | `assets/packs/` | S7c | The curated language packs. `pack` of a language in `languages.toml` selects 1, and a service gets it as its skill `language-pack` |
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
 | `assets/catalog/` | S1, S3, S7a | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. |
@@ -85,8 +85,11 @@ model = "claude-opus-5-5" # used only by the agents with the same CLI
 effort = "high"
 ste = true                # decision D17: the blocks have the rules of Simplified Technical English
 
-[agents.architect]        # optional; also [agents.codereview]
+[agents.architect]        # optional; also [agents.codereview], which each reviewer pane uses
 model = "claude-fable-5-2"
+
+[reviewers]               # optional
+limit = 3                 # the most reviewer panes at the same time; the default is 3
 
 [[services]]
 name = "api"              # not `architect` or `codereview`

@@ -23,6 +23,8 @@ pub const SCHEMA: i64 = 1;
 
 /// The names of the 2 agents that each project has. A service cannot have these names.
 pub const AGENTS: [&str; 2] = ["architect", "codereview"];
+/// The start of the name of each reviewer pane (`docs/scenarios/reviewers.md`). No service has it.
+pub const REVIEWER_PREFIX: &str = "codereview-";
 
 /// The project config.
 #[derive(Debug, Clone, Deserialize)]
@@ -38,6 +40,28 @@ pub struct Config {
     /// The services, in the order of the file.
     #[serde(default)]
     pub services: Vec<Service>,
+    /// The reviewer panes of a session.
+    #[serde(default)]
+    pub reviewers: Reviewers,
+}
+
+/// `[reviewers]`: the reviewer panes of a session (`loopness reviewer`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reviewers {
+    /// The most reviewers that a session runs at the same time. Each is 1 more AI agent session.
+    #[serde(default = "three")]
+    pub limit: usize,
+}
+
+impl Default for Reviewers {
+    fn default() -> Reviewers {
+        Reviewers { limit: three() }
+    }
+}
+
+fn three() -> usize {
+    3
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -379,6 +403,12 @@ impl Config {
             if AGENTS.contains(&service.name.as_str()) {
                 bail!(
                     "{key}.name: `{}` is the name of an agent of each project",
+                    service.name
+                );
+            }
+            if service.name.starts_with(REVIEWER_PREFIX) {
+                bail!(
+                    "{key}.name: `{}` starts with `{REVIEWER_PREFIX}`, as the name of a reviewer pane",
                     service.name
                 );
             }

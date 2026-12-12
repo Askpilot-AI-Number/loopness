@@ -60,3 +60,7 @@
 - The language packs of Python, TypeScript and JavaScript, Rust, Go and Java: the skill `language-pack` of a service. Each command of a pack was checked (`docs/pack-checks.md`).
 - `/loopness-init`: the first-run setup of the Architect. It checks the project, then sets the language, the commands of the checks and the `local.md` files of each service. It writes a pack from a template for a language with no curated pack.
 - `loopness init --done`: the mark that `/loopness-init` ran.
+- `loopness reviewer open|list|close`: 1 reviewer pane for each review, with a clean context, directly below the pane of the service. `[reviewers] limit` in `loopness.toml` is the most reviewers at the same time (the default is 3).
+- `reviewer close` needs the REVIEW COMPLETE report of the reviewer, or `--force`. A busy reviewer closes when it is idle.
+- `loopness send` gives FIXED from a service to the reviewer of that service, and it marks a reviewer when its REVIEW COMPLETE report arrives. A fix round of a reviewer gets no check of uncommitted files.
+- The skills of a reviewer: `codereview` (the checks of the service, the 4 parts, the 9 security checks, the fix rounds and REVIEW COMPLETE) and `communicate`. The Architect opens and closes the reviewers, and Claude Code runs `loopness reviewer` of the Architect with no question.

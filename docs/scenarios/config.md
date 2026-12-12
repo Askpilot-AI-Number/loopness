@@ -47,12 +47,12 @@ Then it has each of these values
 
 ### SC41 — A name that is not valid
 
-tmux 3.7c cannot find a session or a pane with a `.` in its name. The names `architect` and `codereview` are the names of the 2 agents of each project.
+tmux 3.7c cannot find a session or a pane with a `.` in its name. The names `architect` and `codereview` are the names of the 2 agents of each project. A name that starts with `codereview-` is the name of a reviewer pane (`docs/scenarios/reviewers.md`).
 
 Given a config with the project name `my.shop`
 When loopness reads the config
 Then the read fails, and the error names the key `project.name`
-And the read also fails for the project name `Shop`, for the service name `architect`, and for 2 services with the same name
+And the read also fails for the project name `Shop`, for the service names `architect` and `codereview-bot`, and for 2 services with the same name
 
 ### SC42 — A service path outside the project
 
