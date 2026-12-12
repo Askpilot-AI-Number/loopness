@@ -346,6 +346,15 @@ pub struct Language {
     pub label: String,
     /// In lower case, with no dot.
     pub extensions: Vec<String>,
+    /// The language pack of the language: a folder of `assets/packs/`. None: no curated pack.
+    pub pack: Option<String>,
+}
+
+impl Languages {
+    /// The language with the key `key`.
+    pub fn get(&self, key: &str) -> Option<&Language> {
+        self.languages.iter().find(|language| language.key == key)
+    }
 }
 
 /// The tools catalog.

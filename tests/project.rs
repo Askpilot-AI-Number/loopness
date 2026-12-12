@@ -212,6 +212,106 @@ fn sc184_the_service_profile() {
 }
 
 #[test]
+fn sc186_the_language_of_a_service() {
+    let sandbox = Sandbox::complete();
+    sandbox.repository("work/api");
+    write(&sandbox.path("work/api/src/main.rs"), "fn main() {}\n");
+    sandbox.git("work/api", &["add", "-A"]);
+    let short = "[project]\nname = \"shop\"\n";
+    write(&sandbox.path("answers.toml"), short);
+    let answers = sandbox.path("answers.toml");
+    let answers = answers.to_str().unwrap();
+    let init = || {
+        let output = sandbox.loopness("work", &["init", "--answers", answers]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    };
+    let language = |name: &str| {
+        config::load(&sandbox.path("work"))
+            .unwrap()
+            .service(name)
+            .unwrap()
+            .language
+            .clone()
+    };
+
+    init();
+
+    assert_eq!(language("api").as_deref(), Some("rust"));
+    let (info, _, _) = run(&sandbox, "work", &["info"]);
+    assert!(info.contains("  language: rust (Rust)"), "{info}");
+    // A value of the person stays: init again, also with the services in the answers file.
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    write(
+        &path,
+        &read(&path).replace("language = \"rust\"", "language = \"go\""),
+    );
+    init();
+    assert_eq!(language("api").as_deref(), Some("go"));
+    write(
+        &sandbox.path("answers.toml"),
+        &format!("{short}\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n"),
+    );
+    init();
+    assert_eq!(language("api").as_deref(), Some("go"));
+    write(&sandbox.path("answers.toml"), short);
+    // service add finds the language of a new service.
+    sandbox.repository("work/tools");
+    write(&sandbox.path("work/tools/run.py"), "print(1)\n");
+    sandbox.git("work/tools", &["add", "-A"]);
+    let (_, error, code) = run(&sandbox, "work", &["service", "add", "tools"]);
+    assert_eq!(code, 0, "{error}");
+    assert_eq!(language("tools").as_deref(), Some("python"));
+    // service set changes the language, and writes no checks table.
+    let (_, error, code) = run(
+        &sandbox,
+        "work",
+        &["service", "set", "api", "--language", "python"],
+    );
+    assert_eq!(code, 0, "{error}");
+    assert_eq!(language("api").as_deref(), Some("python"));
+    assert!(
+        !read(&path).contains("[services.checks]"),
+        "{}",
+        read(&path)
+    );
+    // No language stays no language: init again does not find it again.
+    let (_, error, code) = run(
+        &sandbox,
+        "work",
+        &["service", "set", "api", "--language", ""],
+    );
+    assert_eq!(code, 0, "{error}");
+    assert_eq!(language("api"), None);
+    init();
+    assert_eq!(language("api"), None);
+    let (_, error, code) = run(
+        &sandbox,
+        "work",
+        &["service", "set", "api", "--language", "nope"],
+    );
+    assert_eq!(code, 2);
+    assert!(
+        error.contains("no language `nope`") && error.contains("rust"),
+        "{error}"
+    );
+    // An unknown language in the config is an error of each command.
+    write(
+        &path,
+        &read(&path).replace("language = \"python\"", "language = \"Rust\""),
+    );
+    let (_, error, code) = run(&sandbox, "work", &["info"]);
+    assert_eq!(code, 2);
+    assert!(
+        error.contains("`Rust`") && error.contains("rust"),
+        "{error}"
+    );
+}
+
+#[test]
 fn sc68_service_list() {
     let sandbox = Sandbox::complete();
     project(&sandbox, "work", API_AND_WEB);

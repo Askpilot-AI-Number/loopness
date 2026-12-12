@@ -253,6 +253,30 @@ pub fn set_checks(
     Ok(true)
 }
 
+/// Set the language of the service `name`. None keeps it, and an empty text removes it. False if
+/// the config has no such service.
+pub fn set_language(document: &mut DocumentMut, name: &str, language: Option<&str>) -> bool {
+    let Some(service) = document
+        .get_mut("services")
+        .and_then(Item::as_array_of_tables_mut)
+        .and_then(|services| {
+            services
+                .iter_mut()
+                .find(|table| table.get("name").and_then(Item::as_str) == Some(name))
+        })
+    else {
+        return false;
+    };
+    match language {
+        None => {}
+        Some("") => {
+            service.remove("language");
+        }
+        Some(key) => set(service, "language", Some(key)),
+    }
+    true
+}
+
 /// Add `service` after the last service.
 pub fn add_service(document: &mut DocumentMut, service: &Service) {
     let mut services = document
@@ -301,6 +325,7 @@ fn fill(table: &mut Table, service: &Service) {
     set(table, "path", Some(&service.path_text()));
     set(table, "exec", Some(service.exec.as_str()));
     set(table, "container", service.container.as_deref());
+    set(table, "language", service.language.as_deref());
     set(table, "cli", service.cli.as_deref());
     set(table, "model", service.model.as_deref());
     set(table, "effort", service.effort.as_deref());

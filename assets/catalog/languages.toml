@@ -7,36 +7,44 @@
 #   key         The name of the language in loopness.
 #   label       The name of the language for a person.
 #   extensions  The file extensions, in lower case, with no dot. Each extension is in 1 language only.
+#   pack        Optional. The language pack: a folder of `assets/packs/`. A service with this language
+#               gets it as its skill `language-pack`. No pack: /loopness-init writes one from a template.
 
 [[languages]]
 key = "python"
 label = "Python"
 extensions = ["py", "pyi"]
+pack = "python"
 
 [[languages]]
 key = "typescript"
 label = "TypeScript"
 extensions = ["ts", "tsx", "mts", "cts"]
+pack = "typescript"
 
 [[languages]]
 key = "javascript"
 label = "JavaScript"
 extensions = ["js", "jsx", "mjs", "cjs"]
+pack = "typescript"
 
 [[languages]]
 key = "rust"
 label = "Rust"
 extensions = ["rs"]
+pack = "rust"
 
 [[languages]]
 key = "go"
 label = "Go"
 extensions = ["go"]
+pack = "go"
 
 [[languages]]
 key = "java"
 label = "Java"
 extensions = ["java"]
+pack = "java"
 
 [[languages]]
 key = "kotlin"
@@ -177,11 +185,13 @@ extensions = ["sol"]
 key = "vue"
 label = "Vue"
 extensions = ["vue"]
+pack = "typescript"
 
 [[languages]]
 key = "svelte"
 label = "Svelte"
 extensions = ["svelte"]
+pack = "typescript"
 
 [[languages]]
 key = "hcl"

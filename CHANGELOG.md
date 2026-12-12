@@ -56,3 +56,7 @@
 - The service profile: `[services.checks]` with the commands `lint`, `format`, `types`, `tests` and `coverage`. `loopness service set` writes them, and `loopness info` shows them.
 - `local.md` in the folder of a skill: the rules of the repository for that skill. The project owns it.
 - 2 more rows of the CLI table: a background command, and a command outside the sandbox.
+- The language of a service: `language` in its table. `init` and `service add` find it, and `service set --language` changes it. `loopness info` shows it.
+- The language packs of Python, TypeScript and JavaScript, Rust, Go and Java: the skill `language-pack` of a service. Each command of a pack was checked (`docs/pack-checks.md`).
+- `/loopness-init`: the first-run setup of the Architect. It checks the project, then sets the language, the commands of the checks and the `local.md` files of each service. It writes a pack from a template for a language with no curated pack.
+- `loopness init --done`: the mark that `/loopness-init` ran.

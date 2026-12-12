@@ -133,7 +133,7 @@ A test can run a line and check nothing. Then the coverage is high, but the test
    ```
 
    - `mktemp -d` makes a new folder for each run. So 2 agents on 1 computer do not use the same copy.
-   - Make the change with a command that fails when the old text is not in the file. A `sed` that finds nothing changes nothing and gives no error. The options of `sed -i` are different on macOS and on Linux.
+   - Make the change with a command that fails when the old text is not in the file. A `sed` that finds nothing changes nothing and gives no error. The options of `sed -i` are different on macOS and on Linux. The `language-pack` skill gives the form for your language, and the folders that the copy does not need.
    - If the folder is large, copy only the files that the tests need. Do not install packages in the copy.
 3. Read the output. A mutant counts only with the line `MUTANT-APPLIED`. With no such line, the copy or the change failed: correct the command, and run the mutant again. The mutant is caught when `TESTS-EXIT` is not 0.
 4. Each mutant must be caught. If a mutant survives, add or correct a test that checks the behavior. Or write in `.communication.md` why the mutant does not change the behavior.
@@ -224,6 +224,8 @@ In a standalone session, `git status`, `git diff`, `git log`, `git add` and a ne
 ## Phase 0: triage
 
 Before you read code or plan, find the skills that apply, and load them. The descriptions of the skills tell when each one applies. Read them against the task.
+
+Always load the `language-pack` skill of your service, if it has one. It gives the commands, the test names and the traps of the language of the service.
 
 Triage against the full context of the task, not only the words of the message. This skill often starts from an other skill that found the real signal: `teamwork` gives the orders of a task bundle, with the affected parts of the service. Use that context as if the person gave it. Use the conversation too: the files that you read, the errors that you saw, the decisions that were made.
 
