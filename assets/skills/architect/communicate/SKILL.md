@@ -28,7 +28,7 @@ You are 1 of the agents in 1 loopness session. Each agent has 1 pane, 1 folder a
 | `loopness send <agent> <text>` | Types the text and Enter into 1 pane. | no | yes (`delegate`) |
 | `loopness broadcast <text>` | The same, into each agent pane except your own. | no | yes (`delegate`) |
 
-The name of an agent is `architect`, `codereview`, or the name of a service. Use the exact name.
+The name of an agent is `architect`, the name of a service, or the name of a reviewer pane (`codereview-<service>`). Use the exact name.
 
 ## Who you are
 

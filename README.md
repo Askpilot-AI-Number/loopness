@@ -68,10 +68,10 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | done (S6a, S6b) |
 | Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | done (S5) |
 | Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | planned (S9) |
-| The code review | 1 reviewer for each review, with a clean context. A large change gets 4 review parts: correctness, scenarios, tests and security. | planned (S8) |
-| The quality gate | The tool checks of a review, with no AI: lint, format, types, tests and coverage. It reports only the problems on the changed lines. | planned (S8) |
-| Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | done (S7a, S7b); the codereview skill: planned (S8) |
-| The service profile | The lint, format, type, test and coverage commands of each service. The agents run them before each report, and the review gate runs them. | done (S7b); the gate: planned (S8) |
+| The code review | 1 reviewer pane for each review, with a clean context, directly below the pane of the service. The reviewer does 4 review parts: correctness, scenarios, tests and security. | done (S8a); the parts at the same time: planned (S8c) |
+| The quality gate | The tool checks of a review, with no AI: lint, format, types, tests and coverage. It reports only the problems on the changed lines. | planned (S8b) |
+| Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | done (S7a, S7b, S8a) |
+| The service profile | The lint, format, type, test and coverage commands of each service. The agents run them before each report, and the review gate runs them. | done (S7b); the gate: planned (S8b) |
 | The writing rule | The agents write in Simplified Technical English. init asks, and the default is on. | done (S7a) |
 | Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | done (S2, S6a, S7b) |
 | Docker | If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. | done (S5) |
@@ -188,9 +188,11 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## The code review
 
-- Each review gets a new reviewer with a clean context.
-- The gate runs first, with no AI: the lint, format, type, test and coverage commands of the service. A problem on a changed line stops the review until the service agent corrects it.
-- A small change gets 1 reviewer. A large change gets 4 parts that work at the same time: correctness, scenarios, tests and security. A lead reviewer merges their findings.
+- Each review gets a new reviewer pane with a clean context: `loopness reviewer open api` opens `codereview-api` directly below the pane of `api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
+- The reviewer runs the lint, format, type and test commands of the service first. A problem on a changed line goes back to the service agent before the rest of the review. The gate with no AI comes in S8b.
+- The reviewer does 4 parts, 1 at a time: correctness, scenarios, tests and security. Then it merges their findings. The 4 parts at the same time come in S8c.
+- The service agent reports `FIXED` to `codereview`, and loopness gives it to the reviewer of that service.
+- After `REVIEW COMPLETE`, the Architect closes the reviewer: `loopness reviewer close codereview-api`. If the reviewer still works, it closes when it is idle.
 - Each finding has a location, a failure scenario, the evidence and a severity level.
 - The review ends with `SHIP` or `DO NOT SHIP`.
 
@@ -236,7 +238,7 @@ Each command is a line for `sh -c`. The agent runs it with `loopness exec sh -c 
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec` and `board`.
+This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec`, `board` and `reviewer`.
 
 | Command | What it does |
 |---|---|
@@ -262,7 +264,7 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness pane minimize\|zoom AGENT` | Give a pane 1 row or make it fill the window. Do it again to undo it. |
 | `loopness position` | Show the grid of the panes. `position A B` swaps 2 panes. `position A COLUMN ROW` moves 1 pane. |
 | `loopness grid save\|show\|apply\|undo` | Save your grid of the panes. Each new session then uses it. |
-| `loopness reviewer open\|close\|list` | Open, close or list the reviewers. |
+| `loopness reviewer open\|close\|list` | Open, close or list the reviewer panes. `open SERVICE ...` opens 1 reviewer for the services, `close NAME` closes it after its report (`--force` closes it with no report). |
 | `loopness board add\|set\|edit\|rm\|clear\|list\|show` | Add, change and show the tasks of the board. `board check` looks for the commit of each SHIP task now. |
 | `loopness board pane open\|close` | Open or close the board pane. |
 | `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. `--agent SERVICE` selects the service. |

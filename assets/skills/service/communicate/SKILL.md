@@ -29,6 +29,8 @@ You are 1 of the agents of 1 loopness session. Each agent has 1 pane, 1 folder a
 
 The name of an agent is `architect`, `codereview`, or the name of a service. Use the exact name. The Architect sends work and gets the DONE reports. `codereview` sends review findings and gets the FIXED reports.
 
+`codereview` is the reviewer of your service. Its pane has its own name, usually `codereview-<your service>`: `loopness pane list` shows it. `loopness send codereview` gives your message to that pane. The other commands, for example `capture`, need the name of the pane.
+
 ## Who you are
 
 Each pane of the session has 2 environment variables:
@@ -76,7 +78,7 @@ loopness send codereview "[$LOOPNESS_AGENT] I have a question about finding F3. 
 
 ```bash
 loopness capture architect        # the last 200 lines
-loopness capture codereview 50    # the last 50 lines
+loopness capture codereview-api 50    # the last 50 lines of the reviewer of api
 ```
 
 - **Wait for an answer.** An answer of an agent usually comes into your pane as a new message. If you must look, wait some seconds, then run `loopness capture <agent> 80`. Do not run it in a fast loop: the agent needs time to think.

@@ -12,7 +12,7 @@ use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::project::agent_folder;
-use crate::session::{self, Project, agent_window, panes::pane_of};
+use crate::session::{self, Project, agent_window, panes::pane_of, reviewer};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 use std::thread::sleep;
@@ -223,9 +223,14 @@ fn pane<'a>(panes: &'a [PaneInfo], agent: &str) -> Result<&'a PaneInfo> {
     }
 }
 
-/// The text of the paste for the pane of `agent`.
+/// The text of the paste for the pane of `agent`. A reviewer has the skills of `codereview`.
 fn typed(project: &Project, agent: &str, text: &str, cli: &Cli) -> String {
-    let translated = match agent_folder(&project.root, &project.config, agent) {
+    let owner = if agent.starts_with(reviewer::PREFIX) {
+        "codereview"
+    } else {
+        agent
+    };
+    let translated = match agent_folder(&project.root, &project.config, owner) {
         Some(folder) => translate(text, &folder, cli),
         None => text.to_string(),
     };
@@ -239,9 +244,16 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     let sender = log::sender();
     let clis = catalog::clis()?;
     let (_, panes) = agent_window(&tmux, project.session())?;
+    // A service reports FIXED to `codereview`: the message goes to the reviewer of that service.
+    let routed = (agent == "codereview")
+        .then(|| reviewer::reviewer_for(&tmux, &panes, &sender))
+        .flatten();
+    let agent = routed.as_deref().unwrap_or(agent);
     let pane = pane(&panes, agent)?;
     let cli = cli_of(&clis, pane)?;
     let not_sent = |note: &str| log::message(&project.root, &sender, agent, &text, note);
+    // The REVIEW COMPLETE report of a reviewer marks its pane: `reviewer close` reads the mark.
+    let report = agent == "architect" && reviewer::is_report(&text);
 
     // A dispatch needs a clean service folder: the earlier work must be committed first, or the
     // next review gets a mixed diff.
@@ -250,7 +262,11 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
         .services
         .iter()
         .find(|service| service.name == agent);
-    if let (false, true, Some(service)) = (allow_dirty, is_dispatch(&text), service) {
+    // A fix round of a reviewer goes to the uncommitted work of its review: no check. A message of
+    // a reviewer to a service outside its review gets the check.
+    let from_review = sender == "codereview" || reviewer::reviews(&tmux, &panes, &sender, agent);
+    if let (false, true, Some(service)) = (allow_dirty || from_review, is_dispatch(&text), service)
+    {
         let folder = project.root.join(&service.path);
         if let Some(count) =
             crate::vcs::git::uncommitted(&project.root, &project.config.services, service)
@@ -276,9 +292,14 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
         }
         Check::Ended => {
             not_sent("(NOT sent: the CLI of the pane ended)");
-            eprintln!(
-                "loopness: the CLI of `{agent}` ended. Nothing was typed. `loopness pane open {agent}` starts it again."
-            );
+            let again = if agent.starts_with(reviewer::PREFIX) {
+                format!(
+                    "Close it with `loopness reviewer close {agent} --force`, and open a new reviewer."
+                )
+            } else {
+                format!("`loopness pane open {agent}` starts it again.")
+            };
+            eprintln!("loopness: the CLI of `{agent}` ended. Nothing was typed. {again}");
             return Ok(NO_CLI);
         }
         Check::Waits(what) => {
@@ -292,6 +313,9 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     let typed = typed(&project, agent, &text, cli);
     tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
     let (results, rounds) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
+    if report && results[0] != Delivery::Pending {
+        reviewer::mark_report(&tmux, &panes, &sender)?;
+    }
     match results[0] {
         Delivery::Submitted => {
             log::message(&project.root, &sender, agent, &text, "");

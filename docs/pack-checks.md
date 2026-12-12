@@ -82,3 +82,9 @@ Session S7c checked each fact on 2026-12-12, with a small project of 1 function 
 | `gradle test --tests 'calc.CalcTest.sc1_*'` ran 1 test of `sc1_…` and `sc10_…`. The image has `perl`. | Gradle 9.9.4 | image `gradle:jdk21` |
 | Gradle with the plugin `jacoco` and `xml.required = true`: `gradle test jacocoTestReport` writes `build/reports/jacoco/test/jacocoTestReport.xml`. | Gradle 9.9.4 | image `gradle:jdk21` |
 | A JUnit 5 test method can have the name `sc1TwiceOf4Is8`. | junit-jupiter 5.11.4 | image `maven:3-eclipse-temurin-21` |
+
+## git: the old code of a review (S8a, 2026-12-12)
+
+| Fact | Version | Source |
+|---|---|---|
+| `git archive HEAD \| tar -x -C "$d"` writes the files of `HEAD` into a temporary folder, and it changes no file of the working tree. With the test file of the change copied into that folder, the test of a bug scenario failed on the old code. | git 2.54.0 | live |

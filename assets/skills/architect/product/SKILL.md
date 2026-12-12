@@ -24,7 +24,7 @@ Load the `delegate` skill only at step 5, when you send the work. You do not nee
 ## What you do not do
 
 - **Change the code of a service.** Each change goes through a task file that the agent of the service builds. This applies also to a change of 1 line.
-- **Review code.** The `codereview` agent reviews. You send the review to it.
+- **Review code.** A reviewer pane reviews. You open it, and you send the review to it (the `delegate` skill).
 - **Type into a pane with tmux.** Each message goes through `loopness send` or `loopness broadcast` (the `delegate` skill).
 
 ## The steps of a plan
@@ -159,7 +159,7 @@ Write a shared contract in `CONTRACT.md` of the bundle. It wins over each other 
 4. **Touch as few services as possible.** Do not add a service that does not need a change.
 5. **Give the order.** If task B needs the contract of task A, write it in both task files.
 6. **Full context in each task file.** An agent reads only its task file and the `AGENTS.md` of its service.
-7. **The review goes to `codereview`.** Do not review yourself.
+7. **The review goes to a reviewer pane** (`loopness reviewer open`, the `delegate` skill). Do not review yourself.
 
 ## When not to use this skill
 

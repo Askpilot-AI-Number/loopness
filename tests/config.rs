@@ -164,6 +164,8 @@ fn sc41_a_name_that_is_not_valid() {
     };
     let error = error_of(&config_with(&service("architect")));
     assert!(error.contains("services[0].name"), "{error}");
+    let error = error_of(&config_with(&service("codereview-bot")));
+    assert!(error.contains("services[0].name"), "{error}");
     let error = error_of(&config_with(&(service("api") + &service("api"))));
     assert!(error.contains("services[1].name"), "{error}");
 }

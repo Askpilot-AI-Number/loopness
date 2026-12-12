@@ -9,7 +9,7 @@ The tests are in `tests/instructions.rs`. SC178, SC179 and SC188 use no sandbox:
 |---|---|
 | `AGENTS.md` | The managed block of the role: the Architect, codereview or a service. The block has the CLI table, and the writing rule when it is on. |
 | `CLAUDE.md` | The 1 line `@AGENTS.md`. Claude Code reads `CLAUDE.md`, and the other 4 CLIs read `AGENTS.md` (`docs/cli-checks.md`). |
-| `.claude/skills/<skill>/SKILL.md` | The skills of the role. The Architect and each service also get the shared skills (`discussion`). `codereview` gets its skill in S8. |
+| `.claude/skills/<skill>/SKILL.md` | The skills of the role. The Architect and each service also get the shared skills (`discussion`). `codereview` gets no shared skill. |
 | `.claude/skills/language-pack/SKILL.md` | A service only: the language pack of its `language` (decision D10). A language with no curated pack gets none: `/loopness-init` writes one from a template, and the project owns it. |
 | `.claude/skills/<skill>/local.md` | Not managed: the rules of the repository for that skill. The project owns it. |
 | `.agents/skills` | A link to `../.claude/skills`, for the CLIs that read `.agents/skills`. Git does not see it: it is in `.git/info/exclude`. |
@@ -100,9 +100,9 @@ And no text has an absolute path
 
 Given the start command of Claude Code
 When loopness makes the settings of the Architect
-Then `permissions.allow` has a rule for `loopness send`, `loopness board` and `loopness capture`
+Then `permissions.allow` has a rule for `loopness send`, `loopness board`, `loopness capture` and `loopness reviewer`
 And it has no rule for `loopness exec`, `loopness init` or `loopness update`
-And the settings of the service `api` have the rules for `loopness send` and `loopness capture`, and no rule for `loopness board`, `loopness broadcast` or `loopness pane open`: only the Architect does these steps
+And the settings of the service `api` have the rules for `loopness send` and `loopness capture`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open` or `loopness reviewer`: only the Architect does these steps
 
 ### SC180 — A service folder that is missing for a time
 
@@ -132,7 +132,7 @@ When a person runs `loopness init`
 Then `api/.claude/skills/` has the 8 skills of a service: `teamwork`, `development-workflow`, `communicate`, `discussion`, `gitpush`, `gitbranchpush`, `gitpr` and `gitbranchpr`
 And `api/.agents/skills/teamwork/SKILL.md` can be read through the link, so `loopness send` changes `/teamwork` into the skill call of a CLI that reads `.agents/skills` (SC135)
 And `.loopness/the-architect/.claude/skills/` also has `discussion`
-And `.loopness/codereview` has no skills folder
+And `.loopness/codereview/.claude/skills/` has no `discussion`
 
 ### SC185 — local.md stays
 
@@ -166,3 +166,11 @@ When a person runs `loopness init --done`
 Then `.loopness/state/initialized` exists, and the output says that the next session does not type `/loopness-init`
 And in a folder with no project, the command fails with the exit code 2
 
+
+### SC196 — The skills of codereview
+
+Given a folder with the git repository `api`
+When a person runs `loopness init`
+Then the block in `.loopness/codereview/AGENTS.md` names its 2 skills: `codereview` and `communicate`
+And `.loopness/codereview/.claude/skills/` has each file of the 2 skills, also `codereview/lead.md` and the part files
+And `.loopness/codereview/.agents/skills/codereview/SKILL.md` can be read through the link
