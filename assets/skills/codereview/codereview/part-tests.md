@@ -2,7 +2,7 @@
 
 You check that the tests find a fault in the changed code: the mutants and the strength of the tests. Write each finding in the form of `finding-format.md`.
 
-This part needs tests that pass: a mutant needs a suite that passes. If the tests of the gate do not pass, do this part in the next round.
+This part needs tests that pass: a mutant needs a suite that passes. If the tests of the gate do not pass, do this part in the next round. In parts mode, the gate runs at the same time as you: read the change and select your mutants first, then run `loopness review wait-gate <review folder>` before your first mutant. Exit 5: the gate still runs, so run it again. Exit 3: the gate is red, so stop.
 
 ## The test rules of the service
 

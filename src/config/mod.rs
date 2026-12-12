@@ -45,23 +45,63 @@ pub struct Config {
     pub reviewers: Reviewers,
 }
 
-/// `[reviewers]`: the reviewer panes of a session (`loopness reviewer`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// `[reviewers]`: the reviewer panes of a session (`loopness reviewer`) and the mode of a review
+/// (`loopness review start`, `docs/scenarios/reviewers.md`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reviewers {
     /// The most reviewers that a session runs at the same time. Each is 1 more AI agent session.
     #[serde(default = "three")]
     pub limit: usize,
+    /// The mode of a review: 1 session does the 4 parts, or 4 part sessions run at the same time.
+    #[serde(default)]
+    pub mode: ReviewMode,
+    /// A change with fewer changed lines gets solo mode: 4 sessions cost more than its review.
+    #[serde(default = "eighty")]
+    pub small_diff_lines: usize,
+    /// The most parts that work in a session at the same time.
+    #[serde(default = "six")]
+    pub part_limit: usize,
+    /// The most time of a part, in minutes.
+    #[serde(default = "sixty")]
+    pub part_timeout_minutes: f64,
+}
+
+/// The mode of a review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewMode {
+    #[default]
+    Solo,
+    Parts,
 }
 
 impl Default for Reviewers {
     fn default() -> Reviewers {
-        Reviewers { limit: three() }
+        Reviewers {
+            limit: three(),
+            mode: ReviewMode::Solo,
+            small_diff_lines: eighty(),
+            part_limit: six(),
+            part_timeout_minutes: sixty(),
+        }
     }
 }
 
 fn three() -> usize {
     3
+}
+
+fn six() -> usize {
+    6
+}
+
+fn eighty() -> usize {
+    80
+}
+
+fn sixty() -> f64 {
+    60.0
 }
 
 #[derive(Debug, Clone, Deserialize)]

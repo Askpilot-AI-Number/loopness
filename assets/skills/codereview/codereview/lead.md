@@ -116,6 +116,25 @@ Each review does the 9 checks of `security-checks.md`, on each change.
 - An open finding of a check gives the verdict DO NOT SHIP. Do not accept it as-is, and do not make it lower than High.
 - Only a written decision of the person can accept such a finding. The REVIEW COMPLETE report then names that decision.
 
+## Select the mode
+
+After "Before you read code", run `loopness review start` in your pane. It selects the mode:
+
+```bash
+loopness review start <service> [<service> ...] --folder <your task folder> --bundle <the bundle folder of the Architect> --plan <the plan of a service>
+```
+
+- `--folder` is the name of your task folder under `tasks/`.
+- `--bundle` is the folder of the task bundle (`loopness where architect`, then `tasks/<bundle>/`). Its `scenarios.md` starts the scenarios part.
+- `--plan` is the plan of a service, for example `.communication.md` of the bundle. Give it 1 time for each service.
+- Add `--skip tests` when the DONE report says `Mutants: none (no logic change)`.
+- For committed work, add the base: `--base main`.
+
+The output gives the mode:
+
+- `mode: solo` — do "Solo mode". The cause: the mode of `loopness.toml` is solo, the change is small, or a service has no check command.
+- `mode: parts` — do "Parts mode".
+
 ## Solo mode
 
 You do the 4 parts yourself. Each part has its own file and its own checks. Do the parts 1 at a time, and complete 1 part before you start the next. The cause: a pass with 1 focus finds more than 1 general pass.
@@ -129,6 +148,34 @@ You do the 4 parts yourself. Each part has its own file and its own checks. Do t
 7. Write the review with `output-template.md`.
 8. For each finding of Medium or above, make the task folder and send the fix round: `task-file-template.md`.
 9. For each re-review: `re-review-protocol.md`. Run the gate again for each FIXED round.
+
+## Parts mode
+
+The runner of `loopness review start` runs the gate and the 4 parts at the same time. Each part is an AI agent session in a hidden window. The correctness part starts after the gate, with its report. A red gate stops the parts. You get 1 message, and you use no context while you wait.
+
+1. **End your turn at once.** Do not run the gate, do not review the code yourself, and send no fix round before the message. The parts do the review: a second review in your pane costs the context that parts mode saves.
+2. **The message:**
+   - `GATE RED` — send the findings of the gate to the service as a fix round ("The gate"). After FIXED, run `loopness review start` again.
+   - `GATE ERROR` — the gate cannot run. Tell the Architect the cause. Run `loopness review start` again after the cause is gone, or do "Solo mode".
+   - `REVIEW RUNNER ERROR` — do "Solo mode", and tell the Architect the error.
+   - `PARTS DONE` — read `part-<name>.md` of each part in your task folder, and the reports of the gate. A part with no result (`timeout`, `error`): do its checks yourself with its part file.
+3. **The merge:** see "Merge the findings". Then write the review, make the task files and send the fix rounds, as in "Solo mode".
+4. **The re-review:** see "Re-review in parts mode".
+5. After your REVIEW COMPLETE, the Architect closes your reviewer. The close also closes the windows of the parts.
+
+`loopness review status <your task folder>` shows the state of the gate and of each part. The review box below the pane of the service shows it too.
+
+### Re-review in parts mode
+
+- Run the gate again ("The gate").
+- Send the fix of each High or Critical finding to the part that found it. That part session still has its context, so it checks the fix better and for less cost than a new session:
+
+  ```bash
+  loopness send <the name of your pane>-<part> "RE-CHECK <finding id>: <what the service changed, and where>. Check the fix and answer me."
+  ```
+
+  The part answers you with `RE-CHECK DONE <finding id>: PASS | FAIL — <cause>`.
+- Check each lower finding yourself (`re-review-protocol.md`).
 
 ## Merge the findings
 

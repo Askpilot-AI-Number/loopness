@@ -68,3 +68,7 @@
 - The gate reads the locations in the output of the check tools of the 5 language packs. Each form was checked with the real tool (`docs/pack-checks.md`).
 - The reviewer runs the gate first. A service can run `loopness gate` with no question of Claude Code.
 - The format commands of the Python and Go packs print a diff, so the gate knows each line that the formatter changes.
+- Parts mode: `loopness review start` selects the mode of a review. With `[reviewers] mode = "parts"` and a change of `small_diff_lines` or more, a runner runs the gate and 4 part sessions at the same time: correctness, scenarios, tests and security. Each part is in a hidden window. The lead gets 1 message: `GATE RED`, `GATE ERROR` or `PARTS DONE`.
+- `loopness review wait-gate`, `status` and `stop`.
+- The review box: the place of a reviewer in the grid shows the lead, the gate and each part. The lead works in a hidden window. A click on a row shows its window, and the back button of a hidden window shows the panes again.
+- `send`, `capture` and `focus` find a pane in a hidden window too.

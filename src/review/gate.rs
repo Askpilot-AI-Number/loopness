@@ -26,6 +26,9 @@ pub const CHECKS: [&str; 4] = ["lint", "format", "types", "tests"];
 const LIMIT: f64 = 1800.0;
 /// A test gives a smaller time limit, in seconds.
 const ENV_TIMEOUT: &str = "LOOPNESS_GATE_TIMEOUT";
+/// A file whose presence stops each check: the runner of parts mode gives its stop file, so the
+/// gate of a stopped review ends too (`src/review/parts.rs`).
+const ENV_STOP: &str = crate::review::parts::ENV_GATE_STOP;
 /// After the end of a check, the time to read the rest of its output. A process that the check
 /// started in a group of its own can keep the output open.
 const READ_WAIT: Duration = Duration::from_secs(2);
@@ -88,6 +91,8 @@ struct Run {
     output: String,
     seconds: f64,
     timeout: bool,
+    /// The review stopped: the check stopped before its end.
+    stopped: bool,
 }
 
 /// `loopness gate SERVICE [--base REF] [--only CHECKS] [--out DIR] [--json]`. The result is the
@@ -195,6 +200,23 @@ pub fn run(
         "incomplete" => INCOMPLETE,
         _ => GREEN,
     })
+}
+
+/// The number of changed lines of the service folder `folder` against the merge base of `base`
+/// and `HEAD`: the changed lines of the gate. Each line of a new file counts. `loopness review
+/// start` compares it with the small-diff limit.
+pub fn changed_line_count(folder: &Path, base: &str) -> Result<usize> {
+    let (start, _) = git_ready(folder, base)?;
+    let (changed, _, _) = changed(folder, &start)?;
+    Ok(changed
+        .iter()
+        .map(|(path, lines)| match lines {
+            Some(lines) => lines.len(),
+            None => std::fs::read(folder.join(path))
+                .map(|bytes| bytes.iter().filter(|byte| **byte == b'\n').count())
+                .unwrap_or(0),
+        })
+        .sum())
 }
 
 /// The checks of `--only`, in the order of `CHECKS`. With no `--only`, each check.
@@ -451,13 +473,20 @@ fn run_command(mut command: Command, limit: f64) -> Result<Run> {
             let _ = done.send(());
         });
     }
+    let stop_file = std::env::var_os(ENV_STOP).map(PathBuf::from);
     let mut timeout = false;
+    let mut stopped = false;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         if start.elapsed().as_secs_f64() >= limit {
             timeout = true;
+            stop(&mut child);
+            break child.wait()?;
+        }
+        if stop_file.as_ref().is_some_and(|file| file.exists()) {
+            stopped = true;
             stop(&mut child);
             break child.wait()?;
         }
@@ -480,6 +509,7 @@ fn run_command(mut command: Command, limit: f64) -> Result<Run> {
         output,
         seconds: round(start.elapsed().as_secs_f64()),
         timeout,
+        stopped,
     })
 }
 
@@ -536,6 +566,11 @@ fn check_one(
     let mut found = result("pass", String::new());
     found.seconds = done.seconds;
     let code = done.code.unwrap_or(-1);
+    if done.stopped {
+        found.status = "error";
+        found.summary = "the review stopped: the check stopped".into();
+        return Ok(found);
+    }
     if done.timeout {
         found.status = "error";
         found.summary = format!("the time limit of {limit:.0} seconds: the check stopped");

@@ -2,8 +2,8 @@ use anyhow::Result;
 use clap::Parser;
 use loopness::assets::sync::Decision;
 use loopness::cli::{
-    BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PaneAction, ReviewerAction,
-    ServiceAction,
+    BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PaneAction, ReviewAction,
+    ReviewerAction, ServiceAction,
 };
 use loopness::{init, project};
 use std::path::Path;
@@ -123,6 +123,43 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             ReviewerAction::CloseWhenIdle { name } => {
                 loopness::session::reviewer::close_when_idle(cwd, &name)?
             }
+        },
+        Command::Review { action } => match action {
+            ReviewAction::Start {
+                services,
+                folder,
+                bundle,
+                plan,
+                skip,
+                base,
+                parts,
+                solo,
+            } => {
+                let force = if parts {
+                    Some(loopness::config::ReviewMode::Parts)
+                } else if solo {
+                    Some(loopness::config::ReviewMode::Solo)
+                } else {
+                    None
+                };
+                loopness::review::parts::start(
+                    cwd,
+                    &services,
+                    &folder,
+                    bundle.as_deref(),
+                    &plan,
+                    skip.as_deref(),
+                    &base,
+                    force,
+                )?
+            }
+            ReviewAction::WaitGate { folder, seconds } => {
+                return loopness::review::parts::wait_gate(cwd, &folder, seconds);
+            }
+            ReviewAction::Status { folder } => loopness::review::parts::status(cwd, &folder)?,
+            ReviewAction::Stop { folder } => loopness::review::parts::stop_command(cwd, &folder)?,
+            ReviewAction::Run { folder } => loopness::review::parts::run(cwd, &folder)?,
+            ReviewAction::Box { lead } => loopness::review::boxes::run(cwd, &lead)?,
         },
         Command::Position { args } => loopness::session::position::run(cwd, &args)?,
         Command::Grid { action } => match action {

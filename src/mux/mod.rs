@@ -113,6 +113,13 @@ pub trait Mux {
 
     fn kill_pane(&self, pane: &PaneId) -> Result<()>;
 
+    /// Make a new window `name` in the session `session` with 1 pane that runs `spec`. The window
+    /// that the person sees does not change.
+    fn new_window(&self, session: &str, name: &str, spec: &PaneSpec) -> Result<PaneId>;
+
+    /// Close the window of the pane `pane`, with each pane of it.
+    fn kill_window(&self, pane: &PaneId) -> Result<()>;
+
     fn kill_session(&self, name: &str) -> Result<()>;
 
     /// Each pane of the session `session` (or of the window, for a window ID such as `@3`), with the

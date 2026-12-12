@@ -81,12 +81,18 @@ mod unix {
         /// The agent panes of the session as columns of agent names, from left to right.
         pub fn columns(&self, session: &str) -> Vec<Vec<String>> {
             // The board is a side pane, not a column.
-            let panes: Vec<_> = self
+            // Only the window of the agents: a reviewer and its parts also have hidden windows.
+            let all = self
                 .tmux
                 .panes(session, &["@loopness-agent", "@loopness-board"])
-                .expect("list the panes")
+                .expect("list the panes");
+            let window = all
+                .first()
+                .map(|pane| pane.window.clone())
+                .unwrap_or_default();
+            let panes: Vec<_> = all
                 .into_iter()
-                .filter(|pane| pane.options[1] != "1")
+                .filter(|pane| pane.options[1] != "1" && pane.window == window)
                 .collect();
             let cells: Vec<(u32, usize, usize)> = panes
                 .iter()

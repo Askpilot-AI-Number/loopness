@@ -8,7 +8,7 @@ A task bundle can have a `scenarios.md` file with Given / When / Then scenarios.
 
 - Read `scenarios.md`. Find the scenarios that the reviewed service owns.
 - For each scenario, find the test with the ID at the start of its name, in lower case: `test_sc3_...`, `sc3_...`. Search the diff, not the full repository.
-- **The result of each test comes from the gate.** The gate runs the full suite. A green `tests` check means that each test passed or was skipped. Read each scenario test: a skip marker or a skip condition on a scenario test is a finding.
+- **The result of each test comes from the gate.** The gate runs the full suite. In parts mode, the gate runs at the same time as you: do the reading first, and run `loopness review wait-gate <review folder>` before you use a test result. Exit 5: the gate still runs, so run it again. Exit 3: the gate is red, so stop. A green `tests` check means that each test passed or was skipped. Read each scenario test: a skip marker or a skip condition on a scenario test is a finding.
 - Read each test. It must assert each `Then` line of its scenario. It must make the `Given` lines with the concrete values of the scenario.
 - **Read the code path of each scenario too.** The code must do what the `Then` lines say for the `Given` values. A test can pass with a test double that hides the real behavior.
 - A scenario with no test, a test that fails, or a test that does not assert the `Then` lines is a **High** finding.

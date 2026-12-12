@@ -146,6 +146,7 @@ allow = [
   "Bash(loopness log *)",
   "Bash(loopness pane list *)",
   "Bash(loopness gate *)",
+  "Bash(loopness review *)",
 ]
 allow_architect = [
   "Bash(loopness broadcast *)",

@@ -253,7 +253,7 @@ fn watch_version(store: Arc<Mutex<Option<String>>>) {
 }
 
 /// The thread that reads the input of the terminal. None: the terminal went away.
-fn read_input() -> Receiver<Option<Vec<u8>>> {
+pub(crate) fn read_input() -> Receiver<Option<Vec<u8>>> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let mut input = std::io::stdin();

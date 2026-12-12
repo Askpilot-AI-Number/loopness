@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Sandbox, TmuxServer, read, wait_for, write};
+use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use std::process::{Output, Stdio};
 use std::thread::sleep;
@@ -91,11 +92,25 @@ fn pane(server: &TmuxServer, agent: &str) -> PaneId {
     try_pane(server, agent).unwrap_or_else(|| panic!("no pane of {agent}"))
 }
 
+/// The pane of the AI agent CLI of `agent`, in each window of the session. A review box has the
+/// name of its reviewer too: it is not the pane of the CLI.
 fn try_pane(server: &TmuxServer, agent: &str) -> Option<PaneId> {
-    let panes = server.tmux.panes("shop", &["@loopness-agent"]).unwrap();
+    named(server, agent, false)
+}
+
+/// The review box of the reviewer `agent`.
+fn box_of(server: &TmuxServer, agent: &str) -> Option<PaneId> {
+    named(server, agent, true)
+}
+
+fn named(server: &TmuxServer, agent: &str, review_box: bool) -> Option<PaneId> {
+    let panes = server
+        .tmux
+        .panes("shop", &["@loopness-agent", "@loopness-box"])
+        .unwrap();
     panes
         .into_iter()
-        .find(|pane| pane.options[0] == agent)
+        .find(|pane| pane.options[0] == agent && (pane.options[1] == "1") == review_box)
         .map(|pane| pane.id)
 }
 
@@ -198,6 +213,14 @@ fn sc190_open_a_reviewer() {
         option(&server, &reviewer, "@loopness-title")
     );
     assert!(log(&sandbox).contains("reviewer opened: codereview-api for api"));
+    assert_eq!(
+        server
+            .raw(&["display", "-p", "-t", &reviewer.0, "#{window_name}"])
+            .trim(),
+        "codereview-api"
+    );
+    let review_box = box_of(&server, "codereview-api").expect("the review box");
+    assert!(option(&server, &review_box, "@loopness-title").starts_with("REVIEW: API"));
 
     success(&run(
         &sandbox,
@@ -446,6 +469,8 @@ fn sc194_close_a_reviewer() {
         "{output}"
     );
     assert!(try_pane(&server, "codereview-api").is_none());
+    assert!(box_of(&server, "codereview-api").is_none());
+    assert!(!windows(&server).contains(&"codereview-api".to_string()));
     let (_, after) = server.size("shop", "api");
     assert_eq!(after, alone);
     reviewer(&sandbox, &server, "web");
@@ -462,6 +487,44 @@ fn sc194_close_a_reviewer() {
         log.contains("reviewer closed: codereview-web (forced)"),
         "{log}"
     );
+
+    // `pane close` of a reviewer refuses: it would close the box only.
+    reviewer(&sandbox, &server, "api");
+    let (code, error) = failure(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["pane", "close", "codereview-api"],
+    ));
+    assert_eq!(code, 2);
+    assert!(
+        error.contains("loopness reviewer close codereview-api"),
+        "{error}"
+    );
+    // A box whose lead is gone: `reviewer close` closes the box.
+    server.raw(&["kill-window", "-t", &pane(&server, "codereview-api").0]);
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["reviewer", "close", "codereview-api", "--force"],
+    ));
+    assert!(box_of(&server, "codereview-api").is_none());
+    // A reviewer pane in the window of the agents, as before the box: the close keeps the window.
+    reviewer(&sandbox, &server, "api");
+    let lead = pane(&server, "codereview-api");
+    let review_box = box_of(&server, "codereview-api").unwrap();
+    server.raw(&["join-pane", "-d", "-s", &lead.0, "-t", &review_box.0]);
+    server.raw(&["kill-pane", "-t", &review_box.0]);
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["reviewer", "close", "codereview-api", "--force"],
+    ));
+    assert_eq!(windows(&server), ["agents"]);
+    assert!(try_pane(&server, "codereview-api").is_none());
+    assert!(try_pane(&server, "api").is_some());
 }
 
 #[test]
@@ -583,4 +646,810 @@ fn sc197_the_skill_call_of_a_reviewer() {
         &pane(&server, "codereview-api"),
         "got: $codereview review api",
     );
+}
+
+/// The screen of `pane`, with each wrapped line joined: a hidden window has 80 columns.
+fn joined(server: &TmuxServer, pane: &PaneId) -> String {
+    server.raw(&["capture-pane", "-p", "-J", "-t", &pane.0])
+}
+
+/// The names of the windows of the session.
+fn windows(server: &TmuxServer) -> Vec<String> {
+    server
+        .raw(&["list-windows", "-t", "=shop", "-F", "#{window_name}"])
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// The window that the session shows now.
+fn active_window(server: &TmuxServer) -> String {
+    server
+        .raw(&["display", "-p", "-t", "=shop:", "#{window_name}"])
+        .trim()
+        .to_string()
+}
+
+/// Run loopness as the agent `agent`, with the variables `env`.
+fn run_as(
+    sandbox: &Sandbox,
+    server: &TmuxServer,
+    agent: &str,
+    env: &[(&str, &str)],
+    args: &[&str],
+) -> Output {
+    let mut command = sandbox.command(env!("CARGO_BIN_EXE_loopness"));
+    command
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_AGENT", agent)
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .args(args)
+        .stdin(Stdio::null());
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    command.output().expect("run loopness")
+}
+
+/// The time between 2 reads of the runner in the tests.
+const POLL: [(&str, &str); 1] = [("LOOPNESS_REVIEW_POLL", "0.2")];
+
+/// The service `api` as a git repository with a change of 3 lines of `calc.py`, and the commands
+/// `checks` of its profile.
+fn change(sandbox: &Sandbox, checks: &[(&str, &str)]) {
+    let api = "work/shop/api";
+    sandbox.git(api, &["init", "--quiet"]);
+    write(&sandbox.path(&format!("{api}/calc.py")), "1\n2\n3\n");
+    sandbox.git(api, &["add", "-A"]);
+    sandbox.git(api, &["commit", "--quiet", "-m", "first"]);
+    write(
+        &sandbox.path(&format!("{api}/calc.py")),
+        "one\ntwo\nthree\n",
+    );
+    for (check, command) in checks {
+        success(
+            &sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .args(["service", "set", "api", &format!("--{check}"), command])
+                .output()
+                .unwrap(),
+        );
+    }
+}
+
+/// The review folder `name` of the codereview folder.
+fn review_folder(sandbox: &Sandbox, name: &str) -> std::path::PathBuf {
+    sandbox
+        .real("work/shop/.loopness/codereview")
+        .join("tasks")
+        .join(name)
+}
+
+/// The session in parts mode: the pane of `api`, its reviewer, a change and the checks.
+fn parts_session(extra: &str, checks: &[(&str, &str)]) -> (Sandbox, TmuxServer) {
+    let config = format!("[reviewers]\nmode = \"parts\"\nsmall_diff_lines = 1\n{extra}");
+    let (sandbox, server) = session(&["api"], &config);
+    change(&sandbox, checks);
+    open(&sandbox, &server, &["api"]);
+    reviewer(&sandbox, &server, "api");
+    (sandbox, server)
+}
+
+#[test]
+fn sc208_the_lead_in_a_hidden_window() {
+    let (sandbox, server) = session(&["api"], "");
+    open(&sandbox, &server, &["api"]);
+    // A session from before this version has no binding of the back button.
+    server.raw(&["unbind-key", "-n", "MouseDown1Control6"]);
+
+    reviewer(&sandbox, &server, "api");
+
+    assert!(windows(&server).contains(&"codereview-api".to_string()));
+    assert_eq!(active_window(&server), "agents");
+    let lead = pane(&server, "codereview-api");
+    let format = server.raw(&[
+        "show-options",
+        "-w",
+        "-t",
+        &lead.0,
+        "-v",
+        "pane-border-format",
+    ]);
+    let version = server.raw(&["-V"]);
+    if version_at_least(version.trim().trim_start_matches("tmux "), "3.7") {
+        assert!(
+            format.contains("range=control|6"),
+            "the back button: {format}"
+        );
+        let keys = server.raw(&["list-keys", "-T", "root"]);
+        assert!(
+            keys.contains("MouseDown1Control6"),
+            "the binding of the back button"
+        );
+    } else {
+        // No buttons before tmux 3.7: the title gives the keys.
+        assert!(
+            format.contains("back: the tmux prefix, then l"),
+            "the hint: {format}"
+        );
+    }
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["send", "codereview-api", "hello"],
+    ));
+    wait_for(&server.tmux, &lead, "got: hello");
+    let screen = success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["capture", "codereview-api", "50"],
+    ));
+    assert!(screen.contains("got: hello"), "{screen}");
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["focus", "codereview-api"],
+    ));
+    assert_eq!(active_window(&server), "codereview-api");
+    success(&run(
+        &sandbox,
+        &server,
+        "",
+        &["button", "back", &lead.0, ""],
+    ));
+    assert_eq!(active_window(&server), "agents");
+    let review_box = box_of(&server, "codereview-api").unwrap();
+    assert_eq!(
+        server
+            .raw(&["display", "-p", "-t", "=shop:agents", "#{pane_id}"])
+            .trim(),
+        review_box.0
+    );
+}
+
+#[test]
+fn sc209_close_a_reviewer_with_parts() {
+    // The tests of the gate start a process and give its number.
+    let (sandbox, server) = parts_session(
+        "",
+        &[("tests", "sleep 30 & echo $! > ../gate-sleep.pid; wait")],
+    );
+    sandbox.link("sleep");
+    let (_, before) = server.size("shop", "api");
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &["review", "start", "api", "--folder", "r1"],
+    ));
+    wait_until(20, "the first part window", || {
+        windows(&server)
+            .iter()
+            .any(|name| name.starts_with("codereview-api-"))
+    });
+
+    wait_until(20, "the tests of the gate run", || {
+        sandbox.path("work/shop/gate-sleep.pid").is_file()
+    });
+
+    // The close comes while the parts start.
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["reviewer", "close", "codereview-api", "--force"],
+    ));
+
+    assert_eq!(windows(&server), ["agents"]);
+    assert!(box_of(&server, "codereview-api").is_none());
+    let folder = review_folder(&sandbox, "r1");
+    wait_until(10, "the runner stops", || {
+        read(&folder.join("state.json")).contains("\"stopped\"")
+    });
+    sleep(Duration::from_secs(4));
+    assert_eq!(
+        windows(&server),
+        ["agents"],
+        "a part started after the close"
+    );
+    let pid = read(&sandbox.path("work/shop/gate-sleep.pid"));
+    wait_until(10, "the tests of the gate stop", || {
+        !alive(&sandbox, pid.trim())
+    });
+    let (_, after) = server.size("shop", "api");
+    assert!(after > before, "{after} {before}");
+}
+
+/// True when the process `pid` runs.
+fn alive(sandbox: &Sandbox, pid: &str) -> bool {
+    sandbox
+        .command(sandbox.path("bin/sh"))
+        .args(["-c", &format!("kill -0 {pid} 2>/dev/null")])
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+fn sc210_solo_mode() {
+    let (sandbox, server) = session(&["api", "web"], "");
+    change(&sandbox, &[("lint", "echo ok")]);
+    open(&sandbox, &server, &["api"]);
+    reviewer(&sandbox, &server, "api");
+    let start = |args: &[&str]| {
+        let mut all = vec!["review", "start"];
+        all.extend(args);
+        success(&run(&sandbox, &server, "codereview-api", &all))
+    };
+
+    let output = start(&["api", "--folder", "r1"]);
+
+    assert!(
+        output.starts_with("mode: solo — the mode of loopness.toml is solo."),
+        "{output}"
+    );
+    let lead = pane(&server, "codereview-api");
+    assert_eq!(option(&server, &lead, "@loopness-review-mode"), "solo");
+    assert_eq!(
+        option(&server, &lead, "@loopness-review-cause"),
+        "the mode of loopness.toml is solo"
+    );
+    let config = sandbox.path("work/shop/.loopness/loopness.toml");
+    let text = read(&config);
+    write(&config, &format!("{text}\n[reviewers]\nmode = \"parts\"\n"));
+    let output = start(&["api", "--folder", "r1"]);
+    assert!(
+        output.contains("3 changed lines, below the small-diff limit of 80"),
+        "{output}"
+    );
+    write(
+        &config,
+        &format!("{text}\n[reviewers]\nmode = \"parts\"\nsmall_diff_lines = 1\n"),
+    );
+    sandbox.git("work/shop/web", &["init", "--quiet"]);
+    write(&sandbox.path("work/shop/web/page.txt"), "1\n");
+    sandbox.git("work/shop/web", &["add", "-A"]);
+    sandbox.git("work/shop/web", &["commit", "--quiet", "-m", "first"]);
+    let output = start(&["api", "web", "--folder", "r1"]);
+    assert!(output.contains("no check command for web"), "{output}");
+    let output = start(&["api", "--folder", "r1", "--solo"]);
+    assert!(output.starts_with("mode: solo — --solo."), "{output}");
+}
+
+#[test]
+fn sc211_parts_mode() {
+    let (sandbox, server) = parts_session(
+        "",
+        &[("lint", "echo ok"), ("tests", "sleep 2; echo '1 passed'")],
+    );
+    sandbox.link("sleep");
+    let bundle = sandbox.path("work/shop/.loopness/the-architect/tasks/b1");
+    write(&bundle.join("scenarios.md"), "# Scenarios\n");
+
+    let output = success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--bundle",
+            bundle.to_str().unwrap(),
+        ],
+    ));
+
+    assert!(
+        output.starts_with("mode: parts — 3 changed lines."),
+        "{output}"
+    );
+    let folder = review_folder(&sandbox, "r1");
+    assert!(read(&folder.join("context.md")).contains("### api"));
+    assert!(folder.join("state.json").is_file());
+    wait_until(20, "the 3 parts that start with the gate", || {
+        let open = windows(&server);
+        ["scenarios", "tests", "security"]
+            .iter()
+            .all(|part| open.contains(&format!("codereview-api-{part}")))
+    });
+    assert!(
+        !windows(&server).contains(&"codereview-api-correctness".to_string()),
+        "the correctness part starts after the gate"
+    );
+    for part in ["scenarios", "tests", "security"] {
+        let pane = pane(&server, &format!("codereview-api-{part}"));
+        let text = format!("got: /codereview part {part} {}", folder.display());
+        wait_until(20, &text, || joined(&server, &pane).contains(&text));
+    }
+    wait_until(20, "the correctness part", || {
+        windows(&server).contains(&"codereview-api-correctness".to_string())
+    });
+    assert!(read(&folder.join("gate-api/gate.md")).contains("GREEN"));
+    for (part, findings) in [
+        ("correctness", 2),
+        ("scenarios", 0),
+        ("tests", 1),
+        ("security", 0),
+    ] {
+        write(
+            &folder.join(format!("part-{part}.md")),
+            &format!("F1 a finding\n\nFindings: {findings}.\n"),
+        );
+    }
+    let lead = pane(&server, "codereview-api");
+    let text = format!(
+        "got: PARTS DONE — {} — correctness 2 findings; scenarios 0 findings; tests 1 findings; security 0 findings.",
+        folder.display()
+    );
+    wait_until(30, &text, || joined(&server, &lead).contains(&text));
+}
+
+#[test]
+fn sc212_a_red_gate() {
+    let (sandbox, server) = parts_session(
+        "",
+        &[
+            ("lint", "printf 'calc.py:1:1: E1 a problem\\n'; exit 1"),
+            ("tests", "sleep 3; echo ok"),
+        ],
+    );
+    sandbox.link("sleep");
+    let start = |folder: &str| {
+        success(&run_as(
+            &sandbox,
+            &server,
+            "codereview-api",
+            &POLL,
+            &["review", "start", "api", "--folder", folder],
+        ))
+    };
+
+    start("r1");
+
+    // The security part completes before the end of the gate.
+    let folder = review_folder(&sandbox, "r1");
+    wait_until(20, "the security part", || {
+        windows(&server).contains(&"codereview-api-security".to_string())
+    });
+    write(&folder.join("part-security.md"), "Findings: 0.\n");
+    let lead = pane(&server, "codereview-api");
+    let text = format!("got: GATE RED — {} — api red", folder.display());
+    wait_until(30, &text, || joined(&server, &lead).contains(&text));
+    assert_eq!(windows(&server), ["agents", "codereview-api"]);
+    let state: serde_json::Value = serde_json::from_str(&read(&folder.join("state.json"))).unwrap();
+    for (part, status, detail) in [
+        ("correctness", "skipped", "the gate is red"),
+        ("scenarios", "skipped", "the bundle has no scenarios.md"),
+        ("tests", "skipped", "the gate is red"),
+        ("security", "done", ""),
+    ] {
+        assert_eq!(state["steps"][part]["status"], status, "{part}: {state}");
+        assert_eq!(state["steps"][part]["detail"], detail, "{part}: {state}");
+    }
+    // After the fix round, the lead starts the review again.
+    let output = start("r1");
+    assert!(output.starts_with("mode: parts"), "{output}");
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "stop", "r1"],
+    ));
+
+    // A gate whose tests are not `pass`: the tests part stops, the other parts run.
+    let set = |args: &[&str]| {
+        let mut all = vec!["service", "set", "api"];
+        all.extend(args);
+        success(
+            &sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .args(&all)
+                .output()
+                .unwrap(),
+        )
+    };
+    set(&["--lint", "echo ok", "--tests", "nosuchtool"]);
+    start("r2");
+    let folder = review_folder(&sandbox, "r2");
+    wait_until(20, "the tests part stops", || {
+        read(&folder.join("state.json")).contains("the tests of the gate did not pass")
+    });
+    wait_until(20, "the correctness part", || {
+        windows(&server).contains(&"codereview-api-correctness".to_string())
+    });
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "stop", "r2"],
+    ));
+
+    // A service with no tests command: the tests part does not start.
+    set(&["--tests", ""]);
+    start("r3");
+    let folder = review_folder(&sandbox, "r3");
+    wait_until(20, "the parts start", || {
+        windows(&server).contains(&"codereview-api-security".to_string())
+    });
+    assert!(!windows(&server).contains(&"codereview-api-tests".to_string()));
+    let state = read(&folder.join("state.json"));
+    assert!(state.contains("a service has no tests command"), "{state}");
+}
+
+#[test]
+fn sc213_the_part_limit_and_the_timeout() {
+    let (sandbox, server) = parts_session(
+        "part_limit = 1\npart_timeout_minutes = 0.05\n",
+        &[("lint", "echo ok"), ("tests", "echo '1 passed'")],
+    );
+
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--skip",
+            "correctness,scenarios",
+        ],
+    ));
+
+    wait_until(20, "the first part", || {
+        windows(&server).contains(&"codereview-api-tests".to_string())
+    });
+    assert!(!windows(&server).contains(&"codereview-api-security".to_string()));
+    wait_until(20, "the second part after the first", || {
+        windows(&server).contains(&"codereview-api-security".to_string())
+    });
+    assert!(
+        !windows(&server).contains(&"codereview-api-tests".to_string()),
+        "a part at its time limit closes"
+    );
+    let lead = pane(&server, "codereview-api");
+    wait_until(30, "PARTS DONE with 2 timeouts", || {
+        joined(&server, &lead).contains("tests timeout; security timeout")
+    });
+    let folder = review_folder(&sandbox, "r1");
+    assert!(read(&folder.join("state.json")).contains("\"timeout\""));
+}
+
+#[test]
+fn sc214_wait_gate_status_and_stop() {
+    let (sandbox, server) = parts_session("", &[("tests", "sleep 3; echo '1 passed'")]);
+    sandbox.link("sleep");
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &["review", "start", "api", "--folder", "r1"],
+    ));
+    let folder = review_folder(&sandbox, "r1");
+    let wait = |seconds: &str| {
+        run(
+            &sandbox,
+            &server,
+            "codereview-api-tests",
+            &[
+                "review",
+                "wait-gate",
+                folder.to_str().unwrap(),
+                "--seconds",
+                seconds,
+            ],
+        )
+    };
+
+    let first = wait("1");
+
+    assert_eq!(
+        first.status.code(),
+        Some(5),
+        "{}",
+        String::from_utf8_lossy(&first.stdout)
+    );
+    let done = wait("20");
+    assert_eq!(
+        done.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&done.stdout)
+    );
+    assert!(String::from_utf8_lossy(&done.stdout).contains("gate: green"));
+    let status = success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "status", "r1"],
+    ));
+    assert!(
+        status.contains("gate") && status.contains("security"),
+        "{status}"
+    );
+    wait_until(20, "a part window", || {
+        windows(&server)
+            .iter()
+            .any(|name| name.starts_with("codereview-api-"))
+    });
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "stop", "r1"],
+    ));
+    assert_eq!(windows(&server), ["agents", "codereview-api"]);
+    wait_until(10, "the runner stops", || {
+        read(&folder.join("state.json")).contains("\"stopped\"")
+    });
+    // A red gate: exit 3.
+    let red = review_folder(&sandbox, "red");
+    std::fs::create_dir_all(&red).unwrap();
+    write(
+        &red.join("state.json"),
+        "{\"review\":{\"folder\":\"\",\"lead\":\"\",\"base\":\"HEAD\",\"services\":[],\"bundle\":\"\",\"scenarios\":\"\",\"plans\":[],\"skip\":[],\"codereview\":\"\"},\"mode\":\"parts\",\"cause\":\"\",\"steps\":{\"gate\":{\"status\":\"red\"}}}",
+    );
+    let output = run(
+        &sandbox,
+        &server,
+        "codereview-api-tests",
+        &["review", "wait-gate", "red"],
+    );
+    assert_eq!(output.status.code(), Some(3));
+}
+
+#[test]
+fn sc215_the_rows_of_the_review_box() {
+    use loopness::review::boxes::{Color, Lead, rows};
+    use loopness::review::parts::{Review, ReviewService, State, Step};
+    use std::collections::BTreeMap;
+
+    let pane = Some(PaneId("%9".to_string()));
+    let lead = |state: &str, complete: bool, mode: &str| Lead {
+        pane: pane.clone(),
+        state: state.to_string(),
+        complete,
+        waiting: false,
+        mode: mode.to_string(),
+        cause: "the mode of loopness.toml is solo".to_string(),
+    };
+    let texts = |rows: &[loopness::review::boxes::Row]| -> Vec<String> {
+        rows.iter()
+            .map(|row| format!("{} {}", row.label, row.text))
+            .collect()
+    };
+    let none = BTreeMap::new();
+    // A CLI that waits for a person, or that ended, is not at work.
+    let waiting = Lead {
+        waiting: true,
+        ..lead("busy", false, "")
+    };
+    assert_eq!(
+        texts(&rows(&waiting, None, &none, 0)),
+        ["lead waits for a person: click this row"]
+    );
+    assert_eq!(rows(&waiting, None, &none, 0)[0].color, Color::Yellow);
+    assert_eq!(
+        texts(&rows(&lead("ended", false, ""), None, &none, 0)),
+        ["lead the CLI ended"]
+    );
+    let working = rows(&lead("busy", false, ""), None, &none, 0);
+    assert_eq!(texts(&working), ["lead working"]);
+    assert!(working[0].moving);
+    assert_eq!(
+        texts(&rows(&lead("idle", true, ""), None, &none, 0)),
+        ["lead REVIEW COMPLETE sent"]
+    );
+    assert_eq!(
+        texts(&rows(&lead("idle", false, "solo"), None, &none, 0)),
+        [
+            "lead waits",
+            "solo the lead does the gate and the 4 parts (the mode of loopness.toml is solo)"
+        ]
+    );
+    let step = |status: &str, findings: Option<usize>, detail: &str| Step {
+        status: status.to_string(),
+        findings,
+        detail: detail.to_string(),
+        started: 100,
+        ended: if status == "running" { 0 } else { 130 },
+        ..Step::default()
+    };
+    let mut steps = BTreeMap::new();
+    steps.insert("gate".to_string(), step("running", None, ""));
+    steps.insert("correctness".to_string(), step("done", Some(2), ""));
+    steps.insert("scenarios".to_string(), step("done", Some(0), ""));
+    steps.insert(
+        "tests".to_string(),
+        step("skipped", None, "the lead skipped it"),
+    );
+    steps.insert(
+        "security".to_string(),
+        step("timeout", None, "no result in its time"),
+    );
+    let state = State {
+        review: Review {
+            folder: "/tmp-review".to_string(),
+            services: vec![ReviewService {
+                name: "api".to_string(),
+                ..ReviewService::default()
+            }],
+            ..Review::default()
+        },
+        mode: "parts".to_string(),
+        steps,
+        ..State::default()
+    };
+    let mut parts = BTreeMap::new();
+    parts.insert(
+        "scenarios".to_string(),
+        (PaneId("%7".to_string()), "busy".to_string()),
+    );
+    let mut asks = state.clone();
+    asks.steps
+        .insert("correctness".to_string(), step("running", None, ""));
+    let mut waiting_part = BTreeMap::new();
+    waiting_part.insert(
+        "correctness".to_string(),
+        (PaneId("%6".to_string()), "waiting".to_string()),
+    );
+    assert_eq!(
+        texts(&rows(
+            &lead("idle", false, "parts"),
+            Some(&asks),
+            &waiting_part,
+            165
+        ))[2],
+        "correctness waits for a person: click this row"
+    );
+    let shown = rows(&lead("idle", false, "parts"), Some(&state), &parts, 165);
+    assert_eq!(
+        texts(&shown),
+        [
+            "lead waits for the parts",
+            "gate running · 1:05",
+            "correctness 2 findings · 0:30",
+            "scenarios re-check (no findings)",
+            "tests skipped: the lead skipped it",
+            "security timeout: no result in its time",
+        ]
+    );
+    assert_eq!(shown[2].color, Color::Yellow);
+    assert_eq!(shown[5].color, Color::Red);
+    assert!(shown[3].moving);
+
+    // In a session: the box shows the row of the lead, and its height fits its rows.
+    let (sandbox, server) = session(&["api"], "");
+    change(&sandbox, &[("lint", "echo ok")]);
+    open(&sandbox, &server, &["api"]);
+    reviewer(&sandbox, &server, "api");
+    let review_box = box_of(&server, "codereview-api").unwrap();
+    wait_for(&server.tmux, &review_box, "lead");
+    let height = || {
+        server
+            .raw(&["display", "-p", "-t", &review_box.0, "#{pane_height}"])
+            .trim()
+            .to_string()
+    };
+    wait_until(10, "1 row", || height() == "1");
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "start", "api", "--folder", "r1"],
+    ));
+    wait_until(10, "2 rows in solo mode", || height() == "2");
+    let config = sandbox.path("work/shop/.loopness/loopness.toml");
+    write(
+        &config,
+        &format!(
+            "{}\n[reviewers]\nmode = \"parts\"\nsmall_diff_lines = 1\n",
+            read(&config)
+        ),
+    );
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &["review", "start", "api", "--folder", "r2"],
+    ));
+    wait_until(10, "6 rows in parts mode", || height() == "6");
+}
+
+#[test]
+fn sc216_a_click_on_a_row_of_the_box() {
+    let (sandbox, server) = parts_session("", &[("lint", "echo ok"), ("tests", "echo '1 passed'")]);
+    let review_box = box_of(&server, "codereview-api").unwrap();
+    let bundle = sandbox.path("work/shop/.loopness/the-architect/tasks/b1");
+    write(&bundle.join("scenarios.md"), "# Scenarios\n");
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--skip",
+            "correctness,tests,security",
+            "--bundle",
+            bundle.to_str().unwrap(),
+        ],
+    ));
+    wait_until(20, "the window of the scenarios part", || {
+        windows(&server).contains(&"codereview-api-scenarios".to_string())
+    });
+    wait_for(&server.tmux, &review_box, "scenarios   running");
+    // A press of the left button on the line of a row: line 1 is the lead, line 4 the scenarios
+    // part. A box that starts reads a click only after it set its terminal, so click again.
+    let click = |line: usize, window: &str| {
+        wait_until(10, window, || {
+            server.raw(&["select-window", "-t", "=shop:agents"]);
+            server.raw(&[
+                "send-keys",
+                "-t",
+                &review_box.0,
+                "-l",
+                &format!("\x1b[<0;5;{line}M"),
+            ]);
+            sleep(Duration::from_millis(300));
+            active_window(&server) == window
+        });
+    };
+
+    click(1, "codereview-api");
+    click(4, "codereview-api-scenarios");
+}
+
+#[test]
+fn sc217_a_part_whose_prompt_does_not_arrive() {
+    let (sandbox, server) = parts_session("", &[("lint", "echo ok"), ("tests", "echo '1 passed'")]);
+    // Each new CLI in the folder of codereview now shows a question first.
+    write(
+        &sandbox.path("work/shop/.loopness/codereview/.fake-dialog"),
+        "",
+    );
+
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--skip",
+            "correctness,scenarios,tests",
+        ],
+    ));
+
+    let folder = review_folder(&sandbox, "r1");
+    wait_until(30, "the part is an error", || {
+        read(&folder.join("state.json")).contains("the prompt did not arrive")
+    });
+    let lead = pane(&server, "codereview-api");
+    wait_until(30, "PARTS DONE with the error", || {
+        joined(&server, &lead).contains("security error")
+    });
 }

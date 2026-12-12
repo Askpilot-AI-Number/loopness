@@ -68,7 +68,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | done (S6a, S6b) |
 | Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | done (S5) |
 | Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | planned (S9) |
-| The code review | 1 reviewer pane for each review, with a clean context, directly below the pane of the service. The reviewer does 4 review parts: correctness, scenarios, tests and security. | done (S8a); the parts at the same time: planned (S8c) |
+| The code review | 1 reviewer for each review, with a clean context. A review box below the pane of the service shows the lead, the gate and 4 review parts: correctness, scenarios, tests and security. The 4 parts can run at the same time. | done (S8a, S8c) |
 | The quality gate | The tool checks of a review, with no AI: lint, format, types and tests. It reports only the problems on the changed lines. | done (S8b); coverage: planned (S10) |
 | Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | done (S7a, S7b, S8a) |
 | The service profile | The lint, format, type, test and coverage commands of each service. The agents run them before each report, and the review gate runs them. | done (S7b, S8b) |
@@ -188,9 +188,10 @@ A work is a second session for 1 task: `loopness --work NAME`.
 
 ## The code review
 
-- Each review gets a new reviewer pane with a clean context: `loopness reviewer open api` opens `codereview-api` directly below the pane of `api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
+- Each review gets a new reviewer with a clean context: `loopness reviewer open api` opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
+- The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again.
 - The gate runs first, with no AI: `loopness gate api` runs the lint, format, type and test commands of the service, at the same time. A problem counts only on a line that the change adds or changes, so the old problems of a repository do not stop a review. A red gate goes back to the service agent before the rest of the review.
-- The reviewer does 4 parts, 1 at a time: correctness, scenarios, tests and security. Then it merges their findings. The 4 parts at the same time come in S8c.
+- A review has 4 parts: correctness, scenarios, tests and security. In solo mode (the default), the reviewer does them 1 at a time. With `[reviewers] mode = "parts"`, 4 part sessions do them at the same time as the gate, for a change of `small_diff_lines` (default 80) or more. The reviewer then merges their findings.
 - The service agent reports `FIXED` to `codereview`, and loopness gives it to the reviewer of that service.
 - After `REVIEW COMPLETE`, the Architect closes the reviewer: `loopness reviewer close codereview-api`. If the reviewer still works, it closes when it is idle.
 - Each finding has a location, a failure scenario, the evidence and a severity level.
@@ -238,7 +239,7 @@ Each command is a line for `sh -c`. The agent runs it with `loopness exec sh -c 
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec`, `board`, `reviewer` and `gate`.
+This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec`, `board`, `reviewer`, `gate` and `review`.
 
 | Command | What it does |
 |---|---|
@@ -269,6 +270,7 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness board pane open\|close` | Open or close the board pane. |
 | `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. `--agent SERVICE` selects the service. |
 | `loopness gate SERVICE` | Run the tool checks of a review, with no AI. Exit 0 is green, 3 is red (a problem on a changed line, or a test that fails), 4 is incomplete (a tool stopped). `--out DIR` writes `gate.md` and `gate.json`. |
+| `loopness review start\|wait-gate\|status\|stop` | Select the mode of a review, and run parts mode: the gate and 4 part sessions at the same time. The lead reviewer runs it. |
 
 ## Roadmap, contributions and license
 
