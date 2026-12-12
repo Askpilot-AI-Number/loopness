@@ -288,7 +288,8 @@ fn sc58_init_again() {
         "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"integration\"\nrelease = \"main\"\n\
          integration = \"develop\"\n\n[vcs]\nhost = \"github\"\nowner = \"acme\"\n\n\
          # Ask the team before a change.\n[agents]\ncli = \"claude\"\n\n\
-         [[services]]\nname = \"api\" # the public API\npath = \"api\"\nexec = \"host\"\n",
+         [[services]]\nname = \"api\" # the public API\npath = \"api\"\nexec = \"host\"\n\n\
+         [services.checks]\ntests = \"cargo test\"\n",
     );
 
     success(&sandbox.loopness("work", &["init"]));
@@ -299,6 +300,10 @@ fn sc58_init_again() {
         "{after}"
     );
     assert!(after.contains("name = \"api\" # the public API"), "{after}");
+    assert!(
+        after.contains("[services.checks]\ntests = \"cargo test\""),
+        "{after}"
+    );
     let config = config::load(&sandbox.path("work")).unwrap();
     assert_eq!(config.git.flow, Flow::Integration);
     assert_eq!(config.agents.cli, "claude");

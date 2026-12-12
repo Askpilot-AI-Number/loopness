@@ -9,7 +9,8 @@ The tests are in `tests/instructions.rs`. SC178 and SC179 use no sandbox: they r
 |---|---|
 | `AGENTS.md` | The managed block of the role: the Architect, codereview or a service. The block has the CLI table, and the writing rule when it is on. |
 | `CLAUDE.md` | The 1 line `@AGENTS.md`. Claude Code reads `CLAUDE.md`, and the other 4 CLIs read `AGENTS.md` (`docs/cli-checks.md`). |
-| `.claude/skills/<skill>/SKILL.md` | The skills of the role. In this version, only the Architect has skills. |
+| `.claude/skills/<skill>/SKILL.md` | The skills of the role. The Architect and each service also get the shared skills (`discussion`). `codereview` gets its skill in S8. |
+| `.claude/skills/<skill>/local.md` | Not managed: the rules of the repository for that skill. The project owns it. |
 | `.agents/skills` | A link to `../.claude/skills`, for the CLIs that read `.agents/skills`. Git does not see it: it is in `.git/info/exclude`. |
 
 - Each agent folder gets the files of each CLI of the loopness catalog. The CLI of a pane can change with the popup of the board, and the pane then needs no `update`. A CLI of the local catalog of a person adds nothing: git keeps the files, and each person must get the same files.
@@ -122,3 +123,19 @@ Given a project with the service `api`, a git repository, and the service `docs`
 When a person runs `loopness init`
 Then the output tells the person to commit the new loopness files of `api`
 And it does not name `docs`
+
+### SC183 — The skills of a service
+
+Given a folder with the git repository `api`
+When a person runs `loopness init`
+Then `api/.claude/skills/` has the 8 skills of a service: `teamwork`, `development-workflow`, `communicate`, `discussion`, `gitpush`, `gitbranchpush`, `gitpr` and `gitbranchpr`
+And `api/.agents/skills/teamwork/SKILL.md` can be read through the link, so `loopness send` changes `/teamwork` into the skill call of a CLI that reads `.agents/skills` (SC135)
+And `.loopness/the-architect/.claude/skills/` also has `discussion`
+And `.loopness/codereview` has no skills folder
+
+### SC185 — local.md stays
+
+Given a project with the service `api`, after `loopness init`, and a `local.md` of the person in `api/.claude/skills/gitpr/`
+When a person runs `loopness update` and `loopness diff`
+Then the `local.md` does not change, and `diff` says `No local change.`
+And when the package removes a skill whose folder has a `local.md`, `update` deletes the `SKILL.md` and keeps the `local.md` and its folder

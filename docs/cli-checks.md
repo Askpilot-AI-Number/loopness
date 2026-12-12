@@ -135,3 +135,16 @@ Session S7a checked these facts with the installed versions: Claude Code 2.1.346
 | Mistral Vibe: the tools `ask_user_question` and `task` (a subagent), in `vibe/core/tools/builtins/`. Vibe has no plan tool. | program text |
 | Antigravity CLI: the tools `ask_question` and `invoke_subagent`. Plan is a start mode (`--mode plan`), not a tool of the agent. | live (the tool list), help |
 | Claude Code: when a `CLAUDE.md` of a parent folder imports a file outside the working folder (for example the `@AGENTS.md` of a service at the project root, for the Architect in `.loopness/the-architect`), Claude Code asks 1 time at the start: "Allow external CLAUDE.md file imports?". The `@AGENTS.md` of the working folder itself is not an external import. `loopness send` sees the question as a dialog ("enter to confirm"). | live |
+| The shell tool of each CLI, for the features "a background command" and "outside the sandbox": Claude Code `Bash` has `run_in_background` and `dangerouslyDisableSandbox`. Codex `exec_command` has `yield_time_ms` and `sandbox_permissions` (`use_default` or `require_escalated`) with a `justification`, and `write_stdin` reads a running command. Grok Build `run_terminal_command` has `block_until_ms`, and `get_command_or_subagent_output` reads a running command; it has no parameter for the sandbox. Antigravity CLI `run_command` has `WaitMsBeforeAsync` and `BypassSandbox`, and `manage_task` acts on a running task. | live (the tool list of each CLI, 2026-12-12) |
+| Mistral Vibe 3.1.5: the shell tool `bash` has only `command` and `timeout` (`BashArgs` in `vibe/core/tools/builtins/bash.py`): no background command and no sandbox parameter. | program text |
+
+## gh 2.100.0 (2026-12-12)
+
+The git skills of a service use these commands of `gh`. Each flag is in the help of the installed version.
+
+| Fact | Source |
+|---|---|
+| `gh pr create --base <branch> --head <branch> --title <text> --body-file <file>`. | help |
+| `gh pr merge <number> --merge --delete-branch`: `--delete-branch` deletes the local and the remote branch after the merge. | help |
+| `gh pr view <number> --json <fields> --jq <expression>`, and `gh api <path> --jq <expression>`. | help |
+| `gh auth login --hostname github.com --web` opens the login in a browser. | help |

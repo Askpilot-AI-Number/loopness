@@ -54,6 +54,9 @@ pub fn info(cwd: &Path) -> Result<()> {
             service_folder(&root, service).display(),
             exec_text(service)
         );
+        for (check, command) in service.checks.set() {
+            println!("  {check}: {command}");
+        }
     }
     Ok(())
 }
@@ -184,6 +187,34 @@ pub fn service_add(
         "Run `loopness update` to install the loopness files of {}: its AGENTS.md block and CLAUDE.md.",
         service.name
     );
+    Ok(())
+}
+
+/// `loopness service set NAME`: change the commands of the checks of a service.
+pub fn service_set(cwd: &Path, name: &str, changes: &[(&str, Option<&str>)]) -> Result<()> {
+    let root = config::require_root(cwd)?;
+    let config = config::load(&root)?;
+    let mut document = edit::open(&root)?;
+    if !edit::set_checks(&mut document, name, changes)? {
+        let names: Vec<_> = config
+            .services
+            .iter()
+            .map(|service| service.name.as_str())
+            .collect();
+        bail!("no service `{name}`. The services: {}", names.join(", "));
+    }
+    save_checked(&root, &document)?;
+    let config = config::load(&root)?;
+    let checks = config
+        .service(name)
+        .map(|service| service.checks.set())
+        .unwrap_or_default();
+    if checks.is_empty() {
+        println!("service {name}: no check has a command");
+    }
+    for (check, command) in checks {
+        println!("service {name}: {check} = {command}");
+    }
     Ok(())
 }
 

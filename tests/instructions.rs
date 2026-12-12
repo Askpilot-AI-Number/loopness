@@ -9,13 +9,30 @@ use loopness::config::Runtime;
 use std::path::Path;
 use std::process::Command;
 
-/// The name of each skill of the Architect in the binary.
-fn architect_skills() -> Vec<String> {
-    assets::files()
-        .filter_map(|(path, _)| path.strip_prefix("skills/architect/"))
+/// The name of each skill of the role `role` in the binary: its own skills and the shared skills.
+fn skills_of(role: &str) -> Vec<String> {
+    let mut names: Vec<String> = assets::files()
+        .filter_map(|(path, _)| {
+            path.strip_prefix(&format!("skills/{role}/"))
+                .or_else(|| path.strip_prefix("skills/shared/"))
+        })
         .filter_map(|rest| rest.strip_suffix("/SKILL.md"))
         .map(str::to_string)
-        .collect()
+        .collect();
+    names.sort();
+    names
+}
+
+/// The name of each skill of the Architect in the binary.
+fn architect_skills() -> Vec<String> {
+    skills_of("architect")
+}
+
+/// The bytes of the skill `skill` of the role `role`: its own skill, or a shared skill.
+fn skill_asset(role: &str, skill: &str) -> &'static [u8] {
+    assets::get(&format!("skills/{role}/{skill}/SKILL.md"))
+        .or_else(|| assets::get(&format!("skills/shared/{skill}/SKILL.md")))
+        .unwrap_or_else(|| panic!("no skill {skill} of {role}"))
 }
 
 /// The text of the asset `path`.
@@ -57,16 +74,20 @@ fn commands(text: &str) -> Vec<String> {
 }
 
 /// The command words of `loopness <words> ...`: the words before the first argument that is not
-/// a lower-case word.
+/// a lower-case word. The words after `exec` are the command of the person, not of loopness.
 fn words(command: &str) -> Vec<&str> {
-    command
+    let mut words: Vec<&str> = command
         .split_whitespace()
         .skip(1)
         .take_while(|word| {
             word.chars().next().is_some_and(|c| c.is_ascii_lowercase())
                 && word.chars().all(|c| c.is_ascii_lowercase() || c == '-')
         })
-        .collect()
+        .collect();
+    if let Some(at) = words.iter().position(|word| *word == "exec") {
+        words.truncate(at + 1);
+    }
+    words
 }
 
 /// The names of the skills in the list of the block of the Architect: each line `- `name`: ...`
@@ -111,7 +132,7 @@ fn sc178_the_installed_text_is_complete() {
                 "{path}: a skill has no token"
             );
         }
-        for word in ["/Users/", "/home/", "C:\\"] {
+        for word in ["/Users/", "/home/", "/tmp/", "C:\\"] {
             assert!(!text.contains(word), "{path}: an absolute path ({word})");
         }
         for command in commands(text) {
@@ -131,11 +152,15 @@ fn sc178_the_installed_text_is_complete() {
             );
         }
     }
-    let mut named = named_skills(asset("templates/agents/architect.md"));
-    named.sort();
-    let mut installed = skills.clone();
-    installed.sort();
-    assert_eq!(named, installed);
+    for role in ["architect", "service"] {
+        let mut named = named_skills(asset(&format!("templates/agents/{role}.md")));
+        named.sort();
+        assert_eq!(
+            named,
+            skills_of(role),
+            "the skills that the {role} block names"
+        );
+    }
 }
 
 #[test]
@@ -190,9 +215,8 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
 
 #[cfg(unix)]
 mod sandbox {
-    use super::architect_skills;
+    use super::{architect_skills, skill_asset, skills_of};
     use crate::common::{Sandbox, read, write};
-    use loopness::assets;
     use loopness::assets::block::BEGIN;
     use loopness::catalog;
     use loopness::config::lock::Lock;
@@ -256,7 +280,7 @@ mod sandbox {
             let path = format!(".loopness/the-architect/.claude/skills/{skill}/SKILL.md");
             assert_eq!(
                 fs::read(sandbox.path(&format!("work/{path}"))).unwrap(),
-                assets::get(&format!("skills/architect/{skill}/SKILL.md")).unwrap()
+                skill_asset("architect", &skill)
             );
             assert!(lock.files.contains_key(&path), "{path}");
         }
@@ -264,9 +288,9 @@ mod sandbox {
             link(&sandbox.path("work/.loopness/the-architect/.agents/skills")),
             "../.claude/skills"
         );
-        assert!(
-            !sandbox.path("work/api/.agents").exists(),
-            "a service with no skills gets no link"
+        assert_eq!(
+            link(&sandbox.path("work/api/.agents/skills")),
+            "../.claude/skills"
         );
     }
 
@@ -605,5 +629,85 @@ mod sandbox {
             .unwrap_or_else(|| panic!("no note: {output}"));
         assert!(note.contains("api"), "{note}");
         assert!(!note.contains("docs"), "{note}");
+    }
+
+    #[test]
+    fn sc183_the_skills_of_a_service() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+
+        init(&sandbox, ANSWERS, &[]);
+
+        let skills = skills_of("service");
+        assert_eq!(
+            skills,
+            [
+                "communicate",
+                "development-workflow",
+                "discussion",
+                "gitbranchpr",
+                "gitbranchpush",
+                "gitpr",
+                "gitpush",
+                "teamwork"
+            ]
+        );
+        for skill in &skills {
+            assert_eq!(
+                fs::read(sandbox.path(&format!("work/api/.claude/skills/{skill}/SKILL.md")))
+                    .unwrap(),
+                skill_asset("service", skill),
+                "{skill}"
+            );
+        }
+        assert!(
+            sandbox
+                .path("work/api/.agents/skills/teamwork/SKILL.md")
+                .is_file()
+        );
+        assert!(
+            sandbox
+                .path("work/.loopness/the-architect/.claude/skills/discussion/SKILL.md")
+                .is_file()
+        );
+        assert!(!sandbox.path("work/.loopness/codereview/.claude").exists());
+    }
+
+    #[test]
+    fn sc185_local_md_stays() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        init(&sandbox, ANSWERS, &[]);
+        let local = sandbox.path("work/api/.claude/skills/gitpr/local.md");
+        write(
+            &local,
+            "# Release rules\n\nThe title is `vX.Y.Z [deploy]`.\n",
+        );
+        // A skill of an earlier version that the package does not have now, with a local.md.
+        let old = "api/.claude/skills/old-skill/SKILL.md";
+        let text = "---\nname: old-skill\ndescription: An old skill.\n---\n";
+        write(&sandbox.path(&format!("work/{old}")), text);
+        let old_local = sandbox.path("work/api/.claude/skills/old-skill/local.md");
+        write(&old_local, "# Old rules\n");
+        let mut lock = Lock::load(&sandbox.path("work")).unwrap();
+        lock.files.insert(
+            old.to_string(),
+            loopness::config::lock::hash(text.as_bytes()),
+        );
+        lock.save(&sandbox.path("work")).unwrap();
+
+        let update = sandbox.loopness("work", &["update"]);
+        let diff = sandbox.loopness("work", &["diff"]);
+
+        assert!(update.status.success());
+        assert_eq!(
+            read(&local),
+            "# Release rules\n\nThe title is `vX.Y.Z [deploy]`.\n"
+        );
+        assert!(diff.status.success());
+        let diff = String::from_utf8_lossy(&diff.stdout);
+        assert!(diff.contains("No local change."), "{diff}");
+        assert!(!sandbox.path(&format!("work/{old}")).exists());
+        assert_eq!(read(&old_local), "# Old rules\n");
     }
 }

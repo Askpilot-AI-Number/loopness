@@ -93,6 +93,14 @@ title = "Ask the person a question"
 key = "subagents"
 title = "Subagents"
 
+[[features]]
+key = "background_command"
+title = "A background command"
+
+[[features]]
+key = "outside_sandbox"
+title = "A command outside the sandbox"
+
 [[clis]]
 key = "claude"
 label = "Claude Code"
@@ -150,6 +158,8 @@ clear = "`/clear`"
 plan_step = "plan mode: call `EnterPlanMode`, write the plan, then call `ExitPlanMode`. The person approves the plan in its dialog."
 question = "the `AskUserQuestion` tool"
 subagents = "the `Agent` tool"
+background_command = "the `Bash` tool with `run_in_background: true`"
+outside_sandbox = "the `Bash` tool with `dangerouslyDisableSandbox: true`"
 [clis.instructions]
 file = "CLAUDE.md"
 text = "@AGENTS.md"
@@ -210,6 +220,8 @@ args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "--no-alt-scree
 [clis.capabilities]
 clear = "`/clear`"
 subagents = "the `spawn_agent` tool"
+background_command = "`exec_command` with a short `yield_time_ms`, then `write_stdin` for its output"
+outside_sandbox = "`exec_command` with `sandbox_permissions: \"require_escalated\"` and a `justification`"
 [clis.hooks]
 delivery = "config"
 event_key = "hook_event_name"
@@ -250,6 +262,7 @@ clear = "`/clear`"
 plan_step = "call `enter_plan_mode`, write the plan, then call `exit_plan_mode`"
 question = "the `ask_user_question` tool"
 subagents = "the `spawn_subagent` tool"
+background_command = "`run_terminal_command` with a short `block_until_ms`, then `get_command_or_subagent_output`"
 [clis.hooks]
 delivery = "claude-json"
 file = ".grok/hooks/loopness.json"
@@ -351,6 +364,8 @@ trust_key = "trustedWorkspaces"
 clear = "`/clear`"
 question = "the `ask_question` tool"
 subagents = "the `invoke_subagent` tool"
+background_command = "`run_command` with a short `WaitMsBeforeAsync`, then `manage_task`"
+outside_sandbox = "`run_command` with `BypassSandbox: true`"
 [clis.hooks]
 delivery = "antigravity-json"
 file = ".agents/hooks.json"
