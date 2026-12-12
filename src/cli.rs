@@ -103,6 +103,11 @@ pub enum Command {
         #[command(subcommand)]
         action: ReviewerAction,
     },
+    /// Select the mode of a review, and run parts mode: the gate and 4 part sessions at the same time.
+    Review {
+        #[command(subcommand)]
+        action: ReviewAction,
+    },
     /// Show the grid of the panes, swap 2 panes (AGENT AGENT), or move 1 pane (AGENT COLUMN ROW).
     Position {
         /// No argument, 2 agents, or an agent, a column and a row (each from 1).
@@ -335,6 +340,61 @@ pub enum ReviewerAction {
     /// The job of a scheduled close.
     #[command(hide = true)]
     CloseWhenIdle { name: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReviewAction {
+    /// Select the mode of the review of the lead in this pane. In parts mode, start the runner.
+    Start {
+        /// The services of the review.
+        #[arg(required = true)]
+        services: Vec<String>,
+        /// The review folder: a name under tasks/ of the codereview folder, or a path.
+        #[arg(long)]
+        folder: String,
+        /// The task bundle of the Architect. Its scenarios.md starts the scenarios part.
+        #[arg(long)]
+        bundle: Option<std::path::PathBuf>,
+        /// The plan of a service. Give it more than 1 time for more services.
+        #[arg(long)]
+        plan: Vec<std::path::PathBuf>,
+        /// The parts that do not apply, with a comma between them: correctness, scenarios, tests, security.
+        #[arg(long)]
+        skip: Option<String>,
+        /// The changed lines against this git commit.
+        #[arg(long, default_value = "HEAD")]
+        base: String,
+        /// Parts mode, also when loopness.toml says solo.
+        #[arg(long, conflicts_with = "solo")]
+        parts: bool,
+        /// Solo mode.
+        #[arg(long)]
+        solo: bool,
+    },
+    /// Wait for the gate of a review, for a part. Exit 0: green or incomplete, 3: red, 5: it still runs.
+    WaitGate {
+        /// The review folder.
+        folder: String,
+        /// The longest wait, in seconds.
+        #[arg(long, default_value_t = 100)]
+        seconds: u64,
+    },
+    /// Show the state of the gate and of each part of a review.
+    Status {
+        /// The review folder.
+        folder: String,
+    },
+    /// Stop the runner of a review, and close its part windows.
+    Stop {
+        /// The review folder.
+        folder: String,
+    },
+    /// The runner of parts mode.
+    #[command(hide = true)]
+    Run { folder: String },
+    /// The program of the review box of a reviewer.
+    #[command(hide = true)]
+    Box { lead: String },
 }
 
 #[derive(Debug, Subcommand)]

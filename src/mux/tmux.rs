@@ -267,6 +267,18 @@ impl Mux for Tmux {
         self.ok(&["kill-pane", "-t", &pane.0]).map(drop)
     }
 
+    fn new_window(&self, session: &str, name: &str, spec: &PaneSpec) -> Result<PaneId> {
+        // `-d`: the window of the person stays the window that it sees (checked with tmux 3.7c).
+        let target = format!("={session}:");
+        let args = ["new-window", "-d", "-t", &target, "-n", name];
+        let id = self.ok_spec(&args, spec, &["-P", "-F", "#{pane_id}"])?;
+        Ok(PaneId(id.trim().to_string()))
+    }
+
+    fn kill_window(&self, pane: &PaneId) -> Result<()> {
+        self.ok(&["kill-window", "-t", &pane.0]).map(drop)
+    }
+
     fn kill_session(&self, name: &str) -> Result<()> {
         self.ok(&["kill-session", "-t", &format!("={name}")])
             .map(drop)

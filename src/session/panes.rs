@@ -133,16 +133,18 @@ pub(crate) fn place(
 pub(crate) fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String {
     let start = Instant::now();
     while start.elapsed() < START_TIMEOUT {
-        if let Ok(screen) = tmux.capture(pane) {
-            if shows_dialog(&cli.screen, &screen) {
-                return format!(
-                    "{agent}: {} asks a question in its pane. Answer it there: loopness types nothing into a question.",
-                    cli.label
-                );
-            }
-            if input_state(&cli.screen, &screen) != InputState::Unknown {
-                return format!("{agent}: {} is ready.", cli.label);
-            }
+        // A pane that tmux cannot read is gone, for example closed by a stop of its review.
+        let Ok(screen) = tmux.capture(pane) else {
+            return format!("{agent}: the pane closed before its CLI was ready.");
+        };
+        if shows_dialog(&cli.screen, &screen) {
+            return format!(
+                "{agent}: {} asks a question in its pane. Answer it there: loopness types nothing into a question.",
+                cli.label
+            );
+        }
+        if input_state(&cli.screen, &screen) != InputState::Unknown {
+            return format!("{agent}: {} is ready.", cli.label);
         }
         std::thread::sleep(Duration::from_millis(250));
     }
@@ -156,6 +158,23 @@ pub(crate) fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String
 /// `loopness pane close AGENT [--force]`.
 pub fn close(cwd: &Path, agent: &str, force: bool) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
+    // A reviewer has a box and a lead with its name: `pane close` would close the box only.
+    let (_, grid) = agent_window(&tmux, project.session())?;
+    let named = session::named_panes(&tmux, project.session())?;
+    let is_box = pane_of(&grid, agent).is_some_and(|pane| {
+        tmux.pane_option(&pane.id, session::BOX)
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+    });
+    let is_lead =
+        pane_of(&named, agent).is_some_and(|pane| session::reviewer::is_reviewer(&tmux, pane));
+    if is_box || is_lead {
+        bail!(
+            "`{agent}` is a reviewer. `loopness reviewer close {agent}` closes it, with its lead and its parts."
+        );
+    }
     println!("{}", close_pane(&project, &tmux, agent, force)?);
     Ok(())
 }

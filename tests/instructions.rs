@@ -282,6 +282,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "Bash(loopness send *)",
         "Bash(loopness capture *)",
         "Bash(loopness gate *)",
+        "Bash(loopness review *)",
     ] {
         assert!(api.iter().any(|r| r == rule), "{rule}: {api:?}");
     }

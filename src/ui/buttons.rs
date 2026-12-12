@@ -10,7 +10,10 @@ use crate::agentcli::{AGENT, STATE};
 use crate::config;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, Tmux};
-use crate::session::{BOARD, Project, agent_window, panes, position, shell_quote};
+use crate::session::reviewer::LEAD;
+use crate::session::{
+    self, BOARD, BOX, Project, agent_window, panes, position, reviewer, shell_quote,
+};
 use crate::ui::{self, dialog::Popup};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -30,15 +33,17 @@ pub enum Action {
     Move,
     ClearBoard,
     Log,
+    Back,
 }
 
-const ACTIONS: [Action; 6] = [
+const ACTIONS: [Action; 7] = [
     Action::Close,
     Action::Minimize,
     Action::Zoom,
     Action::Move,
     Action::ClearBoard,
     Action::Log,
+    Action::Back,
 ];
 
 impl Action {
@@ -50,6 +55,7 @@ impl Action {
             Action::Move => "move",
             Action::ClearBoard => "clear-board",
             Action::Log => "log",
+            Action::Back => "back",
         }
     }
 
@@ -62,6 +68,7 @@ impl Action {
             Action::Move => 3,
             Action::ClearBoard => 4,
             Action::Log => 5,
+            Action::Back => 6,
         }
     }
 
@@ -74,6 +81,7 @@ impl Action {
             Action::Zoom => "#28c840",
             Action::Move => "#0a84ff",
             Action::Log => "#ff00ff",
+            Action::Back => "#0a84ff",
         }
     }
 }
@@ -118,6 +126,15 @@ pub fn border_format() -> String {
     )
 }
 
+/// The title line of a hidden window (a reviewer and its parts): the back button, then the title
+/// and the model.
+pub fn hidden_format() -> String {
+    format!(
+        "#[bold] {} #[fg=default]#{{@loopness-title}}#[nobold]#{{?@loopness-model, (#{{@loopness-model}}),}} ",
+        button(Action::Back, None)
+    )
+}
+
 /// Bind a click on each button to the hidden command `button`, and a right-click to the hidden
 /// command `tooltip`: tmux runs no command for a pointer on a border with no click. A right-click
 /// on a mouse range runs `MouseDown3ControlN` (checked with tmux 3.7c).
@@ -156,6 +173,7 @@ fn tooltip_text(action: Action, agent: &str, session: &str) -> String {
         Action::Move => format!("Move the pane of {agent}: click a place on the map."),
         Action::ClearBoard => "Remove each task of the board. A question comes first.".to_string(),
         Action::Log => "Show the loop log of this session.".to_string(),
+        Action::Back => "Show the window of the agents again.".to_string(),
     }
 }
 
@@ -216,16 +234,37 @@ fn capital(text: &str) -> String {
 
 fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
     let format = format!(
-        "#{{session_name}}\t#{{window_id}}\t#{{{AGENT}}}\t#{{{ROOT}}}\t#{{{STATE}}}\t#{{pane_dead}}"
+        "#{{session_name}}\t#{{window_id}}\t#{{{AGENT}}}\t#{{{ROOT}}}\t#{{{STATE}}}\t#{{pane_dead}}\t#{{{BOX}}}\t#{{{LEAD}}}"
     );
     let facts = tmux.display(&pane.0, &format)?;
-    let [session, window, agent, root, state, dead] = facts.split('\t').collect::<Vec<_>>()[..]
+    let [session, window, agent, root, state, dead, review_box, lead] =
+        facts.split('\t').collect::<Vec<_>>()[..]
     else {
         bail!("tmux gave no facts for the pane {}: {facts}", pane.0);
     };
     let busy = state == "busy" && dead != "1";
     match action {
         Action::Close if agent == "architect" => close_session(tmux, session, client),
+        Action::Close if review_box == "1" => {
+            let popup = Popup::Question {
+                question: format!("Close the reviewer {agent}?"),
+                detail: "Its lead and its parts stop. The files of the review stay.".to_string(),
+            };
+            if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
+                return Ok(());
+            }
+            let message = reviewer::close_in(Path::new(root), agent, true)?;
+            tmux.message(client, &message)
+        }
+        Action::Back => {
+            // A part shows the box of its lead.
+            let name = if lead.is_empty() { agent } else { lead };
+            let (_, panes) = agent_window(tmux, session)?;
+            match panes::pane_of(&panes, name) {
+                Some(found) => tmux.focus(&found.id),
+                None => tmux.focus(&PaneId(format!("={session}:{}", session::WINDOW))),
+            }
+        }
         Action::Close => {
             let question = if busy {
                 format!("{agent} is busy. Stop its work and close the pane?")

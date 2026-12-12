@@ -14,7 +14,7 @@ The dispatch of the Architect names the task bundle. If it does not, ask the per
 
 ## The order of the checks
 
-Do these checks in this order. **Stop and ask the person when you find a drift.** Do not make the files agree yourself.
+Do these checks in this order. **Stop and ask the person when you find a drift.** Do not make the files agree yourself. In parts mode, a part cannot ask the person: it writes the drift as the first finding of its part file, then the last line `Findings: <n>.`, and stops. The lead then asks the person.
 
 ### Step 1: the plan against the task
 
@@ -34,8 +34,8 @@ Compare the plan of the service with the task file. They must have the same scop
 Compare the diff with the plan of the service, item by item.
 
 - **The code does the plan:** start the review of the quality (`review-categories.md` and the language pack).
-- **The code does a step of the plan, but with a bug** (for example, the plan has a check, and the check is wrong or incomplete), or the code does not meet a scenario: this is not a drift. It is a finding. Write it, and continue the review. Do not ask the person.
-- **The code does not do the plan** (a step that is not there at all, changes that the plan does not have, a different approach, a larger scope): **stop and ask the person.**
+- **The code does a step of the plan with a bug, or it does not do a step of the plan** (for example, the plan has a check or a test, and the code does not have it, or has it wrong), or the code does not meet a scenario: this is not a drift. It is a finding. Write it, and continue the review. Do not ask the person.
+- **The code does a different thing than the plan** (changes that the plan does not have, a different approach, a larger scope): **stop and ask the person.**
   - Give the drift: what the plan says, and what the code does.
   - Propose a change of the code to agree with the plan, or a change of the plan to agree with the code.
   - **Do not start the review of the quality before the person decides.**

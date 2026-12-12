@@ -3,8 +3,12 @@
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
 The tests are in `tests/reviewers.rs`. They run on Linux and macOS, with a private tmux server and the fake AI agent CLI of `docs/scenarios/session.md`.
 
-- 1 reviewer pane does 1 review, with a clean context. Its name is `codereview-<service>`, or `codereview-<NAME>` with `--name NAME`.
-- A reviewer pane runs the AI agent CLI of `codereview` in the folder `.loopness/codereview`, with `LOOPNESS_AGENT` = its name. Its pane option `@loopness-review` has the services of its review.
+- 1 reviewer does 1 review, with a clean context. Its name is `codereview-<service>`, or `codereview-<NAME>` with `--name NAME`.
+- A reviewer has 2 panes with its name (S8c):
+  - **The box:** in the window of the agents, directly below the pane of its service. It has the pane option `@loopness-box`, and it shows the lead, the gate and each part. The layout commands (`position`, `pane minimize`, the grid) find the box by the name of the reviewer.
+  - **The lead:** in a hidden window with the name of the reviewer. It runs the AI agent CLI of `codereview` in the folder `.loopness/codereview`, with `LOOPNESS_AGENT` = its name. Its pane option `@loopness-review` has the services of its review. `send`, `capture`, `focus` and the commands of `reviewer` find the lead: they search each window of the session, and they skip a box.
+- A hidden window has a title line with a back button: it shows the window of the agents again. Each new hidden window binds the button again, so a session from before the button has it too. With tmux older than 3.7 (no buttons), the title says: `back: the tmux prefix, then l`.
+- `loopness pane close` refuses the name of a reviewer: it would close the box only.
 - `[reviewers] limit` in `loopness.toml` is the most reviewers of a session at the same time. The default is 3.
 - A service reports FIXED to `codereview`: `send` gives the message to the reviewer of that service.
 - A reviewer reports REVIEW COMPLETE to the Architect: `send` marks the reviewer pane (`@loopness-review-complete`).
@@ -17,11 +21,11 @@ The tests are in `tests/reviewers.rs`. They run on Linux and macOS, with a priva
 
 Given the session with the panes of the Architect, `api` and `web`, and `web` directly below `api`
 When the Architect runs `loopness reviewer open api`
-Then the pane `codereview-api` is directly below the pane of `api`, and `web` is below it
-And the fake CLI of the pane shows `agent=codereview-api`, and it runs in the folder `.loopness/codereview`
-And the title of the pane starts with `REVIEW: API`
+Then the box `codereview-api` is directly below the pane of `api`, and `web` is below it
+And the lead is in the hidden window `codereview-api`: its fake CLI shows `agent=codereview-api`, and it runs in the folder `.loopness/codereview`
+And the title of the box starts with `REVIEW: API`
 And the loop log has the line `reviewer opened: codereview-api for api`
-And `loopness reviewer open web --name second` for a service with no pane gives the pane `codereview-second` the place of a new pane
+And `loopness reviewer open web --name second` for a service with no pane gives the box `codereview-second` the place of a new pane
 
 ### SC191 — The refusals of open
 
@@ -55,9 +59,12 @@ When the Architect runs `loopness reviewer close codereview-api`
 Then the command fails: the reviewer sent no REVIEW COMPLETE report, because `send` did not deliver one
 And when the reviewer is busy, the error says that its review is in work
 And `loopness reviewer close api` fails: `api` is not a reviewer pane
-And after the report, the command closes the pane, and the pane of `api` gets its rows back
+And after the report, the command closes the box and the window of the lead, and the pane of `api` gets its rows back
 And `loopness reviewer close codereview-web --force` closes a reviewer with no report
 And the loop log has the lines `reviewer closed: codereview-api` and `reviewer closed: codereview-web (forced)`
+And `loopness pane close codereview-api` fails, and names `loopness reviewer close codereview-api`
+And when the window of the lead is gone, `loopness reviewer close` closes the box that stays
+And a reviewer pane in the window of the agents, as before the box, closes as a pane: the window of the agents stays
 
 ### SC195 — The scheduled close
 
@@ -74,3 +81,115 @@ Given the CLI of `codereview` calls a skill with `$<skill>`, as Codex does
 When the Architect runs `loopness reviewer open api`
 Then the send line of the output has `/codereview`: the shell does not change it
 And `loopness send codereview-api "/codereview review api"` gives `$codereview review api` to the reviewer
+
+## Parts mode and the review box (S8c)
+
+- `loopness review start SERVICE... --folder DIR [--bundle DIR] [--plan FILE]... [--skip PARTS] [--base REF] [--parts | --solo]` selects the mode of a review. The lead runs it in its pane. `--folder` is a name under `tasks/` of the codereview folder, or a path.
+- **Solo mode:** the lead runs the gate and does the 4 parts. Each of these gives solo mode:
+  - `--solo`;
+  - `[reviewers] mode = "solo"` (the default) with no `--parts`;
+  - fewer changed lines in all services than `[reviewers] small_diff_lines` (default 80): the changed lines of the gate;
+  - a service with no check command.
+- **Parts mode:** the runner, a job of the tmux server, runs the gate of each service and 4 parts at the same time: correctness, scenarios, tests and security.
+  - **A part:** the AI agent CLI of `codereview`, in a hidden window `<lead>-<part>`. The runner sends it `/codereview part <name> <folder>`. A part is complete when the last line of `<folder>/part-<name>.md` is `Findings: <n>.`
+  - **The start of the parts:** correctness starts after the gate, and the other 3 at the same time as the gate. A part with `--skip` does not run, and the scenarios part does not run with no `scenarios.md` in the bundle.
+  - **`[reviewers] part_limit`** (default 6) is the most parts that work in the session at the same time. **`[reviewers] part_timeout_minutes`** (default 60) is the most time of a part.
+  - **The messages:** the runner sends the lead 1 message: `GATE RED`, `GATE ERROR`, `PARTS DONE` or `REVIEW RUNNER ERROR`.
+- **A stop** (`review stop`, `reviewer close`) writes the file `stop` in the folder and closes the part windows. The runner then starts no part, and the gate stops its checks. A lock in the folder keeps the start of a part and a stop apart.
+- **A message to the lead** that `send` cannot type (exit 4: a dialog, or text in the input line) goes again later, up to 20 times.
+- **The files of the folder:** `context.md` (the input of each part), `state.json` (the state of the gate and of each part), `gate-<service>/` (the reports of the gate), `part-<name>.md`, and `runner.log`.
+- **The review box:**
+  - 1 row for the lead, then in parts mode 1 row for the gate and 1 row for each part.
+  - A row that runs has a loader.
+  - A complete row is green with no findings, yellow with findings, and red for an error.
+  - A click on the row of the lead or of a part shows its window, and a click on the gate shows `gate.md` in a popup.
+  - The box fits its height to its rows.
+- A test gives small times with `LOOPNESS_REVIEW_POLL` (seconds) and the config keys.
+
+### SC208 — The lead in a hidden window
+
+Given the session with the pane of `api`
+When the Architect runs `loopness reviewer open api`
+Then the window `codereview-api` is hidden: the window of the agents stays the window that the person sees
+And the title line of the window of the lead has the back button
+And `loopness send codereview-api "hello"` reaches the lead, and `loopness capture codereview-api` prints its screen
+And `loopness focus codereview-api` shows the window of the lead, and the back button shows the window of the agents again, with the box selected
+
+### SC209 — Close a reviewer with parts
+
+Given the reviewer `codereview-api` in parts mode, while the runner starts the part windows, and the tests of the gate run
+When the Architect runs `loopness reviewer close codereview-api --force`
+Then the box, the window of the lead and each part window close
+And the runner stops, and no part window opens after the close
+And the tests of the gate stop: the gate stops each check when the stop file of the review exists
+And `api` gets its rows back
+
+### SC210 — Solo mode
+
+Given the reviewer `codereview-api` of the service `api`, with a change of 3 lines
+When the lead runs `loopness review start api --folder r1`
+Then the output says `mode: solo`, with the cause `the mode of loopness.toml is solo`, and the lead pane has the mode and the cause
+And with `mode = "parts"`, the cause is `3 changed lines, below the small-diff limit of 80`
+And with `mode = "parts"` and `small_diff_lines = 1`, a service with no check command gives the cause `no check command for web`
+And `--solo` gives solo mode with the cause `--solo`
+
+### SC211 — Parts mode
+
+Given the reviewer `codereview-api` with `mode = "parts"` and `small_diff_lines = 1`, a gate that is green, and a bundle with `scenarios.md`
+When the lead runs `loopness review start api --folder r1 --bundle <bundle>`
+Then the output says `mode: parts`, and `.loopness/codereview/tasks/r1/` has `context.md` and `state.json`
+And the gate report is in `tasks/r1/gate-api/gate.md`
+And the scenarios, tests and security parts start in the hidden windows `codereview-api-scenarios`, `-tests` and `-security`, each with `/codereview part <name> <folder>`
+And the correctness part starts after the gate
+And when each part writes its file with the last line `Findings: <n>.`, the lead gets 1 message `PARTS DONE — <folder> — correctness 2 findings; scenarios 0 findings; …`
+
+### SC212 — A red gate
+
+Given the reviewer `codereview-api` in parts mode, and a gate that is red
+When the lead runs `loopness review start api --folder r1`
+Then the runner closes each part window, also of a part that completed before the end of the gate, and the lead gets `GATE RED — <folder> — api red`
+And `state.json` gives each part that did not complete as `skipped: the gate is red`, and the complete part keeps its result
+And `loopness review start` for the same folder starts the review again
+And with a gate whose tests are not `pass` (exit 127), the tests part is `skipped: the tests of the gate did not pass`, and the other parts run
+And for a service with no tests command, the tests part does not start: `skipped: a service has no tests command`
+
+### SC213 — The part limit and the timeout
+
+Given the reviewer `codereview-api` in parts mode, with `part_limit = 1` and `part_timeout_minutes` of a few seconds
+When the lead runs `loopness review start api --folder r1 --skip correctness,scenarios`
+Then the second part starts after the first part is complete
+And a part with no result after its time is `timeout`, and its window closes: its CLI does not work on and does not count in the limit
+And `PARTS DONE` gives `tests timeout; security timeout`
+
+### SC214 — wait-gate, status and stop
+
+Given the reviewer `codereview-api` in parts mode, and a gate that runs some seconds
+When a part runs `loopness review wait-gate <folder> --seconds 1`
+Then the exit code is 5 while the gate runs, and 0 when the gate is green
+And `loopness review status <folder>` gives the gate and each part
+And for a red gate, `wait-gate` gives the exit code 3
+And `loopness review stop <folder>` closes the part windows, and the runner stops
+
+### SC215 — The rows of the review box
+
+Given the state of a review
+When the box makes its rows
+Then a lead that works is `working` with a loader, a lead that sent its report is `REVIEW COMPLETE sent`, and a lead that waits for the parts is `waits for the parts`
+And a lead or a part whose CLI waits for a person (a question or a permission dialog in its hidden window) is `waits for a person: click this row`, in yellow, and a lead whose CLI ended is `the CLI ended`
+And solo mode gives the lead and the note `the lead does the gate and the 4 parts (<cause>)`
+And parts mode gives the gate and the 4 parts: `running`, `2 findings` in yellow, `no findings` in green, `skipped: <cause>`, `timeout` in red, and `re-check (2 findings)` for a busy part pane that is complete
+And in a session, the box pane shows the row of the lead, and its height is 1 row, then 2 rows in solo mode, then 6 rows in parts mode
+
+### SC216 — A click on a row of the box
+
+Given the reviewer `codereview-api` in parts mode, with an open part window
+When the person clicks the row of the lead in the box, then the row of a part
+Then each click shows the window of that pane
+
+
+### SC217 — A part whose prompt does not arrive
+
+Given the reviewer `codereview-api` in parts mode, and a CLI of the part that shows a question at its start
+When the runner sends the part prompt, and `send` types nothing
+Then the part is `error: the prompt did not arrive (send exit 4)` at once, with no wait for its time limit
+And `PARTS DONE` gives `security error`

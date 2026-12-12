@@ -1,10 +1,12 @@
-//! `loopness reviewer open|list|close` (`docs/scenarios/reviewers.md`): 1 pane of the agent
+//! `loopness reviewer open|list|close` (`docs/scenarios/reviewers.md`): 1 reviewer of the agent
 //! `codereview` for 1 review, with a clean context.
 //!
-//! The name of a reviewer is `codereview-<service>`, or `codereview-<NAME>`. Its pane runs the AI
-//! agent CLI of `codereview` in the folder of `codereview`, with `LOOPNESS_AGENT` = its name. A
-//! service reports FIXED to `codereview`, and `send` gives the message to the reviewer of that
-//! service. A reviewer reports REVIEW COMPLETE to the Architect, and `send` marks its pane.
+//! The name of a reviewer is `codereview-<service>`, or `codereview-<NAME>`. The reviewer has 2
+//! panes with that name: the lead, which runs the AI agent CLI of `codereview` in the folder of
+//! `codereview` (`LOOPNESS_AGENT` = its name) in a hidden window, and the review box in the window
+//! of the agents (`src/review/boxes.rs`). A service reports FIXED to `codereview`, and `send` gives
+//! the message to the reviewer of that service. A reviewer reports REVIEW COMPLETE to the
+//! Architect, and `send` marks its lead pane.
 
 use crate::agentcli::TITLE;
 use crate::agentcli::start::start_command;
@@ -13,9 +15,11 @@ use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Tmux};
 use crate::project::agent_folder;
 use crate::session::panes::{self, number, pane_of};
-use crate::session::{self, Project, agent_window, apply_tree, layout, set_agent_options};
+use crate::session::{
+    self, BOX, Project, agent_window, apply_tree, layout, named_panes, set_agent_options,
+};
 use anyhow::{Context, Result, bail};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The pane option of a reviewer pane: the services of its review, with a space between.
@@ -26,6 +30,14 @@ const OPENED: &str = "@loopness-review-opened";
 pub const COMPLETE: &str = "@loopness-review-complete";
 /// The pane option of a scheduled close: the start time of its job.
 const SCHEDULED: &str = "@loopness-review-close";
+/// The pane options of a part pane (`src/review/parts.rs`): its part, and the name of its lead.
+pub const PART: &str = "@loopness-review-part";
+pub const LEAD: &str = "@loopness-review-lead";
+/// The pane options of a lead pane that `loopness review start` sets: the mode, its cause, and the
+/// review folder of parts mode. The review box reads them.
+pub const MODE: &str = "@loopness-review-mode";
+pub const CAUSE: &str = "@loopness-review-cause";
+pub const FOLDER: &str = "@loopness-review-folder";
 /// The start of the name of each reviewer.
 pub const PREFIX: &str = crate::config::REVIEWER_PREFIX;
 /// The text that starts the report of a reviewer to the Architect.
@@ -159,7 +171,8 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         );
     }
     let (window, panes) = agent_window(&tmux, project.session())?;
-    let open_now = reviewers(&tmux, &panes);
+    let named = named_panes(&tmux, project.session())?;
+    let open_now = reviewers(&tmux, &named);
     for reviewer in &open_now {
         let taken: Vec<&str> = wanted
             .iter()
@@ -174,7 +187,7 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
             );
         }
     }
-    if pane_of(&panes, &name).is_some() {
+    if pane_of(&named, &name).is_some() || pane_of(&panes, &name).is_some() {
         bail!("a pane with the name `{name}` exists. Give a different --name, or close it first.");
     }
     if open_now.len() >= limit(&project) {
@@ -217,20 +230,35 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         command,
         env,
     };
-    let before = tmux.layout(&window)?;
-    let pane = panes::add(&tmux, &panes, &spec)?;
-    set_agent_options(&tmux, &pane, &name, &runtime, cli)?;
+    // The lead: in a hidden window, so the window of the person does not change.
+    let lead = tmux.new_window(project.session(), &name, &spec)?;
+    set_agent_options(&tmux, &lead, &name, &runtime, cli)?;
+    session::hidden_window(&tmux, &lead)?;
     let titles: Vec<String> = wanted
         .iter()
         .map(|service| service.to_uppercase())
         .collect();
-    tmux.set_pane_option(
-        &pane,
-        TITLE,
-        &format!("REVIEW: {} · {}", titles.join(" + "), cli.label),
-    )?;
-    tmux.set_pane_option(&pane, REVIEW, &wanted.join(" "))?;
-    tmux.set_pane_option(&pane, OPENED, &now().to_string())?;
+    let title = format!("REVIEW: {} · {}", titles.join(" + "), cli.label);
+    tmux.set_pane_option(&lead, TITLE, &title)?;
+    tmux.set_pane_option(&lead, REVIEW, &wanted.join(" "))?;
+    tmux.set_pane_option(&lead, OPENED, &now().to_string())?;
+    // The box: the place of the reviewer in the grid, with its name.
+    let before = tmux.layout(&window)?;
+    let program = std::env::current_exe().context("cannot find the loopness program")?;
+    let box_spec = PaneSpec {
+        dir: project.root.clone(),
+        command: vec![
+            program.to_string_lossy().into_owned(),
+            "review".to_string(),
+            "box".to_string(),
+            name.clone(),
+        ],
+        env: tmux.pane_environment(),
+    };
+    let pane = panes::add(&tmux, &panes, &box_spec)?;
+    tmux.set_pane_option(&pane, crate::agentcli::AGENT, &name)?;
+    tmux.set_pane_option(&pane, BOX, "1")?;
+    tmux.set_pane_option(&pane, TITLE, &title)?;
     log::write(
         &project.root,
         &format!("reviewer opened: {name} for {}", wanted.join(", ")),
@@ -240,11 +268,15 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         .iter()
         .find_map(|service| pane_of(&panes, service).filter(|pane| !pane.dead));
     let placed = match home {
-        Some(home) => below(&tmux, &window, &panes, before, home, &pane)
-            .map(|()| format!("The pane is directly below the pane of {}.", name_of(home))),
+        Some(home) => below(&tmux, &window, &panes, before, home, &pane).map(|()| {
+            format!(
+                "The review box is directly below the pane of {}.",
+                name_of(home)
+            )
+        }),
         None => panes::place(&tmux, &project, &window, &panes, before, &pane, &name).map(|()| {
             format!(
-                "No pane of {} is open: the reviewer pane has the place of a new pane.",
+                "No pane of {} is open: the review box has the place of a new pane.",
                 wanted.join(", ")
             )
         }),
@@ -252,10 +284,11 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     match placed {
         Ok(text) => println!("{text}"),
         Err(error) => println!(
-            "{name}: the pane did not get its place ({error:#}). `loopness position` can move it."
+            "{name}: the box did not get its place ({error:#}). `loopness position` can move it."
         ),
     }
-    println!("{}", panes::wait(&tmux, &pane, &name, cli));
+    println!("The lead is in the hidden window {name}: `loopness focus {name}` shows it.");
+    println!("{}", panes::wait(&tmux, &lead, &name, cli));
     // `send` changes `/codereview` into the skill call of the CLI. A skill call such as
     // `$codereview` in double quotes is a variable of the shell.
     println!("Send the review with: loopness send {name} \"/codereview …\"");
@@ -285,7 +318,7 @@ fn below(
 /// `loopness reviewer list`.
 pub fn list(cwd: &Path) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
-    let (_, panes) = agent_window(&tmux, project.session())?;
+    let panes = named_panes(&tmux, project.session())?;
     let open_now = reviewers(&tmux, &panes);
     println!("Reviewers: {} of {}", open_now.len(), limit(&project));
     for reviewer in open_now {
@@ -322,8 +355,29 @@ pub fn list(cwd: &Path) -> Result<()> {
 
 /// `loopness reviewer close NAME [--force]`.
 pub fn close(cwd: &Path, name: &str, force: bool) -> Result<()> {
+    println!("{}", close_in(cwd, name, force)?);
+    Ok(())
+}
+
+/// The close of a reviewer, for the command and for the close button of its box. The result is
+/// the text for the person.
+pub fn close_in(cwd: &Path, name: &str, force: bool) -> Result<String> {
     let (project, tmux) = session::running(cwd)?;
-    let (_, panes) = agent_window(&tmux, project.session())?;
+    let panes = named_panes(&tmux, project.session())?;
+    let (_, grid) = agent_window(&tmux, project.session())?;
+    if pane_of(&panes, name).is_none()
+        && pane_of(&grid, name).is_some_and(|pane| is_box(&tmux, pane))
+    {
+        // The lead is gone, and its box stays: close the box.
+        panes::close_pane(&project, &tmux, name, true)?;
+        log::write(
+            &project.root,
+            &format!("reviewer closed: {name} (its lead was gone)"),
+        );
+        return Ok(format!(
+            "Closed: the box of the reviewer `{name}`. Its lead was gone."
+        ));
+    }
     let Some(pane) = pane_of(&panes, name) else {
         let names: Vec<&str> = reviewers(&tmux, &panes)
             .iter()
@@ -355,11 +409,12 @@ pub fn close(cwd: &Path, name: &str, force: bool) -> Result<()> {
         }
         if busy {
             schedule(&project, &tmux, pane, name)?;
-            println!("Scheduled: the reviewer {name} closes when it is idle.");
-            return Ok(());
+            return Ok(format!(
+                "Scheduled: the reviewer {name} closes when it is idle."
+            ));
         }
     }
-    panes::close_pane(&project, &tmux, name, true)?;
+    close_all(&project, &tmux, pane, name)?;
     log::write(
         &project.root,
         &format!(
@@ -367,8 +422,37 @@ pub fn close(cwd: &Path, name: &str, force: bool) -> Result<()> {
             if force { " (forced)" } else { "" }
         ),
     );
-    println!("Closed: the reviewer `{name}`.");
+    Ok(format!("Closed: the reviewer `{name}`."))
+}
+
+/// Close each pane of the reviewer `name`: stop its runner and its parts, close the window of the
+/// lead, then the box. The column of the box gets its rows back.
+fn close_all(project: &Project, tmux: &Tmux, lead: &PaneInfo, name: &str) -> Result<()> {
+    let folder = tmux
+        .pane_option(&lead.id, FOLDER)
+        .ok()
+        .flatten()
+        .filter(|text| !text.is_empty())
+        .map(PathBuf::from);
+    crate::review::parts::stop(project, tmux, name, folder.as_deref())?;
+    let (window, grid) = agent_window(tmux, project.session())?;
+    if lead.window == window {
+        // A reviewer pane of the window of the agents, as before the box (S8a): close the pane,
+        // not the window of each agent.
+        panes::close_pane(project, tmux, name, true)?;
+        return Ok(());
+    }
+    tmux.kill_window(&lead.id)?;
+    // A person can close the box by hand: then only the hidden windows close.
+    if pane_of(&grid, name).is_some() {
+        panes::close_pane(project, tmux, name, true)?;
+    }
     Ok(())
+}
+
+/// True when `pane` is a review box.
+fn is_box(tmux: &Tmux, pane: &PaneInfo) -> bool {
+    tmux.pane_option(&pane.id, BOX).ok().flatten().as_deref() == Some("1")
 }
 
 /// The start time of the job of a scheduled close of `pane`, if it has one.
@@ -387,14 +471,7 @@ fn seconds(variable: &str, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
-/// Start the job of a scheduled close in the tmux server. A job of the server continues after this
-/// command ends, but it gets the environment of the server, not of this command (tmux 3.7c). So
-/// the command line of the job gives the folder of the project and the loopness variables, as
-/// assignments of `sh`: the `PATH` of the server can have no `env` program.
-///
-/// tmux 3.7c expands the command as a format (`#S`, `#{...}`), so each `#` is doubled. A job that
-/// fails or prints shows its end in view mode in a pane, also in the pane of an other project, for
-/// example when the session stops while the job waits. So the job prints nothing and ends with 0.
+/// Start the job of a scheduled close in the tmux server (`job`).
 fn schedule(project: &Project, tmux: &Tmux, pane: &PaneInfo, name: &str) -> Result<()> {
     let step = seconds(ENV_STEP, STEP);
     let limit = seconds(ENV_LIMIT, LIMIT);
@@ -403,9 +480,38 @@ fn schedule(project: &Project, tmux: &Tmux, pane: &PaneInfo, name: &str) -> Resu
         return Ok(());
     }
     tmux.set_pane_option(&pane.id, SCHEDULED, &format!("{time:.0}"))?;
+    job(
+        project,
+        tmux,
+        &["reviewer", "close-when-idle", name],
+        &[ENV_STEP, ENV_LIMIT],
+        None,
+    )
+}
+
+/// Start `loopness ARGS` as a job of the tmux server, in the root of the project. A job of the
+/// server continues after this command ends, but it gets the environment of the server, not of
+/// this command (tmux 3.7c). So the command line of the job gives the loopness variables, `PATH`,
+/// `HOME`, `XDG_CONFIG_HOME` and the variables `extra`, as assignments of `sh`: the `PATH` of the
+/// server can have no `env` program. The output goes to `output`, or nowhere.
+///
+/// tmux 3.7c expands the command as a format (`#S`, `#{...}`), so each `#` is doubled. A job that
+/// fails or prints shows its end in view mode in a pane, also in the pane of an other project, for
+/// example when the session stops while the job waits. So the job prints nothing and ends with 0.
+pub(crate) fn job(
+    project: &Project,
+    tmux: &Tmux,
+    args: &[&str],
+    extra: &[&str],
+    output: Option<&Path>,
+) -> Result<()> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     let mut variables: Vec<(String, String)> = tmux.pane_environment();
-    for variable in [ENV_STEP, ENV_LIMIT, "PATH", "HOME", "XDG_CONFIG_HOME"] {
+    for variable in extra
+        .iter()
+        .copied()
+        .chain(["PATH", "HOME", "XDG_CONFIG_HOME"])
+    {
         if let Ok(value) = std::env::var(variable) {
             variables.push((variable.to_string(), value));
         }
@@ -414,12 +520,16 @@ fn schedule(project: &Project, tmux: &Tmux, pane: &PaneInfo, name: &str) -> Resu
         .iter()
         .map(|(key, value)| format!("{key}={}", session::shell_quote(value)))
         .collect();
+    let words: Vec<String> = args.iter().map(|arg| session::shell_quote(arg)).collect();
+    let output = output.map_or("/dev/null".to_string(), |path| {
+        session::shell_quote(&path.to_string_lossy())
+    });
     let command = format!(
-        "{{ cd {} && {} {} reviewer close-when-idle {}; }} >/dev/null 2>&1; true",
+        "{{ cd {} && {} {} {}; }} >>{output} 2>&1; true",
         session::shell_quote(&project.root.to_string_lossy()),
         assignments.join(" "),
         session::shell_quote(&program.to_string_lossy()),
-        session::shell_quote(name)
+        words.join(" ")
     );
     tmux.run_background(&command.replace('#', "##"))
 }
@@ -433,7 +543,7 @@ pub fn close_when_idle(cwd: &Path, name: &str) -> Result<()> {
     let limit = seconds(ENV_LIMIT, LIMIT);
     let start = Instant::now();
     loop {
-        let (_, panes) = agent_window(&tmux, project.session())?;
+        let panes = named_panes(&tmux, project.session())?;
         let Some(pane) = pane_of(&panes, name) else {
             return Ok(());
         };
@@ -442,7 +552,7 @@ pub fn close_when_idle(cwd: &Path, name: &str) -> Result<()> {
         }
         let busy = pane.options.get(1).map(String::as_str) == Some("busy") && !pane.dead;
         if !busy {
-            panes::close_pane(&project, &tmux, name, true)?;
+            close_all(&project, &tmux, pane, name)?;
             log::write(
                 &project.root,
                 &format!("reviewer {name} closed (scheduled)"),

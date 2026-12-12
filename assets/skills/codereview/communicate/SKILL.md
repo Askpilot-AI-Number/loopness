@@ -21,6 +21,10 @@ You are a reviewer of 1 loopness session. Each agent has 1 pane, 1 folder and 1 
 
 The name of an agent is `architect`, the name of a service, or the name of a reviewer pane. Use the exact name.
 
+## The parts of parts mode
+
+In parts mode, each part of your review has a pane with the name `<the name of your pane>-<part>`, for example `codereview-api-tests`. `loopness send` and `loopness capture` find it by that name. Send a part only a `RE-CHECK` (`codereview` skill, `lead.md`). A part answers you with `RE-CHECK DONE`.
+
 ## Who sends what to you
 
 - **The Architect** sends you the review: `/codereview <scope>`.

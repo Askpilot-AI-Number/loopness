@@ -12,7 +12,7 @@ use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::project::agent_folder;
-use crate::session::{self, Project, agent_window, panes::pane_of, reviewer};
+use crate::session::{self, Project, named_panes, panes::pane_of, reviewer};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 use std::thread::sleep;
@@ -54,7 +54,7 @@ enum Delivery {
     Unknown,
 }
 
-/// The positions of the pane options of `agent_window`.
+/// The positions of the pane options of `named_panes`.
 const AGENT_AT: usize = 0;
 const WAITING_AT: usize = 2;
 const CLI_AT: usize = 3;
@@ -243,7 +243,7 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     let text = words.join(" ");
     let sender = log::sender();
     let clis = catalog::clis()?;
-    let (_, panes) = agent_window(&tmux, project.session())?;
+    let panes = named_panes(&tmux, project.session())?;
     // A service reports FIXED to `codereview`: the message goes to the reviewer of that service.
     let routed = (agent == "codereview")
         .then(|| reviewer::reviewer_for(&tmux, &panes, &sender))
@@ -347,7 +347,7 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
     let text = words.join(" ");
     let sender = log::sender();
     let clis = catalog::clis()?;
-    let (_, panes) = agent_window(&tmux, project.session())?;
+    let panes = named_panes(&tmux, project.session())?;
     let targets: Vec<&PaneInfo> = panes
         .iter()
         .filter(|pane| !pane.options[AGENT_AT].is_empty() && pane.options[AGENT_AT] != sender)
@@ -423,7 +423,7 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
 /// `loopness capture AGENT [LINES]`: the last lines of the pane. It types nothing.
 pub fn capture(cwd: &Path, agent: &str, lines: usize) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
-    let (_, panes) = agent_window(&tmux, project.session())?;
+    let panes = named_panes(&tmux, project.session())?;
     let pane = pane(&panes, agent)?;
     let text = tmux.capture_lines(&pane.id, lines)?;
     let rows: Vec<&str> = text.trim_end_matches(['\n', ' ']).lines().collect();
@@ -436,6 +436,6 @@ pub fn capture(cwd: &Path, agent: &str, lines: usize) -> Result<()> {
 /// `loopness focus AGENT`: the pane of the agent becomes the active pane.
 pub fn focus(cwd: &Path, agent: &str) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
-    let (_, panes) = agent_window(&tmux, project.session())?;
+    let panes = named_panes(&tmux, project.session())?;
     tmux.focus(&pane(&panes, agent)?.id)
 }

@@ -324,6 +324,50 @@ pub fn agent_window(tmux: &Tmux, session: &str) -> Result<(String, Vec<PaneInfo>
     Ok((window, panes))
 }
 
+/// The pane option of a review box (`docs/scenarios/reviewers.md`): the box has the name of its
+/// reviewer, and the AI agent CLI of the reviewer is in a hidden window.
+pub const BOX: &str = "@loopness-box";
+
+/// Each agent pane of each window of the session, with the options of `agent_window`. A review
+/// box is not in the list, so a name gives the pane of the AI agent CLI: in the window of the
+/// agents, or in a hidden window (a reviewer and its parts).
+pub fn named_panes(tmux: &Tmux, session: &str) -> Result<Vec<PaneInfo>> {
+    let mut panes = tmux.panes(
+        session,
+        &[
+            AGENT,
+            crate::agentcli::STATE,
+            crate::agentcli::WAITING,
+            CLI,
+            BOARD,
+            BOX,
+        ],
+    )?;
+    panes.retain(|pane| !pane.options[0].is_empty() && pane.options[BOARD_AT + 1] != "1");
+    for pane in &mut panes {
+        pane.options.truncate(BOARD_AT + 1);
+    }
+    Ok(panes)
+}
+
+/// The style of the hidden window of the pane `pane`: a title line with the back button, and the
+/// pane stays open when its program ends.
+pub fn hidden_window(tmux: &Tmux, pane: &PaneId) -> Result<()> {
+    let window = Scope::Window(&pane.0);
+    tmux.set_option(window, "pane-border-status", "top")?;
+    tmux.set_option(window, "pane-border-lines", "double")?;
+    let format = if version_at_least(&tmux.version()?, ui::buttons::MIN_TMUX) {
+        // A session from before the back button has no binding for it.
+        ui::buttons::bind(tmux)?;
+        ui::buttons::hidden_format()
+    } else {
+        // No buttons before tmux 3.7, and the status line is off: the title gives the keys.
+        format!("{BORDER_FORMAT} · back: the tmux prefix, then l")
+    };
+    tmux.set_option(window, "pane-border-format", &format)?;
+    tmux.set_option(window, "remain-on-exit", "on")
+}
+
 /// The board pane in the panes of `agent_window`.
 pub fn board_of(panes: &[PaneInfo]) -> Option<&PaneInfo> {
     panes

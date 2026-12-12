@@ -54,7 +54,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5, S8b | The exec modes: host, docker-exec, compose-run. `exec::command` builds the command of a service for `exec` and `gate` (S8b) |
 | `src/board/` | S6a, S6b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`) |
-| `src/review/` | S8b, S8c, S10 | The gate (`gate.rs`) and the locations in the output of a tool (`forms.rs`, S8b); the review runner, the review box and the review numbers (S8c); the CRAP score (S10) |
+| `src/review/` | S8b, S8c, S8d, S10 | The gate (`gate.rs`) and the locations in the output of a tool (`forms.rs`, S8b); `review start`, the runner of parts mode (`parts.rs`) and the review box (`boxes.rs`, S8c); the task index and the review numbers (S8d); the CRAP score (S10) |
 | `assets/skills/` | S7a, S7b, S7c, S8a, S10 | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the optional packs (S10) |
 | `assets/packs/` | S7c | The curated language packs. `pack` of a language in `languages.toml` selects 1, and a service gets it as its skill `language-pack` |
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
@@ -90,6 +90,10 @@ model = "claude-fable-5-2"
 
 [reviewers]               # optional
 limit = 3                 # the most reviewer panes at the same time; the default is 3
+mode = "solo"             # "solo" (the default) or "parts": 4 part sessions at the same time
+small_diff_lines = 80     # a change with fewer changed lines gets solo mode
+part_limit = 6            # the most parts that work in a session at the same time
+part_timeout_minutes = 60 # the most time of a part
 
 [[services]]
 name = "api"              # not `architect` or `codereview`
