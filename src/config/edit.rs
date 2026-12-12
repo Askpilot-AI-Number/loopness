@@ -127,6 +127,38 @@ pub fn set_agents(document: &mut DocumentMut, cli: &str, model: &str, effort: &s
     }
 }
 
+/// Write the table `[reviewers.parts.<part>]` with the CLI, the model and the effort `values`. None
+/// removes the table: the part then takes the values of the lead.
+pub fn set_part(document: &mut DocumentMut, part: &str, values: Option<[&str; 3]>) {
+    let Some(values) = values else {
+        if let Some(parts) = document
+            .get_mut("reviewers")
+            .and_then(Item::as_table_mut)
+            .and_then(|reviewers| reviewers.get_mut("parts"))
+            .and_then(Item::as_table_mut)
+        {
+            parts.remove(part);
+        }
+        return;
+    };
+    let reviewers = table(document, "reviewers", None);
+    if !reviewers.contains_table("parts") {
+        let mut parts = Table::new();
+        parts.set_implicit(true);
+        reviewers.insert("parts", Item::Table(parts));
+    }
+    let parts = reviewers["parts"]
+        .as_table_mut()
+        .expect("the key is a table");
+    if !parts.contains_table(part) {
+        parts.insert(part, Item::Table(Table::new()));
+    }
+    let own = parts[part].as_table_mut().expect("the key is a table");
+    for (key, value) in ["cli", "model", "effort"].into_iter().zip(values) {
+        set(own, key, Some(value));
+    }
+}
+
 /// The values that `loopness model` sets for 1 agent. A value that is None does not change. A CLI
 /// that is not the CLI of the agent now removes the own model and effort that the change does not
 /// give: they belong to the old CLI.
@@ -145,6 +177,22 @@ pub fn set_agent(
     cli_now: &str,
 ) -> bool {
     let table = match agent {
+        _ if agent.starts_with(crate::config::PART_KEY) => {
+            let part = &agent[crate::config::PART_KEY.len()..];
+            let reviewers = table(document, "reviewers", None);
+            if !reviewers.contains_table("parts") {
+                let mut parts = Table::new();
+                parts.set_implicit(true);
+                reviewers.insert("parts", Item::Table(parts));
+            }
+            let parts = reviewers["parts"]
+                .as_table_mut()
+                .expect("the key is a table");
+            if !parts.contains_table(part) {
+                parts.insert(part, Item::Table(Table::new()));
+            }
+            parts[part].as_table_mut().expect("the key is a table")
+        }
         "architect" | "codereview" => {
             let agents = table(document, "agents", None);
             if !agents.contains_table(agent) {

@@ -83,3 +83,15 @@ Given a config with a comment of the person on its own line, and a comment at th
 When `loopness service add` adds a service
 Then the config has the new service
 And both comments of the person are in the config, at the same places
+
+### SC218 — The runtime of a review part
+
+A part of parts mode (`docs/scenarios/reviewers.md`) has the key `codereview.<part>`: `codereview.correctness`, `codereview.scenarios`, `codereview.tests` or `codereview.security`. No reviewer name and no service name has a `.`. Its table is `[reviewers.parts.<part>]`, with the keys `cli`, `model` and `effort`.
+
+Given a config with `[agents.codereview] model = "claude-sonnet-5-5"`
+When a person runs `loopness model codereview.tests --model claude-haiku-5-5 --effort low`
+Then the config has `[reviewers.parts.tests]` with `model = "claude-haiku-5-5"` and `effort = "low"`
+And `loopness model codereview.tests` shows the model and the effort from `reviewers.parts.tests`, and the CLI from `agents.cli`
+And `loopness model codereview.security` shows the model `claude-sonnet-5-5` from `agents.codereview.model`
+And a part with `cli = "claude"`, the CLI that the lead runs, also has the model `claude-sonnet-5-5` from `agents.codereview.model`
+And the read fails for `[reviewers.parts.style]`: `style` is not a part

@@ -1,6 +1,6 @@
 # The text of a review
 
-Use this form for the **first** review. For a re-review, use the form of `re-review-protocol.md`.
+Use this form for the **first** review, in `review.md` of your task folder. For a re-review, use the form of `re-review-protocol.md`, at the end of the same file. Give the verdict as `Verdict: SHIP` or `Verdict: DO NOT SHIP`: `tasks/INDEX.md` reads it.
 
 ```markdown
 ## Review: <service> — <scope>
@@ -34,8 +34,11 @@ Use this form for the **first** review. For a re-review, use the form of `re-rev
 #### Finding 2: <title>
 ...
 
-### Task folders
-<The task folders that you made, or "None: only Low and Nitpick findings".>
+### Task files
+<The task files that you wrote, or "None: only Low and Nitpick findings".>
+
+### Verdict
+Verdict: SHIP | DO NOT SHIP — <the cause>.
 ```
 
 ## The quality of each finding

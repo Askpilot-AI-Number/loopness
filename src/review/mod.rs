@@ -4,4 +4,6 @@
 pub mod boxes;
 pub mod forms;
 pub mod gate;
+pub mod index;
+pub mod numbers;
 pub mod parts;

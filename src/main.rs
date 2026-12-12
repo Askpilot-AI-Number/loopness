@@ -159,6 +159,10 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
             ReviewAction::Status { folder } => loopness::review::parts::status(cwd, &folder)?,
             ReviewAction::Stop { folder } => loopness::review::parts::stop_command(cwd, &folder)?,
             ReviewAction::Run { folder } => loopness::review::parts::run(cwd, &folder)?,
+            ReviewAction::Numbers { since, json } => {
+                loopness::review::numbers::run(cwd, since.as_deref(), json)?
+            }
+            ReviewAction::Index => loopness::review::index::run(cwd)?,
             ReviewAction::Box { lead } => loopness::review::boxes::run(cwd, &lead)?,
         },
         Command::Position { args } => loopness::session::position::run(cwd, &args)?,

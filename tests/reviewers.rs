@@ -1453,3 +1453,173 @@ fn sc217_a_part_whose_prompt_does_not_arrive() {
         joined(&server, &lead).contains("security error")
     });
 }
+
+#[test]
+fn sc219_a_part_starts_with_its_runtime() {
+    let (sandbox, server) = parts_session(
+        "[reviewers.parts.tests]\nmodel = \"claude-haiku-5-5\"\neffort = \"low\"\n",
+        &[("lint", "echo ok"), ("tests", "echo '1 passed'")],
+    );
+
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--skip",
+            "correctness,scenarios",
+        ],
+    ));
+
+    wait_until(20, "the 2 parts", || {
+        let open = windows(&server);
+        open.contains(&"codereview-api-tests".to_string())
+            && open.contains(&"codereview-api-security".to_string())
+    });
+    // A part key is not a pane name.
+    let (code, _) = failure(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["pane", "open", "codereview.tests"],
+    ));
+    assert_eq!(code, 2);
+    let model = |part: &str| {
+        option(
+            &server,
+            &pane(&server, &format!("codereview-api-{part}")),
+            "@loopness-model",
+        )
+    };
+    assert!(
+        model("tests").starts_with("Haiku 5.5"),
+        "{}",
+        model("tests")
+    );
+    assert!(
+        model("security").starts_with("Opus 5.5"),
+        "{}",
+        model("security")
+    );
+}
+
+/// The events of `.loopness/state/reviews.jsonl`.
+fn events(sandbox: &Sandbox) -> Vec<serde_json::Value> {
+    read(&sandbox.path("work/shop/.loopness/state/reviews.jsonl"))
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn sc223_the_events_of_a_review() {
+    let (sandbox, server) = session(&["api"], "");
+    change(&sandbox, &[("lint", "echo ok")]);
+    open(&sandbox, &server, &["api"]);
+    reviewer(&sandbox, &server, "api");
+
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["send", "codereview-api", "/codereview review api"],
+    ));
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "start", "api", "--folder", "r1"],
+    ));
+    success(&run(
+        &sandbox,
+        &server,
+        "api",
+        // A signed report, as the communicate skill of a service says.
+        &["send", "codereview", "[api] FIXED api"],
+    ));
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &[
+            "send",
+            "architect",
+            "REVIEW COMPLETE — tasks/x/ — codereview-api\nFindings: 3 raised, 2 fixed, 1 accepted as-is.\nVerdict: SHIP — the fixes pass.",
+        ],
+    ));
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["reviewer", "close", "codereview-api"],
+    ));
+
+    let events = events(&sandbox);
+    let kinds: Vec<&str> = events
+        .iter()
+        .map(|event| event["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["opened", "dispatch", "mode", "fixed", "report", "closed"]
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| event["reviewer"] == "codereview-api")
+    );
+    assert_eq!(events[0]["services"], serde_json::json!(["api"]));
+    assert_eq!(events[2]["mode"], "solo");
+    assert_eq!(events[4]["findings"], serde_json::json!([3, 2, 1]));
+    assert_eq!(events[4]["verdict"], "SHIP");
+}
+
+#[test]
+fn sc225_the_task_index() {
+    let (sandbox, server) = session(&["api", "web"], "");
+    let tasks = sandbox.path("work/shop/.loopness/codereview/tasks");
+    write(
+        &tasks.join("2026-12-10-api-filters/api.md"),
+        "| # | File:Line | Severity | Description |\n|---|---|---|---|\n| 1 | `calc.py:3` | High | a bug |\n| 2 | `calc.py:9` | Medium | a gap |\n",
+    );
+    write(
+        &tasks.join("2026-12-10-api-filters/review.md"),
+        "| 1 | `calc.py:3` | High | a bug |\n\nVerdict: SHIP\n",
+    );
+    write(&tasks.join("2026-12-11-web-login/web.md"), "No finding.\n");
+
+    let output = success(&run(&sandbox, &server, "architect", &["review", "index"]));
+
+    assert!(output.contains("2 reviews"), "{output}");
+    let index = read(&tasks.join("INDEX.md"));
+    let rows: Vec<&str> = index
+        .lines()
+        .filter(|line| line.starts_with("| 2026"))
+        .collect();
+    assert_eq!(rows.len(), 2, "{index}");
+    assert!(
+        rows[0].starts_with("| 2026-12-11 | web | login | — | — |"),
+        "{index}"
+    );
+    assert!(
+        rows[1].starts_with("| 2026-12-10 | api | filters | 1H 1M | SHIP |"),
+        "{index}"
+    );
+    // The close of a reviewer writes the index again.
+    write(&tasks.join("2026-12-12-api-new/api.md"), "No finding.\n");
+    open(&sandbox, &server, &["api"]);
+    reviewer(&sandbox, &server, "api");
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["reviewer", "close", "codereview-api", "--force"],
+    ));
+    assert!(read(&tasks.join("INDEX.md")).contains("| 2026-12-12 | api | new |"));
+}

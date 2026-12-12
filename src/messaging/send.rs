@@ -313,8 +313,11 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     let typed = typed(&project, agent, &text, cli);
     tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
     let (results, rounds) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
-    if report && results[0] != Delivery::Pending {
-        reviewer::mark_report(&tmux, &panes, &sender)?;
+    if results[0] != Delivery::Pending {
+        if report {
+            reviewer::mark_report(&project.root, &tmux, &panes, &sender, &text)?;
+        }
+        reviewer::record_message(&project.root, &tmux, pane, &text);
     }
     match results[0] {
         Delivery::Submitted => {

@@ -9,7 +9,7 @@ pub mod registry;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -23,6 +23,16 @@ pub const SCHEMA: i64 = 1;
 
 /// The names of the 2 agents that each project has. A service cannot have these names.
 pub const AGENTS: [&str; 2] = ["architect", "codereview"];
+/// The parts of a review in parts mode (`docs/scenarios/reviewers.md`), in the order of the box.
+pub const REVIEW_PARTS: [&str; 4] = ["correctness", "scenarios", "tests", "security"];
+/// The start of the key of a part: `codereview.tests`. No reviewer and no service has a `.`.
+pub const PART_KEY: &str = "codereview.";
+
+/// True when `key` is the runtime key of a part of a review, for example `codereview.tests`.
+pub fn is_part_key(key: &str) -> bool {
+    key.strip_prefix(PART_KEY)
+        .is_some_and(|part| REVIEW_PARTS.contains(&part))
+}
 /// The start of the name of each reviewer pane (`docs/scenarios/reviewers.md`). No service has it.
 pub const REVIEWER_PREFIX: &str = "codereview-";
 
@@ -65,6 +75,10 @@ pub struct Reviewers {
     /// The most time of a part, in minutes.
     #[serde(default = "sixty")]
     pub part_timeout_minutes: f64,
+    /// The CLI, the model and the effort of each part: `[reviewers.parts.<part>]`. A value that
+    /// is not there comes from `[agents.codereview]`.
+    #[serde(default)]
+    pub parts: BTreeMap<String, AgentSettings>,
 }
 
 /// The mode of a review.
@@ -84,6 +98,7 @@ impl Default for Reviewers {
             small_diff_lines: eighty(),
             part_limit: six(),
             part_timeout_minutes: sixty(),
+            parts: BTreeMap::new(),
         }
     }
 }
@@ -422,6 +437,15 @@ impl Config {
         {
             self.runtime(agent, &clis)?;
         }
+        for part in self.reviewers.parts.keys() {
+            if !REVIEW_PARTS.contains(&part.as_str()) {
+                bail!(
+                    "reviewers.parts.{part}: `{part}` is not a part of a review. The parts: {}",
+                    REVIEW_PARTS.join(", ")
+                );
+            }
+            self.runtime(&format!("{PART_KEY}{part}"), &clis)?;
+        }
         let mut names = HashSet::new();
         let languages = crate::catalog::languages()?;
         for (index, service) in self.services.iter().enumerate() {
@@ -481,6 +505,9 @@ impl Config {
     /// agent's own CLI, else `[agents] cli`. The model and the effort come from the agent, then from
     /// `[agents]` only if it has the same CLI, then from the defaults of the CLI in the catalog.
     pub fn runtime(&self, agent: &str, clis: &crate::catalog::Clis) -> Result<Runtime> {
+        if let Some(part) = agent.strip_prefix(PART_KEY) {
+            return self.part_runtime(part, clis);
+        }
         let (settings, key) = match agent {
             "architect" | "codereview" => {
                 let settings = if agent == "architect" {
@@ -511,6 +538,46 @@ impl Config {
             }
         };
         self.runtime_of(&settings, &key, clis)
+    }
+
+    /// The runtime of a part: each value of `[reviewers.parts.<part>]`, else of
+    /// `[agents.codereview]`, else of `[agents]`. A part with its own CLI takes no model and no
+    /// effort of the lead: they belong to the CLI of the lead.
+    fn part_runtime(&self, part: &str, clis: &crate::catalog::Clis) -> Result<Runtime> {
+        if !REVIEW_PARTS.contains(&part) {
+            bail!("no part `{part}`. The parts: {}", REVIEW_PARTS.join(", "));
+        }
+        let own = self.reviewers.parts.get(part).cloned().unwrap_or_default();
+        let lead = self.agents.codereview.clone().unwrap_or_default();
+        // The CLIs that the lead and the part run: the model of the lead fits only its own CLI.
+        let lead_cli = lead.cli.clone().unwrap_or_else(|| self.agents.cli.clone());
+        let same_cli = own.cli.as_ref().is_none_or(|cli| *cli == lead_cli);
+        let inherited = |mine: &Option<String>, theirs: &Option<String>| {
+            mine.is_none() && theirs.is_some() && same_cli
+        };
+        let from_lead = [
+            own.cli.is_none() && lead.cli.is_some(),
+            inherited(&own.model, &lead.model),
+            inherited(&own.effort, &lead.effort),
+        ];
+        let merged = AgentSettings {
+            cli: own.cli.clone().or(lead.cli.clone()),
+            model: own
+                .model
+                .clone()
+                .or(if same_cli { lead.model.clone() } else { None }),
+            effort: own
+                .effort
+                .clone()
+                .or(if same_cli { lead.effort.clone() } else { None }),
+        };
+        let mut runtime = self.runtime_of(&merged, &format!("reviewers.parts.{part}"), clis)?;
+        for (index, name) in ["cli", "model", "effort"].iter().enumerate() {
+            if from_lead[index] {
+                runtime.sources[index] = format!("agents.codereview.{name}");
+            }
+        }
+        Ok(runtime)
     }
 
     fn runtime_of(

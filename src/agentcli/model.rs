@@ -11,9 +11,15 @@ pub fn run(cwd: &Path, agent: &str, change: &edit::AgentChange) -> Result<()> {
     let root = config::require_root(cwd)?;
     let config = config::load(&root)?;
     let clis = catalog::clis()?;
-    if crate::project::agent_folder(&root, &config, agent).is_none() {
-        let mut names: Vec<&str> = config::AGENTS.to_vec();
-        names.extend(config.services.iter().map(|service| service.name.as_str()));
+    if crate::project::agent_folder(&root, &config, agent).is_none() && !config::is_part_key(agent)
+    {
+        let mut names: Vec<String> = config::AGENTS.iter().map(|name| name.to_string()).collect();
+        names.extend(config.services.iter().map(|service| service.name.clone()));
+        names.extend(
+            config::REVIEW_PARTS
+                .iter()
+                .map(|part| format!("{}{part}", config::PART_KEY)),
+        );
         bail!("no agent `{agent}`. The agents: {}", names.join(", "));
     }
     let config = if change.cli.is_some() || change.model.is_some() || change.effort.is_some() {
@@ -47,9 +53,20 @@ pub fn set(
     let cli_now = config.runtime(agent, clis)?.cli;
     let mut document = edit::open(root)?;
     edit::set_agent(&mut document, agent, change, &cli_now);
+    commit(root, &document, clis)
+}
+
+/// Check the changed config `document`, save it, and write the hook files of the CLIs. A document
+/// that is not a valid config changes nothing. The result: the new config, and each hook file
+/// that changed.
+pub fn commit(
+    root: &Path,
+    document: &toml_edit::DocumentMut,
+    clis: &Clis,
+) -> Result<(Config, Vec<String>)> {
     let config = config::parse(&document.to_string(), &root.join(CONFIG_FILE))
         .context("the change makes the config not valid. The config did not change")?;
-    edit::save(root, &document)?;
+    edit::save(root, document)?;
     let hook_files = files::install(root, &config, clis)?;
     Ok((config, hook_files))
 }

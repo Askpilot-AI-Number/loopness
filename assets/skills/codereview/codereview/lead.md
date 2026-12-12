@@ -124,7 +124,7 @@ After "Before you read code", run `loopness review start` in your pane. It selec
 loopness review start <service> [<service> ...] --folder <your task folder> --bundle <the bundle folder of the Architect> --plan <the plan of a service>
 ```
 
-- `--folder` is the name of your task folder under `tasks/`.
+- `--folder` is the name of your task folder under `tasks/`, in the form `YYYY-MM-DD-<service>-<topic>`. `review start` makes it. `tasks/INDEX.md` has a line only for a folder with this form.
 - `--bundle` is the folder of the task bundle (`loopness where architect`, then `tasks/<bundle>/`). Its `scenarios.md` starts the scenarios part.
 - `--plan` is the plan of a service, for example `.communication.md` of the bundle. Give it 1 time for each service.
 - Add `--skip tests` when the DONE report says `Mutants: none (no logic change)`.
@@ -145,8 +145,8 @@ You do the 4 parts yourself. Each part has its own file and its own checks. Do t
 4. **Scenarios:** `part-scenarios.md`. It uses the test results of the gate.
 5. **Tests:** `part-tests.md`. It needs tests that pass.
 6. **The merge:** see "Merge the findings".
-7. Write the review with `output-template.md`.
-8. For each finding of Medium or above, make the task folder and send the fix round: `task-file-template.md`.
+7. Write the review with `output-template.md`, into `review.md` of your task folder.
+8. For each finding of Medium or above, write the task files and send the fix round: `task-file-template.md`.
 9. For each re-review: `re-review-protocol.md`. Run the gate again for each FIXED round.
 
 ## Parts mode
@@ -182,5 +182,5 @@ The runner of `loopness review start` runs the gate and the 4 parts at the same 
 1. Put the findings of the gate and of the 4 parts in 1 list. Add each line for the lead that is a real problem.
 2. Remove the duplicates. 2 findings are 1 finding when they have the same cause.
 3. Apply `what-not-to-flag.md` to each finding.
-4. Set the severity of each finding with `severity-levels.md`.
+4. Set the severity of each finding with `severity-levels.md`. Read `tasks/INDEX.md` first: it has 1 line for each past review. Find the closest past review of the same service, and look at the severity that it gave to a similar finding and at how the review ended.
 5. Each finding keeps the fields of `finding-format.md`.

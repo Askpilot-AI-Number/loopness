@@ -10,7 +10,7 @@
 
 ## A review with only Low and Nitpick findings
 
-Write them in the review text (`output-template.md`) for information, but **do not make a task folder**. A task for a nitpick uses the time of an agent on a change that is not important.
+Write them in the review text (`output-template.md`) for information, but **do not write a task file**. A task for a nitpick uses the time of an agent on a change that is not important.
 
 ## Security is always High or above
 

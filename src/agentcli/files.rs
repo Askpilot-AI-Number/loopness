@@ -27,16 +27,30 @@ const EXCLUDE_COMMENT: &str = "# loopness: the hook files of the AI agent CLIs";
 /// changed, relative to the project root.
 pub fn install(root: &Path, config: &Config, clis: &Clis) -> Result<Vec<String>> {
     let mut changed = Vec::new();
+    // A part of a review can have its own CLI, in the folder of `codereview`.
+    let parts: Vec<String> = config
+        .reviewers
+        .parts
+        .keys()
+        .map(|part| format!("{}{part}", crate::config::PART_KEY))
+        .collect();
     let agents = AGENTS
         .iter()
         .copied()
+        .chain(parts.iter().map(String::as_str))
         .chain(config.services.iter().map(|s| s.name.as_str()));
     for agent in agents {
         let runtime = config.runtime(agent, clis)?;
         let cli = clis
             .get(&runtime.cli)
             .context("the runtime has a CLI of the catalog")?;
-        let (Some(file), Some(folder)) = (&cli.hooks.file, agent_folder(root, config, agent))
+        // A part of a review works in the folder of `codereview`.
+        let owner = if crate::config::is_part_key(agent) {
+            "codereview"
+        } else {
+            agent
+        };
+        let (Some(file), Some(folder)) = (&cli.hooks.file, agent_folder(root, config, owner))
         else {
             continue;
         };

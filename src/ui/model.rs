@@ -114,10 +114,10 @@ pub fn choice(
 const SELECTED: &str = "38;5;231;48;2;255;136;0;1";
 const CHOICE: &str = "38;5;252;48;5;237";
 const GREY: &str = "38;5;242;48;5;235";
-const LABEL: &str = "38;5;252;48;2;0;0;0;1";
+pub(crate) const LABEL: &str = "38;5;252;48;2;0;0;0;1";
 /// The widths of the buttons, and the space between 2 buttons.
 const CLI_WIDTH: usize = 17;
-const MODEL_WIDTH: usize = 14;
+pub(crate) const MODEL_WIDTH: usize = 14;
 const MAX_MODEL_WIDTH: usize = 26;
 const EFFORT_WIDTH: usize = 10;
 const GAP: usize = 2;
@@ -224,6 +224,26 @@ impl ModelView {
         }
     }
 
+    /// Select the CLI, the model and the effort of `selection`. A value that the catalog of the
+    /// popup does not have keeps the selection now.
+    pub(crate) fn set_selection(&mut self, selection: &Selection) {
+        let Some(cli) = self
+            .data
+            .clis
+            .iter()
+            .position(|cli| cli.key == selection.cli)
+        else {
+            return;
+        };
+        self.cli = cli;
+        self.model = self
+            .models()
+            .iter()
+            .position(|model| model.id == selection.model)
+            .unwrap_or(0);
+        self.select_effort(&selection.effort);
+    }
+
     /// The file that Save writes.
     pub fn result(&self) -> &PathBuf {
         &self.data.result
@@ -238,7 +258,7 @@ impl ModelView {
     }
 
     /// The width of the widest row of buttons of each CLI, model and effort, in a popup of `width`.
-    fn widest(&self, width: usize) -> usize {
+    pub(crate) fn widest(&self, width: usize) -> usize {
         let mut widest = row_width(self.data.clis.len(), CLI_WIDTH, width);
         for cli in &self.data.clis {
             let labels: Vec<&str> = cli.models.iter().map(|m| m.label.as_str()).collect();
@@ -275,14 +295,27 @@ impl ModelView {
         }
         rows.push(row(&[]));
         rows.push(row(&[]));
+        // Each row starts at the left edge of the widest row of each CLI, so a row of a different
+        // CLI does not move the rows, and no row goes past the right edge.
+        let left = width.saturating_sub(self.widest(width)) / 2;
+        let areas = self.button_rows(width, left, &mut rows);
+        rows.push(row(&[]));
+        (rows, areas)
+    }
+
+    /// The rows of the CLIs, the models and the efforts, each with its title, from the column
+    /// `left`, at the end of `rows`. The result is the area of each button.
+    pub(crate) fn button_rows(
+        &self,
+        width: usize,
+        left: usize,
+        rows: &mut Vec<String>,
+    ) -> Vec<(i32, Area)> {
         let mut areas = Vec::new();
         let clis: Vec<&str> = self.data.clis.iter().map(|c| c.label.as_str()).collect();
         let grey: Vec<bool> = self.data.clis.iter().map(|c| !c.installed).collect();
         let models: Vec<&str> = self.models().iter().map(|m| m.label.as_str()).collect();
         let efforts: Vec<&str> = self.efforts().iter().map(String::as_str).collect();
-        // Each row starts at the left edge of the widest row of each CLI, so a row of a different
-        // CLI does not move the rows, and no row goes past the right edge.
-        let left = width.saturating_sub(self.widest(width)) / 2;
         for (title, labels, selected, size, base, off) in [
             (
                 "AI agent CLI",
@@ -316,8 +349,23 @@ impl ModelView {
             rows.push(row(&[]));
             areas.extend(found);
         }
-        rows.push(row(&[]));
-        (rows, areas)
+        areas
+    }
+
+    /// A click on the button `area` of a CLI, a model or an effort. A CLI that is not installed
+    /// does nothing. Each other area does nothing.
+    pub(crate) fn press(&mut self, area: i32) {
+        if (EFFORT_AREA..EFFORT_AREA + 1000).contains(&area) {
+            self.effort = (area - EFFORT_AREA) as usize;
+        } else if (MODEL_AREA..EFFORT_AREA).contains(&area) {
+            self.select_model((area - MODEL_AREA) as usize);
+        } else if (CLI_AREA..MODEL_AREA).contains(&area) {
+            let index = (area - CLI_AREA) as usize;
+            let installed = self.data.clis.get(index).is_some_and(|cli| cli.installed);
+            if installed && index != self.cli {
+                self.select_cli(index);
+            }
+        }
     }
 
     /// The rows of the popup for `width` x `height` cells, and the area of each answer.
@@ -342,20 +390,8 @@ impl ModelView {
             match event {
                 Event::Press(x, y) => match area_at(areas, x, y) {
                     Some(answer @ (OK | CANCEL)) => return (Some(answer), Vec::new()),
-                    Some(area) if area >= EFFORT_AREA => {
-                        self.effort = (area - EFFORT_AREA) as usize
-                    }
-                    Some(area) if area >= MODEL_AREA => {
-                        self.select_model((area - MODEL_AREA) as usize)
-                    }
-                    Some(area) if area >= CLI_AREA => {
-                        let index = (area - CLI_AREA) as usize;
-                        let installed = self.data.clis.get(index).is_some_and(|cli| cli.installed);
-                        if installed && index != self.cli {
-                            self.select_cli(index);
-                        }
-                    }
-                    _ => {}
+                    Some(area) => self.press(area),
+                    None => {}
                 },
                 Event::Key(b's' | b'S') => return (Some(OK), Vec::new()),
                 Event::Key(b'c' | b'C') => return (Some(CANCEL), Vec::new()),
@@ -381,7 +417,7 @@ fn button_size(count: usize, size: usize, width: usize) -> usize {
 }
 
 /// The width of a row of `count` buttons of `size` cells in a popup of `width`.
-fn row_width(count: usize, size: usize, width: usize) -> usize {
+pub(crate) fn row_width(count: usize, size: usize, width: usize) -> usize {
     let size = button_size(count, size, width);
     count * size + count.saturating_sub(1) * GAP
 }
@@ -389,7 +425,7 @@ fn row_width(count: usize, size: usize, width: usize) -> usize {
 /// 1 row of buttons from the column `start`: the row, and the area of each button. A button of
 /// `grey` is grey.
 #[allow(clippy::too_many_arguments)]
-fn buttons(
+pub(crate) fn buttons(
     labels: &[&str],
     selected: usize,
     size: usize,

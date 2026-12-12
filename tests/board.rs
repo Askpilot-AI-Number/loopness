@@ -1415,9 +1415,59 @@ mod sandbox {
             read(&sandbox.path("work/shop/.loopness/loopness.toml")),
             config
         );
-        terminal.wait_for("AI agent CLI, model and effort of codereview");
+        terminal.wait_for("AI agent CLI, model and effort of each reviewer");
         terminal.keys(&["c"]);
-        terminal.wait_gone("AI agent CLI, model and effort of codereview");
+        terminal.wait_gone("AI agent CLI, model and effort of each reviewer");
+    }
+
+    #[test]
+    fn sc222_the_blue_cell_of_codereview() {
+        let (sandbox, server, terminal) = attached(&["api"], 0);
+        settled(&terminal, &server);
+        let (x, y) = blue_cell(&terminal, &server, " codereview");
+
+        terminal.click(x, y);
+
+        terminal.wait_for("AI agent CLI, model and effort of each reviewer");
+        terminal.click_text("Sonnet 5.5", "Sonnet 5.5");
+        terminal.click_text("Security", "Tests");
+        terminal.click_text("Haiku 5.5", "Haiku 5.5");
+        // The key of Save: the note of the popup has the word "Save" too.
+        terminal.keys(&["s"]);
+        terminal.wait_gone("AI agent CLI, model and effort of each reviewer");
+        terminal.wait_for("Saved: codereview, codereview.tests.");
+        let config = read(&sandbox.path("work/shop/.loopness/loopness.toml"));
+        let saved = loopness::config::load(&sandbox.real("work/shop")).unwrap();
+        let lead = saved.agents.codereview.clone().unwrap_or_default();
+        assert_eq!(lead.model.as_deref(), Some("claude-sonnet-5-5"), "{config}");
+        assert_eq!(
+            saved.reviewers.parts["tests"].model.as_deref(),
+            Some("claude-haiku-5-5"),
+            "{config}"
+        );
+        assert!(!saved.reviewers.parts.contains_key("security"), "{config}");
+        // The lead moves to a different CLI: the tests part keeps the values that the popup shows.
+        sandbox.fake("codex", "printf 'codex-cli 0.200.0\\n'");
+        terminal.click(x, y);
+        terminal.wait_for("AI agent CLI, model and effort of each reviewer");
+        terminal.click_text("Claude Code", "Codex");
+        terminal.keys(&["s"]);
+        terminal.wait_gone("AI agent CLI, model and effort of each reviewer");
+        terminal.wait_for("Saved: codereview. A reviewer");
+        let config = read(&sandbox.path("work/shop/.loopness/loopness.toml"));
+        let saved = loopness::config::load(&sandbox.real("work/shop")).unwrap();
+        let clis = loopness::catalog::clis().unwrap();
+        let runtime = |key: &str| saved.runtime(key, &clis).unwrap();
+        assert_eq!(runtime("codereview").cli, "codex", "{config}");
+        assert_eq!(
+            (
+                runtime("codereview.tests").cli,
+                runtime("codereview.tests").model
+            ),
+            ("claude".to_string(), "claude-haiku-5-5".to_string()),
+            "{config}"
+        );
+        assert_eq!(runtime("codereview.security").cli, "codex", "{config}");
     }
 
     #[test]
