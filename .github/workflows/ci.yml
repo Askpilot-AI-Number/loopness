@@ -47,6 +47,11 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --locked
+      # crates.io: package the crate and build it from the package. It uploads nothing
+      # (docs/release.md).
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: cargo publish --dry-run --locked
 
   scan:
     name: leak scan

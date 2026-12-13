@@ -6,6 +6,7 @@ rust-version = "1.90"
 description = "Run a plan, build and review loop of AI coding agents in tmux, with each AI agent CLI and each programming language"
 license = "MIT"
 repository = "https://github.com/Askpilot-AI-Number/loopness"
+homepage = "https://github.com/Askpilot-AI-Number/loopness"
 readme = "README.md"
 keywords = ["ai", "agents", "tmux", "cli", "code-review"]
 categories = ["command-line-utilities", "development-tools"]
@@ -35,6 +36,10 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The profile of the release builds of `dist`: the settings of the release profile.
+[profile.dist]
+inherits = "release"
 
 [dev-dependencies]
 tempfile = "3.27.0"

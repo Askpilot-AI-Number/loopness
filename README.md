@@ -4,7 +4,7 @@ loopness runs a team of AI coding agents in 1 terminal window. An Architect agen
 
 loopness works with each AI agent CLI, each programming language and each project.
 
-> **Status: early development.** Version 0.0.1 runs the full loop. In session S11b, 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). Version 0.1.0 is the first release (S12). This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
+> **Status: early development.** Version 0.0.1 runs the full loop. In session S11b, 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). Version 0.1.0 is the first release. It has no date yet: the tool gets more tests first ([the release](docs/release.md)). This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
 
 ## Contents
 
@@ -89,9 +89,29 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 
 ## Install
 
-Version 0.1.0 will have a 1-line installer for macOS, Linux and WSL, a Homebrew package and `cargo install loopness`.
+> loopness has no public release yet. The commands below work from the first public release. Until then, build it from the source (the last part of this section).
 
-Until then, build it from the source. You need the Rust toolchain 1.90 or newer, and a C compiler: the tree-sitter grammars of the CRAP check are C code.
+**macOS, Linux and WSL:**
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/releases/latest/download/loopness-installer.sh | sh
+```
+
+The installer puts `loopness` into `~/.local/bin`. It adds that folder to the `PATH` in your shell profiles: `~/.profile`, the files of bash and zsh, and a file of fish.
+
+**Windows:** loopness runs in WSL2. This command in PowerShell runs the installer in your WSL distribution:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Askpilot-AI-Number/loopness/main/install.ps1 | iex"
+```
+
+**Homebrew:** a tap comes with the first public release.
+
+**cargo:** `cargo install --locked loopness`. It needs a C compiler: the tree-sitter grammars of the CRAP check are C code.
+
+**Update:** `loopness self-update` installs the newest release with its installer. For a program of Homebrew or of cargo, it gives the command that updates it.
+
+**From the source:** you need the Rust toolchain 1.90 or newer, and a C compiler: the tree-sitter grammars of the CRAP check are C code.
 
 ```sh
 git clone https://github.com/Askpilot-AI-Number/loopness
@@ -326,6 +346,7 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness review numbers\|index` | Show the numbers of the reviews, or write the task index of past reviews. |
 | `loopness pack list\|show\|on\|off\|set` | Show the optional packs, turn a pack on or off, and set its values. |
 | `loopness release status` | Show the changes of each service that wait for a release. |
+| `loopness self-update` | Install the newest release of loopness. For a program of Homebrew or of cargo, show the command that updates it. |
 
 ## Roadmap, contributions and license
 

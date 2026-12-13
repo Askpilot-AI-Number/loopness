@@ -73,6 +73,9 @@ pub enum Command {
     Diff,
     /// List the projects on this computer.
     Projects,
+    /// Install the newest release of loopness with its installer. A program of Homebrew or of
+    /// cargo gets its update command.
+    SelfUpdate,
     /// Add, list or remove the services of the project.
     Service {
         #[command(subcommand)]
