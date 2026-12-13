@@ -58,7 +58,7 @@ List each conflict as `file:line — the sentence`. Do not change that text. Ask
 - the scripts of its build file (`package.json`, `pyproject.toml`, `Cargo.toml`, `pom.xml`, `build.gradle`), its `Makefile`, its `tox.ini` or `noxfile.py`;
 - the language pack of the service (`.claude/skills/language-pack/SKILL.md`): it gives the usual form of each command.
 
-Propose 1 command for each check: `lint`, `format` (a check that changes no file), `types`, `tests` and `coverage`. A check with no tool in the repository has no command: leave it out. Run each command 1 time, where the service runs its commands:
+Propose 1 command for each check: `lint`, `format` (a check that changes no file), `types`, `tests` and `coverage`. A check with no tool in the repository has no command: leave it out. For `coverage`, also give the file of its report (`coverage_report`), from the folder where the command runs: the CRAP check of the gate reads it. The language pack gives the usual file. The gate writes this file in the service folder: if git does not ignore it, propose its line for `.gitignore`, and ask: "Add it to `.gitignore` of `<service>`? Yes or no?" Run each command 1 time, where the service runs its commands:
 
 ```bash
 loopness exec --agent <service> sh -c '<the command>'
@@ -73,7 +73,7 @@ loopness exec --agent <service> sh -c '<the command>'
 Then write the commands:
 
 ```bash
-loopness service set <service> --lint '<command>' --format '<command>' --types '<command>' --tests '<command>' --coverage '<command>'
+loopness service set <service> --lint '<command>' --format '<command>' --types '<command>' --tests '<command>' --coverage '<command>' --coverage-report '<file>'
 ```
 
 **c. The `local.md` files.** Write a `local.md` in the folder of a skill (`.claude/skills/<skill>/local.md` of the service) only for a fact of this repository that the generic skill does not have. Name the file of the evidence after each fact.

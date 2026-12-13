@@ -11,7 +11,7 @@ An agent gets the facts and the paths of the project at run time from `loopness 
 
 Given the project `shop` with the integration flow, the GitHub owner `octo`, the CLI `claude`, and the services `api` (`host`) and `web` (`compose-run`, container `web`)
 When a person runs `loopness info` in the project
-Then the output has 1 line for each fact: the project, the root, the git flow with its 2 branches, the GitHub owner, the CLI, and each service with its absolute folder and its exec mode
+Then the output has 1 line for each fact: the project, the root, the git flow with its 2 branches, the GitHub owner, the CLI, the CRAP limit of the gate (S10a), and each service with its absolute folder and its exec mode
 
 ### SC66 — where
 

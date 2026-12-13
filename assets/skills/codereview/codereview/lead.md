@@ -80,7 +80,7 @@ Code that looks wrong in 20 lines is often correct in its context.
 
 ## The gate
 
-`loopness gate <service>` runs the tool checks of the review with no AI: the commands `lint`, `format`, `types` and `tests` of the service profile, in the place where the service runs its commands. Only a problem on a line that the change adds or changes makes the gate red.
+`loopness gate <service>` runs the tool checks of the review with no AI: the commands `lint`, `format`, `types` and `tests` of the service profile, in the place where the service runs its commands, and the CRAP check. Only a problem on a line that the change adds or changes makes the gate red.
 
 1. For each service of your scope, start the gate in the background, because a full test suite can take a long time (see "A background command" in the CLI table of your block):
 
@@ -104,6 +104,7 @@ Read the lists of the report too:
 - **"Other lines of the changed files":** a problem there can be an effect of the change, for example an import that is now unused. Then it is your finding. An old problem is not a finding of the change.
 - **"Other files":** a problem there can also be an effect of the change, for example a caller of a function whose signature changed. Then it is your finding. Compare with the old code when you are not sure.
 - **A check with no command** in the profile is `skip`. Run what the language pack of the service gives, and write the command in your review text.
+- **`crap`:** the CRAP table of the changed functions. It never makes the gate red. The tests part applies its rules (`part-tests.md`). With a profile that has `coverage` and `coverage_report`, the tests check runs the `coverage` command, so the suite runs 1 time.
 
 **Each FIXED round:** run the gate again.
 

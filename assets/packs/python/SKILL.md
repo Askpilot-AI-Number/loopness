@@ -15,7 +15,7 @@ This pack gives the usual form of each command of Python. The repository decides
 | `format` | `ruff format --diff .` | It changes no file. It prints each line that the formatter changes, and gives exit 1. `--check` names only the first change of each file. `ruff format .` with no `--diff` or `--check` rewrites files: it is not a check. |
 | `types` | `mypy .` | Some repositories check only a folder, for example `mypy src`. |
 | `tests` | `pytest` | |
-| `coverage` | `pytest --cov=. --cov-report=xml` | The package `pytest-cov`. It writes `coverage.xml` in the Cobertura format. |
+| `coverage` | `pytest --cov=. --cov-branch --cov-report=xml` | The package `pytest-cov`. It writes `coverage.xml` in the Cobertura format, with the branches: `coverage_report = "coverage.xml"`. |
 
 - A repository with `uv.lock` runs each tool through uv: `uv run pytest`, `uv run ruff check .`. A repository with a different tool for its environment uses the run command of that tool.
 - A repository with `tox.ini`, `noxfile.py` or a Makefile can give the same checks: use them.

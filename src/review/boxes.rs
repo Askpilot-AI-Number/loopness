@@ -446,11 +446,11 @@ pub fn run(cwd: &Path, name: &str) -> Result<()> {
                 let (found, rest) = events(&pending);
                 pending = rest;
                 for event in found {
-                    if let Event::Press(_, y) = event {
-                        if let Some(row) = shown.get(y.saturating_sub(1)) {
-                            click(&tmux, &session, row);
-                            read_at = Instant::now() - REFRESH;
-                        }
+                    if let Event::Press(_, y) = event
+                        && let Some(row) = shown.get(y.saturating_sub(1))
+                    {
+                        click(&tmux, &session, row);
+                        read_at = Instant::now() - REFRESH;
                     }
                 }
             }

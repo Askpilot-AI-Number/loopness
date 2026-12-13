@@ -15,7 +15,7 @@ This pack gives the usual form of each command of Go. The repository decides: us
 | `format` | `out=$(gofmt -d .); printf '%s\n' "$out"; test -z "$out"` | It changes no file. It prints each line that the formatter changes, and gives exit 1 for a file that is not formatted. `gofmt -w` rewrites files: it is not a check. |
 | `types` | `go build ./...` | The compiler checks the types. |
 | `tests` | `go test ./...` | `./...` is each package under the folder. With no `./...`, only the package of the folder runs. |
-| `coverage` | `go test -coverprofile=coverage.out ./...` | It writes the coverage format of Go (the first line is `mode: set`). |
+| `coverage` | `go test -coverprofile=coverage.out ./...` | It writes the coverage format of Go (the first line is `mode: set`): `coverage_report = "coverage.out"`. |
 
 - Never install a module or a tool. If a check needs a tool, give the command to the person.
 

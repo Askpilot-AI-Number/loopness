@@ -15,7 +15,7 @@ This pack gives the usual form of each command of TypeScript and JavaScript. The
 | `format` | `node_modules/.bin/prettier --check .` | It changes no file. It gives exit 1 and names each file that is not formatted. |
 | `types` | `node_modules/.bin/tsc --noEmit` | It writes no file. A JavaScript repository with no TypeScript has no type check. |
 | `tests` | `node_modules/.bin/vitest run` | With Jest: `node_modules/.bin/jest`. |
-| `coverage` | `node_modules/.bin/vitest run --coverage --coverage.reporter=lcov` | The package `@vitest/coverage-v8`. It writes `coverage/lcov.info`. With Jest: `jest --coverage --coverageReporters=lcov`. |
+| `coverage` | `node_modules/.bin/vitest run --coverage --coverage.reporter=lcov` | The package `@vitest/coverage-v8`. It writes `coverage/lcov.info`, with the branches: `coverage_report = "coverage/lcov.info"`. With Jest: `jest --coverage --coverageReporters=lcov`. |
 
 - Run the tools from `node_modules/.bin/`, or through an `npm run` script. Do not use `npx`: it can download and run a package that is not in `node_modules`.
 - **Always give `run` to Vitest.** With a terminal, `vitest` with no `run` starts its watch mode, and it does not end.

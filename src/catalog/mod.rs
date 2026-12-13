@@ -348,6 +348,29 @@ pub struct Language {
     pub extensions: Vec<String>,
     /// The language pack of the language: a folder of `assets/packs/`. None: no curated pack.
     pub pack: Option<String>,
+    /// The rules of the CC of the CRAP check. None: the CRAP check skips the files of the language.
+    pub complexity: Option<Complexity>,
+}
+
+/// `[languages.complexity]`: the rules of the cyclomatic complexity of a language (S10a).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Complexity {
+    /// The grammar of each extension.
+    pub grammars: BTreeMap<String, String>,
+    /// The node kinds of a function.
+    pub functions: Vec<String>,
+    /// The node kinds whose name comes before the names of the functions in them.
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    /// The weight of each node kind in the CC.
+    pub decisions: BTreeMap<String, i64>,
+    /// The names of the files with no rows (test files), with `*`.
+    #[serde(default)]
+    pub skip_files: Vec<String>,
+    /// The names of the folders with no rows (test folders, migrations).
+    #[serde(default)]
+    pub skip_folders: Vec<String>,
 }
 
 impl Languages {

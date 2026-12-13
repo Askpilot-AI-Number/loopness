@@ -290,10 +290,10 @@ fn watch_version(store: Arc<Mutex<Option<String>>>) {
         return;
     }
     loop {
-        if let Some(latest) = version::latest(&version::repository()) {
-            if let Ok(mut store) = store.lock() {
-                *store = version::newer(version::INSTALLED, &latest);
-            }
+        if let Some(latest) = version::latest(&version::repository())
+            && let Ok(mut store) = store.lock()
+        {
+            *store = version::newer(version::INSTALLED, &latest);
         }
         std::thread::sleep(VERSION_PERIOD);
     }
@@ -685,11 +685,11 @@ impl Watch {
         self.collect();
         // After a click, the tooltip goes: the message of the click shows in its place.
         self.pointer = None;
-        if let Some(id) = shown.closes.get(&y) {
-            if frame::near(x, frame::close_column(width)) {
-                self.ask_remove(id.clone());
-                return;
-            }
+        if let Some(id) = shown.closes.get(&y)
+            && frame::near(x, frame::close_column(width))
+        {
+            self.ask_remove(id.clone());
+            return;
         }
         let Some(key) = shown.rows.get(&y).cloned() else {
             return;
@@ -1109,10 +1109,10 @@ pub fn watch(cwd: &Path) -> Result<()> {
             _ => (None, String::new()),
         };
         // A button of this pane wins over a right-click on a title-line button.
-        if tooltip.is_empty() {
-            if let Some((text, _)) = &watch.title_tip {
-                tooltip = text.clone();
-            }
+        if tooltip.is_empty()
+            && let Some((text, _)) = &watch.title_tip
+        {
+            tooltip = text.clone();
         }
         let list = Services {
             rows: rows(&watch.project.config, &watch.cells, &states),

@@ -299,6 +299,61 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
     }
 }
 
+#[test]
+fn sc261_the_crap_rules_in_the_skills() {
+    let has = |path: &str, texts: &[&str]| {
+        let text = asset(path);
+        for part in texts {
+            assert!(text.contains(part), "{path} has `{part}`");
+        }
+    };
+    has(
+        "skills/service/development-workflow/SKILL.md",
+        &[
+            "CC² × (1 − coverage)³ + CC",
+            "`loopness info` gives the limit of the project (`CRAP limit`)",
+            "do not add such a function, and do not raise the CC of such a function",
+            "The gate of the review runs the full suite with the coverage",
+        ],
+    );
+    has(
+        "skills/codereview/codereview/lead.md",
+        &["- **`crap`:** the CRAP table of the changed functions. It never makes the gate red."],
+    );
+    has(
+        "skills/codereview/codereview/part-tests.md",
+        &[
+            "**The no-growth rule:** a changed function with CC above the limit must not be `new`, and its ΔCC must be 0 or less.",
+            "Each `n/a` row needs a written cause",
+            "the function with the highest CRAP in the table of the gate",
+        ],
+    );
+    has(
+        "skills/architect/loopness-init/SKILL.md",
+        &[
+            "--coverage '<command>' --coverage-report '<file>'",
+            "if git does not ignore it, propose its line for `.gitignore`",
+        ],
+    );
+    // The `coverage` row of each pack and of the template names the report file.
+    let mut packs: Vec<String> = catalog::languages()
+        .unwrap()
+        .languages
+        .into_iter()
+        .filter_map(|language| language.pack)
+        .map(|pack| format!("packs/{pack}/SKILL.md"))
+        .collect();
+    packs.dedup();
+    packs.push("skills/architect/loopness-init/pack-template.md".to_string());
+    for path in &packs {
+        let row = asset(path)
+            .lines()
+            .find(|line| line.starts_with("| `coverage` |"))
+            .unwrap_or_else(|| panic!("{path} has a coverage row"));
+        assert!(row.contains("coverage_report"), "{path}: {row}");
+    }
+}
+
 #[cfg(unix)]
 mod sandbox {
     use super::{architect_skills, named_skills, skills_of};

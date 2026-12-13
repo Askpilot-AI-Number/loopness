@@ -69,7 +69,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | done (S5) |
 | Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. The board of a work shows its worktrees, and a click syncs or closes a worktree. | done (S9a, S9b) |
 | The code review | 1 reviewer for each review, with a clean context. A review box below the pane of the service shows the lead, the gate and 4 review parts: correctness, scenarios, tests and security. The 4 parts can run at the same time. | done (S8a, S8c) |
-| The quality gate | The tool checks of a review, with no AI: lint, format, types and tests. It reports only the problems on the changed lines. | done (S8b); coverage: planned (S10) |
+| The quality gate | The tool checks of a review, with no AI: lint, format, types and tests. It reports only the problems on the changed lines. The CRAP check shows the complexity and the coverage of each changed function. | done (S8b, S10a) |
 | Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | done (S7a, S7b, S8a) |
 | The service profile | The lint, format, type, test and coverage commands of each service. The agents run them before each report, and the review gate runs them. | done (S7b, S8b) |
 | The writing rule | The agents write in Simplified Technical English. init asks, and the default is on. | done (S7a) |
@@ -90,7 +90,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 
 Version 0.1.0 will have a 1-line installer for macOS, Linux and WSL, a Homebrew package and `cargo install loopness`.
 
-Until then, build it from the source. You need the Rust toolchain:
+Until then, build it from the source. You need the Rust toolchain 1.90 or newer, and a C compiler: the tree-sitter grammars of the CRAP check are C code.
 
 ```sh
 git clone https://github.com/Askpilot-AI-Number/loopness
@@ -202,6 +202,7 @@ A work is a second session for 1 task: `loopness --work NAME`.
 - Each review gets a new reviewer with a clean context: `loopness reviewer open api` opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
 - The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again.
 - The gate runs first, with no AI: `loopness gate api` runs the lint, format, type and test commands of the service, at the same time. A problem counts only on a line that the change adds or changes, so the old problems of a repository do not stop a review. A red gate goes back to the service agent before the rest of the review.
+- The CRAP check of the gate gives each changed function a score: CRAP = CC² × (1 − coverage)³ + CC. CC is the cyclomatic complexity, from tree-sitter, for Python, TypeScript, JavaScript, Rust, Go and Java. The coverage comes from the report of the `coverage` command: LCOV, Cobertura XML, JaCoCo XML or the Go profile. A function above `[crap] limit` (the default is 10) gets the mark `!` in the table of `gate.md`. The check never makes the gate red: the reviewer applies the rules. A function with CC above the limit must not be new, and its CC must not grow.
 - A review has 4 parts: correctness, scenarios, tests and security. In solo mode (the default), the reviewer does them 1 at a time. With `[reviewers] mode = "parts"`, 4 part sessions do them at the same time as the gate, for a change of `small_diff_lines` (default 80) or more. The reviewer then merges their findings.
 - The service agent reports `FIXED` to `codereview`, and loopness gives it to the reviewer of that service.
 - After `REVIEW COMPLETE`, the Architect closes the reviewer: `loopness reviewer close codereview-api`. If the reviewer still works, it closes when it is idle.
@@ -244,9 +245,11 @@ exec = "host"
 [services.checks]
 lint = "cargo clippy -- -D warnings"
 tests = "cargo test"
+coverage = "cargo llvm-cov --lcov --output-path lcov.info"
+coverage_report = "lcov.info"
 ```
 
-`loopness service set api --tests "cargo test" --lint "cargo clippy"` sets them. An empty value removes a command. The keys are `lint`, `format` (a check that changes no file), `types`, `tests` and `coverage`.
+`loopness service set api --tests "cargo test" --lint "cargo clippy"` sets them. An empty value removes a command. The keys are `lint`, `format` (a check that changes no file), `types`, `tests` and `coverage`, and `coverage_report`: the file that the `coverage` command writes, from the folder where it runs. With `coverage` and `coverage_report`, the gate runs the `coverage` command in place of the `tests` command, so the suite runs 1 time, and the CRAP check reads the report.
 
 Each command is a line for `sh -c`. The agent runs it with `loopness exec sh -c '<command>'`, in the place where the service runs its commands. `loopness exec` runs each command, so your CLI asks you before each run. To run the checks with no question, allow `loopness exec` in the settings of your CLI. Do it only when you accept that an agent runs each command with no question.
 
@@ -265,7 +268,7 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness diff` | Show the difference between each managed file that you changed and its managed version. |
 | `loopness projects` | List your projects. |
 | `loopness service add\|list\|remove` | Change the services of the project. |
-| `loopness service set NAME --tests CMD ...` | Set the language and the commands of the checks of a service: `--language`, `--lint`, `--format`, `--types`, `--tests`, `--coverage`. |
+| `loopness service set NAME --tests CMD ...` | Set the language and the commands of the checks of a service: `--language`, `--lint`, `--format`, `--types`, `--tests`, `--coverage`, `--coverage-report`. |
 | `loopness init --done` | Record that `/loopness-init` ran: the next session does not type it. |
 | `loopness info` | Show the facts of the project. The agents read them. |
 | `loopness where AGENT` | Show the folder of an agent. |
@@ -283,7 +286,7 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness board add\|set\|edit\|rm\|clear\|list\|show` | Add, change and show the tasks of the board. `board check` looks for the commit of each SHIP task now. |
 | `loopness board pane open\|close` | Open or close the board pane. |
 | `loopness exec COMMAND` | Run a command for a service: in its container, or on your computer. `--agent SERVICE` selects the service. |
-| `loopness gate SERVICE` | Run the tool checks of a review, with no AI. Exit 0 is green, 3 is red (a problem on a changed line, or a test that fails), 4 is incomplete (a tool stopped). `--out DIR` writes `gate.md` and `gate.json`. |
+| `loopness gate SERVICE` | Run the tool checks of a review, with no AI: lint, format, types, tests and the CRAP check. Exit 0 is green, 3 is red (a problem on a changed line, or a test that fails), 4 is incomplete (a tool stopped). `--out DIR` writes `gate.md` and `gate.json`. |
 | `loopness review start\|wait-gate\|status\|stop` | Select the mode of a review, and run parts mode: the gate and 4 part sessions at the same time. The lead reviewer runs it. |
 | `loopness review numbers\|index` | Show the numbers of the reviews, or write the task index of past reviews. |
 

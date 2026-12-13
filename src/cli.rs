@@ -514,6 +514,9 @@ pub enum ServiceAction {
         /// The command of the tests with the coverage report.
         #[arg(long)]
         coverage: Option<String>,
+        /// The file that the coverage command writes, from the place where it runs.
+        #[arg(long)]
+        coverage_report: Option<String>,
     },
     /// Remove a service from the config. Its folder stays.
     Remove {

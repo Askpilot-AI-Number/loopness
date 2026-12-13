@@ -232,7 +232,11 @@ pub fn start(
             continue;
         }
         let service_folder = project.service_folder(service)?;
-        let lines = gate::changed_line_count(&service_folder, base)?;
+        let lines = gate::changed_line_count(
+            &service_folder,
+            base,
+            service.checks.coverage_report.as_deref(),
+        )?;
         if !service
             .checks
             .set()

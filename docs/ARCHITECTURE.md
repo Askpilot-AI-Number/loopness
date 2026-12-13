@@ -54,11 +54,11 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5, S8b | The exec modes: host, docker-exec, compose-run. `exec::command` builds the command of a service for `exec` and `gate` (S8b) |
 | `src/board/` | S6a, S6b, S9b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`); the worktree rows, the work rows and the 2 cells of a work (S9b) |
-| `src/review/` | S8b, S8c, S8d, S10 | The gate (`gate.rs`) and the locations in the output of a tool (`forms.rs`, S8b); `review start`, the runner of parts mode (`parts.rs`) and the review box (`boxes.rs`, S8c); the review events and `review numbers` (`numbers.rs`), and the task index (`index.rs`, S8d); the CRAP score (S10) |
-| `assets/skills/` | S7a, S7b, S7c, S8a, S10 | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the optional packs (S10) |
+| `src/review/` | S8b, S8c, S8d, S10a | The gate (`gate.rs`) and the locations in the output of a tool (`forms.rs`, S8b); `review start`, the runner of parts mode (`parts.rs`) and the review box (`boxes.rs`, S8c); the review events and `review numbers` (`numbers.rs`), and the task index (`index.rs`, S8d); the CRAP check of the gate: the CC of each function with tree-sitter and the rules of `languages.toml` (`complexity.rs`), the 4 coverage formats (`coverage.rs`), the rows, ΔCC and the table (`crap.rs`, S10a) |
+| `assets/skills/` | S7a, S7b, S7c, S8a, S10b | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the optional packs (S10b) |
 | `assets/packs/` | S7c | The curated language packs. `pack` of a language in `languages.toml` selects 1, and a service gets it as its skill `language-pack` |
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
-| `assets/catalog/` | S1, S3, S7a | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. |
+| `assets/catalog/` | S1, S3, S7a, S10a | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. S10a adds the rules of the CC of each curated language (`[languages.complexity]`), with each fact in `docs/pack-checks.md`. |
 
 ## The files of loopness
 
@@ -98,6 +98,9 @@ part_timeout_minutes = 60 # the most time of a part
 [reviewers.parts.tests]    # optional: the CLI, the model and the effort of 1 part (`codereview.tests`)
 model = "claude-haiku-5-5" # a value that is not here comes from [agents.codereview]
 
+[crap]                    # optional: the CRAP check of the gate (S10a)
+limit = 10                # a function with a CRAP score above the limit gets the mark `!`; the default is 10
+
 [[services]]
 name = "api"              # not `architect` or `codereview`
 path = "api"              # `.` or a relative path with no `..`
@@ -112,7 +115,8 @@ lint = "uv run ruff check ."
 format = "uv run ruff format --check ."   # a check: it changes no file
 types = "uv run mypy src"
 tests = "uv run pytest"
-coverage = "uv run pytest --cov"
+coverage = "uv run pytest --cov=. --cov-branch --cov-report=xml"
+coverage_report = "coverage.xml"          # the file of the coverage command: the CRAP check reads it (S10a)
 ```
 
 The registry `$XDG_CONFIG_HOME/loopness/projects.toml`, else `~/.config/loopness/projects.toml`, has the name and the absolute root of each project on the computer. A name belongs to 1 root.
@@ -145,7 +149,7 @@ The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with th
 5. **A skill is the same in each project.** A skill and a block have no absolute path and no value of a session. `loopness info` and `loopness where` give the values at run time. So `loopness update` can replace a skill, and a worktree needs no changed copy. A block has only the CLI table of the catalog and the writing rule of the project.
 6. **The project owns its facts.** The service profile in `loopness.toml` and the `local.md` files hold the commands, the rules and the scope of each service. `loopness update` never changes them.
 7. **The update rule.** `loopness.lock` holds the hash of each installed file. A file that nobody changed gets the new version. A file with a local change stays, and loopness shows the difference and asks.
-8. **No language in the code.** The gate runs the commands of the service profile and reads standard report formats. A language pack is text and data.
+8. **No language in the code.** The gate runs the commands of the service profile and reads standard report formats. A language pack is text and data. The CRAP check has 1 match from a grammar key to its tree-sitter crate: a grammar is code. The node kinds of each language are data in `languages.toml`. The code reads only the field names that each grammar of loopness has: `name`, `body`, `type`, `value`, `right`, `key`, `left` and `pattern`.
 9. **The board is a side pane.** The board pane is at the right of the Architect pane, and it has no agent: `send`, `broadcast` and `pane list` do not see it. The layout rules treat the Architect and the board as 1 cell. The board is not a column and not a place of the move map, and the Architect does not move while the board is open. The board file is in `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check of a SHIP task needs a clean folder.
 10. **The hot path.** `loopness hook` and `loopness statusline` run on each tool call of a CLI. `main` sends them on a fast path: no full parse of the command line, no load of the project config, 1 tmux call. Measured in S3 (release build, tmux 3.7c, macOS): about 5 ms for each call, with the start of the process and the tmux call.
 11. **A work is a session of its own.** `Project` has its work: the session `<project>-<work>`, the state folder `works/<work>/state/`, and the code root `works/<work>/tree/`. A service folder is the code root and the path of the service, so each command finds the worktree in a work. The Architect and codereview keep their main folders. A pane and a job of a work have `LOOPNESS_WORK`, and the session has `@loopness-work` for the buttons. A pane and a job of the main session have an empty `LOOPNESS_WORK`: tmux 3.7c gives a `run-shell` job the environment of a session. A folder in the code root gives its work too. A work session can have the name of the main session of a different project, so loopness acts on a session only when its `@loopness-root` is the root of the project. `work close` reads the worktrees from the folders of the code root, not from the config, and it removes nothing of a person: an uncommitted file, or a commit of the HEAD or of the branch that no other branch and no remote has.

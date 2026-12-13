@@ -764,19 +764,19 @@ pub struct Tips<'a> {
 /// The tooltip of the button at the pointer (`x`, `y`) of the pane `shown`, or an empty text when
 /// the pointer is on no button. The areas are the areas of the clicks.
 pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips) -> String {
-    if let Some(id) = shown.closes.get(&y) {
-        if near(x, close_column(width)) {
-            let title = tips
-                .board
-                .items
-                .iter()
-                .find(|item| item.id == *id)
-                .map(|item| item.title.as_str())
-                .unwrap_or_default();
-            return format!("Remove {id} from the board: {title}")
-                .trim_end_matches(": ")
-                .to_string();
-        }
+    if let Some(id) = shown.closes.get(&y)
+        && near(x, close_column(width))
+    {
+        let title = tips
+            .board
+            .items
+            .iter()
+            .find(|item| item.id == *id)
+            .map(|item| item.title.as_str())
+            .unwrap_or_default();
+        return format!("Remove {id} from the board: {title}")
+            .trim_end_matches(": ")
+            .to_string();
     }
     let Some(key) = shown.rows.get(&y) else {
         return String::new();
@@ -788,24 +788,24 @@ pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips)
             String::new()
         };
     }
-    if let Some((_, state)) = tips.worktrees.and_then(|worktrees| worktrees.get(key)) {
-        if on_sync(x, width) {
-            // The commits that only origin has: the second side of the first branch column.
-            let new = state
-                .as_ref()
-                .and_then(|state| state.branches.first().copied().flatten())
-                .map_or("new commits not known yet".to_string(), |(_, behind)| {
-                    if behind == 1 {
-                        "1 new commit".to_string()
-                    } else {
-                        format!("{behind} new commits")
-                    }
-                });
-            return format!(
-                "Sync the worktree of {key} with origin/{}: {new}. Fast-forward only.",
-                tips.base
-            );
-        }
+    if let Some((_, state)) = tips.worktrees.and_then(|worktrees| worktrees.get(key))
+        && on_sync(x, width)
+    {
+        // The commits that only origin has: the second side of the first branch column.
+        let new = state
+            .as_ref()
+            .and_then(|state| state.branches.first().copied().flatten())
+            .map_or("new commits not known yet".to_string(), |(_, behind)| {
+                if behind == 1 {
+                    "1 new commit".to_string()
+                } else {
+                    format!("{behind} new commits")
+                }
+            });
+        return format!(
+            "Sync the worktree of {key} with origin/{}: {new}. Fast-forward only.",
+            tips.base
+        );
     }
     let (cli, label) = tips.runtimes.get(key).cloned().unwrap_or_default();
     if near(x, blue_column(width)) {
