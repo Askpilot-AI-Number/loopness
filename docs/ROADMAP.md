@@ -29,8 +29,8 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S10a | Metrics: CRAP | The CRAP check of the gate: the CC of each function with tree-sitter for the curated languages, the coverage from LCOV, Cobertura XML, JaCoCo XML and the Go profile, ΔCC, `coverage_report` and `[crap] limit` | done |
 | S10b | Packs | The 4 optional packs (Sentry fix, LangSmith fix, Linear tasks, release status) with their skills and their config sections, `pack list\|show\|on\|off\|set`, `release status` | done |
 | S11a | End-to-end check: the sample | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker). A live check of each of the 5 CLIs in a pane. The Linux check in a container, and the WSL checklist | done |
-| S11b | End-to-end check: the loop | A full loop from the plan to SHIP in the sample project, with the 5 CLIs. The maintainer drives it, and each defect gets a fix with a test | next |
-| S12 | Release | The release workflow, `install.sh`, `install.ps1`, the Homebrew package, `self-update`, crates.io, the final README, version 0.1.0 | planned |
+| S11b | End-to-end check: the loop | A full loop from the plan to SHIP in the sample project, with the 5 CLIs (`docs/loop-check.md`). The maintainer drives it, and each defect gets a fix with a test | done |
+| S12 | Release | The release workflow, `install.sh`, `install.ps1`, the Homebrew package, `self-update`, crates.io, the final README, version 0.1.0 | next |
 
 ## Decisions
 
@@ -58,6 +58,7 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | D20 | Repository | `Askpilot-AI-Number/loopness`. It is private until the tool is ready for public use (the maintainer, 2026-12-13). License: MIT. The leak scan runs before each push and in CI. |
 | D21 | Install | Prebuilt binaries on GitHub Releases. A 1-line `install.sh` for macOS, Linux and WSL. `install.ps1` for Windows: it checks WSL2 and runs the installer in it. A Homebrew package. `cargo install loopness`. |
 | D22 | Optional packs | Version 0.1.0 has 4 packs: Sentry fix, release status, Linear tasks, LangSmith fix. Each pack is off until a person turns it on (`loopness pack on`), and it reads its vendor values from the config (`[packs.<pack>]`, `loopness pack show`). The Architect asks for a missing value at the first use, and writes it with `loopness pack set` (the maintainer, 2026-12-13). The service skills of Sentry and LangSmith go only into the services of the pack. `loopness release status` collects the data of the release status, with no bash script (D1). |
+| D23 | Codex | The sandbox of Codex blocks the tmux server and Docker. So each Codex agent gets the commands of the loop as `allow` rules in `.codex/rules/loopness.rules`: they run with no question and outside the sandbox, as in Claude Code. This includes `loopness gate`, so a Codex agent runs the check commands of a service outside the sandbox with no question. Claude Code has no sandbox by default, so it runs them in the same way. A Codex agent can write to the task folder of the Architect (`--add-dir`). loopness turns the update check of Codex off, and the person updates Codex (the maintainer, 2026-12-13). |
 
 ## Not in version 0.1.0
 

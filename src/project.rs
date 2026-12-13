@@ -21,6 +21,12 @@ pub fn agent_folder(root: &Path, config: &Config, agent: &str) -> Option<PathBuf
     }
 }
 
+/// The folder of the task bundles of the Architect, in the project root `root`. A work has no own
+/// task folder: its Architect uses this folder.
+pub fn tasks_folder(root: &Path) -> PathBuf {
+    root.join(init::AGENT_FOLDERS[0]).join("tasks")
+}
+
 /// The folder of `service` under `root`: the project root, or the code root of a work.
 pub fn service_folder(root: &Path, service: &Service) -> PathBuf {
     if service.path == Path::new(".") {

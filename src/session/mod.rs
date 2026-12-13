@@ -248,7 +248,8 @@ pub fn agent_pane<'a>(
     let cli = clis
         .get(&runtime.cli)
         .context("the runtime has a CLI of the catalog")?;
-    let start = start_command(cli, &runtime, &folder, agent, None);
+    let tasks = crate::project::tasks_folder(&project.root);
+    let start = start_command(cli, &runtime, &folder, &tasks, agent, None);
     let mut env = start.env;
     env.extend(project.environment(tmux));
     let mut command = vec![start.program];

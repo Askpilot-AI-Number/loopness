@@ -42,10 +42,11 @@ pub fn update(cwd: &Path, dry_run: bool, on_conflict: Option<Decision>) -> Resul
     Ok(())
 }
 
-/// Write the hook file of each agent whose AI agent CLI needs one, and show each changed file.
+/// Write the hook file and the rules file of each agent whose AI agent CLI needs one, and show
+/// each changed file.
 pub fn install_hook_files(root: &Path, config: &config::Config) -> Result<()> {
-    for path in crate::agentcli::files::install(root, config, &crate::catalog::clis()?)? {
-        println!("  {:<9}{path}", "hook");
+    for path in crate::agentcli::files::install_all(root, config, &crate::catalog::clis()?)? {
+        println!("  {:<9}{path}", "cli file");
     }
     Ok(())
 }

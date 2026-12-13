@@ -360,6 +360,17 @@ fn container_runs(service: &Service) -> Result<()> {
         .stdin(Stdio::null())
         .output()
         .context("cannot run docker")?;
+    // Docker 29.8.0: "no such object: <name>" for a container that does not exist, and
+    // "permission denied while trying to connect to the docker API" in a sandbox (S11b).
+    let error = String::from_utf8_lossy(&output.stderr);
+    let error = error.trim();
+    if !output.status.success() && !error.to_lowercase().contains("no such object") {
+        bail!(
+            "docker cannot check the container `{container}` of `{}`: {error}. A sandbox of an \
+             AI agent CLI can block Docker: run the gate outside the sandbox",
+            service.name
+        );
+    }
     if String::from_utf8_lossy(&output.stdout).trim() != "true" {
         bail!(
             "the container `{container}` of `{}` does not run. Start it, then run the gate again.",

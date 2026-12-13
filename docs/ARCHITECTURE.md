@@ -48,7 +48,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/output.rs` | S2 | The lines that the commands show to a person |
 | `src/lockfile.rs` | S6a | A lock file between the commands of a project: the messages of `send`, and the changes of the board |
 | `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
-| `src/agentcli/` | S3 | The start command, `hook` and `statusline`, the screen of a pane, the hook files, the model label, `model` |
+| `src/agentcli/` | S3, S11b | The start command, `hook` and `statusline`, the screen of a pane, the hook files and the rules files (S11b: Codex), the model label, `model` |
 | `src/session/` | S4, S8a, S9a, S9b | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewer panes and their scheduled close (`reviewer.rs`, S8a); the works: `work open\|close\|remove\|sync\|list`, the folders and the state of a work (`work.rs`, S9a); the events of a sync, the sync at the start of a work and the facts of the close popup (`work.rs`, S9b) |
 | `src/ui/` | S4b, S6b, S8d, S9b | The title-line buttons and their tooltips (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the CLI, model and effort popup (`model.rs`), the program in a popup and the call of a popup (`mod.rs`), the reviewers popup (`reviewers.rs`, S8d), the live view of a sync and the sync popup (`sync.rs`, S9b), the close popup of a worktree (`worktree.rs`, S9b) |
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |

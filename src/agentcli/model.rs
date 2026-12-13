@@ -25,7 +25,7 @@ pub fn run(cwd: &Path, agent: &str, change: &edit::AgentChange) -> Result<()> {
     let config = if change.cli.is_some() || change.model.is_some() || change.effort.is_some() {
         let (config, hook_files) = set(&root, &config, &clis, agent, change)?;
         for path in hook_files {
-            println!("hook file: {path}");
+            println!("cli file: {path}");
         }
         config
     } else {
@@ -67,6 +67,6 @@ pub fn commit(
     let config = config::parse(&document.to_string(), &root.join(CONFIG_FILE))
         .context("the change makes the config not valid. The config did not change")?;
     edit::save(root, document)?;
-    let hook_files = files::install(root, &config, clis)?;
+    let hook_files = files::install_all(root, &config, clis)?;
     Ok((config, hook_files))
 }

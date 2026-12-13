@@ -32,8 +32,9 @@
 #
 # [clis.start]      The start command. A template is a list of arguments with these parts:
 #                   <model>, <effort>, <name>, <folder>, <folder-toml> (the folder as a TOML string),
-#                   <settings> (the JSON of [clis.settings]) and <hooks-toml> (the hooks of loopness
-#                   as a TOML value, for a CLI with hooks = "config").
+#                   <settings> (the JSON of [clis.settings]), <hooks-toml> (the hooks of loopness
+#                   as a TOML value, for a CLI with hooks = "config") and <tasks> (the folder of
+#                   the task bundles of the Architect).
 #   model, effort, name, trust   The arguments of each value. No template: the CLI has no such flag.
 #   args            The arguments of each start.
 #
@@ -43,6 +44,12 @@
 #   trust_key       The key of a list of trusted folders. The folder of the agent goes into it.
 #   allow           The permission rules of the commands that run with no question, for each agent.
 #   allow_architect The rules for the Architect only: the steps that only the Architect does.
+#
+# [clis.rules]      The file of the permission rules of a CLI that reads them from the agent folder.
+#                   loopness writes it at `loopness update`, and adds it to `.git/info/exclude`.
+#   file            The path of the file in the agent folder.
+#   line            The line of 1 command. <words> is the list of the words, each in quotes.
+#   allow, allow_architect   The commands, as in [clis.settings].
 #
 # [clis.capabilities]  How the CLI does each feature of [[features]]: a text for each key. A feature
 #                   with no text is "not available" in the CLI table.
@@ -224,7 +231,40 @@ model = ["-m", "<model>"]
 effort = ["-c", "model_reasoning_effort=\"<effort>\""]
 trust = ["-c", "projects={<folder-toml>={trust_level=\"trusted\"}}"]
 # The hooks of loopness need a review by a person 1 time: Codex shows "Hooks need review".
-args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "--no-alt-screen"]
+# `check_for_update_on_startup=false`: no update question in each new pane. `--add-dir`: the agent
+# writes the `.communication.md` of a bundle with no question. The folder can be missing at the
+# start (Codex 0.172.0, S11b, docs/cli-checks.md).
+args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "-c", "check_for_update_on_startup=false", "--add-dir", "<tasks>", "--no-alt-screen"]
+# The sandbox of Codex blocks the tmux server and Docker. A rule `allow` runs the command with no
+# question and outside the sandbox (Codex 0.172.0, S11b). The commands are the commands of
+# [clis.settings] of Claude Code: `exec` and the other commands that change the project still ask.
+[clis.rules]
+file = ".codex/rules/loopness.rules"
+line = 'prefix_rule(pattern = [<words>], decision = "allow")'
+allow = [
+  "loopness info",
+  "loopness where",
+  "loopness doctor",
+  "loopness diff",
+  "loopness send",
+  "loopness capture",
+  "loopness focus",
+  "loopness log",
+  "loopness pane list",
+  "loopness gate",
+  "loopness review",
+  "loopness pack list",
+  "loopness pack show",
+]
+allow_architect = [
+  "loopness broadcast",
+  "loopness board",
+  "loopness pane open",
+  "loopness position",
+  "loopness grid",
+  "loopness reviewer",
+  "loopness release status",
+]
 [clis.capabilities]
 clear = "`/clear`"
 subagents = "the `spawn_agent` tool"
@@ -253,9 +293,11 @@ label = "Grok Build"
 program = "grok"
 version_args = ["--version"]
 url = "https://x.ai/cli"
-models = [{ id = "grok-4.6" }, { id = "grok-4.5" }]
+# Grok Build 1.0.112 lists only grok-4.7 (`grok models`). With an other ID, it starts with grok-4.7,
+# and after `/clear` it says "unknown model id" (S11b, docs/cli-checks.md).
+models = [{ id = "grok-4.7" }]
 efforts = ["low", "medium", "high", "xhigh"]
-default_model = "grok-4.6"
+default_model = "grok-4.7"
 default_effort = "high"
 skills_dir = ".agents/skills"
 skill_call = "/<skill>"

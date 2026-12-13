@@ -633,6 +633,44 @@ mod unix {
         );
     }
 
+    #[test]
+    fn sc279_a_sandbox_blocks_docker() {
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["worker"]);
+        let config = sandbox.path("work/shop/.loopness/loopness.toml");
+        write(
+            &config,
+            &read(&config).replace(
+                "exec = \"host\"",
+                "exec = \"docker-exec\"\ncontainer = \"jobs\"",
+            ),
+        );
+        sandbox.recorder(
+            "docker",
+            "echo 'permission denied while trying to connect to the docker API at unix:///srv/docker.sock' >&2; exit 1",
+        );
+        commit(&sandbox, "worker", &[("calc.py", "1\n")]);
+
+        let (code, _, error) = gate(&sandbox, &["worker"]);
+
+        assert_eq!(code, 2, "{error}");
+        assert!(
+            error.contains(
+                "permission denied while trying to connect to the docker API at unix:///srv/docker.sock"
+            ),
+            "{error}"
+        );
+        assert!(!error.contains("does not run"), "{error}");
+
+        sandbox.recorder("docker", "echo 'Error: no such object: jobs' >&2; exit 1");
+        let (code, _, error) = gate(&sandbox, &["worker"]);
+        assert_eq!(code, 2, "{error}");
+        assert!(
+            error.contains("the container `jobs` of `worker` does not run"),
+            "{error}"
+        );
+    }
+
     /// A Cobertura report of `calc.py` in the service folder `folder`: lines 1 to 6 ran with each
     /// branch, and lines 9 to 18 did not run.
     fn cobertura(folder: &std::path::Path) -> String {

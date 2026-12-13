@@ -608,9 +608,10 @@ fn look(project: &Project, item: &Item) -> Seen {
     })
 }
 
-/// 1 round of the commit check. The task of each commit goes to `done`, the loop log gets 1 line,
-/// and the Architect gets 1 `COMMITTED` message. A folder that the check cannot read gets 1 loop
-/// log line, 1 time. The result is the commits.
+/// 1 round of the commit check. The task of each commit goes to `done`, and the loop log gets 1
+/// line. The Architect gets 1 message with 1 `COMMITTED` line for each commit: 2 sends at the same
+/// time can lose 1 (S11b). A folder that the check cannot read gets 1 loop log line, 1 time. The
+/// result is the commits.
 pub fn commits(project: &Project) -> Result<Vec<Commit>> {
     let state = project.state();
     let board = load(&state)?;
@@ -660,6 +661,7 @@ pub fn commits(project: &Project) -> Result<Vec<Commit>> {
     for note in notes {
         log::write(&state, &note);
     }
+    let mut lines = Vec::new();
     for commit in &done {
         log::write(
             &state,
@@ -668,16 +670,18 @@ pub fn commits(project: &Project) -> Result<Vec<Commit>> {
                 commit.service, commit.short, commit.id
             ),
         );
-        let message = format!(
+        lines.push(format!(
             "COMMITTED {}: {} {}. Board item {} is done.",
             commit.service, commit.short, commit.subject, commit.id
+        ));
+    }
+    if !lines.is_empty()
+        && let Err(error) = tell_architect(project, &lines.join("\n"))
+    {
+        log::write(
+            &state,
+            &format!("commit seen: the COMMITTED message did not start: {error:#}"),
         );
-        if let Err(error) = tell_architect(project, &message) {
-            log::write(
-                &state,
-                &format!("commit seen: the COMMITTED message did not start: {error:#}"),
-            );
-        }
     }
     Ok(done)
 }

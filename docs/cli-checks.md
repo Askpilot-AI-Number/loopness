@@ -24,6 +24,10 @@ The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMU
 | Antigravity CLI 1.5.30 | `api` | no question, `Gemini 4 Hydrogen (High) / high`; no state before the first prompt (`SessionStart` comes at the first prompt) | exit 0 | prompt 1, then `idle` | OK |
 | Codex 0.172.0 | `codereview` (`reviewer open`) | the questions of the update and of the hooks, `Gpt Luna 6 / medium` | exit 4 while a question shows ("waits for a person … Nothing was typed"); exit 0 after the answers | after the trust of the 8 hooks: `busy`, then `idle` (2 hook calls) | OK |
 
+## The loop of S11b (2026-12-13)
+
+`docs/loop-check.md` has the record of 1 full loop in the sample project, with Claude Code 2.1.346, Codex 0.172.0, Grok Build 1.0.112, Mistral Vibe 3.1.5 and Antigravity CLI 1.5.30. Its new facts are in the rows of Codex and Grok Build below.
+
 ## Claude Code 2.1.345
 
 | Fact | Source |
@@ -63,7 +67,12 @@ The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMU
 | The hooks run with the environment of the pane: `LOOPNESS_CLI`, `LOOPNESS_AGENT`, `TMUX` and `TMUX_PANE`, and the `PATH`. | live (2026-12-13) |
 | Codex records the trust of each hook in `~/.codex/config.toml`: `[hooks.state."/<session-flags>/config.toml:<event>:0:0"]` with `trusted_hash`. So the trust stays for the next start, and only a new or changed hook asks again. The command `/hooks` shows the hooks of each event and their review, with the keys "t trust all · enter review · esc close". | live (2026-12-13) |
 | After the review of the first question, Codex trusted 6 of the 8 hooks of loopness, but not `Stop` and `Interrupt`. `/hooks` then showed "2 hooks need review", and `t` trusted them. Without the trust of `Stop`, the state stays `busy` after a reply. | live (2026-12-13) |
-| `-c check_for_update_on_startup=false` stops the question "Update available" at the start. loopness does not set it: the update is a choice of the person. | program text, live (2026-12-13) |
+| `-c check_for_update_on_startup=false` stops the question "Update available" and the update box at the start. loopness sets it (the decision of the maintainer in S11b): each new reviewer pane showed the question. The person updates Codex. | program text, live (2026-12-13) |
+| After "Skip until next version" in the update question, Codex shows only a box "Update available!" with no question. It keeps the choice in `~/.codex/version.json` (`dismissed_version`). | live (2026-12-13) |
+| The sandbox of Codex (`workspace-write`) blocks the socket of the tmux server ("error connecting to <socket> (Operation not permitted)") and of Docker ("permission denied while trying to connect to the docker API at …"). It blocks a write outside the agent folder and `/tmp` ("operation not permitted"). | live (2026-12-13, `codex sandbox`, `codex exec`) |
+| Codex reads the `*.rules` files of `.codex/rules/` in a trusted folder. A line `prefix_rule(pattern = ["tmux", "-L", "x"], decision = "allow")` runs a matching command with no question and outside the sandbox: the command reached the tmux server. With no rule, the same command failed. `codex execpolicy check --rules <file> <command>` shows the decision. A `#` line is a comment. | live (2026-12-13, `codex exec`, `codex execpolicy check`) |
+| `--add-dir <folder>` makes a folder writable in the sandbox. A folder that does not exist at the start works too: a command made it, then wrote into it. | live (2026-12-13, `codex exec`, a folder outside `/tmp`) |
+| The model asks to run a command outside the sandbox with "Would you like to run the following command?", "Environment: local" and "Reason: …". `PermissionRequest` comes before it, and `@loopness-waiting` stayed set for 6 minutes. | live (2026-12-13, a private tmux server) |
 | With `-c` options, Codex shows the warning "Running without the shared background server: command-line configuration overrides (-c, --enable, --disable, or --search) requires embedded mode." It changes nothing for loopness. | live (2026-12-13) |
 | Hooks from `-c hooks=…` need a review by a person: the screen "Hooks need review" with "1. Review hooks / 2. Trust all and continue / 3. Continue without trusting (hooks won't run)" and the footer "enter confirm · esc skip". loopness never skips this review (the maintainer's rule), and it does not use `--dangerously-bypass-hook-trust`. Codex keeps the trust for the next start (S11a, below). | help, live |
 | The trust question of a folder: "Trust this folder?", "1. Trust and continue", "enter continue · esc back". | devkit |
@@ -93,6 +102,9 @@ Grok Build was not signed in on the computer of the check. So no prompt was poss
 | Grok Build reads the skills of `.agents/skills`. | live (`grok inspect`) |
 | A skill starts with `/<name>`: the `/` menu shows `/skill-probe` for a skill of `.agents/skills`. | live (1.0.106) |
 | Efforts: low, medium, high, xhigh. | devkit |
+| 1.0.112: `grok models` lists only `grok-4.7` (the default). With `-m grok-4.6`, the TUI starts with Grok 4.7 and shows no error. After `/clear`, the pane showed "Couldn't switch model: Invalid params: "unknown model id"" and "--effort/--reasoning-effort: current model does not support reasoning effort". | live (1.0.112, 2026-12-13) |
+| 1.0.112: `-m grok-4.7` takes the efforts low, medium, high and xhigh. The input box shows `Grok 4.7 (<effort>)`. | live (1.0.112, 2026-12-13) |
+| 1.0.112: the banner "Help improve Grok [Opt out] [Opt in]" shows above the input line. It is not a dialog: `/clear` went in with exit 0. | live (1.0.112, the loop of S11b) |
 
 ## Mistral Vibe 3.1.5
 

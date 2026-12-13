@@ -135,6 +135,15 @@ And the Architect pane gets `COMMITTED api: <short> <subject>. Board item B1 is 
 And a task whose folder has uncommitted files, or has the same HEAD, does not change
 And a task whose folder git cannot read gets 1 loop log line, and a second check writes no second line
 
+### SC280 — 2 commits in 1 check
+
+In the loop of S11b, the board sent 1 `COMMITTED` message for each commit, all at the same time. The third send found the text of an other send in the input line of the Architect, and the message was lost.
+
+Given the session with the Architect pane, and the tasks B1 of `api` and B2 of `web` with the status `ship`
+When the person commits the work in the 2 folders, and the Architect runs `loopness board check`
+Then B1 and B2 have the status `done`
+And the Architect pane gets 1 message with 2 lines: `COMMITTED api: <short> <subject>. Board item B1 is done.` and the line of `web`
+
 ### SC156 — The board pane
 
 Given a project with the services `api` and `web`

@@ -124,10 +124,23 @@ impl Mux for Tmux {
         // `=` makes the name an exact match, not a prefix. A name with `.` or `:` does not work
         // here: tmux reads them as the separators of a pane and a window. S4 makes sure that the
         // session names have neither.
-        Ok(self
-            .run(&["has-session", "-t", &format!("={name}")])?
-            .status
-            .success())
+        let output = self.run(&["has-session", "-t", &format!("={name}")])?;
+        if output.status.success() {
+            return Ok(true);
+        }
+        // tmux 3.7c: "error connecting to <socket> (No such file or directory)" when no server
+        // runs, and "(Operation not permitted)" when a sandbox blocks the socket (S11b).
+        let error = String::from_utf8_lossy(&output.stderr);
+        let error = error.trim();
+        if error.starts_with("error connecting to")
+            && !error.ends_with("(No such file or directory)")
+        {
+            bail!(
+                "cannot connect to the tmux server: {error}. A sandbox of an AI agent CLI can \
+                 block the server: run the command outside the sandbox"
+            );
+        }
+        Ok(false)
     }
 
     fn new_session(&self, name: &str, dir: &Path, command: &[&str]) -> Result<PaneId> {
