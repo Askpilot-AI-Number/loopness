@@ -442,6 +442,9 @@ pub enum WorkAction {
         /// Make a merge commit when a fast-forward is not possible.
         #[arg(long)]
         merge: bool,
+        /// Print 1 JSON line for each event of the sync: the sync popup of the board reads them.
+        #[arg(long)]
+        events: bool,
     },
     /// List the works, their sessions and their worktrees.
     List,

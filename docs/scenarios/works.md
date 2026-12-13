@@ -177,3 +177,40 @@ And `loopness --work api --no-attach` in `shop` fails: the session `shop-api` is
 Given the session `shop-fix` of the work `fix` in a terminal, with tmux 3.7 or newer
 When the person clicks the close button of the Architect, then Yes
 Then the session `shop-fix` stops, and the line of the close button is in the loop log of the work
+
+## The git state, the live view and the sync at the start (S9b)
+
+- **`loopness work sync NAME [SERVICE…] --events`** writes 1 JSON line for each event: `start` (the work and the worktree labels), `progress` (the label, the part from 0 to 1, and the step), `done` (the label, ok, the text, and the new commits), `end` (ok), and `error` (the text).
+- **The fetch of the sync popup and of the sync at the start** has the guards of the fetch of the board: no question of git or of ssh (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, and `ssh -o BatchMode=yes` when the person has no ssh command of their own), its own process group, and a time limit of 60 seconds (`LOOPNESS_FETCH_TIMEOUT`, in seconds). After the limit, loopness stops git and the processes of git. A plain `loopness work sync` in a terminal has no guards: git can ask the person for a password, as before.
+- **The fetch** is `git fetch --progress origin <base>`. git 2.54.0 writes the percent of each phase to its error output also in a pipe: `remote: Counting objects:  50% (5/10)`. A small fetch has only the phases of the remote (`Enumerating`, `Counting`, `Compressing`): git shows a local phase (`Receiving objects`, `Resolving deltas`) only after a delay. The fetch is the part 0.02 to 0.6 of the bar of a worktree.
+- **The live view** has 1 row for each worktree: a spinner, then a check mark, a warning sign (nothing changed, or nothing lost) or a cross; the label; a bar of `▇` cells with the part that is done; the percent; and the step or the result. Below the rows: a bar for all the worktrees with the count and the seconds, then the end line. With no color (a test), the rest of a bar is `░`.
+- **The sync at the start of a work:** `loopness --work NAME` in a terminal, when the session of the work does not run and the work has a worktree, lists the worktrees and asks whether to bring them forward to the base on origin. Yes shows the live view in the terminal. A sync that fails does not stop the start. `LOOPNESS_WORK_SYNC_AT_START=0` turns the question off.
+
+### SC245 — The git state of a worktree
+
+Given the worktree of `api` in the work `fix`, with 1 commit of its own, 1 new commit on `origin/main` after a fetch, and 1 uncommitted file
+When the board reads the git state of the worktrees of the work
+Then the state of `api` has the branch column `(1, 1)` and the files `1`
+
+### SC248 — The events of a sync
+
+Given the worktree of `api` in the work `fix`, 1 commit behind `origin/main`
+When a person runs `loopness work sync fix --events`
+Then each line of the output is a JSON event: `start` with the label `api`, `progress` steps of `api` with a fetch step that has the percent of a phase of git (`fetch: counting objects 100%`), `done` with `ok`, the text `HEAD = origin/main · 1 new commit` and 1 new commit, then `end` with `ok`
+And the progress line `remote: Counting objects:  50% (5/10)` gives the phase `Counting objects` at 50 percent, and a line with no percent gives none
+
+### SC253 — The sync at the start of a work
+
+Given the work `fix` with the worktree of `api` 1 commit behind `origin/main`, and no session of the work
+When a person runs `loopness --work fix --no-attach` in a terminal, and answers `y`
+Then the terminal shows the question, then the live view and the line `1 of 1 worktrees are at origin/main`, and the session `shop-fix` runs
+And the worktree is at `origin/main`
+And with `LOOPNESS_WORK_SYNC_AT_START=0`, the start asks no question
+And in a terminal of 80 columns, a sync that fails (the worktree has a commit of its own, and origin has a new commit) shows each row of the view 1 time, also when its end line is wider than the terminal
+
+### SC254 — A fetch that waits
+
+Given the worktree of `api` in the work `fix`, whose `origin` is an ssh URL, and an `ssh` program that waits
+When a person runs `loopness work sync fix --events` with `LOOPNESS_FETCH_TIMEOUT=2`
+Then the sync ends after the limit: the `done` event of `api` is not ok, and its text says that git gave no answer in 2 seconds and that nothing changed
+And `ssh` got the option `BatchMode=yes`, and the `ssh` process is stopped

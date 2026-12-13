@@ -328,6 +328,9 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
         return Ok(0);
     }
     if !runs {
+        if let Some(work) = &project.work {
+            work::sync_at_start(&project, work);
+        }
         make(&tmux, &project)?;
         log::write(&project.state(), &format!("the session {session} started"));
     }

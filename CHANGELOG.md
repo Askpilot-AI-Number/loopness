@@ -81,3 +81,7 @@
 - A work has its own board, loop log and grid. `pane open`, `where`, `info`, `exec`, `gate`, `send` and the reviews of a work use its worktrees. A review event has its work.
 - A `docker-exec` service runs `docker compose run` on its worktree in a work.
 - `work_copy` of a service: the ignored files that a new worktree gets from the main folder.
+- The board of a work: a worktree row with the folder and the git columns of each worktree, the name and the folder of the work, a magenta sync cell and a red close cell.
+- The sync popup of a worktree: the question, then the live view with a progress bar for each worktree. `loopness work sync --events` gives its events.
+- The close popup of a worktree: the uncommitted files, the commits that no remote has, a review that runs, then `loopness work remove`.
+- The sync at the start of a work in a terminal: a question, then the live view.

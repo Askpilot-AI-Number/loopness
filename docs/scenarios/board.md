@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165 and SC166 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220 and SC221 are in `tests/dialog.rs`, and they run on each system.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246 and SC247 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249 and SC250 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -294,3 +294,66 @@ And the last row of the board says `Saved: codereview, codereview.tests.`
 And when the person then selects Codex for the lead and Save, the lead runs Codex, the tests part keeps Claude Code with Haiku 5.5, and the security part runs Codex
 And the config change of 1 Save is 1 write: all of it, or none
 
+## The board of a work (S9b)
+
+The board pane of the session of a work (`docs/scenarios/works.md`) shows the worktrees of the work. These are the rules of the devkit (2026-11-27 to 2026-12-01):
+
+- **The worktree row:** below the row of each service with a worktree, a row with the folder of the worktree from the project root (`.loopness/works/fix/tree/api`; the end stays when the row has no room) and the git columns of the worktree. The row is grey. Its key is `worktree:<service>`: it can be the hover row, and a click on its text does nothing.
+- **The git columns of a worktree** use its HEAD: the integration column is HEAD against `origin/<integration>`, the release column is the commits of HEAD that `origin/<release>` does not have, and `files` is the uncommitted files of the worktree. In the trunk flow, the 1 branch column is HEAD against `origin/<release>`.
+- **The magenta cell** (`#870087`) is on the row of a service with a worktree, with 1 empty cell between it and the blue cell. Each other row of the work has a space in that place, so the git columns end in the same column. The text form is `~`. A click shows the sync popup.
+- **The red cell** (`#ff0000`) is on the worktree row, in the column of the magenta cell. The text form is `x`. A click shows the close popup of the worktree.
+- **The work rows:** above the version row, a thin line, ` work: <name>` (white on black), and the folder of the work (grey; the end stays when the row has no room).
+- The board of the main session has no worktree row, no magenta place and no work row.
+- **The sync popup:** the heading `WORK SYNC  <service>`, the question, the folder and the branch of the worktree, the new commits, the own commits and the uncommitted files at the last fetch, the rule "Fast-forward only", and a warning when the agent of the service is busy or a review of the service runs. Sync (`y`) or Cancel (`n`). Sync runs `loopness work sync <work> <service> --events`, and the popup shows the live view of `docs/scenarios/works.md`. At the end, Close (Enter). The exit code: 100 when the sync is good, 102 when it is not, 2 for Cancel.
+- **The close popup:** the heading `CLOSE WORKTREE  <service>`, the folder and the branch, then the check: the uncommitted files (8 at most, then the number of the others), the commits that only the branch of the work or its HEAD has (the rule of `work remove`), with the files of these commits, a review of a service of the worktree that runs, and a busy agent of a service of the worktree. A repository with more than 1 service has 1 worktree: the popup names each service, because the close removes each of their panes. With an uncommitted file or a review that runs, the close is not possible: only OK (Enter). Else Close (`y`) or Cancel (`n`). Close runs `loopness work remove <work> <service>` and shows its lines, then OK. The exit code: 100 when the worktree is removed, 102 when it is not, 2 for Cancel.
+
+### SC246 — The service list of a work
+
+Given the services `api` and `web`, and the worktree of `api` in the work `fix` with 1 new commit on origin and 1 uncommitted file
+When the board pane of the work draws the service list in a pane of 70 cells (the text form)
+Then the row of `api` ends with `~ #`, and the row below it is `   .loopness/works/fix/tree/api` with the values of the worktree and `x` in the column of `~`
+And the row of `web` has a space in the place of `~`, and its git columns end in the same column as the columns of `api`
+And above the version row are ` work: fix` and the folder of the work
+And the service list of the main session has no worktree row, no `~` and no work row
+
+### SC247 — The cells of a worktree
+
+Given the service list of SC246 in a pane of 70 cells
+When the pointer is on the magenta cell of `api`, then on the red cell of its worktree row, then on the folder of the worktree row
+Then the click areas give the key `api` and the key `worktree:api`
+And the tooltips say "Sync the worktree of api with origin/main: 1 new commit. Fast-forward only.", then "Close the worktree of api: a check of its changes, then a question.", then nothing
+
+### SC249 — The sync popup
+
+Given the sync popup of the worktree of `api` (folder, branch `work/fix`, 2 new commits, 1 own commit, 0 uncommitted files, base `origin/develop`) with the warning that the agent of `api` is busy
+When the popup draws its question
+Then it has the heading `WORK SYNC  api`, the question "Bring the worktree of api forward to origin/develop?", the line of the commits, "Fast-forward only", the warning, and the buttons Sync and Cancel
+And `n` gives Cancel, and `y` starts the sync
+And while the sync runs, the footer says "The sync runs. Close ends the popup after it."
+And the live view takes its rows from the `start` event of the sync: the worktree of the services `api` and `worker` is 1 row, `api, worker`
+And with the events of a good sync, the live view has that row with a check mark, `100%` and `HEAD = origin/develop · 2 new commits`, the summary `1/1 worktrees`, the end line, and the button Close; Enter gives 100
+
+### SC250 — The close popup
+
+Given the close popup of the worktree of `api`
+When the worktree has 1 uncommitted file `draft.txt`
+Then the popup has the heading `CLOSE WORKTREE  api`, the file, the line that the close is not possible, and only the button OK
+And when the worktree has no uncommitted file but 1 commit of its own, the popup has the amber line, the commit `1a2b3c4 own` and its file, "The branch keeps them after the close", and the buttons Close and Cancel
+And when the worktree has the services `api` and `worker`, the popup says that the panes of `api` and `worker` close
+And when a review of `api` runs, the close is not possible
+And `y` starts the close, and with the result lines of the close, the popup shows them and OK; Enter gives 100
+
+### SC251 — The magenta cell in the board
+
+Given the session `shop-fix` of the work `fix` in a terminal, and the worktree of `api` 1 commit behind `origin/main`
+When the person clicks the magenta cell of `api`, and presses `y`
+Then the popup `WORK SYNC  api` shows the live view, and its end line
+And after Enter, the worktree is at `origin/main`, and the last row of the board says "api: the worktree is at origin/main."
+
+### SC252 — The red cell in the board
+
+Given the session `shop-fix` of the work `fix` in a terminal, with the clean worktree of `api`, and a commit of the local `main` that origin does not have
+When the person clicks the red cell of the worktree row of `api`
+Then the popup `CLOSE WORKTREE  api` says that nothing is lost: the commit is on `main`
+And after `y`, it shows "worktree removed: api", and after Enter the popup goes, and the folder of the worktree is gone
+And the board pane has no worktree row of `api`

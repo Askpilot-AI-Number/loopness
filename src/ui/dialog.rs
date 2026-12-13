@@ -72,6 +72,8 @@ pub struct MapItem {
 
 // The colors: the parameters of an SGR escape sequence.
 pub(crate) const BASE: &str = "38;5;231;48;2;0;0;0";
+/// The black background of a popup.
+pub(crate) const BLACK: &str = "48;2;0;0;0";
 pub(crate) const TITLE: &str = "38;5;231;48;2;0;0;0;1";
 pub(crate) const TEXT: &str = "38;5;252;48;2;0;0;0";
 const HEADING: &str = "38;2;255;255;255;48;2;255;136;0;1";

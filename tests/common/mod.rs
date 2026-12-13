@@ -433,6 +433,17 @@ esac"#;
         /// Start `loopness ARGS` in a terminal of `server`, in `folder` of the sandbox, with only the
         /// environment of the sandbox. After loopness ends, the pane shows `exit=<code>`.
         pub fn terminal(&self, server: &TmuxServer, folder: &str, args: &[&str]) -> PaneId {
+            self.terminal_with(server, folder, &[], args)
+        }
+
+        /// `terminal` with the variables `extra` (`NAME=value`) too.
+        pub fn terminal_with(
+            &self,
+            server: &TmuxServer,
+            folder: &str,
+            extra: &[String],
+            args: &[&str],
+        ) -> PaneId {
             let script = format!(
                 "{} {}; printf 'exit=%s\\n' \"$?\"; /bin/sleep 600",
                 env!("CARGO_BIN_EXE_loopness"),
@@ -445,6 +456,7 @@ esac"#;
             ];
             let mut command = vec!["/usr/bin/env", "-i"];
             command.extend(environment.iter().map(String::as_str));
+            command.extend(extra.iter().map(String::as_str));
             command.extend([
                 "GIT_CONFIG_NOSYSTEM=1",
                 "TERM=xterm",

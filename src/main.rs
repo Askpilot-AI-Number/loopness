@@ -218,7 +218,8 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
                     name,
                     services,
                     merge,
-                } => work::sync(&project, &name, &services, merge),
+                    events,
+                } => work::sync(&project, &name, &services, merge, events),
                 WorkAction::List => work::list(&project).map(|()| 0),
             };
         }

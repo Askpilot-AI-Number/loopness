@@ -642,3 +642,210 @@ fn sc221_the_answers_of_the_reviewers_popup() {
     );
     assert_eq!(view.answer(b"c", &shown.areas).0, Some(CANCEL));
 }
+
+/// The text of each row of a frame.
+fn texts(frame: &Frame) -> String {
+    frame
+        .rows
+        .iter()
+        .map(|row| strip(row))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn sync_choice() -> loopness::ui::sync::SyncChoice {
+    loopness::ui::sync::SyncChoice {
+        work: "fix".to_string(),
+        service: "api".to_string(),
+        base: "develop".to_string(),
+        folder: ".loopness/works/fix/tree/api".to_string(),
+        branch: "work/fix".to_string(),
+        behind: Some(2),
+        ahead: Some(1),
+        files: Some(0),
+        warnings: vec![
+            "The agent of api works now. Its files can change while it works.".to_string(),
+        ],
+        root: std::path::PathBuf::from("/srv/shop"),
+        env: Vec::new(),
+    }
+}
+
+#[test]
+fn sc249_the_sync_popup() {
+    use loopness::ui::sync::{SyncAnswer, SyncEvent, SyncPopup};
+    let mut popup = SyncPopup::new(sync_choice());
+
+    let question = popup.frame(100, 24);
+
+    let text = texts(&question);
+    for part in [
+        "WORK SYNC  api",
+        "Bring the worktree of api forward to origin/develop?",
+        ".loopness/works/fix/tree/api · branch work/fix",
+        "↓ 2 new commits on origin/develop (at the last fetch) · ↑ 1 own commit · 0 files not committed",
+        "Fast-forward only: a branch with commits of its own stays as it is.",
+        "⚠ The agent of api works now.",
+        "Sync",
+        "Cancel",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert_eq!(
+        popup.answer(b"n", &question.areas).0,
+        Some(SyncAnswer::End(CANCEL))
+    );
+    assert_eq!(
+        popup.answer(b"y", &question.areas).0,
+        Some(SyncAnswer::Start)
+    );
+    assert_eq!(
+        popup.answer(&press(&question, 1), &question.areas).0,
+        Some(SyncAnswer::Start),
+        "a click on Sync"
+    );
+    popup.start();
+    let running = popup.frame(100, 24);
+    assert!(texts(&running).contains("The sync runs. Close ends the popup after it."));
+    assert_eq!(
+        popup.answer(b"\r", &running.areas).0,
+        None,
+        "no end while it runs"
+    );
+    let view = popup.view.as_mut().unwrap();
+    // The worktree of a repository with 2 services: its label has both.
+    for event in [
+        SyncEvent::Start {
+            work: "fix".to_string(),
+            worktrees: vec!["api, worker".to_string()],
+        },
+        SyncEvent::Progress {
+            worktree: "api, worker".to_string(),
+            part: 0.3,
+            step: "fetch: counting objects 50%".to_string(),
+        },
+        SyncEvent::Done {
+            worktree: "api, worker".to_string(),
+            ok: true,
+            text: "HEAD = origin/develop · 2 new commits".to_string(),
+            moved: 2,
+        },
+        SyncEvent::End { ok: true },
+    ] {
+        view.apply(&event);
+    }
+    let end = popup.frame(100, 24);
+    let text = texts(&end);
+    for part in [
+        "✔ api, worker",
+        "100%",
+        "HEAD = origin/develop · 2 new commits",
+        "1/1 worktrees",
+        "1 of 1 worktrees are at origin/develop · 2 new commits in all",
+        "Close",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert_eq!(
+        popup.answer(b"\r", &end.areas).0,
+        Some(SyncAnswer::End(100))
+    );
+}
+
+fn close_choice() -> loopness::ui::worktree::CloseChoice {
+    loopness::ui::worktree::CloseChoice {
+        work: "fix".to_string(),
+        service: "api".to_string(),
+        folder: ".loopness/works/fix/tree/api".to_string(),
+        branch: "work/fix".to_string(),
+        files: Vec::new(),
+        commits: Vec::new(),
+        commit_files: Vec::new(),
+        reviews: Vec::new(),
+        busy: false,
+        services: vec!["api".to_string()],
+        root: std::path::PathBuf::from("/srv/shop"),
+        env: Vec::new(),
+    }
+}
+
+#[test]
+fn sc250_the_close_popup() {
+    use loopness::ui::worktree::{CloseAnswer, ClosePopup};
+    let blocked = ClosePopup::new(loopness::ui::worktree::CloseChoice {
+        files: vec!["draft.txt".to_string()],
+        ..close_choice()
+    });
+
+    let frame = blocked.frame(100, 30);
+
+    let text = texts(&frame);
+    assert!(text.contains("CLOSE WORKTREE  api"), "{text}");
+    assert!(text.contains("draft.txt"), "{text}");
+    assert!(
+        text.contains("1 file not committed. The close is not possible"),
+        "{text}"
+    );
+    // Only OK: no area of the Close button (1).
+    assert!(text.contains("OK"), "{text}");
+    assert!(
+        !frame.areas.iter().any(|(code, _)| *code == 1),
+        "{:?}",
+        frame.areas
+    );
+    assert_eq!(blocked.answer(b"y", &frame.areas).0, None, "no close");
+    assert_eq!(
+        blocked.answer(b"\r", &frame.areas).0,
+        Some(CloseAnswer::End(CANCEL))
+    );
+    let commits = ClosePopup::new(loopness::ui::worktree::CloseChoice {
+        commits: vec!["1a2b3c4 own".to_string()],
+        commit_files: vec!["own.txt".to_string()],
+        ..close_choice()
+    });
+    let frame = commits.frame(100, 30);
+    let text = texts(&frame);
+    assert!(
+        text.contains(
+            "⚠ 1 commit not on origin, with 1 file. The branch work/fix keeps them after the close."
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("own.txt") && text.contains("Close") && text.contains("Cancel"),
+        "{text}"
+    );
+    assert!(text.contains("1a2b3c4 own"), "the commit itself: {text}");
+    let two = ClosePopup::new(loopness::ui::worktree::CloseChoice {
+        services: vec!["api".to_string(), "worker".to_string()],
+        ..close_choice()
+    });
+    let text = texts(&two.frame(100, 30));
+    assert!(text.contains("The panes of api, worker close"), "{text}");
+    let review = ClosePopup::new(loopness::ui::worktree::CloseChoice {
+        reviews: vec!["codereview-api".to_string()],
+        ..close_choice()
+    });
+    let text = texts(&review.frame(100, 30));
+    assert!(
+        text.contains("A review of api runs now (codereview-api)"),
+        "{text}"
+    );
+    assert!(!text.contains("Cancel"), "{text}");
+    let mut clean = ClosePopup::new(close_choice());
+    let frame = clean.frame(100, 30);
+    assert!(texts(&frame).contains("✓ No change: nothing of the worktree is lost."));
+    assert_eq!(
+        clean.answer(b"n", &frame.areas).0,
+        Some(CloseAnswer::End(CANCEL))
+    );
+    assert_eq!(clean.answer(b"y", &frame.areas).0, Some(CloseAnswer::Start));
+    clean.running = true;
+    clean.result = Some((0, vec!["worktree removed: api (a note)".to_string()]));
+    let frame = clean.frame(100, 30);
+    assert!(texts(&frame).contains("worktree removed: api (a note)"));
+    assert_eq!(
+        clean.answer(b"\r", &frame.areas).0,
+        Some(CloseAnswer::End(OK))
+    );
+}

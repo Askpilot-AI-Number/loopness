@@ -25,8 +25,8 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S8c | Parts mode and the review box | `review start` (solo and parts), the runner of the gate and the 4 parts in hidden windows, `review wait-gate\|status\|stop`, the review box in the grid with the lead in a hidden window, the back button | done |
 | S8d | Reviewers popup, task index, review numbers | The runtime of each part (`[reviewers.parts.<part>]`), the reviewers popup of the blue cell of `codereview`, the review events (`reviews.jsonl`) and `review numbers`, the task index `tasks/INDEX.md` | done |
 | S9a | Works: the core | A git worktree for each repository (also a repository with more than 1 service), `work open\|close\|remove\|sync\|list` (`loopness --work NAME` runs `work open`, and `--close` runs `work close`), the session, the state and the folders of a work, `pane open`, `where`, `info`, `exec`, `gate`, `send` and the reviews in a work, `work_copy` | done |
-| S9b | Works: the board | The worktree rows of the board, the sync cell with its popup and its live view, the close cell of a worktree with its popup, the work rows, the sync at the start of a work | next |
-| S10 | Metrics and packs | The CRAP score for the curated languages, the 4 optional packs with their config sections, `pack list\|on\|off` | planned |
+| S9b | Works: the board | The worktree rows of the board, the sync cell with its popup and its live view, the close cell of a worktree with its popup, the work rows, the sync at the start of a work | done |
+| S10 | Metrics and packs | The CRAP score for the curated languages, the 4 optional packs with their config sections, `pack list\|on\|off` | next |
 | S11 | End-to-end check | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker), each of the 5 CLIs in a pane, a full loop from the plan to SHIP, the Linux and WSL checks | planned |
 | S12 | Release | The release workflow, `install.sh`, `install.ps1`, the Homebrew package, `self-update`, crates.io, the final README, version 0.1.0 | planned |
 

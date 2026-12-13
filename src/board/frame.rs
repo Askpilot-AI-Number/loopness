@@ -41,6 +41,23 @@ const BLUE_GAP: usize = 2;
 const BLUE_SPACE: usize = BLUE_GAP + 1;
 /// A message of the pane, in the place of the version: black on green.
 const MESSAGE_ROW: &str = "38;5;16;48;2;0;200;83";
+/// The magenta cell of a service with a worktree in a work: a click shows the sync popup. 1 empty
+/// cell is between it and the blue cell. The devkit (2026-11-27): a bright magenta looked larger
+/// than the blue cell, and `#870087` looked the same size.
+const SYNC_CELL: &str = "38;2;135;0;135";
+const SYNC_MARK: char = '~';
+const SYNC_GAP: usize = 1;
+const SYNC_SPACE: usize = SYNC_GAP + 1;
+/// The red cell of a worktree row, in the column of the magenta cell: a click shows the close popup.
+const CLOSE_TREE_CELL: &str = "38;5;196";
+const CLOSE_TREE_MARK: char = 'x';
+/// The worktree row starts in the column of the service name.
+const WORKTREE_INDENT: usize = 3;
+/// The key of a worktree row in the rows of the pane: this text and the service. A service name has
+/// no `:`.
+pub const WORKTREE_KEY: &str = "worktree:";
+/// The name of a work: white on black.
+const WORK_ROW: &str = "38;5;231;48;5;16;1";
 /// The rows of the list above its first service: the empty row, the title and the line.
 pub const SERVICE_HEAD_ROWS: usize = 3;
 /// The smallest width of the task list: a narrower pane does not show the close cells.
@@ -249,6 +266,16 @@ pub struct ServiceRow<'a> {
     pub state: Option<&'a State>,
 }
 
+/// The work of the board pane: its name, its folder, and the worktree of each service in it.
+pub struct WorkRows<'a> {
+    pub name: &'a str,
+    /// The folder of the work, for a person.
+    pub folder: &'a str,
+    /// The folder of the worktree from the project root, and its git state, for each service of
+    /// the work.
+    pub worktrees: &'a BTreeMap<String, (String, Option<State>)>,
+}
+
 /// The service list.
 pub struct Services<'a> {
     pub rows: Vec<ServiceRow<'a>>,
@@ -270,6 +297,22 @@ pub struct Services<'a> {
     pub hover: Option<&'a str>,
     /// The tooltip of the button at the pointer, in the place of the last rows.
     pub tooltip: &'a str,
+    /// The work of the session: the worktree rows, the magenta and red cells, and the work rows.
+    pub work: Option<WorkRows<'a>>,
+}
+
+/// `text`, or its end after `…` when it has more than `room` characters: the end of a path tells 2
+/// paths apart.
+fn keep_end(text: &str, room: usize) -> String {
+    let count = width_of(text);
+    if count <= room {
+        return text.to_string();
+    }
+    if room <= 1 {
+        return cut(text, room);
+    }
+    let end: String = text.chars().skip(count - (room - 1)).collect();
+    format!("…{end}")
 }
 
 /// The title and the width of each git column: the full form, or the short form for a narrow pane.
@@ -356,9 +399,13 @@ fn border_row(width: usize, code: &str, color: bool) -> String {
 pub fn services(list: &Services) -> Vec<String> {
     let color = list.color;
     let inner = list.width.saturating_sub(1).max(4);
-    // The last cell of the text of a row: the blue cell and its 2 empty cells come after it.
+    // In the pane of a work, each row has the place of the magenta cell before the blue cell.
+    let worktrees = list.work.as_ref().map(|work| work.worktrees);
+    let magenta = list.buttons && worktrees.is_some();
+    // The last cell of the text of a row: the blue cell and its 2 empty cells come after it, and
+    // in a work the place of the magenta cell and its empty cell.
     let end = if list.buttons {
-        inner.saturating_sub(BLUE_SPACE)
+        inner.saturating_sub(BLUE_SPACE + if magenta { SYNC_SPACE } else { 0 })
     } else {
         inner
     };
@@ -403,46 +450,66 @@ pub fn services(list: &Services) -> Vec<String> {
             SERVICE_ROW
         }
     };
-    // The blue cell after `used` cells of a row, with the background of the row.
-    let blue = |used: usize, background: &str| -> String {
+    // A cell of the pane in its color, then the background of the row again.
+    let cell = |code: &str, mark: char, background: &str| -> String {
+        if color {
+            format!("\x1b[{code}m{CELL_CHAR}\x1b[0;{background}m")
+        } else {
+            mark.to_string()
+        }
+    };
+    // The cells after `used` cells of a row: in a work the magenta cell (`sync`) or its place, then
+    // the blue cell, with the background of the row.
+    let blue = |used: usize, background: &str, sync: bool| -> String {
         if !list.buttons {
             return String::new();
         }
-        let pad = " ".repeat(end.saturating_sub(used) + BLUE_GAP);
-        if color {
-            format!("{pad}\x1b[{BLUE_CELL}m{CELL_CHAR}\x1b[0;{background}m")
-        } else {
-            format!("{pad}{BLUE_MARK}")
+        let mut text = " ".repeat(end.saturating_sub(used) + BLUE_GAP);
+        if magenta {
+            text.push_str(&if sync {
+                cell(SYNC_CELL, SYNC_MARK, background)
+            } else {
+                " ".to_string()
+            });
+            text.push_str(&" ".repeat(SYNC_GAP));
         }
+        text + &cell(BLUE_CELL, BLUE_MARK, background)
+    };
+    // The git columns of 1 row after `used` cells, to `end`. `grey`: each value in grey (a worktree).
+    let values_text = |state: Option<&State>, used: usize, grey: bool| -> String {
+        let mut right = " ".repeat(end.saturating_sub(used + columns_width(&columns)));
+        let cells: Vec<String> = values(state, &columns)
+            .into_iter()
+            .zip(&columns)
+            .map(|((text, code), (_, size))| {
+                let pad = " ".repeat(size.saturating_sub(width_of(&text)));
+                let code = if grey { GREY } else { code };
+                if color {
+                    format!("{pad}\x1b[{code}m{text}")
+                } else {
+                    format!("{pad}{text}")
+                }
+            })
+            .collect();
+        right.push_str(&cells.join("  "));
+        right
     };
     for row in &list.rows {
         let name = cut(row.name, end.saturating_sub(3).max(1));
         let mut right = String::new();
         let mut used = 3 + width_of(&name);
         if !columns.is_empty() {
-            right.push_str(&" ".repeat(end.saturating_sub(used + columns_width(&columns))));
-            let cells: Vec<String> = values(row.state, &columns)
-                .into_iter()
-                .zip(&columns)
-                .map(|((text, code), (_, size))| {
-                    let pad = " ".repeat(size.saturating_sub(width_of(&text)));
-                    if color {
-                        format!("{pad}\x1b[{code}m{text}")
-                    } else {
-                        format!("{pad}{text}")
-                    }
-                })
-                .collect();
-            right.push_str(&cells.join("  "));
+            right = values_text(row.state, used, false);
             used = end;
         }
+        let worktree = worktrees.and_then(|worktrees| worktrees.get(row.name));
         let (code, mark) = match row.cell {
             Cell::Waiting => (WAITING_CELL, '!'),
             Cell::Open => (OPEN_CELL, '+'),
             Cell::Closed => (CLOSED_CELL, '-'),
         };
         let back = background(row.name);
-        let blue = blue(used, back);
+        let blue = blue(used, back, worktree.is_some());
         lines.push(if color {
             format!(
                 "\x1b[{back}m \x1b[{code}m{CELL_CHAR}\x1b[{back}m {name}{right}{blue}\x1b[K\x1b[0m"
@@ -450,18 +517,69 @@ pub fn services(list: &Services) -> Vec<String> {
         } else {
             format!(" {mark} {name}{right}{blue}")
         });
+        let Some((label, state)) = worktree else {
+            continue;
+        };
+        // The worktree row: the folder and the values in grey, and the red cell in the column of
+        // the magenta cell.
+        let key = format!("{WORKTREE_KEY}{}", row.name);
+        let back = background(&key);
+        let room = end.saturating_sub(
+            WORKTREE_INDENT
+                + if columns.is_empty() {
+                    0
+                } else {
+                    columns_width(&columns) + 1
+                },
+        );
+        let label = keep_end(label, room.max(1));
+        let mut used = WORKTREE_INDENT + width_of(&label);
+        let right = if columns.is_empty() {
+            String::new()
+        } else {
+            let text = values_text(state.as_ref(), used, true);
+            used = end;
+            text
+        };
+        let red = if list.buttons {
+            " ".repeat(end.saturating_sub(used) + BLUE_GAP)
+                + &cell(CLOSE_TREE_CELL, CLOSE_TREE_MARK, back)
+        } else {
+            String::new()
+        };
+        let indent = " ".repeat(WORKTREE_INDENT);
+        lines.push(if color {
+            format!(
+                "\x1b[{back}m{indent}\x1b[{GREY}m{label}{right}\x1b[0;{back}m{red}\x1b[K\x1b[0m"
+            )
+        } else {
+            format!("{indent}{label}{right}{red}")
+        });
     }
     if !list.agents.is_empty() {
         lines.push(border_row(list.width, SEPARATOR_ROW, color));
         for agent in list.agents {
             let name = cut(agent, end.saturating_sub(1));
             let back = background(agent);
-            let blue = blue(1 + width_of(&name), back);
+            let blue = blue(1 + width_of(&name), back, false);
             lines.push(paint_row(&format!(" {name}{blue}"), back, color));
         }
     }
     // The rows below the services and the agents: a tooltip can use them.
     let foot = lines.len();
+    if let Some(work) = &list.work {
+        lines.push(border_row(list.width, BORDER_ROW, color));
+        lines.push(paint_row(
+            &cut(&format!(" work: {}", work.name), inner),
+            WORK_ROW,
+            color,
+        ));
+        lines.push(paint_row(
+            &format!(" {}", keep_end(work.folder, inner.saturating_sub(1))),
+            GREY_ROW,
+            color,
+        ));
+    }
     lines.push(border_row(list.width, BORDER_ROW, color));
     if !list.message.is_empty() {
         let mut text = format!(
@@ -567,16 +685,28 @@ pub fn pane(
     lines.resize(room.max(lines.len()), String::new());
     let start = lines.len();
     lines.extend(block);
-    let mut keys: Vec<&str> = list.rows.iter().map(|row| row.name).collect();
+    // The key of each row from the top: each service, and the worktree row below a service with a
+    // worktree. Then "" for the line above the agents, and the agents.
+    let mut keys: Vec<String> = Vec::new();
+    for row in &list.rows {
+        keys.push(row.name.to_string());
+        if list
+            .work
+            .as_ref()
+            .is_some_and(|work| work.worktrees.contains_key(row.name))
+        {
+            keys.push(format!("{WORKTREE_KEY}{}", row.name));
+        }
+    }
     if !list.agents.is_empty() {
-        keys.push("");
-        keys.extend(list.agents.iter().copied());
+        keys.push(String::new());
+        keys.extend(list.agents.iter().map(|agent| agent.to_string()));
     }
     let rows = keys
         .into_iter()
         .enumerate()
         .filter(|(_, key)| !key.is_empty())
-        .map(|(index, key)| (start + SERVICE_HEAD_ROWS + 1 + index, key.to_string()))
+        .map(|(index, key)| (start + SERVICE_HEAD_ROWS + 1 + index, key))
         .collect();
     PaneFrame {
         lines,
@@ -598,6 +728,19 @@ pub fn blue_column(width: usize) -> usize {
     width.saturating_sub(1).max(4)
 }
 
+/// The column of the magenta cell and of the red cell of a work in a pane of `width` cells: 1 empty
+/// cell before the blue cell.
+pub fn sync_column(width: usize) -> usize {
+    blue_column(width).saturating_sub(SYNC_SPACE)
+}
+
+/// True for a click or a pointer on the magenta cell or the red cell: the cell, or its empty cell
+/// at the left. The empty cell at its right belongs to the blue cell.
+pub fn on_sync(x: usize, width: usize) -> bool {
+    let column = sync_column(width);
+    x == column || x + 1 == column
+}
+
 /// True for a click or a pointer on the cell `column`, or on the cell on each side of it.
 pub fn near(x: usize, column: usize) -> bool {
     x.abs_diff(column) <= 1
@@ -613,6 +756,9 @@ pub struct Tips<'a> {
     pub runtimes: &'a BTreeMap<String, (String, String)>,
     /// The Architect and codereview: they have no service pane.
     pub agents: &'a [&'a str],
+    /// The worktrees of the work, and the branch on origin that a work follows.
+    pub worktrees: Option<&'a BTreeMap<String, (String, Option<State>)>>,
+    pub base: &'a str,
 }
 
 /// The tooltip of the button at the pointer (`x`, `y`) of the pane `shown`, or an empty text when
@@ -635,6 +781,32 @@ pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips)
     let Some(key) = shown.rows.get(&y) else {
         return String::new();
     };
+    if let Some(service) = key.strip_prefix(WORKTREE_KEY) {
+        return if on_sync(x, width) {
+            format!("Close the worktree of {service}: a check of its changes, then a question.")
+        } else {
+            String::new()
+        };
+    }
+    if let Some((_, state)) = tips.worktrees.and_then(|worktrees| worktrees.get(key)) {
+        if on_sync(x, width) {
+            // The commits that only origin has: the second side of the first branch column.
+            let new = state
+                .as_ref()
+                .and_then(|state| state.branches.first().copied().flatten())
+                .map_or("new commits not known yet".to_string(), |(_, behind)| {
+                    if behind == 1 {
+                        "1 new commit".to_string()
+                    } else {
+                        format!("{behind} new commits")
+                    }
+                });
+            return format!(
+                "Sync the worktree of {key} with origin/{}: {new}. Fast-forward only.",
+                tips.base
+            );
+        }
+    }
     let (cli, label) = tips.runtimes.get(key).cloned().unwrap_or_default();
     if near(x, blue_column(width)) {
         return format!("CLI, model and effort of {key}: {label}. Click to change them.");

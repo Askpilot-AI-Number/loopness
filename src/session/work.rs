@@ -11,6 +11,7 @@ use crate::messaging::log;
 use crate::mux::Mux;
 use crate::project::service_folder;
 use crate::session::Project;
+use crate::ui::sync::SyncEvent;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -715,7 +716,7 @@ pub fn remove(project: &Project, name: &str, service: &str) -> Result<u8> {
 }
 
 /// The branch that a work follows on `origin`: the integration branch, else the release branch.
-fn base(project: &Project) -> String {
+pub fn base(project: &Project) -> String {
     project
         .config
         .git
@@ -725,10 +726,50 @@ fn base(project: &Project) -> String {
         .unwrap_or_else(|| project.config.git.release.clone())
 }
 
-/// `loopness work sync NAME [SERVICE…] [--merge]`: bring the branch of each worktree forward to the
-/// base branch on `origin`. With no `merge`, only a fast-forward. The result is the exit code: 1 when
-/// a worktree did not get the base.
-pub fn sync(project: &Project, name: &str, services: &[String], merge: bool) -> Result<u8> {
+/// `loopness work sync NAME [SERVICE…] [--merge] [--events]`: bring the branch of each worktree
+/// forward to the base branch on `origin`. With no `merge`, only a fast-forward. `events`: 1 JSON
+/// line for each event (`docs/scenarios/works.md`), else 1 line for each worktree. The result is the
+/// exit code: 1 when a worktree did not get the base.
+pub fn sync(
+    project: &Project,
+    name: &str,
+    services: &[String],
+    merge: bool,
+    events: bool,
+) -> Result<u8> {
+    let mut emit = |event: &SyncEvent| {
+        if events {
+            if let Ok(line) = serde_json::to_string(event) {
+                println!("{line}");
+            }
+        } else if let SyncEvent::Done { worktree, text, .. } = event {
+            println!("{worktree}: {text}");
+        }
+    };
+    // The events go to the sync popup: git can ask the person no question there.
+    match run_sync(project, name, services, merge, events, &mut emit) {
+        Ok(good) => Ok(if good { 0 } else { 1 }),
+        Err(error) if events => {
+            emit(&SyncEvent::Error {
+                text: format!("{error:#}"),
+            });
+            Ok(1)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The sync of the worktrees of the work `name` (each worktree, or the worktrees of `services`),
+/// with an event for each step. Each result line goes into the loop log of the work. The result:
+/// true when each worktree has the base.
+pub fn run_sync(
+    project: &Project,
+    name: &str,
+    services: &[String],
+    merge: bool,
+    quiet: bool,
+    emit: &mut dyn FnMut(&SyncEvent),
+) -> Result<bool> {
     existing(project, name)?;
     let all = worktrees(project, name);
     for wanted in services {
@@ -739,39 +780,276 @@ pub fn sync(project: &Project, name: &str, services: &[String], merge: bool) -> 
             bail!("the work {name} has no worktree of {wanted}");
         }
     }
+    let chosen: Vec<&Worktree> = all
+        .iter()
+        .filter(|worktree| {
+            services.is_empty() || worktree.services.iter().any(|s| services.contains(s))
+        })
+        .collect();
     let state = state(&project.root, Some(name));
     let base = base(project);
     let target = format!("origin/{base}");
     let branch = format!("{BRANCH}{name}");
-    let mut code = 0;
-    for worktree in all.iter().filter(|worktree| {
-        services.is_empty() || worktree.services.iter().any(|s| services.contains(s))
-    }) {
-        let (ok, text) = sync_one(&worktree.path, &branch, &base, &target, merge);
-        let line = format!("{}: {text}", worktree.label());
-        log::write(&state, &format!("work sync {line}"));
-        println!("{line}");
-        if !ok {
-            code = 1;
-        }
+    emit(&SyncEvent::Start {
+        work: name.to_string(),
+        worktrees: chosen.iter().map(|worktree| worktree.label()).collect(),
+    });
+    let mut good = true;
+    for worktree in chosen {
+        let label = worktree.label();
+        let mut step = |part: f64, text: String| {
+            emit(&SyncEvent::Progress {
+                worktree: label.clone(),
+                part,
+                step: text,
+            });
+        };
+        step(0.02, format!("fetch {target}"));
+        let (ok, text, moved) = sync_one(&worktree.path, &branch, &base, merge, quiet, &mut step);
+        log::write(&state, &format!("work sync {label}: {text}"));
+        good &= ok;
+        emit(&SyncEvent::Done {
+            worktree: label,
+            ok,
+            text,
+            moved,
+        });
     }
-    Ok(code)
+    emit(&SyncEvent::End { ok: good });
+    Ok(good)
 }
 
-/// The sync of 1 worktree: true when it has the base, and the text of the result.
-fn sync_one(path: &Path, branch: &str, base: &str, target: &str, merge: bool) -> (bool, String) {
+/// The sync at the start of the session of a work (`docs/scenarios/works.md`): in a terminal, when
+/// the work has a worktree, a question, then the live view of the sync in the terminal. A sync that
+/// fails does not stop the start. `LOOPNESS_WORK_SYNC_AT_START=0` turns it off.
+pub fn sync_at_start(project: &Project, name: &str) {
+    use std::io::{IsTerminal, Write};
+    if std::env::var("LOOPNESS_WORK_SYNC_AT_START").as_deref() == Ok("0")
+        || !std::io::stdin().is_terminal()
+        || !std::io::stdout().is_terminal()
+    {
+        return;
+    }
+    let all = worktrees(project, name);
+    if all.is_empty() {
+        return;
+    }
+    let base = base(project);
+    let root = std::fs::canonicalize(&project.root).unwrap_or_else(|_| project.root.clone());
+    println!("\n work sync  {name} → origin/{base}");
+    for worktree in &all {
+        let folder = worktree.path.strip_prefix(&root).unwrap_or(&worktree.path);
+        println!("   ▇ {}  {}", worktree.label(), folder.display());
+    }
+    println!(
+        "   Fast-forward only: a worktree with commits of its own, or with a change of a file that origin/{base} changed too, stays as it is."
+    );
+    let trees = if all.len() == 1 {
+        "the worktree".to_string()
+    } else {
+        format!("the {} worktrees", all.len())
+    };
+    let question = format!("Bring {trees} forward to origin/{base} now?");
+    if !crate::init::ask::Asker::new(true).yes_no(&question, true) {
+        println!("No sync. The magenta cell of a service in the board syncs its worktree later.");
+        return;
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let work = Project::new(
+        project.root.clone(),
+        project.config.clone(),
+        Some(name.to_string()),
+    );
+    let name = name.to_string();
+    let job = std::thread::spawn(move || {
+        let mut emit = |event: &SyncEvent| {
+            let _ = sender.send(event.clone());
+        };
+        if let Err(error) = run_sync(&work, &name, &[], false, true, &mut emit) {
+            emit(&SyncEvent::Error {
+                text: format!("{error:#}"),
+            });
+        }
+    });
+    let mut view = crate::ui::sync::SyncView::new(&base);
+    let mut out = std::io::stdout();
+    let mut shown = 0;
+    let width = crate::ui::terminal_size().map_or(80, |(width, _)| width);
+    loop {
+        let ended = match receiver.recv_timeout(std::time::Duration::from_millis(
+            crate::ui::sync::SPIN_MILLIS,
+        )) {
+            Ok(event) => {
+                view.apply(&event);
+                while let Ok(event) = receiver.try_recv() {
+                    view.apply(&event);
+                }
+                false
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => true,
+        };
+        // Draw the rows again in the same place. A line that is wider than the terminal takes more
+        // rows, and the rows below the new frame go.
+        let lines = view.lines(width.saturating_sub(1), true, "");
+        let mut text = if shown > 0 {
+            format!("\x1b[{shown}A")
+        } else {
+            String::from("\n")
+        };
+        for line in &lines {
+            text.push_str(&format!("\r\x1b[2K{line}\n"));
+        }
+        text.push_str("\x1b[J");
+        let _ = out.write_all(text.as_bytes());
+        let _ = out.flush();
+        shown = lines
+            .iter()
+            .map(|line| visible_width(line).div_ceil(width.max(1)).max(1))
+            .sum();
+        if ended {
+            break;
+        }
+    }
+    let _ = job.join();
+    println!();
+}
+
+/// The cells of a line with no escape sequence of color.
+fn visible_width(line: &str) -> usize {
+    let mut count = 0;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// `git fetch --progress origin <base>` in the worktree: `step` gets the part of the fetch of each
+/// progress line. `quiet` (the sync popup and the sync at the start): git asks no question, and
+/// loopness stops it after the time limit of a fetch. A plain `work sync` in a terminal can ask the
+/// person for a password. The result: the exit code is 0, and the last line of git that is not a
+/// percent.
+fn fetch(
+    path: &Path,
+    base: &str,
+    quiet: bool,
+    step: &mut dyn FnMut(f64, String),
+) -> (bool, String) {
+    use std::io::Read;
+    let mut command = if quiet {
+        crate::board::git::quiet(Some(path))
+    } else {
+        let mut command = std::process::Command::new("git");
+        command.arg("-C").arg(path);
+        command
+    };
+    let child = command
+        .args(["fetch", "--progress", "origin", base])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(error) => return (false, format!("cannot start git: {error}")),
+    };
+    // A thread reads the error output of git: the lines come on a channel, so the wait has a limit.
+    let (sender, lines) = std::sync::mpsc::channel::<String>();
+    if let Some(mut stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut part = Vec::new();
+            let mut buffer = [0u8; 4096];
+            while let Ok(count) = stderr.read(&mut buffer) {
+                if count == 0 {
+                    break;
+                }
+                part.extend_from_slice(&buffer[..count]);
+                // git writes a percent again after a carriage return, and the end of a phase after
+                // a newline.
+                while let Some(at) = part
+                    .iter()
+                    .position(|byte| *byte == b'\r' || *byte == b'\n')
+                {
+                    let line: Vec<u8> = part.drain(..=at).collect();
+                    let _ = sender.send(String::from_utf8_lossy(&line).trim().to_string());
+                }
+            }
+            let _ = sender.send(String::from_utf8_lossy(&part).trim().to_string());
+        });
+    }
+    let limit = crate::board::git::fetch_timeout();
+    let deadline = std::time::Instant::now() + limit;
+    let mut other = Vec::new();
+    loop {
+        let wait = deadline.saturating_duration_since(std::time::Instant::now());
+        let line = if quiet {
+            lines.recv_timeout(wait)
+        } else {
+            lines
+                .recv()
+                .map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
+        };
+        match line {
+            Ok(line) => match crate::ui::sync::fetch_phase(&line) {
+                Some((phase, percent)) => {
+                    if let Some(done) = crate::ui::sync::fetch_part(&phase, percent) {
+                        step(
+                            0.02 + 0.58 * done,
+                            format!("fetch: {} {percent}%", phase.to_lowercase()),
+                        );
+                    }
+                }
+                None if !line.is_empty() => other.push(line),
+                None => {}
+            },
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                crate::board::git::stop(&mut child);
+                return (
+                    false,
+                    format!("no answer in {} seconds", limit.as_secs_f64().round()),
+                );
+            }
+        }
+    }
+    let ok = child.wait().is_ok_and(|status| status.success());
+    (ok, last_line(&other.join("\n")))
+}
+
+/// The sync of 1 worktree, with its steps: true when it has the base, the text of the result, and
+/// the new commits that it got.
+fn sync_one(
+    path: &Path,
+    branch: &str,
+    base: &str,
+    merge: bool,
+    quiet: bool,
+    step: &mut dyn FnMut(f64, String),
+) -> (bool, String, usize) {
     let unchanged = "Nothing changed.";
+    let target = format!("origin/{base}");
     let current = git(path, &["branch", "--show-current"]).unwrap_or_default();
     if current != branch {
         return (
             false,
             format!("the worktree is on the branch {current}, not {branch}. {unchanged}"),
+            0,
         );
     }
-    if let Err(error) = git(path, &["fetch", "origin", base]) {
+    let (fetched, error) = fetch(path, base, quiet, step);
+    if !fetched {
         return (
             false,
             format!("git fetch origin {base} failed: {error}. {unchanged}"),
+            0,
         );
     }
     let count = |range: &str| -> usize {
@@ -781,8 +1059,17 @@ fn sync_one(path: &Path, branch: &str, base: &str, target: &str, merge: bool) ->
             .unwrap_or(0)
     };
     let incoming = count(&format!("HEAD..{target}"));
+    step(
+        0.62,
+        if incoming == 0 {
+            format!("no new commits on {target}")
+        } else {
+            format!("{} on {target}", files(incoming, "new commit"))
+        },
+    );
     let mode = if merge { "--no-edit" } else { "--ff-only" };
-    if let Err(error) = git(path, &["merge", mode, target]) {
+    step(0.78, format!("git merge {mode} {target}"));
+    if let Err(error) = git(path, &["merge", mode, &target]) {
         let conflicts = git(path, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
         if !conflicts.is_empty() {
             return (
@@ -791,12 +1078,14 @@ fn sync_one(path: &Path, branch: &str, base: &str, target: &str, merge: bool) ->
                     "git merge {target} stopped with conflicts in {}. Resolve them, then commit.",
                     conflicts.lines().collect::<Vec<_>>().join(", ")
                 ),
+                0,
             );
         }
         let merge = if merge { "merge" } else { "merge --ff-only" };
         return (
             false,
             format!("git {merge} {target} failed: {error}. {unchanged}"),
+            0,
         );
     }
     let new = if incoming == 0 {
@@ -804,16 +1093,75 @@ fn sync_one(path: &Path, branch: &str, base: &str, target: &str, merge: bool) ->
     } else {
         files(incoming, "new commit")
     };
-    match count(&format!("{target}..HEAD")) {
-        0 => (true, format!("HEAD = {target} · {new}")),
-        own => (
-            true,
-            format!(
-                "HEAD has {target} and {} of its own · {new}",
-                files(own, "commit")
-            ),
+    let text = match count(&format!("{target}..HEAD")) {
+        0 => format!("HEAD = {target} · {new}"),
+        own => format!(
+            "HEAD has {target} and {} of its own · {new}",
+            files(own, "commit")
         ),
-    }
+    };
+    (true, text, incoming)
+}
+
+/// The facts of the close popup of the worktree of `service` in the work `name`: the folder of the
+/// worktree from the project root, its branch, its uncommitted files, the commits that only its
+/// branch or its HEAD has, the files of those commits, and the services of the worktree. No fetch.
+pub fn close_facts(project: &Project, name: &str, service: &str) -> Result<CloseFacts> {
+    let Some(worktree) = worktrees(project, name)
+        .into_iter()
+        .find(|worktree| worktree.services.iter().any(|s| s == service))
+    else {
+        bail!("the work {name} has no worktree of {service}");
+    };
+    let path = &worktree.path;
+    let root = std::fs::canonicalize(&project.root).unwrap_or_else(|_| project.root.clone());
+    let folder = path
+        .strip_prefix(&root)
+        .unwrap_or(path)
+        .display()
+        .to_string();
+    let branch = git(path, &["branch", "--show-current"]).unwrap_or_default();
+    let lines = |args: &[&str]| -> Vec<String> {
+        git(path, args)
+            .map(|text| {
+                text.lines()
+                    .filter(|line| !line.trim().is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    // The rule of `work remove`: a commit of HEAD that a different branch or a remote has is not
+    // lost (`own_commits`).
+    let exclude = format!("--exclude={BRANCH}{name}");
+    let not = ["HEAD", "--not", exclude.as_str(), "--branches", "--remotes"];
+    let commits = lines(&[&["log", "--format=%h %s"][..], &not[..]].concat());
+    let mut commit_files = lines(&[&["log", "--name-only", "--format="][..], &not[..]].concat());
+    commit_files.sort();
+    commit_files.dedup();
+    Ok(CloseFacts {
+        folder,
+        branch,
+        files: uncommitted(path),
+        commits,
+        commit_files,
+        services: worktree.services.clone(),
+    })
+}
+
+/// The facts of the close popup of a worktree.
+pub struct CloseFacts {
+    /// The folder of the worktree from the project root.
+    pub folder: String,
+    pub branch: String,
+    /// The uncommitted files.
+    pub files: Vec<String>,
+    /// The commits that only the branch of the work or its HEAD has (`<hash> <subject>`), and
+    /// their files.
+    pub commits: Vec<String>,
+    pub commit_files: Vec<String>,
+    /// The services of the worktree.
+    pub services: Vec<String>,
 }
 
 /// `loopness work list`: each work, its session, and the state of each worktree.

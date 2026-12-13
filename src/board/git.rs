@@ -3,14 +3,21 @@
 
 use crate::board::frame::GitLine;
 use crate::config::{Config, Service};
+use crate::session::Project;
 use crate::vcs::git::{output, uncommitted};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The longest time of 1 fetch.
-const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
+/// The longest time of 1 fetch: 60 seconds, or `LOOPNESS_FETCH_TIMEOUT` seconds.
+pub fn fetch_timeout() -> Duration {
+    std::env::var("LOOPNESS_FETCH_TIMEOUT")
+        .ok()
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|seconds| *seconds > 0.0)
+        .map_or(Duration::from_secs(60), Duration::from_secs_f64)
+}
 /// The repositories that fetch at the same time.
 const FETCH_WORKERS: usize = 4;
 
@@ -99,38 +106,80 @@ fn refs(folder: &Path, branches: &[&str]) -> BTreeMap<String, String> {
 /// The git state of the service: the branch columns of the git flow, and the uncommitted files.
 pub fn state(root: &Path, config: &Config, service: &Service, fetched: bool) -> State {
     let folder = root.join(&service.path);
+    State {
+        branches: columns(&folder, config, None),
+        files: uncommitted(root, &config.services, service),
+        fetched,
+    }
+}
+
+/// The branch columns of the git flow in `folder`. With no `head`, the columns of the main folder:
+/// each local branch against its branch on origin, and the integration branch on origin against
+/// the release branch on origin. With the `head` of a worktree, that commit is the left side of
+/// each column.
+fn columns(folder: &Path, config: &Config, head: Option<&str>) -> Vec<Option<(usize, usize)>> {
     let release = config.git.release.as_str();
     let integration = config.git.integration.as_deref();
     let mut branches_of = vec![release];
     branches_of.extend(integration);
-    let refs = refs(&folder, &branches_of);
-    let local = |branch: &str| refs.get(&format!("refs/heads/{branch}"));
-    let origin = |branch: &str| refs.get(&format!("refs/remotes/origin/{branch}"));
+    let refs = refs(folder, &branches_of);
+    let local = |branch: &str| {
+        head.map(str::to_string)
+            .or_else(|| refs.get(&format!("refs/heads/{branch}")).cloned())
+    };
+    let origin = |branch: &str| refs.get(&format!("refs/remotes/origin/{branch}")).cloned();
     let pair = |branch: &str| match (local(branch), origin(branch)) {
-        (Some(local), Some(origin)) => apart(&folder, local, origin),
+        (Some(local), Some(origin)) => apart(folder, &local, &origin),
         _ => None,
     };
-    let branches = match integration {
+    match integration {
         Some(integration) => {
             let first = pair(integration);
-            let second = match (origin(integration), origin(release)) {
-                (Some(work), Some(released)) => {
-                    not_in(&folder, released, work).map(|count| (count, 0))
+            // The work of the main folder is the integration branch on origin; the work of a
+            // worktree is its HEAD.
+            let work = head.map(str::to_string).or_else(|| origin(integration));
+            let second = match (origin(integration), work, origin(release)) {
+                (Some(_), Some(work), Some(released)) => {
+                    not_in(folder, &released, &work).map(|count| (count, 0))
                 }
                 // A repository with no integration branch on origin: its work is on the release
                 // branch.
-                (None, Some(_)) => pair(release),
+                (None, _, Some(_)) => pair(release),
                 _ => None,
             };
             vec![first, second]
         }
         None => vec![pair(release)],
-    };
-    State {
-        branches,
-        files: uncommitted(root, &config.services, service),
-        fetched,
     }
+}
+
+/// The git state of the worktree of each service of the work of `project`: the branch columns of
+/// its HEAD, and its uncommitted files. A worktree shares the refs of its repository, so the fetch
+/// of the main folder is its fetch too. Empty in the main session.
+pub fn worktree_states(
+    project: &Project,
+    fetched: &BTreeMap<String, bool>,
+) -> BTreeMap<String, State> {
+    if project.work.is_none() {
+        return BTreeMap::new();
+    }
+    let code = project.code_root();
+    project
+        .config
+        .services
+        .iter()
+        .filter(|service| project.has(service))
+        .filter_map(|service| {
+            let folder = project.service_folder(service).ok()?;
+            let head = output(&folder, &["rev-parse", "--verify", "--quiet", "HEAD"])?;
+            let state = State {
+                branches: columns(&folder, &project.config, Some(head.trim())),
+                files: uncommitted(&code, &project.config.services, service),
+                fetched: fetched.get(&service.name).copied().unwrap_or(false),
+            };
+            Some((service.name.clone(), state))
+        })
+        .collect()
 }
 
 /// The lines of the GIT section: each service with uncommitted files, or with commits on
@@ -168,7 +217,7 @@ pub fn lines(root: &Path, config: &Config) -> Vec<GitLine> {
 /// read (`--no-write-fetch-head`, git 2.29; checked with git 2.54.0). It starts no maintenance
 /// of the repository.
 pub fn fetch(repo: &Path) -> bool {
-    let timeout = FETCH_TIMEOUT;
+    let timeout = fetch_timeout();
     let args = [
         "-c",
         "gc.auto=0",
@@ -183,20 +232,17 @@ pub fn fetch(repo: &Path) -> bool {
     timed(Some(repo), &args, timeout).is_some()
 }
 
-/// Run git with `args` in `folder` (None: the current folder), with no question, and stop it after
-/// `timeout`. The output when git ends with the exit code 0, else None.
-pub fn timed(folder: Option<&Path>, args: &[&str], timeout: Duration) -> Option<String> {
+/// git in `folder` (None: the current folder) that asks no question: no question of git, of a
+/// credential manager or of ssh, and its own process group, so `stop` reaches each process of it.
+pub fn quiet(folder: Option<&Path>) -> Command {
     let mut command = Command::new("git");
     if let Some(folder) = folder {
         command.arg("-C").arg(folder);
     }
     command
-        .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stdin(Stdio::null());
     // `GIT_TERMINAL_PROMPT` does not stop a question of ssh (a passphrase, a new host key): ssh
     // reads the terminal, and in the process group of git it then stops until the timeout.
     // BatchMode makes ssh fail at once (git 2.54.0 gives ssh no BatchMode). An ssh command of the
@@ -214,6 +260,17 @@ pub fn timed(folder: Option<&Path>, args: &[&str], timeout: Duration) -> Option<
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    command
+}
+
+/// Run git with `args` in `folder` (None: the current folder), with no question, and stop it after
+/// `timeout`. The output when git ends with the exit code 0, else None.
+pub fn timed(folder: Option<&Path>, args: &[&str], timeout: Duration) -> Option<String> {
+    let mut command = quiet(folder);
+    command
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut child = command.spawn().ok()?;
     // A thread reads the output, so a long output does not stop git.
     let mut stdout = child.stdout.take()?;
@@ -241,7 +298,7 @@ pub fn timed(folder: Option<&Path>, args: &[&str], timeout: Duration) -> Option<
 
 /// Stop git: SIGTERM first, so git removes its lock files, then SIGKILL. A lock file that stays
 /// stops each later fetch.
-fn stop(child: &mut std::process::Child) {
+pub fn stop(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
         let group = format!("-{}", child.id());
