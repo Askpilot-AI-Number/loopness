@@ -505,7 +505,17 @@ fn sc231_the_state_of_a_work() {
     assert!(
         !read(&sandbox.path("work/shop/.loopness/state/loop.log")).contains("a line of the work")
     );
-    // The board pane of the work reads the board of the work: the main board has no task.
+    // The board pane of the work reads the board of the work: the main board has no task. The window
+    // of a session with no client is small: the size of a terminal gives the task list its rows.
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop-fix:agents",
+        "-x",
+        "200",
+        "-y",
+        "50",
+    ]);
     wait_for(&server.tmux, &board_in(&server, "shop-fix"), "PLANNED (1)");
     success(&in_work(&sandbox, &server, &["reviewer", "open", "api"]));
     let events = read(&sandbox.path("work/shop/.loopness/state/reviews.jsonl"));
@@ -1122,4 +1132,276 @@ fn server_version() -> String {
         .trim()
         .trim_start_matches("tmux ")
         .to_string()
+}
+
+#[test]
+fn sc245_the_git_state_of_a_worktree() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    commit(&sandbox, &tree("api"), "own.txt");
+    push_upstream(&sandbox, "api", "one.txt");
+    sandbox.git("work/shop/api", &["fetch", "--quiet", "origin"]);
+    write(&sandbox.path(&tree("api/draft.txt")), "draft\n");
+    let root = sandbox.real("work/shop");
+    let config = loopness::config::load(&root).unwrap();
+    let project = loopness::session::Project::new(root, config, Some("fix".to_string()));
+
+    let states = loopness::board::git::worktree_states(&project, &Default::default());
+
+    let api = &states["api"];
+    assert_eq!(api.branches, vec![Some((1, 1))]);
+    assert_eq!(api.files, Some(1));
+    let main = loopness::session::Project::new(project.root.clone(), project.config.clone(), None);
+    assert!(loopness::board::git::worktree_states(&main, &Default::default()).is_empty());
+}
+
+#[test]
+fn sc248_the_events_of_a_sync() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    push_upstream(&sandbox, "api", "one.txt");
+
+    let output = success(&run(
+        &sandbox,
+        &server,
+        &["work", "sync", "fix", "--events"],
+    ));
+
+    let events: Vec<serde_json::Value> = output
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("not JSON: {line}")))
+        .collect();
+    assert_eq!(events[0]["event"], "start");
+    assert_eq!(events[0]["worktrees"], serde_json::json!(["api"]));
+    assert!(
+        events.iter().any(|event| event["event"] == "progress"
+            && event["worktree"] == "api"
+            && event["step"]
+                .as_str()
+                .is_some_and(|step| step.starts_with("fetch"))),
+        "{output}"
+    );
+    // The reader of the error output of git turns its progress lines into steps.
+    assert!(
+        events.iter().any(|event| event["step"]
+            .as_str()
+            .is_some_and(|step| step.starts_with("fetch: ") && step.ends_with('%'))),
+        "{output}"
+    );
+    let done = events
+        .iter()
+        .find(|event| event["event"] == "done")
+        .expect("done");
+    assert_eq!(done["ok"], true);
+    assert_eq!(done["text"], "HEAD = origin/main · 1 new commit");
+    assert_eq!(done["moved"], 1);
+    assert_eq!(events.last().unwrap()["event"], "end");
+    assert_eq!(events.last().unwrap()["ok"], true);
+    use loopness::ui::sync::fetch_phase;
+    assert_eq!(
+        fetch_phase("remote: Counting objects:  50% (5/10)"),
+        Some(("Counting objects".to_string(), 50))
+    );
+    assert_eq!(fetch_phase("remote: Enumerating objects: 10, done."), None);
+    assert_eq!(
+        fetch_phase(" * branch            main       -> FETCH_HEAD"),
+        None
+    );
+}
+
+/// The left edge and the width of the board pane of the session `session`.
+fn board_geometry(server: &TmuxServer, session: &str) -> (usize, usize) {
+    let text = server.raw(&[
+        "list-panes",
+        "-s",
+        "-t",
+        &format!("={session}"),
+        "-F",
+        "#{@loopness-board}\t#{pane_left}\t#{pane_width}",
+    ]);
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("1\t"))
+        .expect("the board pane");
+    let parts: Vec<usize> = line
+        .split('\t')
+        .skip(1)
+        .map(|part| part.parse().unwrap())
+        .collect();
+    (parts[0], parts[1])
+}
+
+/// The work `fix` with the worktree of `api`, its session, and a terminal that shows it. The board
+/// shows the worktree row.
+fn work_terminal(behind: bool) -> (Sandbox, TmuxServer, common::Terminal) {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    if !behind {
+        // A commit of the local `main` that origin does not have: the branch of the work starts
+        // from it.
+        commit(&sandbox, "work/shop/api", "local.txt");
+    }
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    if behind {
+        push_upstream(&sandbox, "api", "one.txt");
+    }
+    success(&run(&sandbox, &server, &["--work", "fix", "--no-attach"]));
+    let terminal = common::Terminal::attach(&server, "shop-fix", 200, 50);
+    terminal.wait_for("tree/api");
+    (sandbox, server, terminal)
+}
+
+#[test]
+fn sc251_the_magenta_cell_in_the_board() {
+    let (sandbox, server, terminal) = work_terminal(true);
+    let (left, width) = board_geometry(&server, "shop-fix");
+    let (_, row) = terminal.find_in("▇ api", "api");
+
+    terminal.click(left + loopness::board::frame::sync_column(width), row);
+
+    terminal.wait_for("WORK SYNC  api");
+    terminal.keys(&["y"]);
+    terminal.wait_for("1 of 1 worktrees are at origin/main");
+    terminal.keys(&["Enter"]);
+    terminal.wait_gone("WORK SYNC  api");
+    terminal.wait_for("api: the worktree is at origin/main.");
+    assert_eq!(
+        git(&sandbox, &tree("api"), &["rev-parse", "HEAD"]),
+        git(&sandbox, &tree("api"), &["rev-parse", "origin/main"])
+    );
+}
+
+#[test]
+fn sc252_the_red_cell_in_the_board() {
+    let (sandbox, server, terminal) = work_terminal(false);
+    let (left, width) = board_geometry(&server, "shop-fix");
+    let (_, row) = terminal.find_in("tree/api", "tree/api");
+
+    terminal.click(left + loopness::board::frame::sync_column(width), row);
+
+    terminal.wait_for("CLOSE WORKTREE  api");
+    terminal.wait_for("No change: nothing of the worktree is lost.");
+    terminal.keys(&["y"]);
+    terminal.wait_for("worktree removed: api");
+    terminal.keys(&["Enter"]);
+    terminal.wait_gone("CLOSE WORKTREE  api");
+    assert!(!sandbox.path(&tree("api")).exists());
+    terminal.wait_gone("tree/api");
+}
+
+#[test]
+fn sc253_the_sync_at_the_start_of_a_work() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    push_upstream(&sandbox, "api", "one.txt");
+    // The private tmux server of the test, also for loopness in the terminal.
+    let mut env = vec![
+        format!("LOOPNESS_TMUX_SOCKET={}", server.name),
+        "LOOPNESS_TMUX_CONFIG=/dev/null".to_string(),
+        "LOOPNESS_VERSION_CHECK=0".to_string(),
+    ];
+    let start = ["--work", "fix", "--no-attach"];
+
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
+
+    wait_for(
+        &server.tmux,
+        &pane,
+        "Bring the worktree forward to origin/main now? [Y/n]",
+    );
+    server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
+    wait_for(&server.tmux, &pane, "1 of 1 worktrees are at origin/main");
+    wait_for(&server.tmux, &pane, "exit=0");
+    assert!(sessions(&server).contains(&"shop-fix".to_string()));
+    assert_eq!(
+        git(&sandbox, &tree("api"), &["rev-parse", "HEAD"]),
+        git(&sandbox, &tree("api"), &["rev-parse", "origin/main"])
+    );
+    // With the switch off: no question.
+    success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
+    server.raw(&["kill-session", "-t", "=loopness"]);
+    push_upstream(&sandbox, "api", "two.txt");
+    env.push("LOOPNESS_WORK_SYNC_AT_START=0".to_string());
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
+    let screen = wait_for(&server.tmux, &pane, "exit=0");
+    assert!(!screen.contains("Bring the worktree"), "{screen}");
+    // In a terminal of 80 columns, a sync that fails: its end line is wider than the terminal.
+    success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
+    server.raw(&["kill-session", "-t", "=loopness"]);
+    commit(&sandbox, &tree("api"), "own.txt");
+    env.pop();
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
+    wait_for(&server.tmux, &pane, "[Y/n]");
+    server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
+    let screen = wait_for(&server.tmux, &pane, "exit=0");
+    let rows = screen.lines().filter(|line| line.contains("100%")).count();
+    assert_eq!(rows, 1, "each row of the view 1 time: {screen}");
+}
+
+#[test]
+fn sc254_a_fetch_that_waits() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    // An ssh remote, and an ssh program that waits.
+    sandbox.git(
+        "work/shop/api",
+        &["remote", "set-url", "origin", "ssh://git.invalid/api.git"],
+    );
+    // loopness stops the process group of git with the program `kill`.
+    sandbox.link("kill");
+    let pid = sandbox.path("ssh.pid");
+    sandbox.recorder(
+        "ssh",
+        &format!("echo $$ > '{}'\nexec /bin/sleep 600", pid.display()),
+    );
+    let start = std::time::Instant::now();
+
+    let output = sandbox
+        .command(env!("CARGO_BIN_EXE_loopness"))
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .env("LOOPNESS_FETCH_TIMEOUT", "2")
+        .args(["work", "sync", "fix", "--events"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run loopness");
+
+    assert!(start.elapsed() < std::time::Duration::from_secs(20));
+    let text = String::from_utf8_lossy(&output.stdout);
+    let done: serde_json::Value = text
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .find(|event: &serde_json::Value| event["event"] == "done")
+        .unwrap_or_else(|| panic!("no done event: {text}"));
+    assert_eq!(done["ok"], false);
+    let result = done["text"].as_str().unwrap();
+    assert!(
+        result.contains("no answer in 2 seconds") && result.contains("Nothing changed."),
+        "{result}"
+    );
+    let calls = sandbox.calls("ssh");
+    assert!(
+        calls.iter().any(|call| call.contains("BatchMode=yes")),
+        "{calls:?}"
+    );
+    let pid = read(&pid);
+    // The process goes after the signal: its new parent collects it a moment later.
+    let alive = || {
+        std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    let start = std::time::Instant::now();
+    while alive() && start.elapsed() < std::time::Duration::from_secs(5) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(!alive(), "the ssh process {} is stopped", pid.trim());
 }

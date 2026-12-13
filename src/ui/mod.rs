@@ -9,6 +9,8 @@ pub mod buttons;
 pub mod dialog;
 pub mod model;
 pub mod reviewers;
+pub mod sync;
+pub mod worktree;
 
 use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
@@ -33,6 +35,8 @@ enum Data {
     Log { log: PathBuf },
     Model { model: ModelChoice },
     Reviewers { reviewers: ReviewersChoice },
+    Sync { sync: sync::SyncChoice },
+    CloseTree { close: worktree::CloseChoice },
 }
 
 /// Show the popup on the screen of the client, and wait for the answer.
@@ -69,6 +73,22 @@ pub fn ask_model(tmux: &Tmux, client: &str, data: &ModelChoice) -> Result<Option
     Ok(Some(
         serde_json::from_str(&text).context("the selection of the popup is not valid")?,
     ))
+}
+
+/// Show the sync popup of a worktree, and wait. The answer: `sync::SYNCED`, `sync::FAILED` or
+/// `dialog::CANCEL`.
+pub fn ask_sync(tmux: &Tmux, client: &str, data: &sync::SyncChoice) -> Result<i32> {
+    let data = Data::Sync { sync: data.clone() };
+    open(tmux, client, &data, sync::SIZE)
+}
+
+/// Show the close popup of a worktree, and wait. The answer: `worktree::REMOVED`,
+/// `worktree::FAILED` or `dialog::CANCEL`.
+pub fn ask_close_tree(tmux: &Tmux, client: &str, data: &worktree::CloseChoice) -> Result<i32> {
+    let data = Data::CloseTree {
+        close: data.clone(),
+    };
+    open(tmux, client, &data, worktree::SIZE)
 }
 
 /// Show the reviewers popup, and wait. The selection of each reviewer after Save, or None.
@@ -167,6 +187,8 @@ pub fn run(data: &str) -> Result<u8> {
         Data::Log { log } => serve_log(log, &mut out),
         Data::Model { model } => serve_model(model, &mut out),
         Data::Reviewers { reviewers } => serve_reviewers(reviewers, &mut out),
+        Data::Sync { sync } => serve_sync(sync, &mut out),
+        Data::CloseTree { close } => serve_close(close, &mut out),
     };
     let _ = write!(out, "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m");
     let _ = out.flush();
@@ -266,6 +288,176 @@ fn serve_reviewers(data: &ReviewersChoice, out: &mut impl Write) -> i32 {
                     None => pending = rest,
                 }
             }
+        }
+    }
+}
+
+/// A `loopness` command of the popup: in the project root, with the variables of the session.
+fn loopness_command(root: &Path, env: &[(String, String)], args: &[&str]) -> Result<Command> {
+    let program = std::env::current_exe().context("cannot find the loopness program")?;
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(root)
+        .envs(env.iter().map(|(key, value)| (key, value)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    Ok(command)
+}
+
+/// Run `loopness work sync <work> <service> --events` in a thread: the receiver gets each event.
+/// A command that ends with no end event gives an error event with its last line.
+fn run_sync(data: &sync::SyncChoice) -> mpsc::Receiver<sync::SyncEvent> {
+    let (sender, receiver) = mpsc::channel();
+    let args = ["work", "sync", &data.work, &data.service, "--events"];
+    let command = loopness_command(&data.root, &data.env, &args);
+    std::thread::spawn(move || {
+        let fail = |text: String| sync::SyncEvent::Error { text };
+        let mut child = match command.and_then(|mut command| Ok(command.spawn()?)) {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = sender.send(fail(format!("{error:#}")));
+                return;
+            }
+        };
+        let mut ended = false;
+        if let Some(stdout) = child.stdout.take() {
+            for line in
+                std::io::BufRead::lines(std::io::BufReader::new(stdout)).map_while(Result::ok)
+            {
+                if let Ok(event) = serde_json::from_str::<sync::SyncEvent>(&line) {
+                    ended |= matches!(
+                        event,
+                        sync::SyncEvent::End { .. } | sync::SyncEvent::Error { .. }
+                    );
+                    let _ = sender.send(event);
+                }
+            }
+        }
+        let mut error = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            let _ = stderr.read_to_string(&mut error);
+        }
+        let code = child
+            .wait()
+            .ok()
+            .and_then(|status| status.code())
+            .unwrap_or(-1);
+        if !ended {
+            let text = error.lines().rfind(|line| !line.trim().is_empty()).map_or(
+                format!("the sync ended with the code {code}"),
+                str::to_string,
+            );
+            let _ = sender.send(fail(text));
+        }
+    });
+    receiver
+}
+
+/// Draw the sync popup: the question, then the live view of the sync. While the sync runs, the view
+/// draws again each frame of the spinner.
+fn serve_sync(data: &sync::SyncChoice, out: &mut impl Write) -> i32 {
+    let input = crate::board::pane::read_input();
+    let mut popup = sync::SyncPopup::new(data.clone());
+    let mut events: Option<mpsc::Receiver<sync::SyncEvent>> = None;
+    let mut pending = Vec::new();
+    let mut last = String::new();
+    // The size of the terminal is a `stty` process: read it 1 time each second, not each frame of
+    // the spinner.
+    let mut size = (60, 12);
+    let mut size_at: Option<std::time::Instant> = None;
+    loop {
+        if let (Some(receiver), Some(view)) = (&events, popup.view.as_mut()) {
+            while let Ok(event) = receiver.try_recv() {
+                view.apply(&event);
+            }
+        }
+        if size_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            size = terminal_size().unwrap_or(size);
+            size_at = Some(std::time::Instant::now());
+        }
+        let (width, height) = size;
+        let frame = popup.frame(width, height);
+        if !draw(out, &frame.rows, height, &mut last) {
+            return dialog::CANCEL;
+        }
+        match input.recv_timeout(Duration::from_millis(sync::SPIN_MILLIS)) {
+            Ok(Some(chunk)) => {
+                pending.extend_from_slice(&chunk);
+                let (answer, rest) = popup.answer(&pending, &frame.areas);
+                pending = rest;
+                match answer {
+                    Some(sync::SyncAnswer::Start) => {
+                        popup.start();
+                        events = Some(run_sync(data));
+                    }
+                    Some(sync::SyncAnswer::End(code)) => return code,
+                    None => {}
+                }
+            }
+            // The terminal went away. A sync that runs ends by itself.
+            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return dialog::CANCEL,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// Draw the close popup: the check and the question, then the close, then its result.
+fn serve_close(data: &worktree::CloseChoice, out: &mut impl Write) -> i32 {
+    let input = crate::board::pane::read_input();
+    let mut popup = worktree::ClosePopup::new(data.clone());
+    let mut done: Option<mpsc::Receiver<(i32, Vec<String>)>> = None;
+    let mut pending = Vec::new();
+    let mut last = String::new();
+    loop {
+        if let Some(result) = done.as_ref().and_then(|receiver| receiver.try_recv().ok()) {
+            popup.result = Some(result);
+        }
+        let (width, height) = terminal_size().unwrap_or((60, 12));
+        let frame = popup.frame(width, height);
+        if !draw(out, &frame.rows, height, &mut last) {
+            return dialog::CANCEL;
+        }
+        match input.recv_timeout(Duration::from_millis(200)) {
+            Ok(Some(chunk)) => {
+                pending.extend_from_slice(&chunk);
+                let (answer, rest) = popup.answer(&pending, &frame.areas);
+                pending = rest;
+                match answer {
+                    Some(worktree::CloseAnswer::Start) => {
+                        popup.running = true;
+                        let (sender, receiver) = mpsc::channel();
+                        let args = ["work", "remove", &data.work, &data.service];
+                        let command = loopness_command(&data.root, &data.env, &args);
+                        std::thread::spawn(move || {
+                            let result = command
+                                .and_then(|mut command| Ok(command.output()?))
+                                .map(|output| {
+                                    let text = format!(
+                                        "{}{}",
+                                        String::from_utf8_lossy(&output.stdout),
+                                        String::from_utf8_lossy(&output.stderr)
+                                    );
+                                    let lines: Vec<String> = text
+                                        .lines()
+                                        .map(str::trim)
+                                        .filter(|line| !line.is_empty())
+                                        .map(str::to_string)
+                                        .collect();
+                                    (output.status.code().unwrap_or(1), lines)
+                                })
+                                .unwrap_or_else(|error| (1, vec![format!("{error:#}")]));
+                            let _ = sender.send(result);
+                        });
+                        done = Some(receiver);
+                    }
+                    Some(worktree::CloseAnswer::End(code)) => return code,
+                    None => {}
+                }
+            }
+            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return dialog::CANCEL,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
 }

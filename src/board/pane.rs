@@ -20,7 +20,7 @@ use crate::ui::{self, dialog};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -200,6 +200,7 @@ pub fn show(cwd: &Path) -> Result<()> {
         buttons: false,
         hover: None,
         tooltip: "",
+        work: None,
     }));
     for line in lines {
         println!("{line}");
@@ -207,28 +208,70 @@ pub fn show(cwd: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The git state that a thread of the pane keeps: the state of each service, and the GIT section.
-type GitStore = Arc<Mutex<(BTreeMap<String, State>, Vec<GitLine>)>>;
+/// The worktrees of a work: the folder of the worktree from the project root, and its git state,
+/// for each service of the work.
+type Worktrees = BTreeMap<String, (String, Option<State>)>;
 
-/// The thread of the git state: the local state at once, and after each fetch.
-fn watch_git(root: PathBuf, config: Config, store: GitStore) {
+/// The git state that a thread of the pane keeps: the state of each service, the GIT section, and
+/// the worktrees of the work.
+type GitStore = Arc<Mutex<(BTreeMap<String, State>, Vec<GitLine>, Worktrees)>>;
+
+/// The thread of the git state: the local state at once, and after each fetch. A message on `wake`
+/// (a sync of a worktree) gives a new state at once.
+fn watch_git(project: Project, store: GitStore, wake: Receiver<()>) {
+    let (root, config) = (&project.root, &project.config);
     let mut fetched = BTreeMap::new();
     let mut fetched_at: Option<Instant> = None;
     loop {
         let update = |fetched: &BTreeMap<String, bool>| {
-            let states = git::states(&root, &config, fetched);
-            let lines = git::lines(&root, &config);
+            let states = git::states(root, config, fetched);
+            let lines = git::lines(root, config);
+            let worktrees = git::worktree_states(&project, fetched)
+                .into_iter()
+                .map(|(service, state)| {
+                    let folder = config
+                        .service(&service)
+                        .map(|service| {
+                            crate::project::service_folder(&project.code_root(), service)
+                        })
+                        .unwrap_or_default();
+                    let label = folder
+                        .strip_prefix(root)
+                        .unwrap_or(&folder)
+                        .display()
+                        .to_string();
+                    (service, (label, Some(state)))
+                })
+                .collect();
             if let Ok(mut store) = store.lock() {
-                *store = (states, lines);
+                *store = (states, lines, worktrees);
             }
         };
         update(&fetched);
         if fetched_at.is_none_or(|at| at.elapsed() >= FETCH_PERIOD) {
-            fetched = git::fetch_all(&root, &config);
+            fetched = git::fetch_all(root, config);
             fetched_at = Some(Instant::now());
             update(&fetched);
         }
-        std::thread::sleep(GIT_PERIOD);
+        if matches!(
+            wake.recv_timeout(GIT_PERIOD),
+            Err(RecvTimeoutError::Disconnected)
+        ) {
+            std::thread::sleep(GIT_PERIOD);
+        }
+    }
+}
+
+/// The folder of the work for a person: `~` in place of the home folder.
+fn work_folder(project: &Project, work: &str) -> String {
+    let folder = session::work::folder(&project.root, work)
+        .display()
+        .to_string();
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && folder.starts_with(&format!("{home}/")) => {
+            format!("~{}", &folder[home.len()..])
+        }
+        _ => folder,
     }
 }
 
@@ -288,10 +331,18 @@ enum Asking {
         BTreeMap<String, Selection>,
         Receiver<Result<Option<BTreeMap<String, Selection>>>>,
     ),
+    /// The sync popup of the worktree of a service.
+    Sync(String, Receiver<Result<i32>>),
+    /// The close popup of the worktree of a service.
+    CloseTree(String, Receiver<Result<i32>>),
 }
 
 /// The state of the program of the pane between 2 frames.
 struct Watch {
+    /// Wakes the git thread: a sync changed a worktree.
+    wake: mpsc::Sender<()>,
+    /// The worktrees of the work at the last frame.
+    worktrees: Worktrees,
     project: Project,
     tmux: Tmux,
     clis: Clis,
@@ -403,6 +454,45 @@ impl Watch {
                 Ok(Err(error)) => self.tell(format!("codereview: {error:#}")),
                 Err(TryRecvError::Empty) => {
                     self.asking = Some(Asking::Reviewers(now, answer));
+                }
+                Err(TryRecvError::Disconnected) => {}
+            },
+            Some(Asking::Sync(service, answer)) => match answer.try_recv() {
+                Ok(Ok(code)) => {
+                    let base = session::work::base(&self.project);
+                    match code {
+                        ui::sync::SYNCED => {
+                            self.tell(format!("{service}: the worktree is at origin/{base}."))
+                        }
+                        ui::sync::FAILED => self.tell(format!(
+                            "{service}: the sync did not complete. The popup showed the cause."
+                        )),
+                        _ => {}
+                    }
+                    // The worktree changed: the git thread reads its state at once.
+                    let _ = self.wake.send(());
+                }
+                Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
+                Err(TryRecvError::Empty) => self.asking = Some(Asking::Sync(service, answer)),
+                Err(TryRecvError::Disconnected) => {}
+            },
+            Some(Asking::CloseTree(service, answer)) => match answer.try_recv() {
+                Ok(Ok(code)) => {
+                    match code {
+                        ui::worktree::REMOVED => {
+                            self.tell(format!("{service}: the worktree is removed."));
+                        }
+                        ui::worktree::FAILED => self.tell(format!(
+                            "{service}: the worktree stays. The popup gave the cause."
+                        )),
+                        _ => {}
+                    }
+                    let _ = self.wake.send(());
+                    self.state_at = None;
+                }
+                Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
+                Err(TryRecvError::Empty) => {
+                    self.asking = Some(Asking::CloseTree(service, answer));
                 }
                 Err(TryRecvError::Disconnected) => {}
             },
@@ -604,6 +694,17 @@ impl Watch {
         let Some(key) = shown.rows.get(&y).cloned() else {
             return;
         };
+        // The red cell of a worktree row, and the magenta cell of a service with a worktree.
+        if let Some(service) = key.strip_prefix(frame::WORKTREE_KEY) {
+            if frame::on_sync(x, width) {
+                self.ask_close_tree(service);
+            }
+            return;
+        }
+        if self.worktrees.contains_key(&key) && frame::on_sync(x, width) {
+            self.ask_sync(&key);
+            return;
+        }
         if frame::near(x, frame::blue_column(width)) {
             self.ask_model(&key);
             return;
@@ -683,6 +784,136 @@ impl Watch {
             let _ = sender.send(ui::ask(&Tmux::loopness(), &client, &popup));
         });
         self.asking = Some(Asking::Remove(id, receiver));
+    }
+
+    /// The reviewers of a review of each service that runs now, and the services whose agent works
+    /// now.
+    fn activity(&self) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
+        let session = self.project.session();
+        let panes = session::named_panes(&self.tmux, session).unwrap_or_default();
+        let reviews = self
+            .project
+            .config
+            .services
+            .iter()
+            .map(|service| {
+                let names = session::reviewer::reviewers_of(&self.tmux, &panes, &service.name);
+                (service.name.clone(), names)
+            })
+            .filter(|(_, names)| !names.is_empty())
+            .collect();
+        let busy = self
+            .cells
+            .iter()
+            .filter(|(_, (_, pane))| {
+                self.tmux
+                    .pane_option(pane, crate::agentcli::STATE)
+                    .is_ok_and(|state| state.as_deref() == Some("busy"))
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        (reviews, busy)
+    }
+
+    /// Show the sync popup of the worktree of `service`. Only 1 popup shows at a time.
+    fn ask_sync(&mut self, service: &str) {
+        let Some(work) = self.project.work.clone() else {
+            return;
+        };
+        if self.asking.is_some() {
+            return;
+        }
+        let (folder, state) = self.worktrees.get(service).cloned().unwrap_or_default();
+        let (reviews, busy) = self.activity();
+        let reviews = reviews.get(service).cloned().unwrap_or_default();
+        let busy = busy.iter().any(|name| name == service);
+        let mut warnings = Vec::new();
+        if busy {
+            warnings.push(format!(
+                "The agent of {service} works now. Its files can change while it works."
+            ));
+        }
+        if !reviews.is_empty() {
+            warnings.push(format!(
+                "A review of {service} runs now ({}). Its reviewer can read files that change.",
+                reviews.join(", ")
+            ));
+        }
+        // The first branch column: the commits that only the worktree has, and the commits that
+        // only origin has.
+        let column = state
+            .as_ref()
+            .and_then(|state| state.branches.first().copied().flatten());
+        let data = ui::sync::SyncChoice {
+            branch: format!("{}{work}", session::work::BRANCH),
+            work,
+            service: service.to_string(),
+            base: session::work::base(&self.project),
+            folder,
+            behind: column.map(|(_, behind)| behind),
+            ahead: column.map(|(ahead, _)| ahead),
+            files: state.and_then(|state| state.files),
+            warnings,
+            root: self.project.root.clone(),
+            env: self.project.environment(&self.tmux),
+        };
+        let Some(client) = self.client(service) else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(ui::ask_sync(&Tmux::loopness(), &client, &data));
+        });
+        self.asking = Some(Asking::Sync(service.to_string(), receiver));
+    }
+
+    /// Show the close popup of the worktree of `service`. Only 1 popup shows at a time. The check of
+    /// the worktree reads its folders, so it runs in the thread of the popup, not in the thread that
+    /// draws the board.
+    fn ask_close_tree(&mut self, service: &str) {
+        let Some(work) = self.project.work.clone() else {
+            return;
+        };
+        if self.asking.is_some() {
+            return;
+        }
+        let (reviews, busy) = self.activity();
+        let Some(client) = self.client(service) else {
+            return;
+        };
+        let project = Project::new(
+            self.project.root.clone(),
+            self.project.config.clone(),
+            self.project.work.clone(),
+        );
+        let env = self.project.environment(&self.tmux);
+        let name = service.to_string();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let answer = session::work::close_facts(&project, &work, &name).and_then(|facts| {
+                let data = ui::worktree::CloseChoice {
+                    work,
+                    service: name,
+                    folder: facts.folder,
+                    branch: facts.branch,
+                    files: facts.files,
+                    commits: facts.commits,
+                    commit_files: facts.commit_files,
+                    reviews: facts
+                        .services
+                        .iter()
+                        .flat_map(|service| reviews.get(service).cloned().unwrap_or_default())
+                        .collect(),
+                    busy: facts.services.iter().any(|service| busy.contains(service)),
+                    services: facts.services,
+                    root: project.root.clone(),
+                    env,
+                };
+                ui::ask_close_tree(&Tmux::loopness(), &client, &data)
+            });
+            let _ = sender.send(answer);
+        });
+        self.asking = Some(Asking::CloseTree(service.to_string(), receiver));
     }
 
     /// Show the reviewers popup: the lead and each part of a review. Only 1 popup shows at a time.
@@ -771,14 +1002,16 @@ pub fn watch(cwd: &Path) -> Result<()> {
     // movement of the mouse in the SGR form. tmux 3.7c sends a press, the wheel and a movement to
     // the program of a pane that asks for them, also when the pane is not the active pane.
     let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1003h\x1b[?1006h");
-    let store: GitStore = Arc::new(Mutex::new((BTreeMap::new(), Vec::new())));
+    let store: GitStore = Arc::new(Mutex::new((BTreeMap::new(), Vec::new(), BTreeMap::new())));
+    let (wake, woken) = mpsc::channel();
     {
-        let (root, config, store) = (
+        let project = Project::new(
             project.root.clone(),
             project.config.clone(),
-            Arc::clone(&store),
+            project.work.clone(),
         );
-        std::thread::spawn(move || watch_git(root, config, store));
+        let store = Arc::clone(&store);
+        std::thread::spawn(move || watch_git(project, store, woken));
     }
     {
         let project = Project::new(
@@ -796,7 +1029,15 @@ pub fn watch(cwd: &Path) -> Result<()> {
     let input = read_input();
     let titles = git::titles(&project.config);
     let version = version();
+    let base = session::work::base(&project);
+    let folder = project
+        .work
+        .as_deref()
+        .map(|work| work_folder(&project, work))
+        .unwrap_or_default();
     let mut watch = Watch {
+        wake,
+        worktrees: BTreeMap::new(),
         runtimes: runtimes(&project.config, &clis),
         project,
         tmux,
@@ -842,7 +1083,9 @@ pub fn watch(cwd: &Path) -> Result<()> {
         if resized_until.is_some_and(|until| Instant::now() < until) {
             last.clear();
         }
-        let (states, lines) = store.lock().map(|store| store.clone()).unwrap_or_default();
+        let (states, lines, worktrees) =
+            store.lock().map(|store| store.clone()).unwrap_or_default();
+        watch.worktrees.clone_from(&worktrees);
         let newer = newer.lock().map(|newer| newer.clone()).unwrap_or_default();
         let message = watch
             .message
@@ -855,6 +1098,8 @@ pub fn watch(cwd: &Path) -> Result<()> {
             opened: &opened,
             runtimes: &watch.runtimes,
             agents: &AGENTS,
+            worktrees: watch.project.work.as_ref().map(|_| &worktrees),
+            base: &base,
         };
         let (hover, mut tooltip) = match (watch.pointer, &previous) {
             (Some((x, y)), Some(shown)) => (
@@ -881,6 +1126,11 @@ pub fn watch(cwd: &Path) -> Result<()> {
             buttons: true,
             hover: hover.as_deref(),
             tooltip: &tooltip,
+            work: watch.project.work.as_deref().map(|name| frame::WorkRows {
+                name,
+                folder: &folder,
+                worktrees: &worktrees,
+            }),
         };
         let shown = frame::pane(&watch.board, &lines, &list, height, watch.scroll);
         watch.scroll = shown.scroll;

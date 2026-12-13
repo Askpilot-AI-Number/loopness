@@ -199,6 +199,7 @@ fn sc151_the_frame_of_the_service_list() {
         buttons: false,
         hover: None,
         tooltip: "",
+        work: None,
     };
 
     let lines = frame::services(&list(60, ""));
@@ -298,7 +299,164 @@ fn pane_list<'a>(
         buttons: true,
         hover,
         tooltip,
+        work: None,
     }
+}
+
+/// The service list of SC246: `api` with its worktree in the work `fix`, and `web`.
+fn work_list<'a>(
+    rows: Vec<ServiceRow<'a>>,
+    titles: &'a [String],
+    worktrees: &'a std::collections::BTreeMap<String, (String, Option<State>)>,
+    work: bool,
+) -> Services<'a> {
+    Services {
+        color: false,
+        work: work.then_some(frame::WorkRows {
+            name: "fix",
+            folder: "~/work/shop/.loopness/works/fix",
+            worktrees,
+        }),
+        ..pane_list(rows, titles, 70, None, "")
+    }
+}
+
+/// The states of SC246: `api` and `web` at origin, and the worktree of `api` 1 commit ahead and 1
+/// commit behind `origin/main`, with 1 uncommitted file.
+fn work_states() -> (
+    State,
+    std::collections::BTreeMap<String, (String, Option<State>)>,
+) {
+    let clean = State {
+        branches: vec![Some((0, 0))],
+        files: Some(0),
+        fetched: true,
+    };
+    let worktree = State {
+        branches: vec![Some((1, 1))],
+        files: Some(1),
+        fetched: true,
+    };
+    let worktrees = [(
+        "api".to_string(),
+        (".loopness/works/fix/tree/api".to_string(), Some(worktree)),
+    )]
+    .into_iter()
+    .collect();
+    (clean, worktrees)
+}
+
+#[test]
+fn sc246_the_service_list_of_a_work() {
+    let (clean, worktrees) = work_states();
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = || {
+        vec![
+            ServiceRow {
+                name: "api",
+                cell: Cell::Open,
+                state: Some(&clean),
+            },
+            ServiceRow {
+                name: "web",
+                cell: Cell::Closed,
+                state: Some(&clean),
+            },
+        ]
+    };
+
+    let lines = frame::services(&work_list(rows(), &titles, &worktrees, true));
+
+    let row = |start: &str| -> String {
+        lines
+            .iter()
+            .find(|line| line.starts_with(start))
+            .unwrap_or_else(|| panic!("no row {start}: {lines:#?}"))
+            .clone()
+    };
+    let api = row(" + api");
+    let tree = row("   .loopness/works/fix/tree/api");
+    let web = row(" - web");
+    let at = |text: &str, column: usize| text.chars().nth(column - 1);
+    let magenta = frame::sync_column(70);
+    assert!(api.ends_with("~ #"), "{api:?}");
+    assert_eq!(at(&api, magenta), Some('~'));
+    assert_eq!(at(&tree, magenta), Some('x'), "{tree:?}");
+    assert!(
+        tree.contains("↑1↓1") && tree.trim_end_matches('x').trim_end().ends_with('1'),
+        "{tree:?}"
+    );
+    assert_eq!(at(&web, magenta), Some(' '));
+    assert!(web.ends_with('#'), "{web:?}");
+    // The git columns end in the same column in each row.
+    let end = magenta - 3;
+    for line in [&api, &tree, &web] {
+        assert!(
+            at(line, end).is_some_and(|c| c.is_ascii_digit()),
+            "{line:?}"
+        );
+        assert_eq!(at(line, end + 1), Some(' '), "{line:?}");
+    }
+    assert!(lines.iter().any(|line| line == " work: fix"), "{lines:#?}");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == " ~/work/shop/.loopness/works/fix"),
+        "{lines:#?}"
+    );
+    let main = frame::services(&work_list(rows(), &titles, &worktrees, false));
+    assert!(
+        !main
+            .iter()
+            .any(|line| line.contains(".loopness/works") || line.contains("work:"))
+    );
+    assert!(main.iter().all(|line| !line.contains('~')), "{main:#?}");
+}
+
+#[test]
+fn sc247_the_cells_of_a_worktree() {
+    let (clean, worktrees) = work_states();
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = vec![ServiceRow {
+        name: "api",
+        cell: Cell::Open,
+        state: Some(&clean),
+    }];
+    let list = work_list(rows, &titles, &worktrees, true);
+    let shown = frame::pane(&loopness::board::Board::default(), &[], &list, 30, 0);
+    let row_of = |key: &str| {
+        *shown
+            .rows
+            .iter()
+            .find(|(_, name)| name.as_str() == key)
+            .unwrap_or_else(|| panic!("no row {key}: {:?}", shown.rows))
+            .0
+    };
+    let runtimes = std::collections::BTreeMap::new();
+    let board = loopness::board::Board::default();
+    let tips = frame::Tips {
+        board: &board,
+        opened: &["api"],
+        runtimes: &runtimes,
+        agents: &["architect", "codereview"],
+        worktrees: Some(&worktrees),
+        base: "main",
+    };
+    let magenta = frame::sync_column(70);
+
+    let tip = |x: usize, key: &str| frame::tooltip(x, row_of(key), 70, &shown, &tips);
+
+    assert_eq!(row_of("worktree:api"), row_of("api") + 1);
+    assert_eq!(
+        tip(magenta, "api"),
+        "Sync the worktree of api with origin/main: 1 new commit. Fast-forward only."
+    );
+    assert_eq!(
+        tip(magenta, "worktree:api"),
+        "Close the worktree of api: a check of its changes, then a question."
+    );
+    assert_eq!(tip(10, "worktree:api"), "");
+    assert!(tip(frame::blue_column(70), "api").starts_with("CLI, model and effort of api"));
 }
 
 #[test]
@@ -427,6 +585,8 @@ fn sc166_the_tooltip_of_each_button_of_the_board() {
         opened: &["api", "architect"],
         runtimes: &runtimes,
         agents: &["architect", "codereview"],
+        worktrees: None,
+        base: "main",
     };
     let tip = |x: usize, y: usize| frame::tooltip(x, y, width, &shown, &tips);
 
@@ -886,6 +1046,7 @@ mod sandbox {
             buttons: false,
             hover: None,
             tooltip: "",
+            work: None,
         });
         assert!(
             lines[3].contains("\x1b[90m↑1") && lines[3].contains("\x1b[90m↑"),

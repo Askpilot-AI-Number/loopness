@@ -67,7 +67,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | The session | 1 tmux window with a pane for each agent. Each pane has a title line with buttons: close, minimize, zoom and move. | done (S4a, S4b) |
 | The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | done (S6a, S6b) |
 | Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | done (S5) |
-| Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | in work (S9a: the commands and the session; S9b: the board of a work) |
+| Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. The board of a work shows its worktrees, and a click syncs or closes a worktree. | done (S9a, S9b) |
 | The code review | 1 reviewer for each review, with a clean context. A review box below the pane of the service shows the lead, the gate and 4 review parts: correctness, scenarios, tests and security. The 4 parts can run at the same time. | done (S8a, S8c) |
 | The quality gate | The tool checks of a review, with no AI: lint, format, types and tests. It reports only the problems on the changed lines. | done (S8b); coverage: planned (S10) |
 | Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | done (S7a, S7b, S8a) |
@@ -192,6 +192,10 @@ A work is a second session for 1 task: `loopness --work NAME`.
 - `loopness work sync NAME` brings each worktree forward to the integration branch on `origin` (the release branch in the trunk flow). It makes only a fast-forward. `--merge` makes a merge commit.
 - `loopness --work NAME --stop` stops the session, and the worktrees stay. When the work is complete and committed, `loopness --work NAME --close` removes the clean worktrees and their branches. It deletes nothing that is not committed or not pushed: such a worktree stays, and the command names its files and commits.
 - `loopness work remove NAME api` removes 1 worktree, and `loopness work list` shows each work.
+- The board of a work shows a grey worktree row below each service with a worktree: its folder and its git columns. The name of the work and its folder are above the version row.
+- A click on the magenta cell of a service syncs its worktree: a question, then a progress bar for the fetch and the merge. A click on the red cell of a worktree row closes the worktree: the popup shows the uncommitted files and the commits that no remote has first. A worktree with an uncommitted file cannot close.
+- When the session of a work starts in a terminal, loopness asks whether to bring its worktrees forward to origin first. `LOOPNESS_WORK_SYNC_AT_START=0` turns the question off.
+- The sync of the popup and of the start asks no question for a password: a remote that needs one fails at once. A fetch that gets no answer stops after 60 seconds (`LOOPNESS_FETCH_TIMEOUT`, in seconds, also for the fetch of the board). A plain `loopness work sync` in a terminal can ask you for a password.
 
 ## The code review
 
