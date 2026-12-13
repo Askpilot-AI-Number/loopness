@@ -380,6 +380,94 @@ impl Languages {
     }
 }
 
+/// `packs.toml`: the optional packs (decision D22, `docs/scenarios/packs.md`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Packs {
+    pub packs: Vec<Pack>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pack {
+    pub key: String,
+    pub label: String,
+    pub description: String,
+    /// The URL of the MCP server of the vendor.
+    pub mcp: Option<String>,
+    /// The skills of the Architect: folders of `skills/packs/<key>/architect/`.
+    #[serde(default)]
+    pub architect: Vec<String>,
+    /// The skills of a service: folders of `skills/packs/<key>/service/`.
+    #[serde(default)]
+    pub service: Vec<String>,
+    /// The value that gives the services of the pack.
+    pub services: Option<String>,
+    #[serde(default)]
+    pub values: Vec<PackValue>,
+    /// The paths that are not runtime (release-status).
+    #[serde(default)]
+    pub ignore: Vec<String>,
+    /// The signals of the deploy order (release-status).
+    #[serde(default)]
+    pub signals: Vec<Signal>,
+}
+
+/// A value of a pack in `[packs.<key>]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackValue {
+    pub key: String,
+    pub kind: ValueKind,
+    pub text: String,
+    #[serde(default)]
+    pub optional: bool,
+}
+
+/// The kind of a value of a pack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ValueKind {
+    /// 1 text.
+    Text,
+    /// A list of services of the project.
+    ServiceList,
+    /// A text for each service and environment: `<key>.<service>.<environment>`.
+    ServiceTable,
+}
+
+/// A signal of the deploy order of release-status: a changed file with 1 of the patterns.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Signal {
+    pub label: String,
+    pub patterns: Vec<String>,
+}
+
+impl Packs {
+    /// The pack with the key `key`.
+    pub fn get(&self, key: &str) -> Option<&Pack> {
+        self.packs.iter().find(|pack| pack.key == key)
+    }
+
+    /// The keys of the packs, in the order of the catalog.
+    pub fn keys(&self) -> Vec<&str> {
+        self.packs.iter().map(|pack| pack.key.as_str()).collect()
+    }
+}
+
+impl Pack {
+    /// The value with the key `key`.
+    pub fn value(&self, key: &str) -> Option<&PackValue> {
+        self.values.iter().find(|value| value.key == key)
+    }
+}
+
+/// The packs catalog.
+pub fn packs() -> Result<Packs> {
+    load("catalog/packs.toml")
+}
+
 /// The tools catalog.
 pub fn tools() -> Result<Tools> {
     load("catalog/tools.toml")

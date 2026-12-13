@@ -112,7 +112,9 @@ fn sc178_the_installed_text_is_complete() {
             .strip_prefix("skills/")
             .filter(|rest| rest.ends_with("/SKILL.md"))
         {
-            let folder = rest.split('/').nth(1).expect("skills/<role>/<skill>/");
+            // The name is the folder of `SKILL.md`: `skills/<role>/<skill>/` or
+            // `skills/packs/<pack>/<role>/<skill>/`.
+            let folder = rest.rsplit('/').nth(1).expect("skills/<role>/<skill>/");
             let front = text
                 .strip_prefix("---\n")
                 .and_then(|rest| rest.split("\n---\n").next())
@@ -268,10 +270,18 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "Bash(loopness board *)",
         "Bash(loopness capture *)",
         "Bash(loopness reviewer *)",
+        "Bash(loopness pack show *)",
+        "Bash(loopness release status *)",
     ] {
         assert!(architect.iter().any(|r| r == rule), "{rule}: {architect:?}");
     }
-    for command in ["loopness exec", "loopness init", "loopness update"] {
+    for command in [
+        "loopness exec",
+        "loopness init",
+        "loopness update",
+        "loopness pack set",
+        "loopness pack on",
+    ] {
         assert!(
             !architect.iter().any(|rule| rule.contains(command)),
             "{command}: {architect:?}"
@@ -283,6 +293,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "Bash(loopness capture *)",
         "Bash(loopness gate *)",
         "Bash(loopness review *)",
+        "Bash(loopness pack show *)",
     ] {
         assert!(api.iter().any(|r| r == rule), "{rule}: {api:?}");
     }
@@ -291,6 +302,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "loopness broadcast",
         "loopness pane open",
         "loopness reviewer",
+        "loopness release",
     ] {
         assert!(
             !api.iter().any(|rule| rule.contains(command)),

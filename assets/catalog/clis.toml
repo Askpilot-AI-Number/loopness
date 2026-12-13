@@ -147,6 +147,8 @@ allow = [
   "Bash(loopness pane list *)",
   "Bash(loopness gate *)",
   "Bash(loopness review *)",
+  "Bash(loopness pack list *)",
+  "Bash(loopness pack show *)",
 ]
 allow_architect = [
   "Bash(loopness broadcast *)",
@@ -155,6 +157,7 @@ allow_architect = [
   "Bash(loopness position *)",
   "Bash(loopness grid *)",
   "Bash(loopness reviewer *)",
+  "Bash(loopness release status *)",
 ]
 [clis.capabilities]
 clear = "`/clear`"

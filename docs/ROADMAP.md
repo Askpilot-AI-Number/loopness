@@ -27,8 +27,8 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S9a | Works: the core | A git worktree for each repository (also a repository with more than 1 service), `work open\|close\|remove\|sync\|list` (`loopness --work NAME` runs `work open`, and `--close` runs `work close`), the session, the state and the folders of a work, `pane open`, `where`, `info`, `exec`, `gate`, `send` and the reviews in a work, `work_copy` | done |
 | S9b | Works: the board | The worktree rows of the board, the sync cell with its popup and its live view, the close cell of a worktree with its popup, the work rows, the sync at the start of a work | done |
 | S10a | Metrics: CRAP | The CRAP check of the gate: the CC of each function with tree-sitter for the curated languages, the coverage from LCOV, Cobertura XML, JaCoCo XML and the Go profile, ΔCC, `coverage_report` and `[crap] limit` | done |
-| S10b | Packs | The 4 optional packs with their config sections, `pack list\|on\|off` | next |
-| S11 | End-to-end check | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker), each of the 5 CLIs in a pane, a full loop from the plan to SHIP, the Linux and WSL checks | planned |
+| S10b | Packs | The 4 optional packs (Sentry fix, LangSmith fix, Linear tasks, release status) with their skills and their config sections, `pack list\|show\|on\|off\|set`, `release status` | done |
+| S11 | End-to-end check | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker), each of the 5 CLIs in a pane, a full loop from the plan to SHIP, the Linux and WSL checks | next |
 | S12 | Release | The release workflow, `install.sh`, `install.ps1`, the Homebrew package, `self-update`, crates.io, the final README, version 0.1.0 | planned |
 
 ## Decisions
@@ -56,7 +56,7 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | D19 | Commits | The author of each commit is the person who runs the session. No AI attribution line. Each session: 1 branch `s<n>-<topic>` and 1 pull request. The maintainer merges. |
 | D20 | Repository | `Askpilot-AI-Number/loopness`. It is private until the tool is ready for public use (the maintainer, 2026-12-13). License: MIT. The leak scan runs before each push and in CI. |
 | D21 | Install | Prebuilt binaries on GitHub Releases. A 1-line `install.sh` for macOS, Linux and WSL. `install.ps1` for Windows: it checks WSL2 and runs the installer in it. A Homebrew package. `cargo install loopness`. |
-| D22 | Optional packs | Version 0.1.0 has 4 packs: Sentry fix, release status, Linear tasks, LangSmith fix. Each pack is off until a person turns it on, and it reads its vendor values from the config. |
+| D22 | Optional packs | Version 0.1.0 has 4 packs: Sentry fix, release status, Linear tasks, LangSmith fix. Each pack is off until a person turns it on (`loopness pack on`), and it reads its vendor values from the config (`[packs.<pack>]`, `loopness pack show`). The Architect asks for a missing value at the first use, and writes it with `loopness pack set` (the maintainer, 2026-12-13). The service skills of Sentry and LangSmith go only into the services of the pack. `loopness release status` collects the data of the release status, with no bash script (D1). |
 
 ## Not in version 0.1.0
 

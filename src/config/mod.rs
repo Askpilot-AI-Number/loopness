@@ -59,6 +59,10 @@ pub struct Config {
     /// The CRAP check of the gate (S10a).
     #[serde(default)]
     pub crap: Crap,
+    /// The optional packs (S10b): `[packs.<pack>]` with `on` and the values of the pack.
+    /// `crate::packs::check` checks them with the catalog of the packs.
+    #[serde(default)]
+    pub packs: BTreeMap<String, toml::Table>,
 }
 
 /// `[crap]`: the CRAP check of the gate (`docs/scenarios/gate.md`).
@@ -482,6 +486,7 @@ impl Config {
     /// The checks that the TOML types cannot do. Each error names its key.
     pub fn check(&self) -> Result<()> {
         check_name("project.name", &self.project.name)?;
+        crate::packs::check(self)?;
         match (self.git.flow, &self.git.integration) {
             (Flow::Trunk, Some(_)) => {
                 bail!("git.integration: only the flow `integration` has an integration branch")

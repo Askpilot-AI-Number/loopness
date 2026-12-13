@@ -26,7 +26,7 @@ pub fn repository() -> String {
 }
 
 /// The 3 numbers of a version: `0.2.10` gives [0, 2, 10]. None when the text is not a version.
-fn numbers(text: &str) -> Option<Vec<u64>> {
+pub(crate) fn numbers(text: &str) -> Option<Vec<u64>> {
     let parts: Option<Vec<u64>> = text
         .trim()
         .split('.')
