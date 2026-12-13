@@ -214,3 +214,12 @@ Given the worktree of `api` in the work `fix`, whose `origin` is an ssh URL, and
 When a person runs `loopness work sync fix --events` with `LOOPNESS_FETCH_TIMEOUT=2`
 Then the sync ends after the limit: the `done` event of `api` is not ok, and its text says that git gave no answer in 2 seconds and that nothing changed
 And `ssh` got the option `BatchMode=yes`, and the `ssh` process is stopped
+
+### SC262 — A sync during an other fetch
+
+Evidence: in CI (2026-12-13), the first fetch of the board of a new work session and the fetch of `work sync` ran at the same time, and git refused the second update of `refs/remotes/origin/main` (SC235). A sync with the sync cell during the fetch of the board (every 2 minutes) can meet the same lock. The review ran the 2 fetches at the same time 200 times with git 2.54.0: each time, 1 of them failed with `cannot lock ref '…': is at X but expected Y`. A lock file of an other fetch gives `cannot lock ref '…': Unable to create '….lock': File exists`. The test uses the lock file, because it gives the same failure at a known time.
+
+Given the worktree of `api` in the work `fix`, 1 commit behind `origin/main`, and the lock file `refs/remotes/origin/main.lock` of an other fetch in the repository of `api`
+When a person runs `loopness work sync fix api`, and the lock goes after 1 second
+Then the sync tries the fetch again, and it is good: `api: HEAD = origin/main · 1 new commit`
+And the sync tries again for 10 seconds at most from the first lock. Then its text is the line of git with `cannot lock ref`. git 2.54.0 gives `cannot lock ref` and `(unable to update local ref)` for such a fetch.

@@ -85,7 +85,7 @@ Given the service `api` with a change, the types command that prints `internal e
 When the person runs `loopness gate api`
 Then the exit code is 4, and the report says `INCOMPLETE`
 And types is `error`, and lint is `missing`
-And with `LOOPNESS_GATE_TIMEOUT=1`, a tests command that runs 30 seconds is `error` after about 1 second, and its process stops
+And with `LOOPNESS_GATE_TIMEOUT=1`, a tests command that runs 30 seconds is `error` after about 1 second, and its process stops in 5 seconds at most (a zombie that waits for its new parent is stopped)
 And a tests command that prints a test result, then runs a script that is not there (exit 127), is `fail`
 And a tests command that leaves a process with the output open, in its process group or in a group of its own, ends in less than 6 seconds
 

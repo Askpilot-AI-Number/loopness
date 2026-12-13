@@ -389,12 +389,32 @@ mod unix {
         assert_eq!(code, 4, "{report}");
         assert!(report.contains("| tests | error |"), "{report}");
         let pid = read(&sandbox.path("work/shop/sleep.pid"));
-        let alive = sandbox
-            .command(sandbox.path("bin/sh"))
-            .args(["-c", &format!("kill -0 {} 2>/dev/null", pid.trim())])
-            .status()
-            .unwrap();
-        assert!(!alive.success(), "the sleep of the tests still runs");
+        // Right after the KILL, the process can still be there for a short time: a KILL that the
+        // system has not done yet, or a zombie until its new parent reaps it. `kill -0` finds a
+        // zombie too (CI failed 1 time, 2026-12-13). So wait for the end, and a zombie is stopped.
+        sandbox.link("ps");
+        let stopped = || {
+            let alive = sandbox
+                .command(sandbox.path("bin/sh"))
+                .args(["-c", &format!("kill -0 {} 2>/dev/null", pid.trim())])
+                .status()
+                .unwrap()
+                .success();
+            let state = sandbox
+                .command(sandbox.path("bin/ps"))
+                .args(["-o", "stat=", "-p", pid.trim()])
+                .output()
+                .unwrap();
+            !alive
+                || String::from_utf8_lossy(&state.stdout)
+                    .trim()
+                    .starts_with('Z')
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !stopped() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(stopped(), "the sleep of the tests still runs");
 
         // Exit 127 after the output of a tool: a step of the tests is not there.
         set(

@@ -933,17 +933,22 @@ fn visible_width(line: &str) -> usize {
     count
 }
 
+/// The most time to try a fetch again while an other fetch locks a ref of the repository.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// `git fetch --progress origin <base>` in the worktree: `step` gets the part of the fetch of each
 /// progress line. `quiet` (the sync popup and the sync at the start): git asks no question, and
 /// loopness stops it after the time limit of a fetch. A plain `work sync` in a terminal can ask the
-/// person for a password. The result: the exit code is 0, and the last line of git that is not a
-/// percent.
+/// person for a password. The result: the exit code is 0, the last line of git that is not a
+/// percent, and true when git could not lock a ref (`cannot lock ref`, git 2.54.0): an other fetch
+/// of the same repository updates the ref at that time. For a lock, the text is the line of the
+/// lock, with the ref.
 fn fetch(
     path: &Path,
     base: &str,
     quiet: bool,
     step: &mut dyn FnMut(f64, String),
-) -> (bool, String) {
+) -> (bool, String, bool) {
     use std::io::Read;
     let mut command = if quiet {
         crate::board::git::quiet(Some(path))
@@ -959,7 +964,7 @@ fn fetch(
         .spawn();
     let mut child = match child {
         Ok(child) => child,
-        Err(error) => return (false, format!("cannot start git: {error}")),
+        Err(error) => return (false, format!("cannot start git: {error}"), false),
     };
     // A thread reads the error output of git: the lines come on a channel, so the wait has a limit.
     let (sender, lines) = std::sync::mpsc::channel::<String>();
@@ -1016,12 +1021,16 @@ fn fetch(
                 return (
                     false,
                     format!("no answer in {} seconds", limit.as_secs_f64().round()),
+                    false,
                 );
             }
         }
     }
     let ok = child.wait().is_ok_and(|status| status.success());
-    (ok, last_line(&other.join("\n")))
+    match other.iter().find(|line| line.contains("cannot lock ref")) {
+        Some(lock) => (ok, lock.clone(), true),
+        None => (ok, last_line(&other.join("\n")), false),
+    }
 }
 
 /// The sync of 1 worktree, with its steps: true when it has the base, the text of the result, and
@@ -1044,7 +1053,18 @@ fn sync_one(
             0,
         );
     }
-    let (fetched, error) = fetch(path, base, quiet, step);
+    // The board fetches each repository every 2 minutes, and a new session of a work fetches at
+    // its start: git refuses the update of a ref that an other fetch locks. Try again for a short
+    // time from the first lock: a long fetch meets the fetch of the board the most.
+    let mut first_lock: Option<std::time::Instant> = None;
+    let (fetched, error) = loop {
+        let (fetched, error, locked) = fetch(path, base, quiet, step);
+        let since = first_lock.get_or_insert_with(std::time::Instant::now);
+        if fetched || !locked || since.elapsed() >= LOCK_WAIT {
+            break (fetched, error);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    };
     if !fetched {
         return (
             false,
