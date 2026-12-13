@@ -38,6 +38,15 @@ When a person runs `loopness pane open api`
 Then the output tells that the CLI of `api` asks a question in its pane
 And loopness typed nothing into the pane
 
+### SC275 — A question after the input line (S11a)
+
+Evidence: Codex 0.172.0 showed its input line about 400 ms after its start, and its question "Hooks need review" about 1 second later (the live check of S11a). `loopness reviewer open` said "Codex is ready", and Codex then waited for a person.
+
+Given the session, and the fake CLI of `api` with `settle_ms = 2000` in `[clis.screen]` of its catalog entry, which shows its input line 1.5 seconds after its start, then a trust question 1 second later: the wait counts from the input line, not from the start
+When a person runs `loopness pane open api`
+Then the output tells that the CLI of `api` asks a question in its pane, not that it is ready
+And loopness typed nothing into the pane
+
 ### SC108 — Close a pane
 
 Given the session with the Architect, `api` and `web` in 3 columns

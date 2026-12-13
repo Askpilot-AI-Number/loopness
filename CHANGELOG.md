@@ -92,3 +92,7 @@
 - A sync of a worktree tries its fetch again for 10 seconds when an other fetch of the same repository locks a ref, for example the fetch of the board.
 - The optional packs (decision D22): `sentry`, `langsmith`, `linear` and `release-status`, with their skills, the catalog `assets/catalog/packs.toml` and the config tables `[packs.<pack>]`. `loopness pack list|show|on|off|set` turns them on and sets their values, and `loopness update` installs their skills.
 - `loopness release status`: the changes of each service that wait for a release, in the integration flow and in the trunk flow (after the newest version tag).
+- The sample project of the end-to-end check: `examples/sample/`, with a Rust, a TypeScript and a Python service (`host`, `compose-run` and `docker-exec`). `scripts/sample.sh` makes it with bare origins and `loopness init`.
+- `loopness init --answers` writes the `[services.checks]` and the `work_copy` of the services of the answers file.
+- `settle_ms` in `[clis.screen]` of the catalog: `pane open` waits for a question that a CLI shows after its input line. Codex shows "Hooks need review" about 1 second after its input line.
+- The live check of the 5 AI agent CLIs, 3 of them with newer versions (`docs/cli-checks.md`). The Linux check (`docs/linux-check.md`) and the WSL checklist (`docs/wsl-check.md`).

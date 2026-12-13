@@ -463,3 +463,47 @@ fn sc91_the_model_and_the_effort() {
         (Some("claude-opus-5-5"), Some("high"))
     );
 }
+
+#[test]
+fn sc274_the_checks_of_the_services_of_an_answers_file() {
+    let sandbox = Sandbox::complete();
+    sandbox.repository("work/api");
+    let service = "[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n";
+
+    success(&init(
+        &sandbox,
+        &format!(
+            "[project]\nname = \"shop\"\n\n{service}work_copy = [\".env\"]\n\n[services.checks]\ntests = \"cargo test\"\ncoverage_report = \"lcov.info\"\n"
+        ),
+    ));
+
+    let config = config::load(&sandbox.path("work")).expect("a valid config");
+    let api = config.service("api").expect("the service api");
+    assert_eq!(api.checks.tests.as_deref(), Some("cargo test"));
+    assert_eq!(api.checks.coverage_report.as_deref(), Some("lcov.info"));
+    assert_eq!(api.work_copy, [std::path::PathBuf::from(".env")]);
+    success(&init(
+        &sandbox,
+        &format!(
+            "[project]\nname = \"shop\"\n\n{service}\n[services.checks]\nlint = \"cargo clippy\"\n"
+        ),
+    ));
+    let config = config::load(&sandbox.path("work")).expect("a valid config");
+    let api = config.service("api").expect("the service api");
+    assert_eq!(api.checks.lint.as_deref(), Some("cargo clippy"));
+    assert_eq!(api.checks.tests.as_deref(), Some("cargo test"));
+    assert_eq!(api.work_copy, [std::path::PathBuf::from(".env")]);
+    // A `work_copy` with a comment of the person stays as it is when its values do not change.
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    let text = read(&path).replace(
+        "work_copy = [\".env\"]",
+        "work_copy = [\n  \".env\", # the secrets of api\n]",
+    );
+    write(&path, &text);
+    success(&init(&sandbox, "[project]\nname = \"shop\"\n"));
+    assert!(
+        read(&path).contains("work_copy = [\n  \".env\", # the secrets of api\n]"),
+        "{}",
+        read(&path)
+    );
+}

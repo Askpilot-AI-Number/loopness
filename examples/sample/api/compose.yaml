@@ -1,0 +1,10 @@
+# The container of the service `api` of the sample project of loopness. exec = "docker-exec": the
+# commands run in the container `sample-api`, which runs. Start it with `docker compose up -d`.
+services:
+  api:
+    image: python:3.13
+    container_name: sample-api
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: ["sh", "-c", "pip install --quiet pytest pytest-cov && sleep infinity"]

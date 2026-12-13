@@ -140,21 +140,30 @@ pub(crate) fn place(
     apply_tree(tmux, window, &mut tree, width, height)
 }
 
-/// Wait until the CLI of the pane shows its input line or a dialog, and tell the result.
+/// Wait until the CLI of the pane shows its input line or a dialog, and tell the result. After the
+/// input line, a CLI can still ask a question for `settle_ms` of its screen (Codex 0.172.0: "Hooks
+/// need review" about 1 second after its input line).
 pub(crate) fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String {
+    let question = || {
+        format!(
+            "{agent}: {} asks a question in its pane. Answer it there: loopness types nothing into a question.",
+            cli.label
+        )
+    };
     let start = Instant::now();
+    let mut ready_at: Option<Instant> = None;
     while start.elapsed() < START_TIMEOUT {
         // A pane that tmux cannot read is gone, for example closed by a stop of its review.
         let Ok(screen) = tmux.capture(pane) else {
             return format!("{agent}: the pane closed before its CLI was ready.");
         };
         if shows_dialog(&cli.screen, &screen) {
-            return format!(
-                "{agent}: {} asks a question in its pane. Answer it there: loopness types nothing into a question.",
-                cli.label
-            );
+            return question();
         }
-        if input_state(&cli.screen, &screen) != InputState::Unknown {
+        if ready_at.is_none() && input_state(&cli.screen, &screen) != InputState::Unknown {
+            ready_at = Some(Instant::now());
+        }
+        if ready_at.is_some_and(|at| at.elapsed() >= Duration::from_millis(cli.screen.settle_ms)) {
             return format!("{agent}: {} is ready.", cli.label);
         }
         std::thread::sleep(Duration::from_millis(250));

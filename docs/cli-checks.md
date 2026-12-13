@@ -12,6 +12,18 @@ Sources:
 
 The checks sent about 10 short prompts, for example "Reply with the word OK." and "Run the shell command: echo hi > note.txt".
 
+## The live check of S11a (2026-12-13)
+
+The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMUX_SOCKET=s11a-live`, tmux 3.7c), with the newer versions of 3 CLIs. Each agent got the prompt "Reply with the word OK." with `loopness send`. The maintainer answered the questions of Codex in its pane.
+
+| CLI | Agent | Start, the trust of its folder, and its model (status line) | `send` | The prompt hook, then `idle` | Reply |
+|---|---|---|---|---|---|
+| Claude Code 2.1.346 | the Architect | no question, `Opus 5.5 / high` | exit 0 | `busy`, then `idle` | OK |
+| Grok Build 1.0.106 | `billing` | no question, `Grok 4.6 / high` | exit 0 | prompt 1, then `idle` | OK |
+| Mistral Vibe 3.1.5 | `web` | no question, `Mistral Large 4.0 / high` | exit 0 | prompt 1, then `idle` | OK |
+| Antigravity CLI 1.5.30 | `api` | no question, `Gemini 4 Hydrogen (High) / high`; no state before the first prompt (`SessionStart` comes at the first prompt) | exit 0 | prompt 1, then `idle` | OK |
+| Codex 0.172.0 | `codereview` (`reviewer open`) | the questions of the update and of the hooks, `Gpt Luna 6 / medium` | exit 4 while a question shows ("waits for a person … Nothing was typed"); exit 0 after the answers | after the trust of the 8 hooks: `busy`, then `idle` (2 hook calls) | OK |
+
 ## Claude Code 2.1.345
 
 | Fact | Source |
@@ -47,7 +59,13 @@ The checks sent about 10 short prompts, for example "Reply with the word OK." an
 | `-c 'projects={"<folder>"={trust_level="trusted"}}'` trusts the folder for 1 session: no trust question. | live |
 | `-c features.hooks=true` with `-c hooks=…` makes Codex find the hooks (it then asks for their review). | live |
 | `--no-alt-screen` keeps the TUI in the normal screen. | help |
-| Hooks from `-c hooks=…` need a review by a person: the screen "Hooks need review" with "1. Review hooks / 2. Trust all and continue / 3. Continue without trusting (hooks won't run)" and the footer "enter confirm · esc skip". loopness never skips this review (the maintainer's rule), and it does not use `--dangerously-bypass-hook-trust`. Not checked: whether Codex keeps the review for the next start. | help, live |
+| 0.172.0 shows its input line about 400 ms after its start, and the question "Hooks need review" about 1 second later. So `settle_ms = 2000` in `[clis.screen]`: `pane open` waits for it after the input line. | live (2026-12-13, a private tmux server, a new test hook `true`) |
+| The hooks run with the environment of the pane: `LOOPNESS_CLI`, `LOOPNESS_AGENT`, `TMUX` and `TMUX_PANE`, and the `PATH`. | live (2026-12-13) |
+| Codex records the trust of each hook in `~/.codex/config.toml`: `[hooks.state."/<session-flags>/config.toml:<event>:0:0"]` with `trusted_hash`. So the trust stays for the next start, and only a new or changed hook asks again. The command `/hooks` shows the hooks of each event and their review, with the keys "t trust all · enter review · esc close". | live (2026-12-13) |
+| After the review of the first question, Codex trusted 6 of the 8 hooks of loopness, but not `Stop` and `Interrupt`. `/hooks` then showed "2 hooks need review", and `t` trusted them. Without the trust of `Stop`, the state stays `busy` after a reply. | live (2026-12-13) |
+| `-c check_for_update_on_startup=false` stops the question "Update available" at the start. loopness does not set it: the update is a choice of the person. | program text, live (2026-12-13) |
+| With `-c` options, Codex shows the warning "Running without the shared background server: command-line configuration overrides (-c, --enable, --disable, or --search) requires embedded mode." It changes nothing for loopness. | live (2026-12-13) |
+| Hooks from `-c hooks=…` need a review by a person: the screen "Hooks need review" with "1. Review hooks / 2. Trust all and continue / 3. Continue without trusting (hooks won't run)" and the footer "enter confirm · esc skip". loopness never skips this review (the maintainer's rule), and it does not use `--dangerously-bypass-hook-trust`. Codex keeps the trust for the next start (S11a, below). | help, live |
 | The trust question of a folder: "Trust this folder?", "1. Trust and continue", "enter continue · esc back". | devkit |
 | At the start, Codex can show an update dialog ("Update available! … enter continue · esc skip"). A typed text and Enter go into it. | live |
 | `-a` takes `on-request` or `never`. | help |

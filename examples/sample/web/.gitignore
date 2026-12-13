@@ -1,0 +1,4 @@
+node_modules/
+coverage/
+# The sample has no lock file: `npm install` makes it.
+package-lock.json

@@ -264,6 +264,10 @@ pub struct Screen {
     pub trust_marks: Vec<String>,
     #[serde(default)]
     pub dialog_marks: Vec<String>,
+    /// After its input line shows, the time in milliseconds in which the CLI can still show a
+    /// question at its start. 0: no such time.
+    #[serde(default)]
+    pub settle_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
