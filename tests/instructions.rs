@@ -252,7 +252,14 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
     };
 
     let allow = |agent: &str| -> Vec<String> {
-        let command = start_command(cli, &runtime, Path::new("/work/shop/x"), agent, None);
+        let command = start_command(
+            cli,
+            &runtime,
+            Path::new("/work/shop/x"),
+            Path::new("/work/shop/.loopness/the-architect/tasks"),
+            agent,
+            None,
+        );
         let at = command.args.iter().position(|a| a == "--settings").unwrap();
         let settings: serde_json::Value = serde_json::from_str(&command.args[at + 1]).unwrap();
         settings["permissions"]["allow"]

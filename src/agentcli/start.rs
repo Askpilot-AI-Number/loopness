@@ -15,12 +15,14 @@ pub struct StartCommand {
 }
 
 /// The start command of `cli` for the agent `agent` in the folder `folder`, with the model and the
-/// effort of `runtime`. `name` is the session name, for a CLI that has a name flag. The arguments
-/// come from the templates of `[clis.start]`, in this order: model, effort, name, trust, args.
+/// effort of `runtime`. `tasks` is the folder of the task bundles of the Architect. `name` is the
+/// session name, for a CLI that has a name flag. The arguments come from the templates of
+/// `[clis.start]`, in this order: model, effort, name, trust, args.
 pub fn start_command(
     cli: &Cli,
     runtime: &Runtime,
     folder: &Path,
+    tasks: &Path,
     agent: &str,
     name: Option<&str>,
 ) -> StartCommand {
@@ -33,6 +35,7 @@ pub fn start_command(
         ("<folder-toml>", toml_string(&folder_text)),
         ("<settings>", settings(cli, &folder_text, agent)),
         ("<hooks-toml>", hooks_toml(cli)),
+        ("<tasks>", tasks.to_string_lossy().into_owned()),
     ];
     let fill = |template: &String| {
         parts.iter().fold(template.clone(), |text, (part, value)| {

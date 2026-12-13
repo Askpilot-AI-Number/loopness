@@ -122,3 +122,23 @@ When loopness makes the start command for Codex, Grok Build, Mistral Vibe and An
 Then the command trusts the folder: `-c projects={"/work/shop/api"={trust_level="trusted"}}`, `--trust`, `--trust`, and `trustedWorkspaces` in `--settings`
 And for the folder `/work/it's "a" b\c`, the TOML of the Codex trust is valid and has that folder as its key
 And the start command of Claude Code has no trust part: a person trusts a folder 1 time, and its subfolders get no trust question
+
+## The sandbox of Codex (S11b)
+
+Codex runs each command in its sandbox. The sandbox blocks the socket of the tmux server and of Docker, and each write outside the agent folder. In the loop of S11b, each `loopness send` and `loopness gate` of a Codex reviewer failed or asked the person. Codex 0.172.0 reads the `.rules` files in `.codex/rules/` of a trusted folder. It runs a command with a rule `allow` with no question and outside the sandbox. `--add-dir` makes a folder writable (`docs/cli-checks.md`).
+
+### SC276 — The rules file of Codex
+
+Given a project with the Architect and `api` on Codex, and `api` in a git repository
+When `loopness update` runs
+Then the folder of the Architect and the folder of `api` have the file `.codex/rules/loopness.rules`, with 1 `prefix_rule` with `decision = "allow"` for each command of the loop
+And the commands are the commands that Claude Code runs with no question, and only the file of the Architect has the commands of the Architect
+And `.git/info/exclude` of the repository of `api` has the path of the file
+And a second `loopness update` changes nothing
+
+### SC277 — The task folder and the update check of Codex
+
+Given the agent `api` on Codex in the project `/work/shop`
+When loopness makes the start command
+Then the command has `--add-dir /work/shop/.loopness/the-architect/tasks`: the agent writes the `.communication.md` of a task bundle with no question
+And the command has `-c check_for_update_on_startup=false`: Codex shows no update question at its start

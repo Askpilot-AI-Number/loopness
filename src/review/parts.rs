@@ -808,7 +808,8 @@ impl Runner {
             .context("the runtime has a CLI of the catalog")?;
         let folder = PathBuf::from(&self.review.codereview);
         let name = format!("{}-{part}", self.review.lead);
-        let start = start_command(cli, &runtime, &folder, &name, None);
+        let tasks = crate::project::tasks_folder(&self.project.root);
+        let start = start_command(cli, &runtime, &folder, &tasks, &name, None);
         let mut env = start.env;
         env.extend(self.project.environment(&self.tmux));
         let mut command = vec![start.program];

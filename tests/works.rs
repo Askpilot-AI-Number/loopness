@@ -1432,3 +1432,26 @@ fn sc254_a_fetch_that_waits() {
     }
     assert!(!alive(), "the ssh process {} is stopped", pid.trim());
 }
+
+#[test]
+fn sc281_a_cli_change_in_a_work() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    let rules = ".codex/rules/loopness.rules";
+    let in_tree = sandbox.path(&tree(&format!("api/{rules}")));
+    assert!(!in_tree.exists());
+
+    let output = success(&run(&sandbox, &server, &["model", "api", "--cli", "codex"]));
+
+    assert!(sandbox.path(&format!("work/shop/api/{rules}")).is_file());
+    assert!(in_tree.is_file(), "{output}");
+    assert!(
+        output.contains(&format!("cli file: api/{rules}"))
+            && output.contains(&format!("cli file: .loopness/works/fix/tree/api/{rules}")),
+        "{output}"
+    );
+    std::fs::remove_file(&in_tree).unwrap();
+    success(&run(&sandbox, &server, &["update"]));
+    assert!(in_tree.is_file(), "update writes it again");
+}

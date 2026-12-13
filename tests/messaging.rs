@@ -475,3 +475,27 @@ fn sc139_the_popup_of_the_loop_log() {
         success(&popup.join().expect("the popup command"));
     });
 }
+
+#[test]
+fn sc278_a_sandbox_blocks_the_tmux_server() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    sandbox.fake(
+        "tmux",
+        "case \"$*\" in\n\
+         *-V*) printf 'tmux 3.7c\\n' ;;\n\
+         *) printf 'error connecting to /tmp/tmux-1/loopness (Operation not permitted)\\n' >&2; exit 1 ;;\n\
+         esac",
+    );
+
+    let output = sandbox.loopness("work/shop", &["send", "architect", "hi"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 2, "{error}");
+    assert!(
+        error.contains("error connecting to /tmp/tmux-1/loopness (Operation not permitted)"),
+        "{error}"
+    );
+    assert!(error.contains("sandbox"), "{error}");
+    assert!(!error.contains("does not run"), "{error}");
+}

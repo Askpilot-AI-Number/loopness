@@ -223,3 +223,12 @@ Given the worktree of `api` in the work `fix`, 1 commit behind `origin/main`, an
 When a person runs `loopness work sync fix api`, and the lock goes after 1 second
 Then the sync tries the fetch again, and it is good: `api: HEAD = origin/main · 1 new commit`
 And the sync tries again for 10 seconds at most from the first lock. Then its text is the line of git with `cannot lock ref`. git 2.54.0 gives `cannot lock ref` and `(unable to update local ref)` for such a fetch.
+
+### SC281 — A CLI change in a work
+
+In the review of S11b: `loopness model` and `loopness update` wrote the hook files and the rules files only into the main folders. A worktree got them only when `work open` made it. So a service that changed to Codex in an open work had no rules in its worktree, and its commands of the loop asked the person again.
+
+Given the work `fix` with a worktree of `api`, and `api` on Claude Code
+When the person runs `loopness model api --cli codex`
+Then the folder of `api` and its worktree have `.codex/rules/loopness.rules`, and the output names the 2 files
+And after the file of the worktree is removed, `loopness update` writes it again

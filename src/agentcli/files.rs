@@ -1,11 +1,12 @@
 //! The hook files of the AI agent CLIs that read their hooks from a file in the agent folder
-//! (`[clis.hooks] delivery` = a file format). `loopness init` and `loopness update` write them.
-//! A file of the person keeps the hooks of the person. loopness adds each hook file to
-//! `.git/info/exclude`. A hook file that git tracks already shows the change in `git status`.
+//! (`[clis.hooks] delivery` = a file format), and the rules files (`[clis.rules]`). `loopness init`
+//! and `loopness update` write them. A hook file keeps the hooks of the person. loopness writes the
+//! full rules file: the person keeps own rules in an other file of the folder. loopness adds each
+//! file to `.git/info/exclude`. A file that git tracks already shows the change in `git status`.
 
 use crate::agentcli::hook_command;
 use crate::agentcli::start::claude_hooks;
-use crate::catalog::{Cli, Clis, Delivery};
+use crate::catalog::{Cli, Clis, Delivery, Rules};
 use crate::config::{AGENTS, Config};
 use crate::detect::program;
 use crate::project::agent_folder;
@@ -20,11 +21,33 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 const NAME_PREFIX: &str = "loopness-";
 /// The key of the loopness entry in a JSON hook file.
 const ENTRY: &str = "loopness";
-/// The comment before the patterns of loopness in `.git/info/exclude`.
+/// The first lines of a rules file.
+const RULES_HEADER: &str = "# The permission rules of loopness: the commands of the loop run with no question.\n\
+                            # `loopness update` writes this file again.\n";
+/// The comment before the patterns of loopness in `.git/info/exclude`, also before a rules file. A
+/// new text would add a second comment to the file of each repository.
 const EXCLUDE_COMMENT: &str = "# loopness: the hook files of the AI agent CLIs";
 
-/// Write the hook file of each agent whose CLI needs one. The result has the path of each file that
-/// changed, relative to the project root.
+/// Write the files of [`install`] in the project root `root` and in the worktrees of each work: a
+/// worktree has no copy of these files from git. The result has the path of each file that changed,
+/// relative to `root`.
+pub fn install_all(root: &Path, config: &Config, clis: &Clis) -> Result<Vec<String>> {
+    let mut changed = install(root, config, clis)?;
+    for name in crate::session::work::names(root) {
+        let tree = crate::session::work::tree(root, &name);
+        if !tree.is_dir() {
+            continue;
+        }
+        let prefix = tree.strip_prefix(root).unwrap_or(&tree).to_path_buf();
+        for path in install(&tree, config, clis)? {
+            changed.push(crate::config::path_text(&prefix.join(path)));
+        }
+    }
+    Ok(changed)
+}
+
+/// Write the hook file and the rules file of each agent whose CLI needs one, in the folders under
+/// `root`. The result has the path of each file that changed, relative to `root`.
 pub fn install(root: &Path, config: &Config, clis: &Clis) -> Result<Vec<String>> {
     let mut changed = Vec::new();
     // A part of a review can have its own CLI, in the folder of `codereview`.
@@ -50,35 +73,82 @@ pub fn install(root: &Path, config: &Config, clis: &Clis) -> Result<Vec<String>>
         } else {
             agent
         };
-        let (Some(file), Some(folder)) = (&cli.hooks.file, agent_folder(root, config, owner))
+        let Some(folder) = agent_folder(root, config, owner).filter(|folder| folder.is_dir())
         else {
             continue;
         };
-        if !folder.is_dir() {
-            continue;
+        if let Some(file) = &cli.hooks.file {
+            let path = folder.join(file);
+            let old = read(&path)?;
+            let new = text(cli, old.as_deref())
+                .with_context(|| format!("cannot add the loopness hooks to {}", path.display()))?;
+            changed.extend(write(root, &folder, file, old.as_deref(), &new)?);
         }
-        let path = folder.join(file);
-        let old = match fs::read_to_string(&path) {
-            Ok(text) => Some(text),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => {
-                return Err(error).with_context(|| format!("cannot read {}", path.display()));
-            }
-        };
-        let new = text(cli, old.as_deref())
-            .with_context(|| format!("cannot add the loopness hooks to {}", path.display()))?;
-        if old.as_deref() != Some(new.as_str()) {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)
-                    .with_context(|| format!("cannot make the folder {}", parent.display()))?;
-            }
-            fs::write(&path, &new).with_context(|| format!("cannot write {}", path.display()))?;
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            changed.push(crate::config::path_text(relative));
+        if let Some(rules) = &cli.rules {
+            let path = folder.join(&rules.file);
+            let new = rules_text(rules, agent == "architect");
+            changed.extend(write(
+                root,
+                &folder,
+                &rules.file,
+                read(&path)?.as_deref(),
+                &new,
+            )?);
         }
-        exclude(&folder, file, EXCLUDE_COMMENT)?;
     }
     Ok(changed)
+}
+
+/// The text of the file `path`. None: no file.
+fn read(path: &Path) -> Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
+/// Write `new` into the file `file` of `folder` when it is not `old`, and add the file to
+/// `.git/info/exclude`. The result is the path of a changed file, relative to `root`.
+fn write(
+    root: &Path,
+    folder: &Path,
+    file: &str,
+    old: Option<&str>,
+    new: &str,
+) -> Result<Option<String>> {
+    let path = folder.join(file);
+    let mut changed = None;
+    if old != Some(new) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("cannot make the folder {}", parent.display()))?;
+        }
+        fs::write(&path, new).with_context(|| format!("cannot write {}", path.display()))?;
+        let relative = path.strip_prefix(root).unwrap_or(&path);
+        changed = Some(crate::config::path_text(relative));
+    }
+    exclude(folder, file, EXCLUDE_COMMENT)?;
+    Ok(changed)
+}
+
+/// The rules file of loopness: 1 line for each command. The Architect also gets its own commands.
+pub fn rules_text(rules: &Rules, architect: bool) -> String {
+    let mut text = String::from(RULES_HEADER);
+    let own = if architect {
+        rules.allow_architect.as_slice()
+    } else {
+        &[]
+    };
+    for command in rules.allow.iter().chain(own) {
+        let words: Vec<String> = command
+            .split_whitespace()
+            .map(|word| format!("\"{word}\""))
+            .collect();
+        text.push_str(&rules.line.replace("<words>", &words.join(", ")));
+        text.push('\n');
+    }
+    text
 }
 
 /// The text of the hook file of `cli`, from the text of the file now (None: no file).

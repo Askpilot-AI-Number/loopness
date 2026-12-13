@@ -4,7 +4,7 @@ loopness runs a team of AI coding agents in 1 terminal window. An Architect agen
 
 loopness works with each AI agent CLI, each programming language and each project.
 
-> **Status: early development.** Version 0.0.1 can set up and check a project: `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where` and `model`. It cannot start a session yet. This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
+> **Status: early development.** Version 0.0.1 runs the full loop. In session S11b, 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). Version 0.1.0 is the first release (S12). This file describes the design of version 0.1.0. The column "Status" in [Features](#features) and the [roadmap](docs/ROADMAP.md) show what is done.
 
 ## Contents
 
@@ -159,7 +159,9 @@ my-project/
 - Codex runs a new hook only after you review it. The first Codex pane in a folder shows "Hooks need review": review the loopness hooks 1 time.
 - [docs/cli-checks.md](docs/cli-checks.md) has each fact about each CLI, with its version and the date of the check.
 - A CLI does not have each feature. Each `AGENTS.md` block has a table that tells the agent how each CLI does each feature, for example the plan step or a question to you. A skill says what to do when the CLI does not have a feature.
-- Claude Code gets the commands of the loop as allowed commands in its start settings. Each agent can run `loopness info`, `where`, `doctor`, `diff`, `send`, `capture`, `focus`, `log`, `pane list`, `pack list` and `pack show` with no question. Only the Architect can also run `broadcast`, `board`, `pane open`, `position`, `grid` and `release status` with no question. `loopness exec`, `init`, `update`, `service`, `pack on`, `pack off`, `pack set`, `model`, `pane close` and `--stop` still ask you. Your own permission rules stay.
+- Claude Code gets the commands of the loop as allowed commands in its start settings. Each agent can run `loopness info`, `where`, `doctor`, `diff`, `send`, `capture`, `focus`, `log`, `pane list`, `gate`, `review`, `pack list` and `pack show` with no question. Only the Architect can also run `broadcast`, `board`, `pane open`, `position`, `grid`, `reviewer` and `release status` with no question. `loopness exec`, `init`, `update`, `service`, `pack on`, `pack off`, `pack set`, `model`, `pane close` and `--stop` still ask you. Your own permission rules stay.
+- Codex gets the same commands as rules in `.codex/rules/loopness.rules` of its agent folder. They run with no question and outside the sandbox of Codex: the sandbox blocks the tmux server and Docker. `init` and `update` write the file, and loopness adds it to `.git/info/exclude`. A Codex agent can also write to the task folder of the Architect (`--add-dir`).
+- Codex shows no update question at its start: loopness turns its update check off. Update Codex yourself.
 
 ## The session
 

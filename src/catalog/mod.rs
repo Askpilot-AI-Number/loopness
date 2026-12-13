@@ -122,6 +122,8 @@ pub struct Cli {
     pub paste_wait_ms: [u64; 3],
     pub start: Start,
     pub settings: Option<Settings>,
+    /// The rules file of a CLI that reads its permission rules from a file in the agent folder.
+    pub rules: Option<Rules>,
     pub hooks: Hooks,
     pub statusline: Option<StatusLine>,
     pub screen: Screen,
@@ -174,6 +176,22 @@ pub struct Settings {
     #[serde(default)]
     pub allow: Vec<String>,
     /// The rules for the Architect only: the steps that only the Architect does.
+    #[serde(default)]
+    pub allow_architect: Vec<String>,
+}
+
+/// The permission rules of loopness in a file of the agent folder (`docs/scenarios/agentcli.md`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    /// The path of the file in the agent folder.
+    pub file: String,
+    /// The line of 1 command: `<words>` is the list of its words, each in quotes.
+    pub line: String,
+    /// The commands that run with no question, for each agent.
+    #[serde(default)]
+    pub allow: Vec<String>,
+    /// The commands for the Architect only.
     #[serde(default)]
     pub allow_architect: Vec<String>,
 }

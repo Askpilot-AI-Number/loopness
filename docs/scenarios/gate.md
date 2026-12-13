@@ -219,3 +219,12 @@ Then the function has no mark, and the summary says `Above 50: 0`
 And `loopness service set api --coverage-report coverage.xml` writes `coverage_report` in `[services.checks]`
 And `loopness info` shows the coverage report of `api` and the CRAP limit
 
+### SC279 — A sandbox blocks Docker
+
+In the loop of S11b, the sandbox of Codex blocked Docker, and `loopness gate` said that the container does not run. Docker 29.8.0 gives "permission denied while trying to connect to the docker API at <socket>" for a blocked socket, and "no such object: <name>" for a container that does not exist.
+
+Given the service `worker` with `exec = "docker-exec"` and `container = "jobs"`, and a `docker` that gives "permission denied while trying to connect to the docker API at unix:///srv/docker.sock"
+When the person runs `loopness gate worker`
+Then the gate fails with the exit code 2, and the error has the text of docker
+And the error does not say that the container does not run
+And with a `docker` that gives "Error: no such object: jobs", the error says that the container `jobs` of `worker` does not run

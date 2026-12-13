@@ -1228,6 +1228,53 @@ mod sandbox {
     }
 
     #[test]
+    fn sc280_2_commits_in_1_check() {
+        let (sandbox, server) = session(&["api", "web"]);
+        // The pane checks too: this test runs the check only with the command.
+        success(&run(&sandbox, &server, &["board", "pane", "close"]));
+        for folder in ["work/shop/api", "work/shop/web"] {
+            sandbox.git(folder, &["init", "--quiet", "-b", "main"]);
+            write(&sandbox.path(&format!("{folder}/README.md")), "start\n");
+            commit_all(&sandbox, folder, "start");
+        }
+        for (service, title) in [("api", "Add login"), ("web", "Docs")] {
+            success(&run(
+                &sandbox,
+                &server,
+                &["board", "add", service, title, "-s", "ship"],
+            ));
+        }
+        write(&sandbox.path("work/shop/api/login.rs"), "fn login() {}\n");
+        commit_all(&sandbox, "work/shop/api", "Add the login form");
+        write(&sandbox.path("work/shop/web/docs.md"), "docs\n");
+        commit_all(&sandbox, "work/shop/web", "Add the docs");
+
+        success(&sandbox.session_as(&server, "work/shop", "architect", &["board", "check"]));
+
+        let saved = file(&sandbox);
+        assert_eq!(saved.items[0].status, Status::Done);
+        assert_eq!(saved.items[1].status, Status::Done);
+        let short = |folder: &str| -> String { head(&sandbox, folder).chars().take(7).collect() };
+        let expected = format!(
+            "\x1b[200~COMMITTED api: {} Add the login form. Board item B1 is done.\r\
+             COMMITTED web: {} Add the docs. Board item B2 is done.\x1b[201~\r",
+            short("work/shop/api"),
+            short("work/shop/web")
+        );
+        let input = sandbox.path("work/shop/.loopness/the-architect/.fake-input");
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(10)
+            && std::fs::read_to_string(&input).unwrap_or_default() != expected
+        {
+            sleep(Duration::from_millis(100));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&input).unwrap_or_default(),
+            expected
+        );
+    }
+
+    #[test]
     fn sc156_the_board_pane() {
         // A person starts the session in a terminal of 200 x 50.
         let sandbox = Sandbox::complete();

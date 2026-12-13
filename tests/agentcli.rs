@@ -16,6 +16,9 @@ fn clis() -> Clis {
     catalog::clis_with(None).unwrap()
 }
 
+/// The folder of the task bundles of the project `/work/shop`.
+const TASKS: &str = "/work/shop/.loopness/the-architect/tasks";
+
 /// The start command of the agent `api` in `/work/shop/api` with the CLI `key` and its defaults.
 fn start(key: &str) -> StartCommand {
     let clis = clis();
@@ -26,7 +29,14 @@ fn start(key: &str) -> StartCommand {
         effort: cli.default_effort.clone(),
         sources: Default::default(),
     };
-    start_command(cli, &runtime, Path::new("/work/shop/api"), "api", None)
+    start_command(
+        cli,
+        &runtime,
+        Path::new("/work/shop/api"),
+        Path::new(TASKS),
+        "api",
+        None,
+    )
 }
 
 /// The JSON of the argument after `--settings`.
@@ -85,7 +95,16 @@ fn sc79_the_start_command() {
         hooks["hooks"]["PermissionRequest"][0]["hooks"][0]["command"].as_str(),
         Some("loopness hook codex")
     );
-    assert_eq!(codex.args[10..], ["--no-alt-screen"]);
+    assert_eq!(
+        codex.args[10..],
+        [
+            "-c",
+            "check_for_update_on_startup=false",
+            "--add-dir",
+            TASKS,
+            "--no-alt-screen"
+        ]
+    );
 
     let grok = start("grok");
     assert_eq!(
@@ -94,7 +113,7 @@ fn sc79_the_start_command() {
             "grok",
             &[
                 "-m",
-                "grok-4.6",
+                "grok-4.7",
                 "--effort",
                 "high",
                 "--trust",
@@ -152,6 +171,7 @@ fn sc79_the_start_command() {
         claude,
         &runtime,
         Path::new("/work/shop"),
+        Path::new(TASKS),
         "codereview",
         Some("reviewer"),
     );
@@ -330,7 +350,14 @@ fn sc92_the_trust_of_the_folder() {
         ..runtime
     };
     let folder = "/work/it's \"a\" b\\c";
-    let command = start_command(codex, &runtime, Path::new(folder), "api", None);
+    let command = start_command(
+        codex,
+        &runtime,
+        Path::new(folder),
+        Path::new(TASKS),
+        "api",
+        None,
+    );
     let trust = command
         .args
         .iter()
@@ -572,7 +599,7 @@ fn sc89_the_hook_file_of_a_cli() {
     assert!(
         !text
             .lines()
-            .any(|line| line.trim_start().starts_with("hook ")),
+            .any(|line| line.trim_start().starts_with("cli file ")),
         "{text}"
     );
     assert_eq!(
@@ -658,4 +685,129 @@ fn sc90_loopness_model() {
     assert_eq!(code, 2);
     assert!(error.contains("`agents.architect` in 1 line"), "{error}");
     assert_eq!(common::read(&path), text);
+}
+
+/// The commands of the rules of Claude Code: `Bash(loopness info *)` gives `loopness info`.
+#[cfg(unix)]
+fn claude_commands(rules: &[String]) -> Vec<String> {
+    rules
+        .iter()
+        .map(|rule| {
+            rule.strip_prefix("Bash(")
+                .and_then(|rest| rest.strip_suffix(" *)"))
+                .expect("a rule `Bash(<command> *)`")
+                .to_string()
+        })
+        .collect()
+}
+
+/// The lines of a Codex rules file for `commands`.
+#[cfg(unix)]
+fn codex_rules(commands: &[String]) -> Vec<String> {
+    commands
+        .iter()
+        .map(|command| {
+            let words: Vec<String> = command
+                .split(' ')
+                .map(|word| format!("\"{word}\""))
+                .collect();
+            format!(
+                "prefix_rule(pattern = [{}], decision = \"allow\")",
+                words.join(", ")
+            )
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn sc276_the_rules_file_of_codex() {
+    let sandbox = Sandbox::complete();
+    write(
+        &sandbox.path("work/.loopness/loopness.toml"),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+         [agents]\ncli = \"claude\"\n\n[agents.architect]\ncli = \"codex\"\n\n\
+         [[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\ncli = \"codex\"\n\n\
+         [[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\n",
+    );
+    for folder in ["work/.loopness/the-architect", "work/api", "work/web"] {
+        fs::create_dir_all(sandbox.path(folder)).unwrap();
+    }
+    sandbox.repository("work");
+
+    let output = sandbox.loopness("work", &["update"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .contains("cli file api/.codex/rules/loopness.rules"),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+
+    let settings = clis().get("claude").unwrap().settings.clone().unwrap();
+    let service = claude_commands(&settings.allow);
+    let mut architect = service.clone();
+    architect.extend(claude_commands(&settings.allow_architect));
+    let rules = |folder: &str| -> Vec<String> {
+        common::read(&sandbox.path(&format!("{folder}/.codex/rules/loopness.rules")))
+            .lines()
+            .filter(|line| line.starts_with("prefix_rule("))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(rules("work/api"), codex_rules(&service));
+    assert_eq!(
+        rules("work/.loopness/the-architect"),
+        codex_rules(&architect)
+    );
+    assert!(
+        rules("work/api").contains(
+            &"prefix_rule(pattern = [\"loopness\", \"pane\", \"list\"], decision = \"allow\")"
+                .to_string()
+        )
+    );
+    assert!(
+        !sandbox.path("work/web/.codex").exists(),
+        "web is on Claude Code"
+    );
+    let exclude = common::read(&sandbox.path("work/.git/info/exclude"));
+    assert!(
+        exclude
+            .lines()
+            .any(|line| line == "/api/.codex/rules/loopness.rules"),
+        "{exclude}"
+    );
+
+    let before = common::read(&sandbox.path("work/api/.codex/rules/loopness.rules"));
+    let output = sandbox.loopness("work", &["update"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(!text.contains("loopness.rules"), "{text}");
+    assert_eq!(
+        common::read(&sandbox.path("work/api/.codex/rules/loopness.rules")),
+        before
+    );
+}
+
+#[test]
+fn sc277_the_task_folder_and_the_update_check_of_codex() {
+    let codex = start("codex");
+    let at = codex
+        .args
+        .iter()
+        .position(|arg| arg == "--add-dir")
+        .expect("an --add-dir argument");
+    assert_eq!(
+        codex.args[at + 1],
+        "/work/shop/.loopness/the-architect/tasks"
+    );
+    let at = codex
+        .args
+        .iter()
+        .position(|arg| arg == "check_for_update_on_startup=false")
+        .expect("the update check");
+    assert_eq!(codex.args[at - 1], "-c");
 }

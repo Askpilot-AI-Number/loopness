@@ -96,3 +96,9 @@
 - `loopness init --answers` writes the `[services.checks]` and the `work_copy` of the services of the answers file.
 - `settle_ms` in `[clis.screen]` of the catalog: `pane open` waits for a question that a CLI shows after its input line. Codex shows "Hooks need review" about 1 second after its input line.
 - The live check of the 5 AI agent CLIs, 3 of them with newer versions (`docs/cli-checks.md`). The Linux check (`docs/linux-check.md`) and the WSL checklist (`docs/wsl-check.md`).
+- The loop check of S11b: 1 full loop with the 5 AI agent CLIs in the sample project, from the request to the commit (`docs/loop-check.md`).
+- Codex gets the commands of the loop as `allow` rules in `.codex/rules/loopness.rules` of its agent folder. They run with no question and outside the sandbox of Codex. A Codex agent can write to the task folder of the Architect, and Codex shows no update question at its start.
+- When a sandbox blocks the tmux server, `loopness send` and the other commands of a session show the error of tmux, not "the session does not run". When a sandbox blocks Docker, the gate shows the error of Docker, not "the container does not run".
+- The commit check of the board sends 1 message with 1 `COMMITTED` line for each commit.
+- Grok Build: the model `grok-4.7`. Grok Build 1.0.112 has no other model. A config with `grok-4.6` or `grok-4.5` is not valid now: write `grok-4.7` in `loopness.toml`.
+- `loopness model` and `loopness update` also write the hook files and the rules files into the worktrees of each work.

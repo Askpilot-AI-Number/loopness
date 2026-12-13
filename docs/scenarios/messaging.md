@@ -111,3 +111,12 @@ Given the pane of `api`
 When `web` sends a message to `api`, and `worker` sends a message to `api` 0.1 seconds later
 Then the CLI gets the 2 messages 1 after the other, each with its own Enter
 And the exit code of each send is 0
+
+### SC278 — A sandbox blocks the tmux server
+
+In the loop of S11b, the sandbox of Codex blocked the tmux server, and `loopness send` said "the session sample does not run". So Codex did not ask the person to run the command outside the sandbox. tmux 3.7c gives "error connecting to <socket> (Operation not permitted)" for a blocked socket, and "(No such file or directory)" when no server runs.
+
+Given a project, and a `tmux` that gives "error connecting to /tmp/tmux-1/loopness (Operation not permitted)"
+When a person runs `loopness send architect "hi"`
+Then the send fails with the exit code 2, and the error has the text of tmux and tells that a sandbox can block the tmux server
+And the error does not say that the session does not run
