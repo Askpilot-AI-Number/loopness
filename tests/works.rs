@@ -1342,6 +1342,33 @@ fn sc253_the_sync_at_the_start_of_a_work() {
 }
 
 #[test]
+fn sc262_a_sync_during_an_other_fetch() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    push_upstream(&sandbox, "api", "one.txt");
+    // An other fetch holds the lock of the ref `origin/main` for 1 second.
+    let lock = sandbox.path("work/shop/api/.git/refs/remotes/origin/main.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "").unwrap();
+    let held = lock.clone();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        std::fs::remove_file(held).unwrap();
+    });
+
+    let output = run(&sandbox, &server, &["work", "sync", "fix", "api"]);
+    release.join().unwrap();
+
+    let output = success(&output);
+    assert!(
+        output.contains("api: HEAD = origin/main · 1 new commit"),
+        "{output}"
+    );
+    assert!(sandbox.path(&tree("api/one.txt")).is_file());
+}
+
+#[test]
 fn sc254_a_fetch_that_waits() {
     let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
     let server = TmuxServer::new();

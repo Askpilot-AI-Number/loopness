@@ -89,3 +89,4 @@
 - `coverage_report` of the service profile (`loopness service set --coverage-report`): with it, the tests check of the gate runs the `coverage` command, so the suite runs 1 time.
 - `[crap] limit` in `loopness.toml`: the CRAP limit, with the default 10. `loopness info` shows it.
 - The CRAP rules in the skills `development-workflow` and `codereview`, and the coverage report of each language pack.
+- A sync of a worktree tries its fetch again for 10 seconds when an other fetch of the same repository locks a ref, for example the fetch of the board.
