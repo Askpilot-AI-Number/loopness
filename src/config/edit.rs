@@ -377,6 +377,41 @@ fn fill(table: &mut Table, service: &Service) {
     set(table, "cli", service.cli.as_deref());
     set(table, "model", service.model.as_deref());
     set(table, "effort", service.effort.as_deref());
+    // The checks and the work copy that the service gives, for example in an answers file. A value
+    // that it does not give stays.
+    let checks = service.checks.set();
+    if !checks.is_empty() {
+        let item = table
+            .entry("checks")
+            .or_insert_with(|| Item::Table(Table::new()));
+        if let Some(checks_table) = item.as_table_mut() {
+            for (key, value) in checks {
+                set(checks_table, key, Some(value));
+            }
+        }
+    }
+    if !service.work_copy.is_empty() {
+        let paths: Vec<String> = service
+            .work_copy
+            .iter()
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        // The same values: the array stays, with the comments of the person in it.
+        let same = table
+            .get("work_copy")
+            .and_then(Item::as_array)
+            .is_some_and(|old| {
+                old.iter()
+                    .map(|value| value.as_str())
+                    .eq(paths.iter().map(|path| Some(path.as_str())))
+            });
+        if !same {
+            table.insert(
+                "work_copy",
+                toml_edit::value(paths.into_iter().collect::<toml_edit::Array>()),
+            );
+        }
+    }
 }
 
 /// The table `key` of the document. A new table gets `comment` on the line before it.

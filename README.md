@@ -82,7 +82,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 
 ## Requirements
 
-- macOS or Linux. On Windows, loopness runs in WSL2.
+- macOS or Linux. On Windows, loopness runs in WSL2. The checks ran on macOS and on Linux (CI, and a container). The WSL check (`docs/wsl-check.md`) has not run yet.
 - git, and tmux 3.2 or newer.
 - 1 or more of the supported AI agent CLIs, with your own account for it.
 - Optional: the GitHub CLI (`gh`) and Docker.
@@ -115,6 +115,13 @@ loopness                    # start the session of the project
 - At the first run of a project, the Architect also runs `/loopness-init`: it reads your repositories and tells you what it found.
 - `loopness --work add-login` starts a work with the name `add-login`: a second session with its own worktrees.
 - You can run `loopness` from each folder of your computer. With more than 1 project, add `--project NAME`, or select the project from a list.
+
+To try loopness on a small project first, make the sample project. It has 3 services in Rust, TypeScript and Python, and an agent for each of the 5 AI agent CLIs. `examples/sample/README.md` tells what it needs.
+
+```sh
+sh scripts/sample.sh ~/loopness-sample
+cd ~/loopness-sample/sample && loopness
+```
 
 ## The project folder
 

@@ -74,6 +74,8 @@
 #   busy_marks, trust_marks   A text on the screen that shows that the CLI works, or asks for trust.
 #   dialog_marks    A text in the last 8 rows with text that shows a dialog that waits for a person.
 #                   Never type into a dialog: a key or a text in it can approve a command.
+#   settle_ms       Optional. After its input line shows, the time in milliseconds in which the CLI
+#                   can still ask a question at its start. `pane open` waits for it.
 
 skills_home = ".claude/skills"
 
@@ -241,6 +243,9 @@ placeholders = ["Ask Codex to do anything"]
 busy_marks = ["esc to interrupt"]
 trust_marks = ["Trust this folder?"]
 dialog_marks = ["Press enter to confirm", "enter confirm ·", "enter continue ·", "esc skip", "Would you like to run the following command?", "Hooks need review"]
+# Codex 0.172.0 shows its input line about 400 ms after its start, and "Hooks need review" about
+# 1 second later (S11a, docs/cli-checks.md).
+settle_ms = 2000
 
 [[clis]]
 key = "grok"

@@ -2,7 +2,7 @@
 
 loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. S4, S6, S9 and S10 have 2 parts (a and b), S7 has 3 parts (a, b and c), S8 has 4 parts (a to d), and each part has its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
+The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. S4, S6, S9, S10 and S11 have 2 parts (a and b), S7 has 3 parts (a, b and c), S8 has 4 parts (a to d), and each part has its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
 
 ## Sessions
 
@@ -28,7 +28,8 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S9b | Works: the board | The worktree rows of the board, the sync cell with its popup and its live view, the close cell of a worktree with its popup, the work rows, the sync at the start of a work | done |
 | S10a | Metrics: CRAP | The CRAP check of the gate: the CC of each function with tree-sitter for the curated languages, the coverage from LCOV, Cobertura XML, JaCoCo XML and the Go profile, ΔCC, `coverage_report` and `[crap] limit` | done |
 | S10b | Packs | The 4 optional packs (Sentry fix, LangSmith fix, Linear tasks, release status) with their skills and their config sections, `pack list\|show\|on\|off\|set`, `release status` | done |
-| S11 | End-to-end check | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker), each of the 5 CLIs in a pane, a full loop from the plan to SHIP, the Linux and WSL checks | next |
+| S11a | End-to-end check: the sample | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker). A live check of each of the 5 CLIs in a pane. The Linux check in a container, and the WSL checklist | done |
+| S11b | End-to-end check: the loop | A full loop from the plan to SHIP in the sample project, with the 5 CLIs. The maintainer drives it, and each defect gets a fix with a test | next |
 | S12 | Release | The release workflow, `install.sh`, `install.ps1`, the Homebrew package, `self-update`, crates.io, the final README, version 0.1.0 | planned |
 
 ## Decisions

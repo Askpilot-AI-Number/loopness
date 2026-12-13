@@ -128,3 +128,14 @@ Given an answers file with `[agents] cli = "claude"`, `model = "claude-sonnet-5-
 When a person runs `loopness init --answers FILE`
 Then the config has these 3 values in `[agents]`
 And with an answers file that has only the CLI, the config has the default model and effort of that CLI
+
+### SC274 — The checks of the services of an answers file (S11a)
+
+Evidence: the answers file of the sample project (`examples/sample/answers.toml`) gave the checks of each service, and `init` wrote the services with no checks.
+
+Given a folder with the git repository `api`, and an answers file with the service `api`, its `work_copy = [".env"]` and its `[services.checks]` (`tests = "cargo test"`, `coverage_report = "lcov.info"`)
+When a person runs `loopness init --answers <file>`
+Then the config has the service `api` with `work_copy = [".env"]` and the 2 checks
+And a second `init` with an answers file that gives only `lint` for `api` adds `lint` and keeps the 2 checks
+And a `work_copy` with a comment of the person stays as it is after an `init` that does not change its values
+

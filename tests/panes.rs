@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Sandbox, TmuxServer, wait_for, write};
+use common::{Sandbox, TmuxServer, read, wait_for, write};
 use loopness::mux::{Mux, PaneId};
 use std::process::Output;
 
@@ -162,6 +162,31 @@ fn sc107_the_cli_asks_a_question() {
     let text = success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
 
     assert!(text.contains("asks a question"), "{text}");
+    let screen = server.tmux.capture(&pane_of(&server, "api")).unwrap();
+    let last = screen.lines().rev().find(|line| !line.trim().is_empty());
+    assert_eq!(last, Some("enter to confirm · esc to cancel"), "{screen}");
+}
+
+#[test]
+fn sc275_a_question_after_the_input_line() {
+    let (sandbox, server) = session(&["api"]);
+    // The screen of Claude Code from the catalog, with the time in which it can still ask.
+    let catalog = loopness::assets::get("catalog/clis.toml").unwrap();
+    let catalog = std::str::from_utf8(catalog).unwrap();
+    let claude = &catalog[catalog.find("key = \"claude\"").unwrap()..];
+    let screen = &claude[claude.find("[clis.screen]").unwrap()..];
+    let screen = &screen[..screen.find("\n[").unwrap()];
+    let local = sandbox.path("home/.config/loopness/clis.toml");
+    write(
+        &local,
+        &format!("{}\n{screen}\nsettle_ms = 2000\n", read(&local)),
+    );
+    write(&sandbox.path("work/shop/api/.fake-late-dialog"), "");
+
+    let text = success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+
+    assert!(text.contains("asks a question"), "{text}");
+    assert!(!text.contains("is ready"), "{text}");
     let screen = server.tmux.capture(&pane_of(&server, "api")).unwrap();
     let last = screen.lines().rev().find(|line| !line.trim().is_empty());
     assert_eq!(last, Some("enter to confirm · esc to cancel"), "{screen}");

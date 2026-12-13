@@ -1,0 +1,9 @@
+# The container of the service `web` of the sample project of loopness. exec = "compose-run": each
+# command runs in a new container of this file, with the folder of the service (or of its worktree)
+# in /app.
+services:
+  web:
+    image: node:lts
+    working_dir: /app
+    volumes:
+      - .:/app
