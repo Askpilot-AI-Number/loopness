@@ -41,7 +41,7 @@ fn sc65_info() {
     assert_eq!(code, 0);
     let expected = format!(
         "project: shop\nroot: {root}\ngit flow: integration (integration branch: develop, release branch: main)\n\
-         GitHub owner: octo\nAI agent CLI: claude\nservice api: {root}/api (exec: host)\n\
+         GitHub owner: octo\nAI agent CLI: claude\nCRAP limit: 10\nservice api: {root}/api (exec: host)\n\
          service web: {root}/web (exec: compose-run, container: web)\n",
         root = root.display()
     );

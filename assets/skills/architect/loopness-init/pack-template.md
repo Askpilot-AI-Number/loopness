@@ -17,7 +17,7 @@ This pack gives the usual form of each command of <LANGUAGE>. The repository dec
 | `format` | <the format check: it changes no file> | <the command that rewrites files: it is not a check> |
 | `types` | <the type check or the compiler, or "none"> | |
 | `tests` | <the test command> | |
-| `coverage` | <the test command with the coverage report> | <the tool, the file and the format of the report> |
+| `coverage` | <the test command with the coverage report, with the branches when the tool has them> | <the tool, the file and the format of the report. The file is the `coverage_report` of the profile. The CRAP check reads LCOV, Cobertura XML, JaCoCo XML and the Go profile.> |
 
 - Never install a package or a tool. If a check needs one, give the command to the person.
 

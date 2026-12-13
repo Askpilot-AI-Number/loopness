@@ -52,6 +52,7 @@ pub fn info(cwd: &Path) -> Result<()> {
         None => println!("GitHub owner: none"),
     }
     println!("AI agent CLI: {}", config.agents.cli);
+    println!("CRAP limit: {}", config.crap.limit);
     let languages = catalog::languages()?;
     for service in &config.services {
         let folder = match project.has(service) {

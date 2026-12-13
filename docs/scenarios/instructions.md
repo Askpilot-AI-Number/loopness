@@ -174,3 +174,13 @@ When a person runs `loopness init`
 Then the block in `.loopness/codereview/AGENTS.md` names its 2 skills: `codereview` and `communicate`
 And `.loopness/codereview/.claude/skills/` has each file of the 2 skills, also `codereview/lead.md` and the part files
 And `.loopness/codereview/.agents/skills/codereview/SKILL.md` can be read through the link
+
+### SC261 — The CRAP rules in the skills (S10a)
+
+Given the skills and the packs of the binary
+When the test reads them
+Then `development-workflow` says that the CRAP score of a changed function stays at or below the limit of `loopness info`, that a function with CC above the limit is not new and its CC does not grow, and that the gate runs the coverage and the CRAP check
+And `lead.md` reads the `crap` line of the gate, and `part-tests.md` has the no-growth rule, a written cause for each `n/a` row, and a mutant in the function with the highest CRAP
+And each pack and `pack-template.md` give the `coverage_report` of their `coverage` command
+And `loopness-init` sets `--coverage-report`
+

@@ -85,3 +85,7 @@
 - The sync popup of a worktree: the question, then the live view with a progress bar for each worktree. `loopness work sync --events` gives its events.
 - The close popup of a worktree: the uncommitted files, the commits that no remote has, a review that runs, then `loopness work remove`.
 - The sync at the start of a work in a terminal: a question, then the live view.
+- The CRAP check of `loopness gate`: CRAP = CC² × (1 − coverage)³ + CC for each changed function, with ΔCC against the base. tree-sitter reads Python, TypeScript, JavaScript, Rust, Go and Java, with the rules of `[languages.complexity]` in `languages.toml`. The coverage comes from LCOV, Cobertura XML, JaCoCo XML or the Go profile. The check never makes the gate red.
+- `coverage_report` of the service profile (`loopness service set --coverage-report`): with it, the tests check of the gate runs the `coverage` command, so the suite runs 1 time.
+- `[crap] limit` in `loopness.toml`: the CRAP limit, with the default 10. `loopness info` shows it.
+- The CRAP rules in the skills `development-workflow` and `codereview`, and the coverage report of each language pack.

@@ -56,6 +56,28 @@ pub struct Config {
     /// The reviewer panes of a session.
     #[serde(default)]
     pub reviewers: Reviewers,
+    /// The CRAP check of the gate (S10a).
+    #[serde(default)]
+    pub crap: Crap,
+}
+
+/// `[crap]`: the CRAP check of the gate (`docs/scenarios/gate.md`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Crap {
+    /// A function with a CRAP score above the limit gets the mark `!` (the maintainer, 2026-12-13).
+    #[serde(default = "ten")]
+    pub limit: f64,
+}
+
+impl Default for Crap {
+    fn default() -> Self {
+        Crap { limit: ten() }
+    }
+}
+
+fn ten() -> f64 {
+    10.0
 }
 
 /// `[reviewers]`: the reviewer panes of a session (`loopness reviewer`) and the mode of a review
@@ -239,13 +261,23 @@ pub struct Checks {
     pub types: Option<String>,
     pub tests: Option<String>,
     pub coverage: Option<String>,
+    /// The file that the `coverage` command writes, relative to the place where the command runs.
+    /// The CRAP check of the gate reads it (S10a).
+    pub coverage_report: Option<String>,
 }
 
 impl Checks {
-    /// The name of each check, in the order of the config.
-    pub const NAMES: [&str; 5] = ["lint", "format", "types", "tests", "coverage"];
+    /// The name of each key, in the order of the config.
+    pub const NAMES: [&str; 6] = [
+        "lint",
+        "format",
+        "types",
+        "tests",
+        "coverage",
+        "coverage_report",
+    ];
 
-    /// Each check that has a command: its name and its command.
+    /// Each key that has a value: its name and its value.
     pub fn set(&self) -> Vec<(&'static str, &str)> {
         let commands = [
             &self.lint,
@@ -253,6 +285,7 @@ impl Checks {
             &self.types,
             &self.tests,
             &self.coverage,
+            &self.coverage_report,
         ];
         Self::NAMES
             .into_iter()
@@ -429,13 +462,13 @@ pub fn parse(text: &str, path: &Path) -> Result<Config> {
     let table: toml::Table = text
         .parse()
         .with_context(|| format!("{} is not valid TOML", path.display()))?;
-    if let Some(schema) = table.get("schema").and_then(toml::Value::as_integer) {
-        if schema > SCHEMA {
-            bail!(
-                "{} has the schema {schema}, and this loopness reads the schema {SCHEMA} or lower. Update loopness.",
-                path.display()
-            );
-        }
+    if let Some(schema) = table.get("schema").and_then(toml::Value::as_integer)
+        && schema > SCHEMA
+    {
+        bail!(
+            "{} has the schema {schema}, and this loopness reads the schema {SCHEMA} or lower. Update loopness.",
+            path.display()
+        );
     }
     let config: Config = toml::from_str(text)
         .with_context(|| format!("{} is not a valid loopness config", path.display()))?;
@@ -484,18 +517,18 @@ impl Config {
         for (index, service) in self.services.iter().enumerate() {
             let key = format!("services[{index}]");
             check_name(&format!("{key}.name"), &service.name)?;
-            if let Some(language) = &service.language {
-                if languages.get(language).is_none() {
-                    let keys: Vec<&str> = languages
-                        .languages
-                        .iter()
-                        .map(|language| language.key.as_str())
-                        .collect();
-                    bail!(
-                        "{key}.language: `{language}` is not a key of the language catalog. The languages: {}",
-                        keys.join(", ")
-                    );
-                }
+            if let Some(language) = &service.language
+                && languages.get(language).is_none()
+            {
+                let keys: Vec<&str> = languages
+                    .languages
+                    .iter()
+                    .map(|language| language.key.as_str())
+                    .collect();
+                bail!(
+                    "{key}.language: `{language}` is not a key of the language catalog. The languages: {}",
+                    keys.join(", ")
+                );
             }
             if AGENTS.contains(&service.name.as_str()) {
                 bail!(

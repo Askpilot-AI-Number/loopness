@@ -9,6 +9,23 @@
 #   extensions  The file extensions, in lower case, with no dot. Each extension is in 1 language only.
 #   pack        Optional. The language pack: a folder of `assets/packs/`. A service with this language
 #               gets it as its skill `language-pack`. No pack: /loopness-init writes one from a template.
+#
+# [languages.complexity]  Optional. The rules of the cyclomatic complexity (CC) of the CRAP check of the
+#               gate (docs/scenarios/gate.md). loopness reads a file with tree-sitter. The node kinds
+#               are in the `node-types.json` of the grammar crate (docs/pack-checks.md).
+#   grammars    The grammar of each extension: python, typescript, tsx, javascript, rust, go or java.
+#               A file with an extension that is not here gets no rows.
+#   functions   The node kinds of a function. A node with no `body` field (a declaration only) is not
+#               a function.
+#   scopes      The node kinds whose name comes before the names of the functions in them.
+#   decisions   The weight of each node kind in the CC: CC = 1 + the sum of the weights of the nodes
+#               in the function. An anonymous kind (an operator, a keyword) is in quotes. A weight of
+#               -1 on a multi-way branch makes "arms - 1", for a grammar with no separate default arm.
+#               A guard of a Rust match arm counts only its operators.
+#   skip_files  The names of the files with no rows, for example test files: `*` is each text.
+#   skip_folders  The names of the folders with no rows, for example test folders: a file in a folder
+#               with such a name gets no rows. The devkit leaves out the migrations of Django too:
+#               the coverage report does not list them.
 
 [[languages]]
 key = "python"
@@ -16,11 +33,27 @@ label = "Python"
 extensions = ["py", "pyi"]
 pack = "python"
 
+[languages.complexity]
+grammars = { py = "python" }
+functions = ["function_definition", "lambda"]
+scopes = ["class_definition"]
+decisions = { if_statement = 1, elif_clause = 1, for_statement = 1, while_statement = 1, except_clause = 1, conditional_expression = 1, boolean_operator = 1, for_in_clause = 1, if_clause = 1, case_clause = 1, match_statement = -1 }
+skip_files = ["test_*.py", "*_test.py", "conftest.py"]
+skip_folders = ["tests", "test", "migrations"]
+
 [[languages]]
 key = "typescript"
 label = "TypeScript"
 extensions = ["ts", "tsx", "mts", "cts"]
 pack = "typescript"
+
+[languages.complexity]
+grammars = { ts = "typescript", mts = "typescript", cts = "typescript", tsx = "tsx" }
+functions = ["function_declaration", "function_expression", "arrow_function", "method_definition", "generator_function_declaration", "generator_function"]
+scopes = ["class_declaration", "abstract_class_declaration", "class"]
+decisions = { if_statement = 1, for_statement = 1, for_in_statement = 1, while_statement = 1, do_statement = 1, catch_clause = 1, ternary_expression = 1, switch_case = 1, "&&" = 1, "||" = 1, "??" = 1 }
+skip_files = ["*.test.*", "*.spec.*"]
+skip_folders = ["__tests__", "tests", "test", "e2e"]
 
 [[languages]]
 key = "javascript"
@@ -28,11 +61,26 @@ label = "JavaScript"
 extensions = ["js", "jsx", "mjs", "cjs"]
 pack = "typescript"
 
+[languages.complexity]
+grammars = { js = "javascript", jsx = "javascript", mjs = "javascript", cjs = "javascript" }
+functions = ["function_declaration", "function_expression", "arrow_function", "method_definition", "generator_function_declaration", "generator_function"]
+scopes = ["class_declaration", "class"]
+decisions = { if_statement = 1, for_statement = 1, for_in_statement = 1, while_statement = 1, do_statement = 1, catch_clause = 1, ternary_expression = 1, switch_case = 1, "&&" = 1, "||" = 1, "??" = 1 }
+skip_files = ["*.test.*", "*.spec.*"]
+skip_folders = ["__tests__", "tests", "test", "e2e"]
+
 [[languages]]
 key = "rust"
 label = "Rust"
 extensions = ["rs"]
 pack = "rust"
+
+[languages.complexity]
+grammars = { rs = "rust" }
+functions = ["function_item", "closure_expression"]
+scopes = ["impl_item", "trait_item", "mod_item"]
+decisions = { if_expression = 1, while_expression = 1, for_expression = 1, match_arm = 1, match_expression = -1, "&&" = 1, "||" = 1 }
+skip_folders = ["tests", "benches", "examples"]
 
 [[languages]]
 key = "go"
@@ -40,11 +88,24 @@ label = "Go"
 extensions = ["go"]
 pack = "go"
 
+[languages.complexity]
+grammars = { go = "go" }
+functions = ["function_declaration", "method_declaration", "func_literal"]
+decisions = { if_statement = 1, for_statement = 1, expression_case = 1, type_case = 1, communication_case = 1, "&&" = 1, "||" = 1 }
+skip_files = ["*_test.go"]
+
 [[languages]]
 key = "java"
 label = "Java"
 extensions = ["java"]
 pack = "java"
+
+[languages.complexity]
+grammars = { java = "java" }
+functions = ["method_declaration", "constructor_declaration", "compact_constructor_declaration", "lambda_expression"]
+scopes = ["class_declaration", "interface_declaration", "enum_declaration", "record_declaration"]
+decisions = { if_statement = 1, for_statement = 1, enhanced_for_statement = 1, while_statement = 1, do_statement = 1, catch_clause = 1, ternary_expression = 1, "case" = 1, "&&" = 1, "||" = 1 }
+skip_folders = ["test"]
 
 [[languages]]
 key = "kotlin"

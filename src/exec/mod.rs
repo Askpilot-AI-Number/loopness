@@ -197,7 +197,7 @@ fn compose_on_worktree(main: &Path, work: &Path, container: &str) -> Result<Vec<
 }
 
 /// `text` for a shell: as it is when it has only safe characters, else in single quotes.
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     let safe = !text.is_empty()
         && text
             .chars()

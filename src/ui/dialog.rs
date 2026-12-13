@@ -184,10 +184,10 @@ impl Popup {
     pub fn answer(&self, input: &[u8], areas: &[(i32, Area)]) -> (Option<i32>, Vec<u8>) {
         let (events, rest) = events(input);
         for event in &events {
-            if let Event::Press(x, y) = event {
-                if let Some(answer) = area_at(areas, *x, *y) {
-                    return (Some(answer), Vec::new());
-                }
+            if let Event::Press(x, y) = event
+                && let Some(answer) = area_at(areas, *x, *y)
+            {
+                return (Some(answer), Vec::new());
             }
         }
         for event in events {

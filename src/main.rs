@@ -93,6 +93,7 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
                 types,
                 tests,
                 coverage,
+                coverage_report,
             } => project::service_set(
                 cwd,
                 &name,
@@ -103,6 +104,7 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
                     ("types", types.as_deref()),
                     ("tests", tests.as_deref()),
                     ("coverage", coverage.as_deref()),
+                    ("coverage_report", coverage_report.as_deref()),
                 ],
             )?,
             ServiceAction::Remove { name } => project::service_remove(cwd, &name)?,

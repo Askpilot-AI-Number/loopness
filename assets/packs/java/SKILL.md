@@ -17,7 +17,7 @@ A repository with `pom.xml` uses Maven. A repository with `build.gradle` or `bui
 | `format` | the format plugin of the repository, in its check form | the same | A format check changes no file. A goal or a task that applies the format rewrites files: it is not a check. |
 | `types` | `mvn -q compile` | `gradle compileJava` | The compiler checks the types. |
 | `tests` | `mvn -q test` | `gradle test` | |
-| `coverage` | `mvn -q verify` with the plugin `jacoco-maven-plugin` | `gradle test jacocoTestReport` with the plugin `jacoco` | Maven writes `target/site/jacoco/jacoco.xml`. Gradle with `xml.required = true` writes `build/reports/jacoco/test/jacocoTestReport.xml`. |
+| `coverage` | `mvn -q verify` with the plugin `jacoco-maven-plugin` | `gradle test jacocoTestReport` with the plugin `jacoco` | Maven writes `target/site/jacoco/jacoco.xml`, with the branches: `coverage_report = "target/site/jacoco/jacoco.xml"`. Gradle with `xml.required = true` writes `build/reports/jacoco/test/jacocoTestReport.xml`. |
 
 - Never add a plugin or a dependency to the build file for a check. If a check needs a plugin, give the change to the person.
 

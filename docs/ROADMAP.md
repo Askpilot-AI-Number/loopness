@@ -2,7 +2,7 @@
 
 loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. S4 and S6 have 2 parts (a and b), S7 has 3 parts (a, b and c), S8 has 4 parts (a to d), S9 has 2 parts (a and b), and each part has its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
+The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. S4, S6, S9 and S10 have 2 parts (a and b), S7 has 3 parts (a, b and c), S8 has 4 parts (a to d), and each part has its own pull request. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 is the result of S12.
 
 ## Sessions
 
@@ -26,7 +26,8 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S8d | Reviewers popup, task index, review numbers | The runtime of each part (`[reviewers.parts.<part>]`), the reviewers popup of the blue cell of `codereview`, the review events (`reviews.jsonl`) and `review numbers`, the task index `tasks/INDEX.md` | done |
 | S9a | Works: the core | A git worktree for each repository (also a repository with more than 1 service), `work open\|close\|remove\|sync\|list` (`loopness --work NAME` runs `work open`, and `--close` runs `work close`), the session, the state and the folders of a work, `pane open`, `where`, `info`, `exec`, `gate`, `send` and the reviews in a work, `work_copy` | done |
 | S9b | Works: the board | The worktree rows of the board, the sync cell with its popup and its live view, the close cell of a worktree with its popup, the work rows, the sync at the start of a work | done |
-| S10 | Metrics and packs | The CRAP score for the curated languages, the 4 optional packs with their config sections, `pack list\|on\|off` | next |
+| S10a | Metrics: CRAP | The CRAP check of the gate: the CC of each function with tree-sitter for the curated languages, the coverage from LCOV, Cobertura XML, JaCoCo XML and the Go profile, ΔCC, `coverage_report` and `[crap] limit` | done |
+| S10b | Packs | The 4 optional packs with their config sections, `pack list\|on\|off` | next |
 | S11 | End-to-end check | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker), each of the 5 CLIs in a pane, a full loop from the plan to SHIP, the Linux and WSL checks | planned |
 | S12 | Release | The release workflow, `install.sh`, `install.ps1`, the Homebrew package, `self-update`, crates.io, the final README, version 0.1.0 | planned |
 
@@ -44,7 +45,7 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | D8 | Installed files | An installed skill has no absolute path and no value of a work. An agent gets paths and facts at run time: `loopness info`, `loopness where <agent>`. So a worktree needs no changed copy of a skill. |
 | D9 | Tuned text | The general text of a skill stays managed: `loopness update` can replace it. `/loopness-init` writes the facts of the project into files that the project owns: the service profile in `loopness.toml`, and a `local.md` next to each skill that needs it. |
 | D10 | Languages | Language detection from `git ls-files` and an extension table. Curated language packs in version 0.1.0: Python, TypeScript and JavaScript, Rust, Go, Java. For each other language, `/loopness-init` writes the pack from a template, and the person reads it. |
-| D11 | Quality gate | The gate runs the commands of the service profile: lint, format, types and tests (S8b), and coverage (S10, with CRAP). It reads the locations in the text output of the tools (S8b). LCOV and Cobertura come with the coverage check, and SARIF and JUnit XML when a pack needs them. No programming language is in the code. |
+| D11 | Quality gate | The gate runs the commands of the service profile: lint, format, types and tests (S8b), and the coverage command with the CRAP check (S10a). It reads the locations in the text output of the tools (S8b), and the coverage in LCOV, Cobertura XML, JaCoCo XML or the Go profile (S10a). SARIF and JUnit XML come when a pack needs them. The CRAP check never makes the gate red (the maintainer, 2026-12-13). No programming language is in the code: the CC rules of each language are data in `languages.toml`. |
 | D12 | Docker | Each service has an exec mode: `host`, `docker-exec` or `compose-run`. init finds a Dockerfile or a compose file and asks. All skills run commands with `loopness exec`. |
 | D13 | Git flow | init asks: trunk-based (1 branch), or an integration branch and a release branch. The git skills and the board columns read the answer from the config. |
 | D14 | VCS host | A `VcsHost` trait. Version 0.1.0 has GitHub only, through `gh`. init asks: the account of the person or an organization. |
@@ -53,7 +54,7 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | D17 | Writing rule | The Simplified Technical English rule for the agents is an option of init: `ste` in `[agents]` of `loopness.toml`. The default is on. |
 | D18 | Guards | A general "protected commands" guard is a later idea. It is not in version 0.1.0. |
 | D19 | Commits | The author of each commit is the person who runs the session. No AI attribution line. Each session: 1 branch `s<n>-<topic>` and 1 pull request. The maintainer merges. |
-| D20 | Repository | `Askpilot-AI-Number/loopness`, public. License: MIT. The leak scan runs before each push and in CI. |
+| D20 | Repository | `Askpilot-AI-Number/loopness`. It is private until the tool is ready for public use (the maintainer, 2026-12-13). License: MIT. The leak scan runs before each push and in CI. |
 | D21 | Install | Prebuilt binaries on GitHub Releases. A 1-line `install.sh` for macOS, Linux and WSL. `install.ps1` for Windows: it checks WSL2 and runs the installer in it. A Homebrew package. `cargo install loopness`. |
 | D22 | Optional packs | Version 0.1.0 has 4 packs: Sentry fix, release status, Linear tasks, LangSmith fix. Each pack is off until a person turns it on, and it reads its vendor values from the config. |
 

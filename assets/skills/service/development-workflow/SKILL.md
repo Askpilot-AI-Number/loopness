@@ -101,7 +101,7 @@ A task bundle can have a `scenarios.md` file with the behavior in Given / When /
 
 ### Run the checks of your change before each DONE and FIXED report
 
-`loopness info` gives the commands of the checks of your service, under the line of the service: `lint`, `format`, `types`, `tests` and `coverage`. Run each command with `loopness exec`. It runs the command where the service runs its commands: on this computer or in its container.
+`loopness info` gives the commands of the checks of your service, under the line of the service: `lint`, `format`, `types` and `tests`. It also gives `coverage` and its report file `coverage_report`: the gate of the review runs them. Run each check command with `loopness exec`. It runs the command where the service runs its commands: on this computer or in its container.
 
 A command of the profile is a line for a shell. `loopness exec` runs a program with its arguments, not a shell line. So run each command through `sh -c`:
 
@@ -121,6 +121,14 @@ loopness exec sh -c '<the tests command> <the test files of your change>'
 - Each check must pass. If a failure is not in the code that you changed, write it in `.communication.md` and under `Blockers / questions`.
 - A check with no command in the profile: write `<check>: not set`. Do not guess a command.
 - Never install a package. If a check needs a package, give the command to the person, and write it in the report under `Blockers / questions`.
+
+### Keep the CRAP score low
+
+The CRAP score of a function is CC² × (1 − coverage)³ + CC. CC is the cyclomatic complexity: 1, and 1 more for each branch. A function with much logic and few tests gets a high score. `loopness info` gives the limit of the project (`CRAP limit`).
+
+- Keep the CRAP score of each function that you change at or below the limit: test its branches.
+- A function with CC above the limit stays above it with each test. So do not add such a function, and do not raise the CC of such a function. Put new logic in a new small function, and give it its own tests.
+- Do not run the coverage or the CRAP check yourself. The gate of the review runs the full suite with the coverage, and it shows the CRAP table of the change to the reviewer.
 
 ### Run the mutation check before each DONE and FIXED report
 

@@ -108,3 +108,30 @@ The outputs are in `tests/fixtures/gate/`. Each fixture has the real output of t
 | `out=$(gofmt -d .); printf '%s\n' "$out"; test -z "$out"` prints `diff a.go.orig a.go`, then a unified diff of each file that is not formatted, and gives exit 1. | go 1.27.5 | image `golang:latest` |
 | `test -z "$(gofmt -l .)"` prints nothing. `out=$(gofmt -l .); printf '%s\n' "$out"; test -z "$out"` prints each file that is not formatted, and gives exit 1. | go 1.27.5 | image `golang:latest` |
 | `mvn -q compile` gives `[ERROR] <absolute path>:[line,col] message`, and it gives each error 2 times. | Maven 3.10.2, Temurin 21 | image `maven:3-eclipse-temurin-21` |
+
+## The CRAP check (S10a)
+
+Session S10a checked each fact on 2026-12-13. Each language had a project of 1 source file with the same 5 functions, and 1 test file. The real reports and the source files are in `tests/fixtures/crap/`. The tools of Python, TypeScript, Go and Java ran in the official Docker images, in the folder `/srv/calc`. Rust ran on this computer, and its folder in `lcov.info` is now `/srv/calc` (the scan refuses a home folder).
+
+### The coverage reports
+
+| Fact | Version | Source |
+|---|---|---|
+| `pytest --cov=. --cov-branch --cov-report=xml` writes `coverage.xml`: `<source>/srv/calc</source>`, `<class filename="calc.py">`, and `<line number hits>`. A line with branches has `branch="true" condition-coverage="50% (1/2)"`. The `def` line has `hits="1"` when the module is imported, also when the function never runs. The report also lists the test files. | coverage 7.18.0, pytest-cov 7.1.0, pytest 9.2.0, Python 3.13.16 | image `python:3.13` |
+| With `--cov=app`, the `<source>` is the folder `app` (`/srv/shop/app`), and `filename` is the path from that folder (`calc.py`). | coverage 7.18.0 | image `python:3.13` |
+| `vitest run --coverage --coverage.reporter=lcov` writes `coverage/lcov.info` with `SF:calc.ts` (a relative path), `FN`, `FNDA`, `DA:<line>,<hits>` and `BRDA:<line>,<block>,<branch>,<taken>`. The line of a function head has no `DA` line. | Vitest 5.1.2, @vitest/coverage-v8 5.1.2, Node v26.15.0 | image `node:lts` |
+| `cargo llvm-cov --lcov --output-path lcov.info` writes `SF:<absolute path>`, `DA` lines (the line of `fn` has the count of the calls), and `BRF:0`: no branches with stable Rust. It writes 1 record for the file, also with 2 test binaries. | cargo-llvm-cov 0.9.1, rustc 1.99.1 | live |
+| `go test -coverprofile=coverage.out ./...` writes `mode: set`, then `example.com/calc/calc.go:<line>.<column>,<line>.<column> <statements> <count>` for each block: the module path, and a column from 1. A function literal on 1 line (`double := func(n int) int { return n * 2 }`) gives 2 blocks on that line: the statement at column 2, and the body at column 30. | go 1.27.5 | image `golang:latest` |
+| `mvn -q verify` with `jacoco-maven-plugin` writes `target/site/jacoco/jacoco.xml` on 1 line, with a `DOCTYPE` that names `report.dtd`. `<package name="com/example">` has `<sourcefile name="Calc.java">` with `<line nr mi ci mb cb>`: the missed and covered instructions and branches. A lambda has its own `<method name="lambda$total$0">`, and its line also has the instructions of the statement around it. | JaCoCo 0.8.12, Maven 3.10.2, Temurin 21 | image `maven:3-eclipse-temurin-21` |
+
+### The CC of the fixtures
+
+The rules of `[languages.complexity]` give the CC of each function of the fixtures. The reference tools gave the same CC, with 2 differences:
+
+| Fact | Version | Source |
+|---|---|---|
+| lizard gives the same CC for each function of the 7 files, but for 2 cases. A `match` with 3 arms (Python `Cart.kind`, with `case _`) is 4 in lizard and 3 in loopness: lizard counts each `case`. A Java lambda is part of the method around it in lizard (`Calc::total` 4), and a function of its own in loopness (`Calc.total` 3, `Calc.total.price` 2). lizard does not list a Python lambda. | lizard 1.26.1 | `uvx lizard` |
+| radon gives `grade` 3, `total` 3, `Cart.add` 3, `Cart.kind` 3 and `unused` 2: the same as loopness. | radon 6.0.1 | `uvx --python 3.13 radon cc -s` |
+| cargo-crap gives the same CC for the Rust file, but `Cart::kind` (a `match` with 3 arms) is 4. Its coverage of `grade` (85.7%) and `Cart::kind` (66.7%) is the same as the coverage of loopness. | cargo-crap 0.9.0 | live |
+| JaCoCo gives a COMPLEXITY of 2 for `unused` (`flag \|\| false ? 1 : 0`): javac removes `\|\| false`. loopness reads the source, and gives 3. | JaCoCo 0.8.12 | image `maven:3-eclipse-temurin-21` |
+| The node kinds of the rules are in the `node-types.json` of each grammar crate. The test of SC255 checks each kind with `Language::id_for_node_kind`. | tree-sitter 0.27.2, tree-sitter-python 0.25.0, tree-sitter-typescript 0.23.2, tree-sitter-javascript 0.25.0, tree-sitter-rust 0.24.2, tree-sitter-go 0.25.0, tree-sitter-java 0.23.5 | the crates |

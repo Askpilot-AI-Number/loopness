@@ -172,12 +172,11 @@ pub fn local_offset() -> i64 {
             let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
             let sign = if text.starts_with('-') { -1 } else { 1 };
             let digits = text.trim_start_matches(['+', '-']);
-            if digits.len() == 4 {
-                if let (Ok(hours), Ok(minutes)) =
+            if digits.len() == 4
+                && let (Ok(hours), Ok(minutes)) =
                     (digits[..2].parse::<i64>(), digits[2..].parse::<i64>())
-                {
-                    return sign * (hours * 3600 + minutes * 60);
-                }
+            {
+                return sign * (hours * 3600 + minutes * 60);
             }
         }
     }

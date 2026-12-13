@@ -3,7 +3,7 @@
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
 The tests are in `tests/gate.rs`. SC200 runs on each system. The other tests run on Linux and macOS: their profile commands are `sh` commands that print a fixed output.
 
-- `loopness gate SERVICE [--base REF] [--only CHECKS] [--out DIR] [--json]` runs the tool checks of a review, with no AI (decision D11). The checks are the commands `lint`, `format`, `types` and `tests` of the service profile. The coverage check comes in S10.
+- `loopness gate SERVICE [--base REF] [--only CHECKS] [--out DIR] [--json]` runs the tool checks of a review, with no AI (decision D11). The checks are the commands `lint`, `format`, `types` and `tests` of the service profile, and the CRAP check of S10a ("The CRAP check (S10a)" below).
 - Each check runs as `sh -c '<command>'`, in the place of the exec mode of the service (`docs/scenarios/exec.md`). The checks run at the same time.
 - **The changed lines:** the lines that `git diff -U0` adds or changes in the service folder, against the merge base of `<base>` and `HEAD`, and each line of a file that git does not track and does not ignore. The default base is `HEAD`. A change of the base branch after the start of the work is not a change of the work. A moved file keeps its old lines.
 - **A location:** a file of the service and a line, in the output of a check. The forms are in SC200. A path names a file of the service in these cases:
@@ -120,3 +120,102 @@ Given a project with the services `api`, `docs` with no git repository, and `wor
 When the person runs `loopness gate nothing`, `loopness gate docs` and `loopness gate worker`
 Then each run fails with the exit code 2
 And the errors name the services, the folder with no git repository, and the container that does not run
+
+## The CRAP check (S10a)
+
+The tests of SC255 and SC256 are in `tests/crap.rs`, and they run on each system. The tests of SC257 to SC260 are in `tests/gate.rs`.
+
+- **CRAP** = CC² × (1 − cov)³ + CC, for each function. CC is the cyclomatic complexity, and cov is the coverage of the function, from 0 to 1. A function above the limit gets the mark `!`. The limit is `[crap] limit` in `loopness.toml`, with the default 10.
+- **The CC** comes from the rules of `[languages.complexity]` in `assets/catalog/languages.toml`. loopness reads the file with tree-sitter. CC = 1 + the sum of the weights of the decision nodes in the function. The nodes of a nested function count only for that function.
+- **The name** of a function is its `name` field. Else the function is the `value` or the `right` field of a node, and the `name`, `key`, `left` or `pattern` field of that node names it: `const price = (item) => ...`. A list of 1 value can be between them (Go: `price := func...`). Else the name is `<anonymous>`: a function in the arguments of a call has no name. The names of the scopes and of the functions around it come first, with a `.`: `Cart.add`, `total.price`. These field names are the same in each grammar of loopness.
+- **The coverage** comes from the coverage report of the tests check. loopness finds the format from the content: LCOV, Cobertura XML, JaCoCo XML or the Go profile.
+  - Each line of the report is 1 unit, and each branch is 1 unit. A block of the Go profile is its number of statements, as the percent of `go test`. The coverage of a function is its covered units divided by all its units.
+  - A unit belongs to the innermost function whose body contains it. The body starts at the `body` field of the function: so the `def` line of Python, which runs at import, is not a line of the function.
+  - A function with no unit is `n/a`.
+- **A path of the report names a file of the service** (`git ls-files` of the service folder, with the files that git does not track and does not ignore):
+  - An absolute path of a file in the service folder on this computer names that file. Then the report is of this computer, and no other path counts.
+  - Else 1 run of a tool has 1 base: the start of each path. A path is the base, then the path of a file from the service folder (a relative path, a container path, a Go module path), or from the root of its repository (the report of a tool in the root of a repository with more than 1 service). A JaCoCo package path is the end of the path of a file, and the start of that file path is the base.
+  - Each path votes for each base with which it names a file of the service. The base with the most votes wins. For the same number of votes, a base with the path of the service in its repository wins, then the longer base.
+- **The tests check and the report:**
+  - When the profile has `coverage` and `coverage_report`, the tests check runs the `coverage` command, not the `tests` command. So the tests run 1 time.
+  - The command runs in a subshell. After exit 0, the shell prints a mark line and the content of `coverage_report`, from the folder where the command started: a `cd` in the command does not change it. This works in each exec mode: a `compose-run` container ends after the command.
+  - The tests check reads only the output before the mark.
+  - The file `coverage_report` is not a changed file of the gate, also when git does not ignore it: the gate writes it. `loopness review start` does not count its lines.
+- **The rows:**
+  - Each function of a changed file that has a changed line gets a row. Each function of a new file gets a row.
+  - A file of `skip_files` or `skip_folders` (a test file, a migration) gets no row.
+  - A changed file that the report does not list gets `n/a` rows "not in the coverage report", but only when a folder above it, below the service folder, has a file of the report.
+- **ΔCC** compares the CC with the CC of the same function at the merge base: `new`, `+n`, `0` or `-n`. The same name and the same number of earlier functions with that name make the same function. A moved file has `new` rows.
+- **The status of `crap`:**
+  - `skip`: no `coverage` command or no `coverage_report`; the tests check did not run; the tests did not pass; or no changed file with complexity rules.
+  - `error`: the report is not there, its format is not known, it lists no file, or it names no file of the service.
+  - `pass`: the table. `crap` is never `fail`: the no-growth rule is a judgment of the reviewer.
+- **The table** has the highest CRAP first, and the `n/a` rows last. It has 50 rows at most, and then the line `<n> more rows are not in the table.` Its summary line counts each row: `<n> changed functions. Above <limit>: <n>. No coverage data: <n>. CC above <limit> and new or increased: <n>.` `gate.json` has the same 50 rows.
+- **The limits:**
+  - The coverage is by line: a unit on the line where the body of a function starts belongs to that function, the innermost. Only the Go profile gives the column of a block, so in Go the unit belongs to the function whose body contains its column.
+  - So a Python function on 1 line, or a lambda in a variable of a module, gets the line that runs at import: it looks covered.
+  - A Python `match` with no `case _` arm gets 1 less than McCabe. The rule "arms - 1" needs a default arm. A guard of a Rust match arm counts only its operators.
+  - The rows of a Rust test module in a source file are rows.
+  - A function that only loses lines has no changed line, so it gets no row.
+
+### SC255 — The CC of each language
+
+Given a source file of each grammar (python, typescript, tsx, javascript, rust, go and java) in `tests/fixtures/crap/`, with a plain function, a nested function, a method, a function in a variable and a multi-way branch
+When loopness reads each file with the rules of `languages.toml`
+Then each function has its name, its first line, its last line and its CC: for example `grade` 3, `Cart.kind` 3 and `total.price` 2 in Python
+And a declaration with no body, for example an abstract method, is not a function
+And a Java lambda in the arguments of `forEach` is `<anonymous>`, not `forEach`
+And each node kind of the rules is a node kind of its grammar
+
+### SC256 — The coverage of each function
+
+Given the real reports of `tests/fixtures/crap/` with their source files: Cobertura of coverage.py, LCOV of vitest and of cargo llvm-cov, the Go profile and JaCoCo XML
+When loopness reads each report for the files of the service
+Then each function has its coverage: for example `grade` 77.8% and `unused` 0% in Python, and in Go `Apply` 80% (4 of 5 statements) and `Apply.double` 0%, where the block `double := func...` that ran and the body of `double` that did not run are on 1 line
+And the container path `/srv/calc/src/calc.rs`, the Go path `example.com/calc/calc.go` and the JaCoCo path `com/example/Calc.java` name the files of the service
+And in an LCOV report of the root of a repository with `packages/api/src/index.ts` (100%) and `packages/web/src/index.ts` (0%), the file `src/index.ts` of the service `packages/api` gets 100%
+And in a report of this computer, the absolute path in the service folder names the file, and a path out of it does not count
+And in a report of a container with `/app/main.py` and `/app/app/main.py`, `/app/main.py` is `main.py` of the service, not `app/main.py`
+And a report of an unknown format is an error with its first line, and a report with no file is an error
+
+### SC257 — The CRAP check of the gate
+
+Given the service `api` with the commands `tests` and `coverage`, and `coverage_report = "coverage.xml"`, where `coverage` writes a Cobertura report
+And a change that adds the function `risky` with CC 6 and no coverage, adds 1 `if` to the function `grade`, changes a line of `same` with no change of its CC, and removes 1 `if` from `keep`, where the report has no line of `same` and `keep`
+When the person runs `loopness gate api --out DIR`
+Then the exit code is 0, and the report says `GREEN`: `crap` never makes the gate red
+And `crap` is `pass`, and the tests check ran the `coverage` command, not the `tests` command
+And `DIR/gate.md` has the table in this order: `risky` with the mark `!` and `new`, `grade` with `+1`, then the `n/a` rows "no coverage lines" `keep` with `-1` and `same` with `0`, and the summary line
+And `DIR/gate.json` has the rows of `crap`
+And git does not ignore `coverage.xml`, but the next gate has only `calc.py` in its changed files
+
+### SC258 — The files of the table
+
+Given the service `api` with `app/calc.py` and `scripts/calc.py`, where the report of coverage.py with `--cov=app` lists `app/calc.py` as `calc.py` in the `<source>` folder `app`
+And a change of `app/calc.py`, of the test file `app/tests/test_calc.py` and of `scripts/tool.py`, and a new file `app/extra.py` that the report does not list
+When the person runs `loopness gate api`
+Then `app/calc.py` has rows, and the test file has no row
+And `app/extra.py` has an `n/a` row with "not in the coverage report"
+And `scripts/tool.py` has no row: no file of the report is in a folder above it
+And the migration `app/migrations/0002_data.py` has no row
+And with 55 more new functions in `app/many.py`, the table has 50 rows and the line `7 more rows are not in the table.`, and the summary counts 57 functions
+
+### SC259 — The skips and the error of crap
+
+Given the service `api` with a change of `calc.py`
+When the profile has no `coverage_report`
+Then `crap` is `skip`, and the tests check runs the `tests` command
+And when the tests fail, `crap` is `skip`
+And `loopness gate api --only crap` gives `crap` `skip`: the tests check did not run
+And a `coverage` command with `cd sub` and `coverage_report = "sub/coverage.xml"` gives `crap` `pass`
+And a report that names no file of the service gives `crap` `error` with its first path
+And when the `coverage` command writes no report file, `crap` is `error`, and the verdict is `INCOMPLETE`
+
+### SC260 — The limit and the profile
+
+Given the service `api` with the function `risky` of CRAP 42
+When the project has `[crap] limit = 50`
+Then the function has no mark, and the summary says `Above 50: 0`
+And `loopness service set api --coverage-report coverage.xml` writes `coverage_report` in `[services.checks]`
+And `loopness info` shows the coverage report of `api` and the CRAP limit
+

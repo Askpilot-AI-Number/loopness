@@ -33,15 +33,14 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
     let clis = catalog::clis()?;
     for agent in agents {
         // In a work, a service with no worktree gets it first.
-        if let Some(work) = &project.work {
-            if project
+        if let Some(work) = &project.work
+            && project
                 .config
                 .service(agent)
                 .is_some_and(|service| !project.has(service))
-            {
-                for line in session::work::open(&project, work, std::slice::from_ref(agent))? {
-                    println!("{line}");
-                }
+        {
+            for line in session::work::open(&project, work, std::slice::from_ref(agent))? {
+                println!("{line}");
             }
         }
         let (spec, runtime, cli) = agent_pane(&tmux, &project, &clis, agent)?;
@@ -66,12 +65,12 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
             }
         };
         set_agent_options(&tmux, &pane, agent, &runtime, cli)?;
-        if let Some(before) = before {
-            if let Err(error) = place(&tmux, &project, &window, &panes, before, &pane, agent) {
-                println!(
-                    "{agent}: the pane did not get its place ({error:#}). `loopness position` can move it."
-                );
-            }
+        if let Some(before) = before
+            && let Err(error) = place(&tmux, &project, &window, &panes, before, &pane, agent)
+        {
+            println!(
+                "{agent}: the pane did not get its place ({error:#}). `loopness position` can move it."
+            );
         }
         println!("{}", wait(&tmux, &pane, agent, cli));
     }
@@ -215,11 +214,9 @@ pub fn close_pane(project: &Project, tmux: &Tmux, agent: &str, force: bool) -> R
         notes = format!(" loopness did not use the saved grid ({error:#}).");
         false
     });
-    if !saved {
-        if let Some(mut tree) = after {
-            // tmux alone gives the space of the pane to 1 neighbor: the tree gives it to each one.
-            let _ = apply_tree(tmux, &window, &mut tree, width, height);
-        }
+    if !saved && let Some(mut tree) = after {
+        // tmux alone gives the space of the pane to 1 neighbor: the tree gives it to each one.
+        let _ = apply_tree(tmux, &window, &mut tree, width, height);
     }
     Ok(format!("{agent}: the pane is closed.{notes}"))
 }

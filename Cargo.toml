@@ -2,7 +2,7 @@
 name = "loopness"
 version = "0.0.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.90"
 description = "Run a plan, build and review loop of AI coding agents in tmux, with each AI agent CLI and each programming language"
 license = "MIT"
 repository = "https://github.com/Askpilot-AI-Number/loopness"
@@ -13,12 +13,20 @@ categories = ["command-line-utilities", "development-tools"]
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+quick-xml = "0.42.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.11.0"
 similar = "3.2.1"
 toml = "1.2.3"
 toml_edit = "0.25.21"
+tree-sitter = "0.27.2"
+tree-sitter-go = "0.25.0"
+tree-sitter-java = "0.23.5"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-python = "0.25.0"
+tree-sitter-rust = "0.24.2"
+tree-sitter-typescript = "0.23.2"
 
 # The binary must start fast: tmux and the AI agent CLIs run it many times in each session.
 [profile.release]

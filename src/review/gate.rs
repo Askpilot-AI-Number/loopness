@@ -4,9 +4,12 @@
 //! The gate runs the commands `lint`, `format`, `types` and `tests` of the service profile at the
 //! same time, in the place of the exec mode of the service. It reads the locations in their output
 //! (`forms.rs`), and a location counts only on a line that the change adds or changes. So old
-//! problems of a repository do not stop the review of a small change.
+//! problems of a repository do not stop the review of a small change. After the tests, the CRAP
+//! check reads the coverage report of the tests check (`crap.rs`, S10a).
 
+use super::crap::{self, Change};
 use super::forms::{self, Location, Place};
+use crate::catalog;
 use crate::config::{Exec, Service};
 use crate::exec;
 use crate::session;
@@ -20,7 +23,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 /// The checks of the gate, in the order of the report.
-pub const CHECKS: [&str; 4] = ["lint", "format", "types", "tests"];
+pub const CHECKS: [&str; 5] = ["lint", "format", "types", "tests", "crap"];
+/// The line between the output of the tests and the coverage report, in the output of the tests
+/// check.
+const REPORT_MARK: &str = "loopness-gate: the coverage report";
 /// The time limit of each check, in seconds. The checks run at the same time, and a check can
 /// wait for a lock of an other check (for example the build folder), so each has the same limit.
 const LIMIT: f64 = 1800.0;
@@ -58,6 +64,15 @@ struct CheckResult {
     other: usize,
     others: Vec<String>,
     tail: String,
+    /// The rows of the CRAP check.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rows: Vec<crap::Row>,
+    /// The table of the CRAP check, for `gate.md`.
+    #[serde(skip)]
+    table: String,
+    /// The coverage report that the tests check printed.
+    #[serde(skip)]
+    report: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -81,6 +96,8 @@ struct Work {
     /// The path of the service folder from the root of its repository (`git rev-parse
     /// --show-prefix`).
     prefix: String,
+    /// The commit of the merge base.
+    start: String,
     changed: Changed,
     new: BTreeSet<String>,
     /// True when the change deletes a file.
@@ -125,13 +142,15 @@ pub fn run(
     let (start, prefix) = git_ready(&folder, base)?;
     container_runs(service)?;
     let clock = Instant::now();
-    let (changed, new, deleted) = changed(&folder, &start)?;
+    let (changed, new, deleted) =
+        changed(&folder, &start, service.checks.coverage_report.as_deref())?;
     let work = Arc::new(Work {
         root: project.root.clone(),
         code: project.code_root(),
         service: service.clone(),
         folder: folder.clone(),
         prefix,
+        start,
         changed,
         new,
         deleted,
@@ -142,18 +161,34 @@ pub fn run(
         .filter(|seconds| *seconds > 0.0)
         .unwrap_or(LIMIT);
 
+    // With `coverage` and `coverage_report`, the tests check runs the coverage command and prints
+    // the report for the CRAP check: the tests run 1 time.
+    let report = match (&service.checks.coverage, &service.checks.coverage_report) {
+        (Some(_), Some(file)) => Some(file.clone()),
+        _ => None,
+    };
     let jobs: Vec<(&'static str, std::thread::JoinHandle<Result<CheckResult>>)> = selected
-        .into_iter()
+        .iter()
+        .copied()
+        .filter(|check| *check != "crap")
         .map(|check| {
+            let tests = check == "tests";
+            let key = if tests && report.is_some() {
+                "coverage"
+            } else {
+                check
+            };
             let command = service
                 .checks
                 .set()
                 .into_iter()
-                .find(|(name, _)| *name == check)
+                .find(|(name, _)| *name == key)
                 .map(|(_, command)| command.to_string());
+            let report = report.clone().filter(|_| tests);
             let work = Arc::clone(&work);
-            let job =
-                std::thread::spawn(move || check_one(check, command.as_deref(), &work, limit));
+            let job = std::thread::spawn(move || {
+                check_one(check, command.as_deref(), report.as_deref(), &work, limit)
+            });
             (check, job)
         })
         .collect();
@@ -162,6 +197,10 @@ pub fn run(
         let result = job
             .join()
             .map_err(|_| anyhow::anyhow!("the check {check} stopped"))??;
+        checks.push(result);
+    }
+    if selected.contains(&"crap") {
+        let result = crap_check(&work, &checks, report.is_some(), project.config.crap.limit)?;
         checks.push(result);
     }
     let verdict = if checks.iter().any(|check| check.status == "fail") {
@@ -206,11 +245,12 @@ pub fn run(
 }
 
 /// The number of changed lines of the service folder `folder` against the merge base of `base`
-/// and `HEAD`: the changed lines of the gate. Each line of a new file counts. `loopness review
-/// start` compares it with the small-diff limit.
-pub fn changed_line_count(folder: &Path, base: &str) -> Result<usize> {
+/// and `HEAD`: the changed lines of the gate. Each line of a new file counts. `report` is the
+/// coverage report of the gate: it is not a change. `loopness review start` compares the number
+/// with the small-diff limit.
+pub fn changed_line_count(folder: &Path, base: &str, report: Option<&str>) -> Result<usize> {
     let (start, _) = git_ready(folder, base)?;
-    let (changed, _, _) = changed(folder, &start)?;
+    let (changed, _, _) = changed(folder, &start, report)?;
     Ok(changed
         .iter()
         .map(|(path, lines)| match lines {
@@ -340,8 +380,13 @@ fn paths(folder: &Path, args: &[&str]) -> Result<Vec<String>> {
 
 /// The changed files and their changed lines, the new files (the files that git does not track,
 /// and the files that the change adds), and true when the change deletes a file. A moved file
-/// keeps its old lines. The paths are relative to the service folder.
-fn changed(folder: &Path, start: &str) -> Result<(Changed, BTreeSet<String>, bool)> {
+/// keeps its old lines. The paths are relative to the service folder. The coverage report of the
+/// gate (`report`) is not a change: git can see it, because the gate writes it.
+fn changed(
+    folder: &Path,
+    start: &str,
+    report: Option<&str>,
+) -> Result<(Changed, BTreeSet<String>, bool)> {
     let names = |filter: &str| -> Result<Vec<String>> {
         let filter = format!("--diff-filter={filter}");
         paths(
@@ -372,6 +417,11 @@ fn changed(folder: &Path, start: &str) -> Result<(Changed, BTreeSet<String>, boo
         changed.insert(path, None);
     }
     changed.retain(|path, _| folder.join(path).is_file());
+    if let Some(report) = report {
+        let report = report.trim_start_matches("./");
+        changed.remove(report);
+        new.remove(report);
+    }
     let diff = git_text(
         folder,
         &[
@@ -538,13 +588,9 @@ fn tail(text: &str) -> String {
     lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
 }
 
-fn check_one(
-    check: &'static str,
-    command: Option<&str>,
-    work: &Work,
-    limit: f64,
-) -> Result<CheckResult> {
-    let result = |status: &'static str, summary: String| CheckResult {
+/// An empty result of a check.
+fn result(check: &'static str, status: &'static str, summary: String) -> CheckResult {
+    CheckResult {
         check,
         status,
         summary,
@@ -554,7 +600,78 @@ fn check_one(
         other: 0,
         others: Vec::new(),
         tail: String::new(),
+        rows: Vec::new(),
+        table: String::new(),
+        report: None,
+    }
+}
+
+/// The CRAP check: the rows of the changed functions, from the coverage report of the tests check.
+/// `ready`: the profile has `coverage` and `coverage_report`. It is never `fail`.
+fn crap_check(work: &Work, checks: &[CheckResult], ready: bool, limit: f64) -> Result<CheckResult> {
+    let skip = |summary: &str| Ok(result("crap", "skip", summary.to_string()));
+    if !ready {
+        return skip("no `coverage` command or no `coverage_report` in the service profile");
+    }
+    let Some(tests) = checks.iter().find(|check| check.check == "tests") else {
+        return skip("the tests check did not run");
     };
+    if tests.status != "pass" {
+        return skip("the tests did not pass");
+    }
+    let clock = Instant::now();
+    let languages = catalog::languages()?;
+    // The files of the service, for the paths of the report.
+    let files: BTreeSet<String> = paths(
+        &work.folder,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+    )?
+    .into_iter()
+    .collect();
+    let change = Change {
+        folder: &work.folder,
+        changed: &work.changed,
+        files: &files,
+        start: &work.start,
+        prefix: &work.prefix,
+    };
+    if crap::files(&languages, &change).is_empty() {
+        return skip("no changed file with complexity rules");
+    }
+    let mut found = result("crap", "pass", String::new());
+    match crap::rows(&languages, &change, tests.report.as_deref().unwrap_or("")) {
+        Ok(rows) => {
+            found.summary = crap::summary(&rows, limit);
+            if !rows.is_empty() {
+                found.table = crap::table(&rows, limit);
+            }
+            found.rows = rows.into_iter().take(crap::MAX_ROWS).collect();
+        }
+        Err(error) => {
+            found.status = "error";
+            found.summary = format!("{error:#}");
+        }
+    }
+    found.seconds = round(clock.elapsed().as_secs_f64());
+    Ok(found)
+}
+
+/// Run 1 check. `report`: the coverage report that the command writes; the shell prints it after
+/// the mark line when the command ends with exit 0.
+fn check_one(
+    check: &'static str,
+    command: Option<&str>,
+    report: Option<&str>,
+    work: &Work,
+    limit: f64,
+) -> Result<CheckResult> {
+    let result = |status: &'static str, summary: String| result(check, status, summary);
     let Some(command) = command else {
         return Ok(result("skip", "no command in the service profile".into()));
     };
@@ -563,12 +680,29 @@ fn check_one(
         return Ok(result("skip", "no changed file".into()));
     }
     // The newline ends a comment at the end of the command. `2>&1` keeps the order of the output.
-    let line = format!("{{ {command}\n}} 2>&1");
+    // With a report, the command runs in a subshell: a `cd` or an `exit` in it does not change the
+    // shell that prints the report.
+    let line = match report {
+        None => format!("{{ {command}\n}} 2>&1"),
+        Some(file) => format!(
+            "( {command}\n) 2>&1 && {{ printf '\\n%s\\n' '{REPORT_MARK}'; cat -- {} 2>&1; true; }}",
+            exec::quote(file)
+        ),
+    };
     let shell = ["sh".to_string(), "-c".to_string(), line];
-    let done = run_command(
+    let mut done = run_command(
         exec::command(&work.root, &work.code, &work.service, &shell)?,
         limit,
     )?;
+    let mark = format!("\n{REPORT_MARK}\n");
+    let printed = match done.output.rfind(&mark) {
+        Some(index) if report.is_some() => {
+            let text = done.output[index + mark.len()..].to_string();
+            done.output.truncate(index + 1);
+            Some(text)
+        }
+        _ => None,
+    };
     let mut found = result("pass", String::new());
     found.seconds = done.seconds;
     let code = done.code.unwrap_or(-1);
@@ -603,6 +737,7 @@ fn check_one(
             .map(|line| line.chars().take(200).collect::<String>());
         if code == 0 {
             found.summary = last.unwrap_or_else(|| "the tests passed".into());
+            found.report = printed;
         } else {
             found.status = "fail";
             found.summary = last.unwrap_or_else(|| format!("the tests stopped with exit {code}"));
@@ -749,6 +884,17 @@ fn markdown(report: &Report) -> String {
             "A problem here can be an effect of the change, for example a caller of a changed function. An old problem is not a finding of the change.",
             &check.others,
         );
+        if !check.table.is_empty() {
+            lines.push(String::new());
+            lines.push(format!(
+                "## {}: the changed functions (for the reviewer, not red)",
+                check.check
+            ));
+            lines.push(String::new());
+            lines.push("```text".to_string());
+            lines.push(check.table.clone());
+            lines.push("```".to_string());
+        }
         if !check.tail.is_empty() {
             lines.push(String::new());
             lines.push(format!("## {}: the last lines of the output", check.check));

@@ -15,7 +15,7 @@ This pack gives the usual form of each command of Rust. The repository decides: 
 | `format` | `cargo fmt --all --check` | It changes no file. `cargo fmt` without `--check` rewrites files: it is not a check. |
 | `types` | `cargo check --all-targets` | `clippy` also compiles the code, so many repositories have no separate type check. |
 | `tests` | `cargo test` | A workspace: `cargo test --workspace`. |
-| `coverage` | `cargo llvm-cov --lcov --output-path lcov.info` | The tool `cargo-llvm-cov`. It writes an LCOV report. |
+| `coverage` | `cargo llvm-cov --lcov --output-path lcov.info` | The tool `cargo-llvm-cov`. It writes an LCOV report of the lines: `coverage_report = "lcov.info"`. |
 
 - A repository with a `Cargo.lock` builds with the versions of the lock. The CI often adds `--locked`: use the flags of the CI.
 - Never install a crate or a tool. If a check needs a tool, give the command to the person.

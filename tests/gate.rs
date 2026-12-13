@@ -184,6 +184,10 @@ mod unix {
     /// the commands `checks` of its profile.
     fn shop(files: &[(&str, &str)], checks: &[(&str, &str)]) -> Sandbox {
         let sandbox = Sandbox::complete();
+        // The shell of the tests check prints the coverage report with `cat`, and the coverage
+        // commands of the tests copy a report with `cp`.
+        sandbox.link("cat");
+        sandbox.link("cp");
         sandbox.project("shop", &["api"]);
         commit(&sandbox, "api", files);
         set(&sandbox, "api", checks);
@@ -479,7 +483,7 @@ mod unix {
         assert_eq!(
             line,
             format!(
-                "loopness gate api: RED (lint fail, format skip, types skip, tests skip). Report: {}\n",
+                "loopness gate api: RED (lint fail, format skip, types skip, tests skip, crap skip). Report: {}\n",
                 out.join("gate.md").display()
             )
         );
@@ -487,7 +491,7 @@ mod unix {
         let data: serde_json::Value = serde_json::from_str(&read(&out.join("gate.json"))).unwrap();
         assert_eq!(data["verdict"], "red");
         assert_eq!(data["changed_files"], serde_json::json!(["calc.py"]));
-        assert_eq!(data["checks"].as_array().unwrap().len(), 4);
+        assert_eq!(data["checks"].as_array().unwrap().len(), 5);
         let (code, text, _) = gate(&sandbox, &["api", "--base", "HEAD~1", "--json"]);
         assert_eq!(code, 3);
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -607,5 +611,321 @@ mod unix {
             error.contains("the container `jobs` of `worker` does not run"),
             "{error}"
         );
+    }
+
+    /// A Cobertura report of `calc.py` in the service folder `folder`: lines 1 to 6 ran with each
+    /// branch, and lines 9 to 18 did not run.
+    fn cobertura(folder: &std::path::Path) -> String {
+        let mut lines = String::new();
+        for number in [1, 3, 5, 6, 9] {
+            lines.push_str(&format!("<line number=\"{number}\" hits=\"1\"/>\n"));
+        }
+        for number in [2, 4] {
+            lines.push_str(&format!(
+                "<line number=\"{number}\" hits=\"1\" branch=\"true\" condition-coverage=\"100% (2/2)\"/>\n"
+            ));
+        }
+        for number in [11, 13, 15, 17, 18] {
+            lines.push_str(&format!("<line number=\"{number}\" hits=\"0\"/>\n"));
+        }
+        for number in [10, 12, 14, 16] {
+            lines.push_str(&format!(
+                "<line number=\"{number}\" hits=\"0\" branch=\"true\" condition-coverage=\"0% (0/2)\"/>\n"
+            ));
+        }
+        format!(
+            "<?xml version=\"1.0\" ?>\n<coverage version=\"7.18.0\">\n<sources><source>{}</source></sources>\n<packages><package name=\".\"><classes>\n<class name=\"calc.py\" filename=\"calc.py\"><lines>\n{lines}</lines></class>\n</classes></package></packages>\n</coverage>\n",
+            folder.display()
+        )
+    }
+
+    /// At the base: `grade` (CC 2), `same` (CC 1) and `keep` (CC 3).
+    const GRADE: &str = "def grade(score):\n    if score >= 90:\n        return \"A\"\n    return \"B\"\n\n\ndef same(x):\n    return x\n\n\ndef keep(x):\n    if x:\n        return 1\n    if x > 1:\n        return 2\n    return 0\n";
+
+    /// `grade` with 1 more `if` (CC 3), the new function `risky` (CC 6) on lines 9 to 18, `same`
+    /// with a changed line and the same CC, and `keep` with 1 `if` less (CC 2). The report has no
+    /// line of `same` and `keep`.
+    const CHANGED: &str = "def grade(score):\n    if score >= 90:\n        return \"A\"\n    if score >= 80:\n        return \"B\"\n    return \"C\"\n\n\ndef risky(a, b, c):\n    if a:\n        return 1\n    if b:\n        return 2\n    if c and a:\n        return 3\n    while c:\n        c -= 1\n    return 0\n\n\ndef same(x):\n    return x + 1\n\n\ndef keep(x):\n    if x:\n        return 1\n    y = x + 1\n    return y\n";
+
+    /// The service `api` with `calc.py`, a `coverage` command that copies `work/shop/report.xml`
+    /// to `coverage.xml`, and a `tests` command that fails: so a pass shows that the gate ran the
+    /// `coverage` command. git does not ignore `coverage.xml`.
+    fn covered() -> Sandbox {
+        shop(
+            &[("calc.py", GRADE)],
+            &[
+                ("tests", "echo 'the tests command ran'; exit 1"),
+                (
+                    "coverage",
+                    "cp ../report.xml coverage.xml && echo 'coverage: 3 passed'",
+                ),
+                ("coverage-report", "coverage.xml"),
+            ],
+        )
+    }
+
+    #[test]
+    fn sc257_the_crap_check_of_the_gate() {
+        let sandbox = covered();
+        let folder = sandbox.path("work/shop/api");
+        write(&sandbox.path("work/shop/report.xml"), &cobertura(&folder));
+        change(&sandbox, "calc.py", CHANGED);
+        let out = sandbox.path("report");
+
+        let (code, line, error) = gate(&sandbox, &["api", "--out", out.to_str().unwrap()]);
+
+        assert_eq!(code, 0, "{line}{error}");
+        let report = read(&out.join("gate.md"));
+        assert!(report.starts_with("# Gate: api — GREEN"), "{report}");
+        assert!(
+            report.contains("| tests | pass | 0 | coverage: 3 passed |"),
+            "{report}"
+        );
+        let summary = "4 changed functions. Above 10: 1. No coverage data: 2. CC above 10 and new or increased: 0.";
+        assert!(
+            report.contains(&format!("| crap | pass | 0 | {summary} |")),
+            "{report}"
+        );
+        let table = part(
+            &report,
+            "crap: the changed functions (for the reviewer, not red)",
+        );
+        assert!(
+            table.contains(&format!(
+                "   CRAP   CC  ΔCC    COV%  LOCATION  NAME\n   42.0!   6  new     0.0  calc.py:9  risky\n    3.0    3   +1   100.0  calc.py:1  grade\n    n/a    2   -1     n/a  calc.py:25  keep  (no coverage lines)\n    n/a    1    0     n/a  calc.py:21  same  (no coverage lines)\n{summary}\n"
+            )),
+            "{report}"
+        );
+        let data: serde_json::Value = serde_json::from_str(&read(&out.join("gate.json"))).unwrap();
+        assert_eq!(data["checks"][4]["check"], "crap");
+        assert_eq!(
+            data["checks"][4]["rows"][0],
+            serde_json::json!({"file": "calc.py", "line": 9, "name": "risky", "cc": 6, "cc_base": null, "cov": 0.0, "crap": 42.0})
+        );
+        assert_eq!(
+            data["checks"][4]["rows"][1],
+            serde_json::json!({"file": "calc.py", "line": 1, "name": "grade", "cc": 3, "cc_base": 2, "cov": 100.0, "crap": 3.0})
+        );
+        // The report of the gate is not a change: git does not ignore it, and the next gate does
+        // not count it.
+        assert!(folder.join("coverage.xml").is_file());
+        let (code, text, _) = gate(&sandbox, &["api", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json["changed_files"], serde_json::json!(["calc.py"]));
+    }
+
+    #[test]
+    fn sc258_the_files_of_the_table() {
+        let sandbox = shop(
+            &[
+                ("app/calc.py", "def first():\n    return 1\n"),
+                (
+                    "app/tests/test_calc.py",
+                    "def test_first():\n    assert True\n",
+                ),
+                ("scripts/tool.py", "def tool():\n    return 1\n"),
+                // A file with the same name as `app/calc.py`: the `<source>` of the report
+                // selects the file.
+                ("scripts/calc.py", "def other():\n    return 1\n"),
+                (".gitignore", "coverage.xml\n"),
+            ],
+            &[
+                (
+                    "coverage",
+                    "cp ../report.xml coverage.xml && echo 'coverage: 1 passed'",
+                ),
+                ("coverage-report", "coverage.xml"),
+            ],
+        );
+        // coverage.py 7.18.0 with `--cov=app`: the `<source>` is the folder `app`, and the file
+        // name is from there.
+        let report = format!(
+            "<?xml version=\"1.0\" ?>\n<coverage><sources><source>{}/app</source></sources><packages><package name=\".\"><classes>\n<class name=\"calc.py\" filename=\"calc.py\"><lines>\n<line number=\"2\" hits=\"1\"/>\n<line number=\"5\" hits=\"0\"/>\n</lines></class>\n</classes></package></packages></coverage>\n",
+            sandbox.path("work/shop/api").display()
+        );
+        write(&sandbox.path("work/shop/report.xml"), &report);
+        change(
+            &sandbox,
+            "app/calc.py",
+            "def first():\n    return 1\n\ndef second():\n    return 2\n",
+        );
+        change(
+            &sandbox,
+            "app/tests/test_calc.py",
+            "def test_first():\n    assert 1\n",
+        );
+        change(&sandbox, "scripts/tool.py", "def tool():\n    return 2\n");
+        change(&sandbox, "app/extra.py", "def extra():\n    return 3\n");
+        // A migration of Django is not a test, and the report does not list it.
+        change(
+            &sandbox,
+            "app/migrations/0002_data.py",
+            "def forwards():\n    return 1\n",
+        );
+        // 55 new functions that the report does not list: the table has the 50 highest rows.
+        let many: String = (0..55)
+            .map(|index| format!("def f{index}():\n    return {index}\n\n\n"))
+            .collect();
+        change(&sandbox, "app/many.py", &many);
+
+        let (code, report, error) = gate(&sandbox, &["api"]);
+
+        assert_eq!(code, 0, "{report}{error}");
+        let table = part(
+            &report,
+            "crap: the changed functions (for the reviewer, not red)",
+        );
+        assert!(
+            table.contains("    2.0    1  new     0.0  app/calc.py:4  second\n"),
+            "{report}"
+        );
+        assert!(
+            table.contains(
+                "    n/a    1  new     n/a  app/extra.py:1  extra  (not in the coverage report)\n"
+            ),
+            "{report}"
+        );
+        assert!(!table.contains("app/calc.py:1"), "{report}");
+        assert!(!table.contains("test_calc.py"), "{report}");
+        assert!(!table.contains("tool.py"), "{report}");
+        assert!(!table.contains("migrations"), "{report}");
+        let rows = table.lines().filter(|line| line.contains(".py:")).count();
+        assert_eq!(rows, 50, "{report}");
+        assert!(
+            table.contains("app/many.py:189  f47  (not in the coverage report)\n7 more rows are not in the table.\n"),
+            "{report}"
+        );
+        assert!(
+            table.contains("57 changed functions. Above 10: 0. No coverage data: 56."),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn sc259_the_skips_and_the_error_of_crap() {
+        // No `coverage_report`: the tests check runs the `tests` command.
+        let sandbox = shop(
+            &[("calc.py", GRADE)],
+            &[("tests", "echo '2 passed'"), ("coverage", "exit 1")],
+        );
+        change(&sandbox, "calc.py", CHANGED);
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 0, "{report}");
+        assert!(
+            report.contains("| tests | pass | 0 | 2 passed |"),
+            "{report}"
+        );
+        assert!(
+            report.contains(
+                "| crap | skip | 0 | no `coverage` command or no `coverage_report` in the service profile |"
+            ),
+            "{report}"
+        );
+
+        // The tests fail.
+        let sandbox = covered();
+        change(&sandbox, "calc.py", CHANGED);
+        set(&sandbox, "api", &[("coverage", "echo '1 failed'; exit 1")]);
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 3, "{report}");
+        assert!(
+            report.contains("| crap | skip | 0 | the tests did not pass |"),
+            "{report}"
+        );
+
+        // `--only crap`: the tests check does not run.
+        let (code, report, _) = gate(&sandbox, &["api", "--only", "crap"]);
+        assert_eq!(code, 0, "{report}");
+        assert!(
+            report.contains("| crap | skip | 0 | the tests check did not run |"),
+            "{report}"
+        );
+        assert!(!report.contains("| tests |"), "{report}");
+
+        // A `cd` in the command does not change the folder of the report.
+        sandbox.link("mkdir");
+        let folder = sandbox.path("work/shop/api");
+        write(&sandbox.path("work/shop/report.xml"), &cobertura(&folder));
+        set(
+            &sandbox,
+            "api",
+            &[
+                (
+                    "coverage",
+                    "mkdir -p sub && cd sub && cp ../../report.xml coverage.xml && echo '1 passed'",
+                ),
+                ("coverage-report", "sub/coverage.xml"),
+            ],
+        );
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 0, "{report}");
+        assert!(report.contains("| crap | pass |"), "{report}");
+
+        // A report that names no file of the service.
+        write(
+            &sandbox.path("work/shop/report.xml"),
+            "<?xml version=\"1.0\" ?>\n<coverage><sources><source>/elsewhere</source></sources><packages><package name=\".\"><classes><class name=\"other.py\" filename=\"other.py\"><lines><line number=\"1\" hits=\"1\"/></lines></class></classes></package></packages></coverage>\n",
+        );
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 4, "{report}");
+        assert!(
+            report.contains("| crap | error | 0 | the coverage report names no file of the service. Its first path: /elsewhere/other.py |"),
+            "{report}"
+        );
+
+        // No report file.
+        set(
+            &sandbox,
+            "api",
+            &[
+                ("coverage", "echo '2 passed'"),
+                ("coverage-report", "coverage.xml"),
+            ],
+        );
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 4, "{report}");
+        assert!(report.starts_with("# Gate: api — INCOMPLETE"), "{report}");
+        assert!(
+            report.contains("| crap | error | 0 | the coverage report is not LCOV, Cobertura XML, JaCoCo XML or a Go profile. Its first line: cat: coverage.xml:"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn sc260_the_limit_and_the_profile() {
+        let sandbox = covered();
+        let folder = sandbox.path("work/shop/api");
+        write(&sandbox.path("work/shop/report.xml"), &cobertura(&folder));
+        change(&sandbox, "calc.py", CHANGED);
+        let config = sandbox.path("work/shop/.loopness/loopness.toml");
+        write(&config, &format!("{}\n[crap]\nlimit = 50\n", read(&config)));
+
+        let (code, report, _) = gate(&sandbox, &["api"]);
+
+        assert_eq!(code, 0, "{report}");
+        assert!(
+            report.contains("   42.0    6  new     0.0  calc.py:9  risky\n"),
+            "{report}"
+        );
+        assert!(
+            report.contains("4 changed functions. Above 50: 0. No coverage data: 2. CC above 50 and new or increased: 0."),
+            "{report}"
+        );
+        let text = read(&config);
+        let checks = text.split("[services.checks]").nth(1).unwrap_or("");
+        assert!(
+            checks.contains("coverage_report = \"coverage.xml\""),
+            "{text}"
+        );
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .arg("info")
+            .output()
+            .unwrap();
+        let info = String::from_utf8_lossy(&output.stdout);
+        assert!(info.contains("CRAP limit: 50\n"), "{info}");
+        assert!(info.contains("  coverage_report: coverage.xml\n"), "{info}");
     }
 }
