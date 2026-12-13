@@ -6,7 +6,7 @@
 //! whether the CLI took the message.
 
 use crate::agentcli::PROMPTS;
-use crate::agentcli::screen::{InputState, input_state, shows_dialog};
+use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
 use crate::catalog::{self, Cli, Clis};
 use crate::lockfile::LockFile;
 use crate::messaging::log;
@@ -108,11 +108,11 @@ fn precheck(tmux: &Tmux, pane: &PaneInfo, cli: &Cli) -> Result<Check> {
     if pane.dead {
         return Ok(Check::Ended);
     }
-    let screen = tmux.capture(&pane.id)?;
-    if shows_dialog(&cli.screen, &screen) {
+    let escaped = tmux.capture_escaped(&pane.id)?;
+    if shows_dialog(&cli.screen, &plain(&escaped, false)) {
         return Ok(Check::Waits("a dialog"));
     }
-    let input = input_state(&cli.screen, &screen);
+    let input = input_state_escaped(&cli.screen, &escaped);
     if input == InputState::Pending {
         return Ok(Check::Text);
     }
@@ -142,8 +142,8 @@ fn delivery(tmux: &Tmux, pane: &PaneId, cli: &Cli, before: Option<u64>) -> Deliv
         return Delivery::Submitted;
     }
     match tmux
-        .capture(pane)
-        .map(|screen| input_state(&cli.screen, &screen))
+        .capture_escaped(pane)
+        .map(|screen| input_state_escaped(&cli.screen, &screen))
     {
         Ok(InputState::Submitted) => Delivery::Submitted,
         Ok(InputState::Pending) => Delivery::Pending,

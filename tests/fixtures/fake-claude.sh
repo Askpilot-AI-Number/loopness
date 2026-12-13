@@ -11,7 +11,8 @@
 # With a file `.fake-late-dialog`, it shows its input line after 1.5 seconds, then the trust
 # question 1 second after the input line.
 # With a file `.fake-stuck`, Enter does not submit: the text stays in the input line. With a file
-# `.fake-quiet`, it shows no input line at its start. The text `/lines N` prints N rows.
+# `.fake-quiet`, it shows no input line at its start. With a file `.fake-suggestion`, its first input
+# line shows a suggestion in dim text, as Claude Code 2.1.346 does. The text `/lines N` prints N rows.
 printf 'fake claude: agent=%s cli=%s\n' "$LOOPNESS_AGENT" "$LOOPNESS_CLI"
 [ -z "$LOOPNESS_WORK" ] || printf 'fake claude: work=%s\n' "$LOOPNESS_WORK"
 if [ -f .fake-late-dialog ]; then
@@ -52,7 +53,11 @@ text_of() {
   printf '%s' "$t" | tr '\r' '|'
 }
 stty -icanon -echo -icrnl min 1 time 0
-[ -f .fake-quiet ] || box ''
+if [ -f .fake-suggestion ]; then
+  printf '%s\n❯ \033[2mcheck the progress\033[0m\n%s\n' "$rule" "$rule"
+else
+  [ -f .fake-quiet ] || box ''
+fi
 buffer=''
 while :; do
   # The `x` keeps a newline at the end of the input.

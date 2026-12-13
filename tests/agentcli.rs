@@ -4,7 +4,9 @@ mod common;
 
 use loopness::agentcli::hook::action;
 use loopness::agentcli::label::{model_label, pane_label};
-use loopness::agentcli::screen::{InputState, asks_for_trust, busy, input_state};
+use loopness::agentcli::screen::{
+    InputState, asks_for_trust, busy, input_state, input_state_escaped, plain,
+};
 use loopness::agentcli::start::{StartCommand, start_command};
 use loopness::catalog::{self, Action, Clis};
 use loopness::config::{self, Runtime};
@@ -816,16 +818,32 @@ fn sc277_the_task_folder_and_the_update_check_of_codex() {
 fn sc288_a_suggestion_in_the_empty_input_line_of_claude_code() {
     let clis = clis();
     let screen = &clis.get("claude").unwrap().screen;
-    let text = fs::read_to_string(
+    let escaped = fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/screens-extra/claude-suggestion.txt"),
     )
     .unwrap();
-    assert_eq!(input_state(screen, &text), InputState::Submitted);
-    // The fixture has U+00A0 after `❯`, as Claude Code draws it: replace only the text after it.
-    for typed in ["Try this", "Try \"x\" now"] {
-        let draft = text.replace("Try \"fix typecheck errors\"", typed);
-        assert_ne!(draft, text);
-        assert_eq!(input_state(screen, &draft), InputState::Pending, "{typed}");
-    }
+    let dim = "\x1b[2mcheck billing progress\x1b[0m";
+    assert!(escaped.contains(dim));
+    assert_eq!(input_state_escaped(screen, &escaped), InputState::Submitted);
+    let start = escaped.replace(dim, "\x1b[2mTry \"fix typecheck errors\"\x1b[0m");
+    assert_eq!(input_state_escaped(screen, &start), InputState::Submitted);
+    let typed = escaped.replace(dim, "check billing progress");
+    assert_eq!(input_state_escaped(screen, &typed), InputState::Pending);
+    let partly = escaped.replace(dim, "che\x1b[2mck billing progress\x1b[0m");
+    assert_eq!(input_state_escaped(screen, &partly), InputState::Pending);
+    assert_eq!(
+        plain(
+            "\x1b[38;5;244mab\x1b[38;2;1;2;3mcd\x1b[2mef\x1b[22mgh",
+            true
+        ),
+        "abcd  gh"
+    );
+    assert_eq!(
+        plain(
+            "\x1b[38;5;244mab\x1b[38;2;1;2;3mcd\x1b[2mef\x1b[22mgh",
+            false
+        ),
+        "abcdefgh"
+    );
 }

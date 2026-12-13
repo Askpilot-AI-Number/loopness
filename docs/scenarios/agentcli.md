@@ -145,9 +145,11 @@ And the command has `-c check_for_update_on_startup=false`: Codex shows no updat
 
 ### SC288 — A suggestion in the empty input line of Claude Code
 
-In the test round of S12b, Claude Code 2.1.346 on a new account showed a suggestion in its empty input line: `❯ Try "fix typecheck errors"`, in dim text. loopness read it as the text of a person, so `send` typed nothing (exit 4), and the first run cannot type `/loopness-init`. The suggestions in the program text of 2.1.346 start with `Try "`. A `*` in a placeholder of the catalog matches any text.
+In the test round of S12b, Claude Code 2.1.346 on a new account showed a suggestion in dim text (SGR 2) in its empty input line. At the start, the suggestion was for example `Try "fix typecheck errors"`. After a reply, it was the next message, for example `check billing progress`. loopness read it as the text of a person. So `send` typed nothing (exit 4), and the first run cannot type `/loopness-init`. The words of a suggestion change, so loopness reads the attribute of the text (`capture-pane -e`): `dim_suggestions = true` in `[clis.screen]`.
 
-Given the screen of Claude Code with `❯ Try "fix typecheck errors"` in its input line (`tests/fixtures/screens-extra/claude-suggestion.txt`)
+Given the screen of Claude Code with its attributes, with `❯ check billing progress` in dim text in its input line (`tests/fixtures/screens-extra/claude-suggestion.txt`)
 When loopness reads the input line
 Then the input line is empty
-And the input lines `❯ Try this` and `❯ Try "x" now` have text
+And the line `❯ Try "fix typecheck errors"` in dim text is empty too
+And the line `❯ check billing progress` in normal text has text, and a typed `che` before a dim `ck billing progress` has text
+And a color code such as `38;5;244` or `38;2;1;2;3` does not make text dim

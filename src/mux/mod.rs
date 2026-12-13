@@ -73,6 +73,9 @@ pub trait Mux {
     /// The text on the screen of the pane.
     fn capture(&self, pane: &PaneId) -> Result<String>;
 
+    /// The text on the screen of the pane, with the escape sequences of its colors and attributes.
+    fn capture_escaped(&self, pane: &PaneId) -> Result<String>;
+
     /// Set the pane option `name` (it starts with `@`) to `value`.
     fn set_pane_option(&self, pane: &PaneId, name: &str, value: &str) -> Result<()>;
 
