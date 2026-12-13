@@ -30,6 +30,9 @@ fn sc224_the_review_numbers() {
         r#"{"time":"2026-12-12T09:55:00Z","event":"opened","reviewer":"codereview-api","services":["api"]}"#,
         r#"{"time":"2026-12-12T10:00:00Z","event":"dispatch","reviewer":"codereview-api"}"#,
         r#"{"time":"2026-12-12T10:01:00Z","event":"mode","reviewer":"codereview-api","mode":"solo"}"#,
+        // A reviewer of the same name in the work `fix`, while the main review is open: a different
+        // review, so it does not end the main review.
+        r#"{"time":"2026-12-12T10:05:00Z","event":"opened","reviewer":"codereview-api","work":"fix","services":["api"]}"#,
         r#"{"time":"2026-12-12T10:10:00Z","event":"fixed","reviewer":"codereview-api"}"#,
         r#"{"time":"2026-12-12T10:30:00Z","event":"report","reviewer":"codereview-api","findings":[3,2,1],"verdict":"SHIP"}"#,
         r#"{"time":"2026-12-12T10:31:00Z","event":"closed","reviewer":"codereview-api"}"#,
@@ -94,9 +97,10 @@ fn sc224_the_review_numbers() {
         "{table}"
     );
     assert_eq!(words("codereview-db")[4], "ended", "{table}");
+    assert_eq!(words("fix/codereview-api")[4], "open", "{table}");
     assert!(
         table
-            .contains("Reviews: 4 (1 complete, 2 ended with no report, 1 open). In parts mode: 1."),
+            .contains("Reviews: 5 (1 complete, 2 ended with no report, 2 open). In parts mode: 1."),
         "{table}"
     );
     assert!(
@@ -109,7 +113,7 @@ fn sc224_the_review_numbers() {
         "{later}"
     );
     let json: serde_json::Value = serde_json::from_str(&numbers(root.path(), &["--json"])).unwrap();
-    assert_eq!(json.as_array().unwrap().len(), 4);
+    assert_eq!(json.as_array().unwrap().len(), 5);
     assert_eq!(json[0]["minutes"], 30);
     assert_eq!(json[0]["verdict"], "SHIP");
 }

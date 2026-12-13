@@ -74,6 +74,8 @@ struct Report {
 /// The data that each check of 1 gate reads.
 struct Work {
     root: PathBuf,
+    /// The code root: the project root, or the code root of a work.
+    code: PathBuf,
     service: Service,
     folder: PathBuf,
     /// The path of the service folder from the root of its repository (`git rev-parse
@@ -119,13 +121,14 @@ pub fn run(
         );
     };
     let selected = selected(only)?;
-    let folder = project.root.join(&service.path);
+    let folder = project.service_folder(service)?;
     let (start, prefix) = git_ready(&folder, base)?;
     container_runs(service)?;
     let clock = Instant::now();
     let (changed, new, deleted) = changed(&folder, &start)?;
     let work = Arc::new(Work {
         root: project.root.clone(),
+        code: project.code_root(),
         service: service.clone(),
         folder: folder.clone(),
         prefix,
@@ -562,7 +565,10 @@ fn check_one(
     // The newline ends a comment at the end of the command. `2>&1` keeps the order of the output.
     let line = format!("{{ {command}\n}} 2>&1");
     let shell = ["sh".to_string(), "-c".to_string(), line];
-    let done = run_command(exec::command(&work.root, &work.service, &shell)?, limit)?;
+    let done = run_command(
+        exec::command(&work.root, &work.code, &work.service, &shell)?,
+        limit,
+    )?;
     let mut found = result("pass", String::new());
     found.seconds = done.seconds;
     let code = done.code.unwrap_or(-1);

@@ -3,7 +3,7 @@ use clap::Parser;
 use loopness::assets::sync::Decision;
 use loopness::cli::{
     BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PaneAction, ReviewAction,
-    ReviewerAction, ServiceAction,
+    ReviewerAction, ServiceAction, WorkAction,
 };
 use loopness::{init, project};
 use std::path::Path;
@@ -29,10 +29,16 @@ fn main() -> ExitCode {
         .map_err(anyhow::Error::from)
         .and_then(|cwd| match cli.command {
             Some(command) => run(command, &cwd),
-            None => {
-                loopness::session::start(&cwd, cli.project.as_deref(), !cli.no_attach, cli.stop)
-                    .map(|()| 0)
-            }
+            None => loopness::session::start(
+                &cwd,
+                cli.project.as_deref(),
+                &loopness::session::Start {
+                    work: cli.work.as_deref(),
+                    attach: !cli.no_attach,
+                    stop: cli.stop,
+                    close: cli.close,
+                },
+            ),
         });
     match result {
         Ok(code) => ExitCode::from(code),
@@ -196,6 +202,26 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
         Command::Focus { agent } => loopness::messaging::send::focus(cwd, &agent)?,
         Command::Log { popup, text } => loopness::messaging::log::run(cwd, &text, popup)?,
         Command::Board { action } => board(action, cwd)?,
+        Command::Work { action } => {
+            use loopness::session::work;
+            let project = loopness::session::project(cwd, None)?;
+            return match action {
+                WorkAction::Open { name, services } => {
+                    for line in work::open(&project, &name, &services)? {
+                        println!("{line}");
+                    }
+                    Ok(0)
+                }
+                WorkAction::Close { name } => work::close(&project, &name),
+                WorkAction::Remove { name, service } => work::remove(&project, &name, &service),
+                WorkAction::Sync {
+                    name,
+                    services,
+                    merge,
+                } => work::sync(&project, &name, &services, merge),
+                WorkAction::List => work::list(&project).map(|()| 0),
+            };
+        }
         Command::Exec {
             agent,
             print,

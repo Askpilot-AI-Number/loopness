@@ -32,6 +32,18 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
     let clis = catalog::clis()?;
     for agent in agents {
+        // In a work, a service with no worktree gets it first.
+        if let Some(work) = &project.work {
+            if project
+                .config
+                .service(agent)
+                .is_some_and(|service| !project.has(service))
+            {
+                for line in session::work::open(&project, work, std::slice::from_ref(agent))? {
+                    println!("{line}");
+                }
+            }
+        }
         let (spec, runtime, cli) = agent_pane(&tmux, &project, &clis, agent)?;
         let (window, panes) = agent_window(&tmux, project.session())?;
         let (pane, before) = match pane_of(&panes, agent) {
@@ -48,7 +60,7 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
                 // The layout before the split: the split changes the size of 1 pane.
                 let before = tmux.layout(&window)?;
                 let pane = add(&tmux, &panes, &spec)?;
-                log::write(&project.root, &format!("{agent}: the pane opened"));
+                log::write(&project.state(), &format!("{agent}: the pane opened"));
                 println!("{agent}: the pane is open ({}).", pane.0);
                 (pane, Some(before))
             }
@@ -197,7 +209,7 @@ pub fn close_pane(project: &Project, tmux: &Tmux, agent: &str, force: bool) -> R
     let (text, width, height) = tmux.layout(&window)?;
     let after = layout::remove(layout::parse(&text)?, number(&pane.id));
     tmux.kill_pane(&pane.id)?;
-    log::write(&project.root, &format!("{agent}: the pane closed"));
+    log::write(&project.state(), &format!("{agent}: the pane closed"));
     let mut notes = String::new();
     let saved = grid::apply_saved(tmux, project, &window).unwrap_or_else(|error| {
         notes = format!(" loopness did not use the saved grid ({error:#}).");

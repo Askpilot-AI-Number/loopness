@@ -11,6 +11,7 @@ use crate::config;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, Tmux};
 use crate::session::reviewer::LEAD;
+use crate::session::work::OPTION as WORK;
 use crate::session::{
     self, BOARD, BOX, Project, agent_window, panes, position, reviewer, shell_quote,
 };
@@ -234,17 +235,28 @@ fn capital(text: &str) -> String {
 
 fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
     let format = format!(
-        "#{{session_name}}\t#{{window_id}}\t#{{{AGENT}}}\t#{{{ROOT}}}\t#{{{STATE}}}\t#{{pane_dead}}\t#{{{BOX}}}\t#{{{LEAD}}}"
+        "#{{session_name}}\t#{{window_id}}\t#{{{AGENT}}}\t#{{{ROOT}}}\t#{{{STATE}}}\t#{{pane_dead}}\t#{{{BOX}}}\t#{{{LEAD}}}\t#{{{WORK}}}"
     );
     let facts = tmux.display(&pane.0, &format)?;
-    let [session, window, agent, root, state, dead, review_box, lead] =
-        facts.split('\t').collect::<Vec<_>>()[..]
+    let [
+        session,
+        window,
+        agent,
+        root,
+        state,
+        dead,
+        review_box,
+        lead,
+        work,
+    ] = facts.split('\t').collect::<Vec<_>>()[..]
     else {
         bail!("tmux gave no facts for the pane {}: {facts}", pane.0);
     };
+    let work = Some(work.to_string()).filter(|work| !work.is_empty());
+    let files = session::work::state(Path::new(root), work.as_deref());
     let busy = state == "busy" && dead != "1";
     match action {
-        Action::Close if agent == "architect" => close_session(tmux, session, client),
+        Action::Close if agent == "architect" => close_session(tmux, session, client, &files),
         Action::Close if review_box == "1" => {
             let popup = Popup::Question {
                 question: format!("Close the reviewer {agent}?"),
@@ -279,10 +291,7 @@ fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
                 return Ok(());
             }
             let root = PathBuf::from(root);
-            let project = Project {
-                config: config::load(&root)?,
-                root,
-            };
+            let project = Project::new(root.clone(), config::load(&root)?, work);
             let message = panes::close_pane(&project, tmux, agent, busy)?;
             tmux.message(client, &message)
         }
@@ -300,19 +309,19 @@ fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
             if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
                 return Ok(());
             }
-            let count = crate::board::clear_root(Path::new(root))?;
+            let count = crate::board::clear_root(&files)?;
             let tasks = if count == 1 { "task" } else { "tasks" };
             tmux.message(
                 client,
                 &format!("The board is clear: {count} {tasks} moved to the archive."),
             )
         }
-        Action::Log => ui::show_log(tmux, client, &log::path(Path::new(root))),
+        Action::Log => ui::show_log(tmux, client, &log::path(&files)),
     }
 }
 
 /// The close button of the Architect: a question, then the end of the full session.
-fn close_session(tmux: &Tmux, session: &str, client: &str) -> Result<()> {
+fn close_session(tmux: &Tmux, session: &str, client: &str, files: &Path) -> Result<()> {
     let (_, panes) = agent_window(tmux, session)?;
     let busy: Vec<&str> = panes
         .iter()
@@ -333,12 +342,10 @@ fn close_session(tmux: &Tmux, session: &str, client: &str) -> Result<()> {
         detail,
     };
     if ui::ask(tmux, client, &popup)? == ui::dialog::YES {
-        // The root of the project is a session option: read it before the session ends. Write the
-        // line before the end too: this command is a job of the tmux server, and a server with no
-        // session ends with its jobs.
-        let root = tmux.display(&format!("={session}:"), &format!("#{{{ROOT}}}"))?;
+        // Write the line before the end: this command is a job of the tmux server, and a server with
+        // no session ends with its jobs.
         log::write(
-            Path::new(&root),
+            files,
             &format!("the session {session} stopped with the close button of the Architect"),
         );
         tmux.kill_session(session)?;

@@ -6,7 +6,7 @@
 //! numbers come only from these events: no cost and no tokens (the answer of the maintainer, S8).
 
 use crate::messaging::log;
-use crate::session;
+use crate::session::{self, Project};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -23,6 +23,9 @@ pub struct Event {
     /// `opened`, `mode`, `dispatch`, `fixed`, `report` or `closed`.
     pub event: String,
     pub reviewer: String,
+    /// The work of the session of the reviewer: empty in the main session.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub work: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -56,11 +59,16 @@ fn events_file(root: &Path) -> PathBuf {
     root.join(EVENTS)
 }
 
-/// Add `event` to the event file of the project at `root`. A failure stops no command: the event
-/// is then not in the numbers.
-pub fn record(root: &Path, event: &Event) {
-    let path = events_file(root);
-    let Ok(line) = serde_json::to_string(event) else {
+/// Add `event` of the session of `project` to the event file of the project: the main state folder,
+/// also for a work, so the numbers keep the reviews of a closed work. A failure stops no command:
+/// the event is then not in the numbers.
+pub fn record(project: &Project, event: &Event) {
+    let path = events_file(&project.root);
+    let event = Event {
+        work: project.work.clone().unwrap_or_default(),
+        ..event.clone()
+    };
+    let Ok(line) = serde_json::to_string(&event) else {
         return;
     };
     if let Some(parent) = path.parent() {
@@ -110,6 +118,9 @@ pub fn report_values(text: &str) -> (Option<[usize; 3]>, String) {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Review {
     pub reviewer: String,
+    /// The work of the reviewer: empty in the main session. A work and the main session can have a
+    /// reviewer with the same name.
+    pub work: String,
     pub opened: String,
     pub services: Vec<String>,
     pub mode: String,
@@ -122,6 +133,11 @@ pub struct Review {
     pub closed: bool,
 }
 
+/// True when `event` is of the reviewer of `review`: the same name in the same session.
+fn same(review: &Review, event: &Event) -> bool {
+    review.reviewer == event.reviewer && review.work == event.work
+}
+
 /// The reviews of the events, the oldest first.
 pub fn reviews(events: &[Event]) -> Vec<Review> {
     let mut done: Vec<Review> = Vec::new();
@@ -130,16 +146,14 @@ pub fn reviews(events: &[Event]) -> Vec<Review> {
         let time = log::parse_stamp(&event.time);
         if event.event == "opened" {
             // A session stop closes no reviewer: the next open of the same name ends its review.
-            if let Some(at) = open
-                .iter()
-                .position(|(review, _)| review.reviewer == event.reviewer)
-            {
+            if let Some(at) = open.iter().position(|(review, _)| same(review, event)) {
                 let (mut review, _) = open.remove(at);
                 review.closed = true;
                 done.push(review);
             }
             let review = Review {
                 reviewer: event.reviewer.clone(),
+                work: event.work.clone(),
                 opened: event.time.clone(),
                 services: event.services.clone(),
                 ..Review::default()
@@ -147,10 +161,7 @@ pub fn reviews(events: &[Event]) -> Vec<Review> {
             open.push((review, time));
             continue;
         }
-        let Some(at) = open
-            .iter()
-            .rposition(|(review, _)| review.reviewer == event.reviewer)
-        else {
+        let Some(at) = open.iter().rposition(|(review, _)| same(review, event)) else {
             continue;
         };
         let (review, start) = &mut open[at];
@@ -233,7 +244,11 @@ pub fn table(reviews: &[Review]) -> String {
         .map(|review| {
             [
                 review.opened.get(..10).unwrap_or("-").to_string(),
-                review.reviewer.clone(),
+                if review.work.is_empty() {
+                    review.reviewer.clone()
+                } else {
+                    format!("{}/{}", review.work, review.reviewer)
+                },
                 review.services.join(" "),
                 if review.mode.is_empty() {
                     "-".to_string()

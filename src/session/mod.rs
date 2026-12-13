@@ -9,6 +9,7 @@ pub mod layout;
 pub mod panes;
 pub mod position;
 pub mod reviewer;
+pub mod work;
 
 use crate::agentcli::label::pane_label;
 use crate::agentcli::screen::{InputState, input_state, shows_dialog};
@@ -40,21 +41,94 @@ const FIRST_RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const BORDER_FORMAT: &str =
     "#[bold] #{@loopness-title}#[nobold]#{?@loopness-model, (#{@loopness-model}),} ";
 
-/// A project with its root and its config.
+/// A project with its root and its config, in its main session or in the session of a work
+/// (`docs/scenarios/works.md`).
 pub struct Project {
     pub root: PathBuf,
     pub config: Config,
+    /// The work of the session, or None for the main session.
+    pub work: Option<String>,
+    session: String,
 }
 
 impl Project {
-    /// The name of the tmux session of the project.
+    pub fn new(root: PathBuf, config: Config, work: Option<String>) -> Project {
+        let session = match &work {
+            Some(work) => format!("{}-{work}", config.project.name),
+            None => config.project.name.clone(),
+        };
+        Project {
+            root,
+            config,
+            work,
+            session,
+        }
+    }
+
+    /// The name of the tmux session: `<project>`, or `<project>-<work>`.
     pub fn session(&self) -> &str {
-        &self.config.project.name
+        &self.session
+    }
+
+    /// The state folder of the session: its board, its loop log, its grid and its send lock.
+    pub fn state(&self) -> PathBuf {
+        work::state(&self.root, self.work.as_deref())
+    }
+
+    /// The folder of the code: the root, or the `tree/` of the work. A service folder is the code
+    /// root and the path of the service.
+    pub fn code_root(&self) -> PathBuf {
+        match &self.work {
+            Some(work) => work::tree(&self.root, work),
+            None => self.root.clone(),
+        }
+    }
+
+    /// The folder of an agent: the Architect and codereview have their main folders also in a work,
+    /// and a service has its folder in the code root.
+    pub fn folder(&self, agent: &str) -> Option<PathBuf> {
+        match self.config.service(agent) {
+            Some(service) => Some(crate::project::service_folder(&self.code_root(), service)),
+            None => agent_folder(&self.root, &self.config, agent),
+        }
+    }
+
+    /// The variables of each pane and job of the session: the tmux server, and the work. The main
+    /// session has an empty work: tmux 3.7c gives a `run-shell` job the environment of a session,
+    /// and that can be the session of a work.
+    pub fn environment(&self, tmux: &Tmux) -> Vec<(String, String)> {
+        let mut env = tmux.pane_environment();
+        env.push((work::ENV.to_string(), self.work.clone().unwrap_or_default()));
+        env
+    }
+
+    /// True when the service `service` has its folder in the session: always in the main session,
+    /// and in a work when its folder is in a worktree of the work.
+    pub fn has(&self, service: &config::Service) -> bool {
+        match &self.work {
+            Some(work) => work::has(&self.root, work, service),
+            None => true,
+        }
+    }
+
+    /// The folder of `service` in the session, or an error in a work with no worktree of it.
+    pub fn service_folder(&self, service: &config::Service) -> Result<PathBuf> {
+        if !self.has(service) {
+            bail!(
+                "the work {} has no worktree of {}. `loopness pane open {}` adds it.",
+                self.work.as_deref().unwrap_or_default(),
+                service.name,
+                service.name
+            );
+        }
+        Ok(crate::project::service_folder(&self.code_root(), service))
     }
 }
 
 /// The project of the folder `cwd`, or the project `name` of the registry. With neither, a choice
-/// from the registry in a terminal, else an error with the list of the projects.
+/// from the registry in a terminal, else an error with the list of the projects. The work comes
+/// from `LOOPNESS_WORK` (a pane of a work), else from a folder in the code root of a work. It
+/// applies only when the project has that work.
 pub fn project(cwd: &Path, name: Option<&str>) -> Result<Project> {
     let root = match name {
         Some(name) => registry_root(name)?,
@@ -63,8 +137,36 @@ pub fn project(cwd: &Path, name: Option<&str>) -> Result<Project> {
             None => choose_project(cwd)?,
         },
     };
+    with_work(root, cwd)
+}
+
+/// The project of the folder `cwd`, with no choice from the registry: an error outside a project.
+pub fn project_here(cwd: &Path) -> Result<Project> {
+    with_work(config::require_root(cwd)?, cwd)
+}
+
+fn with_work(root: PathBuf, cwd: &Path) -> Result<Project> {
     let config = config::load(&root)?;
-    Ok(Project { root, config })
+    let work = std::env::var(work::ENV)
+        .ok()
+        .filter(|work| !work.is_empty())
+        .or_else(|| config::work_of(cwd).map(|(_, work)| work))
+        .filter(|work| work::folder(&root, work).is_dir());
+    Ok(Project::new(root, config, work))
+}
+
+/// True when the running session `session` is of the project at `root`: its option
+/// `@loopness-root`. The session of a work `<project>-<work>` can have the name of the main
+/// session of a different project.
+pub fn owns(tmux: &Tmux, session: &str, root: &Path) -> bool {
+    let Ok(text) = tmux.display(
+        &format!("={session}:"),
+        &format!("#{{{}}}", ui::buttons::ROOT),
+    ) else {
+        return false;
+    };
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    real(Path::new(text.trim())) == real(root)
 }
 
 fn registry_root(name: &str) -> Result<PathBuf> {
@@ -130,7 +232,7 @@ pub fn agent_pane<'a>(
     clis: &'a Clis,
     agent: &str,
 ) -> Result<(PaneSpec, config::Runtime, &'a Cli)> {
-    let Some(folder) = agent_folder(&project.root, &project.config, agent) else {
+    let Some(folder) = project.folder(agent) else {
         bail!(
             "no agent `{agent}`. The agents: {}",
             agent_names(&project.config).join(", ")
@@ -148,7 +250,7 @@ pub fn agent_pane<'a>(
         .context("the runtime has a CLI of the catalog")?;
     let start = start_command(cli, &runtime, &folder, agent, None);
     let mut env = start.env;
-    env.extend(tmux.pane_environment());
+    env.extend(project.environment(tmux));
     let mut command = vec![start.program];
     command.extend(start.args);
     Ok((
@@ -183,31 +285,57 @@ pub fn set_agent_options(
     tmux.set_pane_option(pane, MODEL, &pane_label(&runtime.model, &runtime.effort))
 }
 
-/// `loopness`: start the session of the project, or attach to it. `stop` stops it.
-pub fn start(cwd: &Path, name: Option<&str>, attach: bool, stop: bool) -> Result<()> {
-    let project = project(cwd, name)?;
+/// The flags of `loopness` with no command.
+pub struct Start<'a> {
+    /// The work of the session (`--work`).
+    pub work: Option<&'a str>,
+    pub attach: bool,
+    pub stop: bool,
+    /// Close the work (`--work NAME --close`).
+    pub close: bool,
+}
+
+/// `loopness`: start the session of the project or of a work, or attach to it. `stop` stops it.
+/// The result is the exit code.
+pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
+    let mut project = project(cwd, name)?;
+    if let Some(name) = flags.work {
+        if flags.close {
+            return work::close(&project, name);
+        }
+        work::check_name(name)?;
+        if !flags.stop {
+            for line in work::open(&project, name, &[])? {
+                println!("{line}");
+            }
+        }
+        project = Project::new(project.root, project.config, Some(name.to_string()));
+    }
     let tmux = server()?;
     let session = project.session().to_string();
     let runs = tmux.has_session(&session)?;
-    if stop {
+    if runs && !owns(&tmux, &session, &project.root) {
+        bail!("the session {session} is the session of a different project");
+    }
+    if flags.stop {
         if runs {
             tmux.kill_session(&session)?;
-            log::write(&project.root, &format!("the session {session} stopped"));
+            log::write(&project.state(), &format!("the session {session} stopped"));
             println!("The session {session} stopped.");
         } else {
             println!("The session {session} does not run.");
         }
-        return Ok(());
+        return Ok(0);
     }
     if !runs {
         make(&tmux, &project)?;
-        log::write(&project.root, &format!("the session {session} started"));
+        log::write(&project.state(), &format!("the session {session} started"));
     }
-    if !attach {
+    if !flags.attach {
         println!("The session {session} runs. `loopness` in the project attaches to it.");
-        return Ok(());
+        return Ok(0);
     }
-    tmux.attach(&session)
+    tmux.attach(&session).map(|()| 0)
 }
 
 /// Make the session of the project with the Architect pane.
@@ -236,17 +364,21 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
     }
     let root = project.root.to_string_lossy();
     tmux.set_option(Scope::Session(session), ui::buttons::ROOT, &root)?;
+    if let Some(work) = &project.work {
+        tmux.set_option(Scope::Session(session), work::OPTION, work)?;
+    }
     tmux.set_option(Scope::Window(&window), "remain-on-exit", "on")?;
     // Shift+Enter makes a new line in an AI agent CLI only with extended keys on (tmux 3.2).
     tmux.set_option(Scope::Server, "extended-keys", "on")?;
     set_agent_options(tmux, &pane, "architect", &runtime, cli)?;
     // A board pane that does not open does not stop the session.
-    if let Err(error) = crate::board::pane::place(tmux, &project.root, &pane) {
+    if let Err(error) = crate::board::pane::place(tmux, project, &pane) {
         eprintln!(
             "loopness: the board pane did not open ({error:#}). `loopness board pane open` opens it."
         );
     }
-    if !project.root.join(INITIALIZED).is_file() {
+    // A work comes after the first run of the main session: it types no `/loopness-init`.
+    if project.work.is_none() && !project.root.join(INITIALIZED).is_file() {
         let program = std::env::current_exe().context("cannot find the loopness program")?;
         let command = format!(
             "{} first-run --pane {} --cli {}",

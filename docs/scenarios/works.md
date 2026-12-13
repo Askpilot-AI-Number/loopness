@@ -1,0 +1,179 @@
+# Scenarios: works
+
+Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
+The tests are in `tests/works.rs` (Linux and macOS). They use real git repositories in a temporary folder, with a local bare repository as `origin`. Each test uses a private tmux server, so a command that looks for the session of a work never reads the tmux server of the person. The tests of a session use the fake agent CLI.
+
+A work is a second session for 1 task, with a git worktree for each repository, so 2 tasks can go on at the same time (decision D7).
+
+- **The work folder** is `.loopness/works/<name>/`. Git ignores `works/`. A name has lower case letters, digits, `-` and `_`, and 32 characters or fewer. It starts with a letter or a digit.
+- **The branch** of each worktree is `work/<name>`. **The session** is `<project>-<name>`.
+- **The code root** of a work is `.loopness/works/<name>/tree/`. The worktree of the repository at `<root>/<R>` is `tree/<R>`, and the worktree of the root repository is `tree/`. So the folder of a service in a work is `tree/<service path>`. A repository with more than 1 service has 1 worktree.
+- **The services of a work** are the services whose folder in the code root is in a worktree of the work. A folder of the code root that is not in a worktree (for example `tree/` itself, when only a nested repository has a worktree) is not a service of the work.
+- **The worktrees of a work** are the folders of the code root with the `.git` file of a worktree. `work close` and `work list` read them from the folders, not from the config: a worktree of a service that the config does not have any more is still a worktree of the work.
+- **The keep rule:** a worktree stays when it has an uncommitted file, or a commit of its HEAD or of its branch that no other branch and no remote has. `work close` removes a worktree, and its branch, only when nothing of the person is lost. `git branch -D` deletes a branch with no commit of its own: `-d` refuses it after a sync, because the local base branch is older.
+- **The Architect and codereview** of a work use their main folders. A worktree needs no changed copy of a skill: a skill has no absolute path (decision D8).
+- **The state of a work** is `.loopness/works/<name>/state/`: its board, its loop log, its grid and its send lock. The events of the reviews stay in the main `state/`, with the key `work`.
+- **How a command finds its work:** each pane of the session of a work has `LOOPNESS_WORK=<name>`. A folder in the code root gives its work too. The session has the option `@loopness-work` for the buttons of the title lines. A pane and a job of the main session have an empty `LOOPNESS_WORK`: tmux 3.7c gives a `run-shell` job the environment of a session, and that can be the session of a work.
+- **A session of a project:** the session of a work has the name `<project>-<name>`, and a different project can have that name. loopness acts on a session only when its option `@loopness-root` is the root of the project.
+- **The sync base** is the integration branch of the git flow, else the release branch, on `origin`. git 2.54.0 resolves a relative URL of `origin` from the current folder, so a worktree needs a full URL.
+- **`work_copy`:** `[[services]] work_copy = [".env"]` names the files that git ignores and that a new worktree needs. The paths are relative to the service folder, with no `..`.
+
+## Scenarios
+
+### SC226 — Open a work
+
+Given the project `shop` with the service `api`, a git repository on the branch `main`
+When a person runs `loopness work open fix api`
+Then `.loopness/works/fix/tree/api` is a worktree of `api` on the new branch `work/fix`, at the commit of `main`
+And the output says `worktree made: api (new branch work/fix from main)`
+And the main folder of `api` is still on `main`, with no change
+And a second `loopness work open fix api` says `worktree exists: api`
+And `loopness work open Fix api` fails: `Fix` is not a work name
+And `loopness work open fix2 api docs` fails when the folder of `docs` is not in git, and the work `fix2` gets no worktree and no folder
+
+### SC227 — A repository with 2 services
+
+Given the repository `backend` with the services `api` (path `backend/api`) and `worker` (path `backend/worker`)
+When a person runs `loopness work open fix api`
+Then `.loopness/works/fix/tree/backend` is the only worktree of `backend`
+And `git worktree list` of `backend` has the main folder and the worktree
+And `loopness work list` shows the 2 services of the work with the 1 worktree
+
+### SC228 — The files of a new worktree
+
+Given the service `api` with `work_copy = [".env"]`, an ignored file `.env`, the skills of loopness in `.claude/skills`, and the managed file `api/AGENTS.md` in the lock file that the branch does not have
+When a person runs `loopness work open fix api`
+Then the worktree has the file `.env` of the main folder
+And the worktree has the link `.agents/skills` to `../.claude/skills` (Linux and macOS)
+And the output names `api/AGENTS.md`: a managed file that the branch does not have, with "commit it in the main folder"
+And when a person removes the link, the next `loopness work open fix api` makes it again
+And a `work_copy` path with `..` fails the config check
+
+### SC229 — The session of a work
+
+Given the running session `shop`
+When a person runs `loopness --work fix --no-attach`
+Then the session `shop-fix` runs, with the Architect pane in `.loopness/the-architect` and the board pane
+And the Architect pane of `shop-fix` has `LOOPNESS_WORK=fix`, and the session has `@loopness-work` = `fix`
+And the session `shop` does not change
+And `loopness --work fix --stop` stops `shop-fix`, and `shop` still runs
+
+### SC230 — A service pane in a work
+
+Given the session `shop-fix` of the work `fix` with no worktree
+When the Architect of the work runs `loopness pane open api`
+Then the work gets the worktree of `api`, and the pane of `api` starts in `.loopness/works/fix/tree/api`
+And `loopness where api` in the work gives that folder
+And `loopness where web` in the work fails with the exit code 2: "the work fix has no worktree of web. `loopness pane open web` adds it."
+And `loopness info` in the work shows `work: fix` and the worktree folder of `api`
+
+### SC231 — The state of a work
+
+Given the work `fix` of `api`
+When the Architect of the work runs `loopness board add api "Fix the filter"` and `loopness log "a line"`
+Then `.loopness/works/fix/state/board.json` has the task, and `.loopness/works/fix/state/loop.log` has the line
+And the main board and the main loop log do not change
+And the board pane of the work shows the task: it reads the board of the work
+And a SHIP task of the work whose commit the board check finds from the worktree folder, with no `LOOPNESS_WORK`, gives the `COMMITTED` message to the Architect of the work
+And the event `opened` of a reviewer of the work has `"work":"fix"` in `.loopness/state/reviews.jsonl`
+
+### SC232 — exec and the gate in a work
+
+Given the work `fix` with the services `api` (`host`), `web` (`compose-run`) and `jobs` (`docker-exec`, container `jobs-1`)
+When the agent `api` of the work runs `loopness exec pwd`, and a person runs `loopness exec --agent web --print npm test` and `loopness exec --agent jobs --print pytest` in the work
+Then `pwd` prints the worktree folder of `api`
+And the command of `web` runs in its worktree folder
+And `docker inspect` gives the compose project `shop`, the service `jobs`, the working folder and the compose file of the main folder of `jobs`
+And the command of `jobs` is `docker compose -p shop --project-directory <worktree of jobs> -f <worktree of jobs>/compose.yaml run --rm --no-deps -T --entrypoint "" jobs pytest`
+And `loopness gate api` in the work runs the checks in the worktree folder
+And a container with no compose labels fails, and the error names `compose-run`
+
+### SC233 — The dirty check of send in a work
+
+Given the session `shop-fix` with the pane of `api` in its worktree
+When the main folder of `api` has a changed file, and the Architect of the work sends `/teamwork tasks/x/`
+Then the message goes: the worktree is clean
+And when the worktree has a changed file, the same send gives the exit code 5
+
+### SC234 — Sync a work
+
+Given the work `fix` of `api`, whose `origin` is a bare repository, with the release branch `main`
+When `origin/main` gets 1 new commit, and a person runs `loopness work sync fix`
+Then the worktree goes forward to it, and the output says `api: HEAD = origin/main · 1 new commit`
+And when the worktree has a commit of its own and `origin/main` gets 1 more commit, the sync fails with the exit code 1, and the output says `fatal: Not possible to fast-forward, aborting. Nothing changed.`
+And `loopness work sync fix --merge` then makes a merge commit, and the output says `api: HEAD has origin/main and 2 commits of its own`
+And each result line is in the loop log of the work
+And when the merge has a conflict, the output names the file with the conflict, and the exit code is 1
+
+### SC235 — Close a work
+
+Given the work `fix` with the clean worktree of `api` and the worktree of `web` with an uncommitted file
+And a sync moved the branch of `api` to a new commit of `origin/main`, past the local `main`
+When a person runs `loopness work close fix`
+Then the worktree of `api` and its branch `work/fix` are removed: each commit of the branch is on `origin`
+And the worktree of `web` stays, the output names its uncommitted file, the exit code is 1, and the work folder and its state stay
+And after a commit in `web` that no other branch has, the next close keeps `web` too
+And when each worktree is clean and has no commit of its own, the close removes the work folder
+
+### SC236 — Remove 1 worktree
+
+Given the session `shop-fix` of the work `fix` with the panes of `api` and `web`
+When the worktree of `api` has an uncommitted file, and a person runs `loopness work remove fix api`
+Then the remove fails with the exit code 1, and nothing changes
+And while the reviewer `codereview-api` of the work runs, the remove fails too
+And with no reviewer and a clean worktree, the pane of `api` closes, the worktree goes, and `web` stays
+And a branch `work/fix` with a commit of its own stays in the repository, and the output says so
+
+### SC237 — List the works
+
+Given the work `fix` with the worktree of `api`, and the work `docs` with no worktree
+When a person runs `loopness work list`
+Then the output shows each work, whether its session runs, and for `api` its path, its uncommitted files and the commits that only its branch has
+And when the session of `fix` runs, the output says so
+
+### SC238 — A worktree of the root repository
+
+Given the project root is a git repository with `.loopness/` in it, and the service `site` with the path `.`
+When a person runs `loopness work open fix site`, then `loopness info` in `.loopness/works/fix/tree`
+Then the output gives the root of the project, not the worktree, and `work: fix`
+
+### SC239 — Close a work from the launcher
+
+Given the running session `shop-fix` of the work `fix` with a clean worktree
+When the Architect of the work (`LOOPNESS_WORK=fix`) runs `loopness --work fix --close`
+Then the session `shop-fix` stops, and the work folder is removed
+And the line `work closed: fix` goes into the main loop log: the work has no folder now
+
+### SC240 — Close keeps the work of a person
+
+Given the work `fix` with the worktrees of `api` and `web`
+When the worktree of `web` has an uncommitted file, a person removes `web` from the config, and runs `loopness work close fix`
+Then the worktree of `web` stays with its file, the output names its folder, and the exit code is 1
+And when the worktree of `api` has a commit on a detached HEAD, `work close` keeps it too
+
+### SC241 — A root repository with a nested repository
+
+Given the project root is a git repository with the service `site` (path `.`), and the service `api` (path `api`) has its own repository in it
+When a person runs `loopness work open fix api`
+Then `site` is not a service of the work: `loopness where site` in the work fails with the hint of `pane open`
+And `loopness work list` shows only the worktree of `api`
+And `loopness work close fix` closes the work with the exit code 0
+
+### SC242 — A job of the main session while a work runs
+
+Given the reviewer `codereview-api` of the main session is busy, and the session `shop-fix` of a work runs
+When a person runs `loopness reviewer close codereview-api` in the project, and the reviewer gets idle
+Then the job of the scheduled close closes the reviewer of the main session
+
+### SC243 — A session of a different project
+
+Given the project `shop`, and the project `shop-api` whose main session `shop-api` runs
+When a person runs `loopness work close api` and `loopness work list` in `shop`, with the work `api` of `shop`
+Then the session `shop-api` still runs, and `work list` says that the session of the work does not run
+And `loopness --work api --no-attach` in `shop` fails: the session `shop-api` is of a different project
+
+### SC244 — The close button of the Architect of a work
+
+Given the session `shop-fix` of the work `fix` in a terminal, with tmux 3.7 or newer
+When the person clicks the close button of the Architect, then Yes
+Then the session `shop-fix` stops, and the line of the close button is in the loop log of the work

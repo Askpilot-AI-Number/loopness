@@ -57,22 +57,22 @@ pub const TOOLTIP: &str = "@loopness-tooltip";
 const TITLE_TOOLTIP_TIME: Duration = Duration::from_secs(8);
 
 /// The program of the board pane, with the environment of the loopness server.
-fn spec(tmux: &Tmux, root: &Path) -> Result<PaneSpec> {
+fn spec(tmux: &Tmux, project: &Project) -> Result<PaneSpec> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     Ok(PaneSpec {
-        dir: root.to_path_buf(),
+        dir: project.root.clone(),
         command: vec![
             program.to_string_lossy().into_owned(),
             "board".to_string(),
             "watch".to_string(),
         ],
-        env: tmux.pane_environment(),
+        env: project.environment(tmux),
     })
 }
 
 /// Open the board pane at the right of the Architect pane, with the same height.
-pub fn place(tmux: &Tmux, root: &Path, architect: &PaneId) -> Result<PaneId> {
-    let pane = tmux.split(architect, true, Some(WIDTH_PERCENT), &spec(tmux, root)?)?;
+pub fn place(tmux: &Tmux, project: &Project, architect: &PaneId) -> Result<PaneId> {
+    let pane = tmux.split(architect, true, Some(WIDTH_PERCENT), &spec(tmux, project)?)?;
     tmux.set_pane_option(&pane, session::BOARD, "1")?;
     tmux.set_pane_option(&pane, TITLE, "BOARD")?;
     Ok(pane)
@@ -84,7 +84,7 @@ pub fn open(cwd: &Path) -> Result<()> {
     let (_, panes) = agent_window(&tmux, project.session())?;
     if let Some(board) = session::board_of(&panes) {
         if board.dead {
-            tmux.respawn(&board.id, &spec(&tmux, &project.root)?)?;
+            tmux.respawn(&board.id, &spec(&tmux, &project)?)?;
             println!("The board pane starts again ({}).", board.id.0);
         } else {
             println!("The board pane is open already ({}).", board.id.0);
@@ -94,7 +94,7 @@ pub fn open(cwd: &Path) -> Result<()> {
     let Some(architect) = panes::pane_of(&panes, "architect") else {
         bail!("the session has no pane of the Architect");
     };
-    let pane = place(&tmux, &project.root, &architect.id)?;
+    let pane = place(&tmux, &project, &architect.id)?;
     println!("The board pane is open ({}).", pane.0);
     Ok(())
 }
@@ -182,7 +182,11 @@ pub fn show(cwd: &Path) -> Result<()> {
         head: None,
         closes: false,
     };
-    let (mut lines, _) = frame::tasks(&board::load(root)?, &git::lines(root, config), &options);
+    let (mut lines, _) = frame::tasks(
+        &board::load(&project.state())?,
+        &git::lines(root, config),
+        &options,
+    );
     let newer = version::check();
     lines.extend(frame::services(&Services {
         rows: rows(config, &cells, &states),
@@ -229,9 +233,9 @@ fn watch_git(root: PathBuf, config: Config, store: GitStore) {
 }
 
 /// The thread of the commit check of the SHIP tasks.
-fn watch_commits(root: PathBuf, config: Config) {
+fn watch_commits(project: Project) {
     loop {
-        let _ = board::commits(&root, &config);
+        let _ = board::commits(&project);
         std::thread::sleep(COMMIT_PERIOD);
     }
 }
@@ -375,7 +379,7 @@ impl Watch {
             Some(Asking::Remove(id, answer)) => match answer.try_recv() {
                 Ok(answer) => {
                     if answer.ok() == Some(dialog::YES) {
-                        if let Err(error) = board::remove_item(&self.project.root, &id) {
+                        if let Err(error) = board::remove_item(&self.project.state(), &id) {
                             self.tell(format!("{id}: {error:#}"));
                         }
                         self.state_at = None;
@@ -537,7 +541,7 @@ impl Watch {
         if self.state_at.is_some_and(|at| at.elapsed() < self.period()) {
             return;
         }
-        match board::load(&self.project.root) {
+        match board::load(&self.project.state()) {
             Ok(board) => self.board = board,
             Err(error) => self.tell(format!("{error:#}")),
         }
@@ -777,8 +781,12 @@ pub fn watch(cwd: &Path) -> Result<()> {
         std::thread::spawn(move || watch_git(root, config, store));
     }
     {
-        let (root, config) = (project.root.clone(), project.config.clone());
-        std::thread::spawn(move || watch_commits(root, config));
+        let project = Project::new(
+            project.root.clone(),
+            project.config.clone(),
+            project.work.clone(),
+        );
+        std::thread::spawn(move || watch_commits(project));
     }
     let newer: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     {

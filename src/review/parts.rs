@@ -231,7 +231,7 @@ pub fn start(
         {
             continue;
         }
-        let service_folder = project.root.join(&service.path);
+        let service_folder = project.service_folder(service)?;
         let lines = gate::changed_line_count(&service_folder, base)?;
         if !service
             .checks
@@ -277,7 +277,7 @@ pub fn start(
     event.mode = if parts { "parts" } else { "solo" }.to_string();
     event.cause.clone_from(&cause);
     event.folder = folder_of(&project, folder)?.to_string_lossy().into_owned();
-    numbers::record(&project.root, &event);
+    numbers::record(&project, &event);
     if !parts {
         tmux.set_pane_option(&lead_pane.id, MODE, "solo")?;
         tmux.set_pane_option(&lead_pane.id, CAUSE, &cause)?;
@@ -371,7 +371,7 @@ pub fn start(
         Some(&folder.join("runner.log")),
     )?;
     log::write(
-        &project.root,
+        &project.state(),
         &format!(
             "review parts: {lead} started the runner for {} ({cause})",
             services.join(", ")
@@ -806,7 +806,7 @@ impl Runner {
         let name = format!("{}-{part}", self.review.lead);
         let start = start_command(cli, &runtime, &folder, &name, None);
         let mut env = start.env;
-        env.extend(self.tmux.pane_environment());
+        env.extend(self.project.environment(&self.tmux));
         let mut command = vec![start.program];
         command.extend(start.args);
         let spec = PaneSpec {
