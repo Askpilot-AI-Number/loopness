@@ -53,6 +53,7 @@ fn main() -> ExitCode {
 fn run(command: Command, cwd: &Path) -> Result<u8> {
     match command {
         Command::Doctor => return loopness::detect::doctor::run(cwd),
+        Command::SelfUpdate => return loopness::selfupdate::run(),
         Command::Init {
             answers,
             dry_run,

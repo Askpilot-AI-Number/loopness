@@ -102,3 +102,7 @@
 - The commit check of the board sends 1 message with 1 `COMMITTED` line for each commit.
 - Grok Build: the model `grok-4.7`. Grok Build 1.0.112 has no other model. A config with `grok-4.6` or `grok-4.5` is not valid now: write `grok-4.7` in `loopness.toml`.
 - `loopness model` and `loopness update` also write the hook files and the rules files into the worktrees of each work.
+- The release path, with no publication yet (decision D24). `dist` 0.34.0 builds the releases for macOS and Linux (`dist-workspace.toml`, `.github/workflows/release.yml`): only a manual run makes a release, and its default tag `dry-run` publishes nothing. `docs/release.md` has the steps of the first publication.
+- `install.ps1`: the installer for Windows. It checks WSL and runs the shell installer in it.
+- `loopness self-update`: it runs the installer of the newest release. A program of Homebrew, of cargo or of a build of the source gets the command that updates it.
+- CI runs `cargo publish --dry-run --locked` on Linux.

@@ -19,6 +19,7 @@ pub mod output;
 pub mod packs;
 pub mod project;
 pub mod review;
+pub mod selfupdate;
 pub mod session;
 pub mod ui;
 pub mod vcs;
