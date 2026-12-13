@@ -2,8 +2,8 @@ use anyhow::Result;
 use clap::Parser;
 use loopness::assets::sync::Decision;
 use loopness::cli::{
-    BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PaneAction, ReviewAction,
-    ReviewerAction, ServiceAction, WorkAction,
+    BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PackAction, PaneAction,
+    ReleaseAction, ReviewAction, ReviewerAction, ServiceAction, WorkAction,
 };
 use loopness::{init, project};
 use std::path::Path;
@@ -108,6 +108,18 @@ fn run(command: Command, cwd: &Path) -> Result<u8> {
                 ],
             )?,
             ServiceAction::Remove { name } => project::service_remove(cwd, &name)?,
+        },
+        Command::Pack { action } => match action {
+            PackAction::List => loopness::packs::list(cwd)?,
+            PackAction::Show { name } => loopness::packs::show(cwd, &name)?,
+            PackAction::On { name } => loopness::packs::turn(cwd, &name, true)?,
+            PackAction::Off { name } => loopness::packs::turn(cwd, &name, false)?,
+            PackAction::Set { name, key, value } => {
+                loopness::packs::set(cwd, &name, &key, value.as_deref())?
+            }
+        },
+        Command::Release { action } => match action {
+            ReleaseAction::Status => loopness::packs::release::status(cwd)?,
         },
         Command::Info => project::info(cwd)?,
         Command::Where { agent } => project::where_agent(cwd, &agent)?,

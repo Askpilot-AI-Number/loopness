@@ -16,6 +16,7 @@ pub mod lockfile;
 pub mod messaging;
 pub mod mux;
 pub mod output;
+pub mod packs;
 pub mod project;
 pub mod review;
 pub mod session;

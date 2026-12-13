@@ -21,6 +21,7 @@ loopness works with each AI agent CLI, each programming language and each projec
 - [Works: 2 tasks at the same time](#works-2-tasks-at-the-same-time)
 - [The code review](#the-code-review)
 - [Skills and instruction files](#skills-and-instruction-files)
+- [Optional packs](#optional-packs)
 - [Commands](#commands)
 - [Roadmap, contributions and license](#roadmap-contributions-and-license)
 
@@ -76,7 +77,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | Git flow | init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names. | done (S2, S6a, S7b) |
 | Docker | If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. | done (S5) |
 | More than 1 project | Each project has its own sessions. You can run the sessions of 2 projects at the same time. | done (S4a) |
-| Optional packs | Sentry fix, LangSmith fix, Linear tasks and release status. Each pack is off until you turn it on. | planned (S10) |
+| Optional packs | Sentry fix, LangSmith fix, Linear tasks and release status. Each pack is off until you turn it on. | done (S10b) |
 | 1 fast binary | loopness is 1 Rust program. It has no runtime that you must install. | in work |
 
 ## Requirements
@@ -151,7 +152,7 @@ my-project/
 - Codex runs a new hook only after you review it. The first Codex pane in a folder shows "Hooks need review": review the loopness hooks 1 time.
 - [docs/cli-checks.md](docs/cli-checks.md) has each fact about each CLI, with its version and the date of the check.
 - A CLI does not have each feature. Each `AGENTS.md` block has a table that tells the agent how each CLI does each feature, for example the plan step or a question to you. A skill says what to do when the CLI does not have a feature.
-- Claude Code gets the commands of the loop as allowed commands in its start settings. Each agent can run `loopness info`, `where`, `doctor`, `diff`, `send`, `capture`, `focus`, `log` and `pane list` with no question. Only the Architect can also run `broadcast`, `board`, `pane open`, `position` and `grid` with no question. `loopness exec`, `init`, `update`, `service`, `model`, `pane close` and `--stop` still ask you. Your own permission rules stay.
+- Claude Code gets the commands of the loop as allowed commands in its start settings. Each agent can run `loopness info`, `where`, `doctor`, `diff`, `send`, `capture`, `focus`, `log`, `pane list`, `pack list` and `pack show` with no question. Only the Architect can also run `broadcast`, `board`, `pane open`, `position`, `grid` and `release status` with no question. `loopness exec`, `init`, `update`, `service`, `pack on`, `pack off`, `pack set`, `model`, `pane close` and `--stop` still ask you. Your own permission rules stay.
 
 ## The session
 
@@ -253,6 +254,31 @@ coverage_report = "lcov.info"
 
 Each command is a line for `sh -c`. The agent runs it with `loopness exec sh -c '<command>'`, in the place where the service runs its commands. `loopness exec` runs each command, so your CLI asks you before each run. To run the checks with no question, allow `loopness exec` in the settings of your CLI. Do it only when you accept that an agent runs each command with no question.
 
+## Optional packs
+
+A pack is a group of skills for a vendor or a task. Each pack is off until you turn it on.
+
+| Pack | What it does | Its values |
+|---|---|---|
+| `sentry` | The Architect reads a Sentry issue, finds the root cause and the owner service, and sends the fix through the loop. After SHIP, it marks the issue resolved. Each service with a Sentry project gets a skill for its part of the fix. | `organization`, `region` (optional), `projects.<service>.<environment>` |
+| `langsmith` | The Architect finds an errored run of the AI agent of the project in LangSmith, and sends the fix through the loop. The services where the agent runs get a skill for their part. | `project`, `filter` (optional), `services` |
+| `linear` | The Architect makes and changes the issues of a Linear team. | `team` |
+| `release-status` | The Architect lists the services with changes that wait for a release, and proposes the deploy order. | `services` (optional) |
+
+```sh
+loopness pack list                                   # each pack: on or off
+loopness pack on sentry                              # then run `loopness update`
+loopness pack set sentry organization acme           # a value; with no value, it removes it
+loopness pack set sentry projects.api.prod api-prod
+loopness pack show sentry                            # the values; the skills read them
+```
+
+- You do not need to set the values first. At the first use, the Architect asks you for each missing value and writes it with `loopness pack set`.
+- `loopness update` installs the skills of each pack that is on, and removes the skills of a pack that you turn off.
+- The packs of Sentry, LangSmith and Linear use the MCP server of the vendor. Add it to the CLI of the Architect (and of the services of the pack). `loopness pack show sentry` gives the URL of the Sentry server.
+- `loopness release status` collects the data of the release status for each service. In the integration flow, it lists the commits of `origin/<integration>` that `origin/<release>` does not have. In the trunk flow, it lists the commits of `origin/<release>` after the newest version tag `vX.Y.Z`.
+- The rules of your project, for example the flags of a deploy or the form of a Linear issue, go into a `local.md` next to the skill. `loopness update` does not change it.
+
 ## Commands
 
 This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec`, `board`, `reviewer`, `gate`, `review` and `work`.
@@ -289,6 +315,8 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness gate SERVICE` | Run the tool checks of a review, with no AI: lint, format, types, tests and the CRAP check. Exit 0 is green, 3 is red (a problem on a changed line, or a test that fails), 4 is incomplete (a tool stopped). `--out DIR` writes `gate.md` and `gate.json`. |
 | `loopness review start\|wait-gate\|status\|stop` | Select the mode of a review, and run parts mode: the gate and 4 part sessions at the same time. The lead reviewer runs it. |
 | `loopness review numbers\|index` | Show the numbers of the reviews, or write the task index of past reviews. |
+| `loopness pack list\|show\|on\|off\|set` | Show the optional packs, turn a pack on or off, and set its values. |
+| `loopness release status` | Show the changes of each service that wait for a release. |
 
 ## Roadmap, contributions and license
 

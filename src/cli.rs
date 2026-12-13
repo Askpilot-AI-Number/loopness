@@ -78,6 +78,16 @@ pub enum Command {
         #[command(subcommand)]
         action: ServiceAction,
     },
+    /// The optional packs: list them, turn them on or off, and set their values.
+    Pack {
+        #[command(subcommand)]
+        action: PackAction,
+    },
+    /// The changes that wait for a release (the pack `release-status`).
+    Release {
+        #[command(subcommand)]
+        action: ReleaseAction,
+    },
     /// Show the facts of the project: the agents read them.
     Info,
     /// Show or set the AI agent CLI, the model and the effort of an agent. A pane gets a new value at
@@ -469,6 +479,43 @@ pub enum OnConflict {
     Keep,
     /// Write the managed text.
     Replace,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PackAction {
+    /// Show each pack: on or off, and what it does.
+    List,
+    /// Show a pack: on or off, the MCP server of its vendor and its values.
+    Show {
+        /// The name of the pack.
+        name: String,
+    },
+    /// Turn a pack on. `loopness update` then installs its skills.
+    On {
+        /// The name of the pack.
+        name: String,
+    },
+    /// Turn a pack off. `loopness update` then removes its skills.
+    Off {
+        /// The name of the pack.
+        name: String,
+    },
+    /// Set a value of a pack. With no value, remove the value.
+    Set {
+        /// The name of the pack.
+        name: String,
+        /// The key of the value, for example `organization` or `projects.api.prod`.
+        key: String,
+        /// The value. A list of services takes commas: `api,worker`.
+        value: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReleaseAction {
+    /// Show the changes of each service that wait for a release: the commits, the files and the
+    /// signals of the deploy order.
+    Status,
 }
 
 #[derive(Debug, Subcommand)]

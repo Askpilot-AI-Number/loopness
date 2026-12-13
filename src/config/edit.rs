@@ -411,3 +411,109 @@ fn set(table: &mut Table, key: &str, new: Option<&str>) {
     }
     table.insert(key, toml_edit::value(text));
 }
+
+/// The table `[packs.<pack>]`, made when it is not there.
+fn pack_table<'a>(document: &'a mut DocumentMut, pack: &str) -> Result<&'a mut Table> {
+    let packs = document.entry("packs").or_insert_with(|| {
+        let mut table = Table::new();
+        table.set_implicit(true);
+        Item::Table(table)
+    });
+    let Some(packs) = packs.as_table_mut() else {
+        bail!(
+            "`packs` is not a table. Write it as `[packs.<pack>]` tables, then run the command again"
+        );
+    };
+    let table = packs
+        .entry(pack)
+        .or_insert_with(|| Item::Table(Table::new()));
+    match table.as_table_mut() {
+        Some(table) => Ok(table),
+        None => bail!(
+            "`packs.{pack}` is an inline table. Write it as a `[packs.{pack}]` table, then run the command again"
+        ),
+    }
+}
+
+/// Turn the pack `pack` on or off: `on` in `[packs.<pack>]`.
+pub fn set_pack_on(document: &mut DocumentMut, pack: &str, on: bool) -> Result<()> {
+    let table = pack_table(document, pack)?;
+    match table.get_mut("on").and_then(Item::as_value_mut) {
+        Some(old) => {
+            let decor = old.decor().clone();
+            *old = Value::from(on);
+            *old.decor_mut() = decor;
+        }
+        None => {
+            table.insert("on", toml_edit::value(on));
+        }
+    }
+    Ok(())
+}
+
+/// Set the value at `path` in `[packs.<pack>]`: `organization`, or `projects.api.prod` in a table
+/// of each part. None removes the value, and then each table of the path that is empty.
+pub fn set_pack_value(
+    document: &mut DocumentMut,
+    pack: &str,
+    path: &[&str],
+    value: Option<Value>,
+) -> Result<()> {
+    let Some((last, tables)) = path.split_last() else {
+        bail!("no key");
+    };
+    // A removal from a pack with no table changes nothing.
+    if value.is_none()
+        && document
+            .get("packs")
+            .and_then(|packs| packs.get(pack))
+            .is_none()
+    {
+        return Ok(());
+    }
+    let mut table = pack_table(document, pack)?;
+    for (index, part) in tables.iter().enumerate() {
+        if value.is_none() && !table.contains_key(part) {
+            return Ok(());
+        }
+        let item = table.entry(part).or_insert_with(|| {
+            let mut new = Table::new();
+            new.set_implicit(index + 1 < tables.len());
+            Item::Table(new)
+        });
+        let Some(next) = item.as_table_mut() else {
+            bail!(
+                "`packs.{pack}.{}` is not a table. Write it as a table, then run the command again",
+                path[..=index].join(".")
+            );
+        };
+        table = next;
+    }
+    match value {
+        Some(value) => {
+            table.insert(last, Item::Value(value));
+        }
+        None => {
+            table.remove(last);
+        }
+    }
+    // Remove the tables of the path that are now empty, from the inner table out.
+    for depth in (1..path.len()).rev() {
+        let mut table = pack_table(document, pack)?;
+        for part in &path[..depth - 1] {
+            let Some(next) = table.get_mut(part).and_then(Item::as_table_mut) else {
+                return Ok(());
+            };
+            table = next;
+        }
+        let part = path[depth - 1];
+        if table
+            .get(part)
+            .and_then(Item::as_table)
+            .is_some_and(Table::is_empty)
+        {
+            table.remove(part);
+        }
+    }
+    Ok(())
+}

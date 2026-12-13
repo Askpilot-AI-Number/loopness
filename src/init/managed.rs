@@ -138,6 +138,48 @@ pub fn package(root: &Path, config: &Config, clis: &Clis, lock: &Lock) -> Result
             package.missing.push(folder);
         }
     }
+    // The skills of each pack that is on (decision D22): its Architect skills in the folder of the
+    // Architect, and its service skills in each service of the pack.
+    for pack in crate::catalog::packs()?.packs {
+        if !crate::packs::is_on(config, &pack.key) {
+            continue;
+        }
+        let services = crate::packs::services_of(config, &pack);
+        let service_folders: Vec<String> = package
+            .services
+            .iter()
+            .filter(|(name, _)| services.contains(name))
+            .map(|(_, folder)| folder.clone())
+            .collect();
+        let roles = [
+            (
+                "architect",
+                &pack.architect,
+                vec![AGENT_FOLDERS[0].to_string()],
+            ),
+            ("service", &pack.service, service_folders),
+        ];
+        for (role, skills, folders) in roles {
+            for skill in skills {
+                let prefix = format!("skills/packs/{}/{role}/{skill}/", pack.key);
+                for (name, bytes) in assets::files() {
+                    let Some(rest) = name.strip_prefix(&prefix) else {
+                        continue;
+                    };
+                    for folder in &folders {
+                        package.managed.push(Managed {
+                            kind: Kind::File,
+                            path: join(
+                                folder,
+                                &join(&clis.skills_home, &format!("{skill}/{rest}")),
+                            ),
+                            content: bytes.to_vec(),
+                        });
+                    }
+                }
+            }
+        }
+    }
     package.instruction_files = clis
         .clis
         .iter()

@@ -90,3 +90,5 @@
 - `[crap] limit` in `loopness.toml`: the CRAP limit, with the default 10. `loopness info` shows it.
 - The CRAP rules in the skills `development-workflow` and `codereview`, and the coverage report of each language pack.
 - A sync of a worktree tries its fetch again for 10 seconds when an other fetch of the same repository locks a ref, for example the fetch of the board.
+- The optional packs (decision D22): `sentry`, `langsmith`, `linear` and `release-status`, with their skills, the catalog `assets/catalog/packs.toml` and the config tables `[packs.<pack>]`. `loopness pack list|show|on|off|set` turns them on and sets their values, and `loopness update` installs their skills.
+- `loopness release status`: the changes of each service that wait for a release, in the integration flow and in the trunk flow (after the newest version tag).

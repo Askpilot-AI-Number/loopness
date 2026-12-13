@@ -55,10 +55,11 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/exec/` | S5, S8b | The exec modes: host, docker-exec, compose-run. `exec::command` builds the command of a service for `exec` and `gate` (S8b) |
 | `src/board/` | S6a, S6b, S9b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`); the worktree rows, the work rows and the 2 cells of a work (S9b) |
 | `src/review/` | S8b, S8c, S8d, S10a | The gate (`gate.rs`) and the locations in the output of a tool (`forms.rs`, S8b); `review start`, the runner of parts mode (`parts.rs`) and the review box (`boxes.rs`, S8c); the review events and `review numbers` (`numbers.rs`), and the task index (`index.rs`, S8d); the CRAP check of the gate: the CC of each function with tree-sitter and the rules of `languages.toml` (`complexity.rs`), the 4 coverage formats (`coverage.rs`), the rows, ΔCC and the table (`crap.rs`, S10a) |
-| `assets/skills/` | S7a, S7b, S7c, S8a, S10b | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the optional packs (S10b) |
+| `src/packs/` | S10b | The optional packs: `pack list\|show\|on\|off\|set` and the check of `[packs.<pack>]` (`mod.rs`), and `release status` of the pack `release-status` (`release.rs`) |
+| `assets/skills/` | S7a, S7b, S7c, S8a, S10b | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the skills of the optional packs (`packs/<pack>/architect\|service/`, S10b) |
 | `assets/packs/` | S7c | The curated language packs. `pack` of a language in `languages.toml` selects 1, and a service gets it as its skill `language-pack` |
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
-| `assets/catalog/` | S1, S3, S7a, S10a | `clis.toml`, `tools.toml`, `languages.toml`. `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. S10a adds the rules of the CC of each curated language (`[languages.complexity]`), with each fact in `docs/pack-checks.md`. |
+| `assets/catalog/` | S1, S3, S7a, S10a, S10b | `clis.toml`, `tools.toml`, `languages.toml`, and `packs.toml` (S10b: the optional packs, their values, their skills and the data of the release status). `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. S10a adds the rules of the CC of each curated language (`[languages.complexity]`), with each fact in `docs/pack-checks.md`. |
 
 ## The files of loopness
 
@@ -100,6 +101,13 @@ model = "claude-haiku-5-5" # a value that is not here comes from [agents.coderev
 
 [crap]                    # optional: the CRAP check of the gate (S10a)
 limit = 10                # a function with a CRAP score above the limit gets the mark `!`; the default is 10
+
+[packs.sentry]            # optional: a pack of assets/catalog/packs.toml (S10b)
+on = true                 # `loopness pack on|off`; `loopness update` installs or removes its skills
+organization = "acme"     # a value of the pack: `loopness pack set sentry organization acme`
+
+[packs.sentry.projects.api]   # a value for each service and environment
+prod = "api-prod"
 
 [[services]]
 name = "api"              # not `architect` or `codereview`

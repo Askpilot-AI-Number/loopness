@@ -66,7 +66,7 @@ pub fn is_skipped(rules: &Complexity, path: &str) -> bool {
 }
 
 /// A name with `*` for each text: `test_*.py`, `*.test.*`.
-fn matches(pattern: &str, name: &str) -> bool {
+pub(crate) fn matches(pattern: &str, name: &str) -> bool {
     let mut parts = pattern.split('*');
     let first = parts.next().unwrap_or("");
     let Some(mut rest) = name.strip_prefix(first) else {

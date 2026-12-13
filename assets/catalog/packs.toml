@@ -1,0 +1,143 @@
+# The optional packs (decision D22): a group of skills for a vendor or a task. Each pack is off
+# until a person turns it on with `loopness pack on <key>` (docs/scenarios/packs.md).
+#
+# [[packs]]
+#   key          The name of the pack in loopness.toml (`[packs.<key>]`) and in the commands.
+#   label        The name of the pack for a person.
+#   description  1 sentence: what the pack does.
+#   mcp          Optional. The URL of the MCP server of the vendor.
+#   architect    The skills of the Architect: folders of `assets/skills/packs/<key>/architect/`.
+#   service      The skills of a service: folders of `assets/skills/packs/<key>/service/`.
+#   services     Optional. The value that gives the services of the pack. They get the skills of
+#                `service`.
+#   ignore       release-status only: the paths that are not runtime. A name with `/` at its end is
+#                a folder anywhere in the path. Other names are file names, with `*` for each text.
+#   [[packs.values]]  The values of the pack in `[packs.<key>]`:
+#     key        The name of the value.
+#     kind       "text" (1 text), "service-list" (services of the project; `pack set` takes them
+#                with commas) or "service-table" (a text for each service and environment:
+#                `<key>.<service>.<environment>`).
+#     text       What the value is, for a person.
+#     optional   true when the skills work with no such value.
+#   [[packs.signals]]  release-status only: a changed file that changes the deploy order.
+#     label      The name of the signal.
+#     patterns   The paths of the signal, in the form of `ignore`.
+
+[[packs]]
+key = "sentry"
+label = "Sentry fix"
+description = "The Architect fixes a Sentry issue through the loop, and marks the issue resolved after SHIP."
+# Checked on 2026-12-13: the URL answers with HTTP 401 (the server needs a sign-in). The devkit
+# (version 0.8.9) adds this server to Claude Code.
+mcp = "https://mcp.sentry.dev/mcp"
+architect = ["sentry-fix-issue"]
+service = ["sentry-fix-issue"]
+services = "projects"
+
+[[packs.values]]
+key = "organization"
+kind = "text"
+text = "The slug of the Sentry organization."
+
+[[packs.values]]
+key = "region"
+kind = "text"
+text = "The region URL of the organization, for example https://us.sentry.io."
+optional = true
+
+[[packs.values]]
+key = "projects"
+kind = "service-table"
+text = "The Sentry project of each service and environment, for example projects.api.prod."
+
+[[packs]]
+key = "langsmith"
+label = "LangSmith fix"
+description = "The Architect fixes the error of an AI agent run that LangSmith recorded, through the loop."
+architect = ["langsmith-fix-error"]
+service = ["langsmith-fix-error"]
+services = "services"
+
+[[packs.values]]
+key = "project"
+kind = "text"
+text = "The name of the LangSmith project of the production runs."
+
+[[packs.values]]
+key = "filter"
+kind = "text"
+text = "The filter of the production runs, in the filter language of LangSmith, for example has(tags, \"worker\")."
+optional = true
+
+[[packs.values]]
+key = "services"
+kind = "service-list"
+text = "The services where the AI agent runs."
+
+[[packs]]
+key = "linear"
+label = "Linear tasks"
+description = "The Architect makes and changes the issues of a Linear team."
+architect = ["linear"]
+
+[[packs.values]]
+key = "team"
+kind = "text"
+text = "The key or the name of the Linear team."
+
+[[packs]]
+key = "release-status"
+label = "Release status"
+description = "The Architect lists the services with changes that wait for a release, and proposes the deploy order."
+architect = ["release-status"]
+ignore = [
+    ".agents/",
+    ".claude/",
+    ".github/",
+    "__tests__/",
+    "docs/",
+    "test/",
+    "tests/",
+    "*.md",
+    "*.spec.*",
+    "*.test.*",
+    "*_test.go",
+    "*_test.py",
+    "README*",
+    "test_*.py",
+]
+
+[[packs.values]]
+key = "services"
+kind = "service-list"
+text = "The services of the report. With no value, each service."
+optional = true
+
+[[packs.signals]]
+label = "BUILD/DEPS"
+patterns = [
+    "Cargo.lock",
+    "Cargo.toml",
+    "Dockerfile*",
+    "build.gradle",
+    "build.gradle.kts",
+    "compose*.yaml",
+    "compose*.yml",
+    "docker-compose*.yaml",
+    "docker-compose*.yml",
+    "go.mod",
+    "go.sum",
+    "package-lock.json",
+    "package.json",
+    "pnpm-lock.yaml",
+    "poetry.lock",
+    "pom.xml",
+    "pyproject.toml",
+    "requirements*.txt",
+    "uv.lock",
+    "yarn.lock",
+]
+
+[[packs.signals]]
+label = "MIGRATION"
+patterns = ["migrations/"]
