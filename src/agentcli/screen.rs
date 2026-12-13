@@ -123,5 +123,13 @@ fn is_empty(screen: &Screen, content: &str) -> bool {
         || screen
             .placeholders
             .iter()
-            .any(|mark| text == mark || text.ends_with(mark.as_str()))
+            .any(|mark| match mark.split_once('*') {
+                // A `*` matches any text: a suggestion that changes from start to start.
+                Some((start, end)) => {
+                    text.len() >= start.len() + end.len()
+                        && text.starts_with(start)
+                        && text.ends_with(end)
+                }
+                None => text == mark || text.ends_with(mark.as_str()),
+            })
 }

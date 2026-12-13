@@ -142,3 +142,12 @@ Given the agent `api` on Codex in the project `/work/shop`
 When loopness makes the start command
 Then the command has `--add-dir /work/shop/.loopness/the-architect/tasks`: the agent writes the `.communication.md` of a task bundle with no question
 And the command has `-c check_for_update_on_startup=false`: Codex shows no update question at its start
+
+### SC288 — A suggestion in the empty input line of Claude Code
+
+In the test round of S12b, Claude Code 2.1.346 on a new account showed a suggestion in its empty input line: `❯ Try "fix typecheck errors"`, in dim text. loopness read it as the text of a person, so `send` typed nothing (exit 4), and the first run cannot type `/loopness-init`. The suggestions in the program text of 2.1.346 start with `Try "`. A `*` in a placeholder of the catalog matches any text.
+
+Given the screen of Claude Code with `❯ Try "fix typecheck errors"` in its input line (`tests/fixtures/screens-extra/claude-suggestion.txt`)
+When loopness reads the input line
+Then the input line is empty
+And the input lines `❯ Try this` and `❯ Try "x" now` have text

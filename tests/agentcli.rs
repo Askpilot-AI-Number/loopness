@@ -811,3 +811,21 @@ fn sc277_the_task_folder_and_the_update_check_of_codex() {
         .expect("the update check");
     assert_eq!(codex.args[at - 1], "-c");
 }
+
+#[test]
+fn sc288_a_suggestion_in_the_empty_input_line_of_claude_code() {
+    let clis = clis();
+    let screen = &clis.get("claude").unwrap().screen;
+    let text = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/screens-extra/claude-suggestion.txt"),
+    )
+    .unwrap();
+    assert_eq!(input_state(screen, &text), InputState::Submitted);
+    // The fixture has U+00A0 after `❯`, as Claude Code draws it: replace only the text after it.
+    for typed in ["Try this", "Try \"x\" now"] {
+        let draft = text.replace("Try \"fix typecheck errors\"", typed);
+        assert_ne!(draft, text);
+        assert_eq!(input_state(screen, &draft), InputState::Pending, "{typed}");
+    }
+}

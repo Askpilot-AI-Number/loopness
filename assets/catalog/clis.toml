@@ -77,7 +77,7 @@
 #                   that starts with `box_bottom`. "line": the input line is the last row that starts
 #                   with `prompt_mark`.
 #   border          A side border of the box: not text.
-#   placeholders    The text of an empty input line.
+#   placeholders    The text of an empty input line. A `*` in it matches any text.
 #   busy_marks, trust_marks   A text on the screen that shows that the CLI works, or asks for trust.
 #   dialog_marks    A text in the last 8 rows with text that shows a dialog that waits for a person.
 #                   Never type into a dialog: a key or a text in it can approve a command.
@@ -201,6 +201,9 @@ effort = "effort.level"
 [clis.screen]
 input = "box"
 prompt_mark = "❯"
+# 2.1.346 on a new account shows a suggestion in dim text in its empty input line, for example
+# `Try "fix typecheck errors"`. Each suggestion of the program text starts with `Try "` (S12b).
+placeholders = ['Try "*"']
 busy_marks = ["esc to interrupt"]
 trust_marks = ["trust this folder"]
 dialog_marks = ["esc to cancel", "enter to confirm", "Do you want to proceed?"]
