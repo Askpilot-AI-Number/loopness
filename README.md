@@ -67,7 +67,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own conte
 | The session | 1 tmux window with a pane for each agent. Each pane has a title line with buttons: close, minimize, zoom and move. | done (S4a, S4b) |
 | The board | A side pane with the task list, the state of each service and its git state. A click on a service opens its pane. | done (S6a, S6b) |
 | Messages | Agents send work and reports to each other. loopness makes sure that each message arrived, and it never types into a pane that waits for a person. | done (S5) |
-| Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | planned (S9) |
+| Works | A work is a second session for 1 task, with a git worktree for each repository. So 2 tasks can go on at the same time. | in work (S9a: the commands and the session; S9b: the board of a work) |
 | The code review | 1 reviewer for each review, with a clean context. A review box below the pane of the service shows the lead, the gate and 4 review parts: correctness, scenarios, tests and security. The 4 parts can run at the same time. | done (S8a, S8c) |
 | The quality gate | The tool checks of a review, with no AI: lint, format, types and tests. It reports only the problems on the changed lines. | done (S8b); coverage: planned (S10) |
 | Skills and `AGENTS.md` | Each agent folder gets its skills and its rules in `AGENTS.md`. Each supported CLI reads them. | done (S7a, S7b, S8a) |
@@ -183,9 +183,15 @@ The board is the side pane of the Architect.
 
 A work is a second session for 1 task: `loopness --work NAME`.
 
-- Each repository of the work gets a git worktree on its own branch. Your main folders do not change.
-- The work has its own tmux session, its own Architect, its own board and its own task list.
-- When the work is complete and committed, `loopness --work NAME --close` removes the clean worktrees. It deletes nothing that is not committed.
+- Each repository of the work gets a git worktree on the branch `work/NAME`, from the current branch of its main folder. Your main folders do not change. A repository with more than 1 service gets 1 worktree.
+- The worktrees are in `.loopness/works/NAME/tree/`, in the same layout as the project. Git ignores this folder.
+- The work has its own tmux session (`<project>-NAME`), its own Architect pane, its own board and its own loop log. The Architect and the reviewers use their main folders, so a task bundle and a review are in the same place for each work.
+- The session starts with the Architect and the board. `loopness pane open api` in the work, or a click on `api` in the board, gives `api` its worktree and opens its pane there.
+- In a work, `loopness where api`, `exec`, `gate`, `send` and the reviews use the worktree of `api`. A `docker-exec` service runs `docker compose run` on its worktree: its container has the code of the main folder. A `compose-run` service with the path `.` needs a top-level `name:` in its compose file: with no name, compose takes the name of the folder, and the worktree folder of the root repository is `tree`.
+- `work_copy = [".env"]` in a service of `loopness.toml` names the files that git ignores and that a new worktree needs. `loopness work open` copies them from the main folder.
+- `loopness work sync NAME` brings each worktree forward to the integration branch on `origin` (the release branch in the trunk flow). It makes only a fast-forward. `--merge` makes a merge commit.
+- `loopness --work NAME --stop` stops the session, and the worktrees stay. When the work is complete and committed, `loopness --work NAME --close` removes the clean worktrees and their branches. It deletes nothing that is not committed or not pushed: such a worktree stays, and the command names its files and commits.
+- `loopness work remove NAME api` removes 1 worktree, and `loopness work list` shows each work.
 
 ## The code review
 
@@ -242,13 +248,14 @@ Each command is a line for `sh -c`. The agent runs it with `loopness exec sh -c 
 
 ## Commands
 
-This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec`, `board`, `reviewer`, `gate` and `review`.
+This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec`, `board`, `reviewer`, `gate`, `review` and `work`.
 
 | Command | What it does |
 |---|---|
 | `loopness init` | Set up a project in the current folder. |
 | `loopness` | Start the session of the project, or attach to it. `--no-attach` only starts it. `--stop` stops it. |
-| `loopness --work NAME` | Start a work, or attach to it. `--close` ends it. |
+| `loopness --work NAME` | Start the session of a work, or attach to it. `--stop` stops it. `--close` ends the work. |
+| `loopness work open\|close\|remove\|sync\|list` | Make a work and its worktrees, end it, remove 1 worktree, bring the worktrees forward to origin, or list the works. |
 | `loopness doctor` | Check the tools and the project. It changes nothing. |
 | `loopness update` | Bring the skills and the rules of the installed version to the project. |
 | `loopness diff` | Show the difference between each managed file that you changed and its managed version. |

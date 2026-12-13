@@ -77,3 +77,7 @@
 - The review events in `.loopness/state/reviews.jsonl`, and `loopness review numbers`: the time, the fix rounds, the findings and the verdict of each review.
 - The task index `tasks/INDEX.md` of the codereview folder: `loopness review index`, and after each `reviewer close`. The lead writes its review into `review.md` of its task folder.
 - A popup with large data gets it in a file: tmux refuses a command of about 16 KiB.
+- Works: `loopness --work NAME` starts a second session for 1 task, with a git worktree for each repository on the branch `work/NAME`. `loopness work open|close|remove|sync|list`, and `--work NAME --stop` and `--close`.
+- A work has its own board, loop log and grid. `pane open`, `where`, `info`, `exec`, `gate`, `send` and the reviews of a work use its worktrees. A review event has its work.
+- A `docker-exec` service runs `docker compose run` on its worktree in a work.
+- `work_copy` of a service: the ignored files that a new worktree gets from the main folder.

@@ -93,6 +93,15 @@ pub fn is_reviewer(tmux: &Tmux, pane: &PaneInfo) -> bool {
     name_of(pane).starts_with(PREFIX) && !services_of(tmux, pane).is_empty()
 }
 
+/// The names of the reviewers with `service` in their review.
+pub fn reviewers_of(tmux: &Tmux, panes: &[PaneInfo], service: &str) -> Vec<String> {
+    reviewers(tmux, panes)
+        .iter()
+        .filter(|reviewer| reviewer.services.iter().any(|s| s == service))
+        .map(|reviewer| name_of(reviewer.pane).to_string())
+        .collect()
+}
+
 /// True when the reviewer `name` has `service` in its review.
 pub fn reviews(tmux: &Tmux, panes: &[PaneInfo], name: &str, service: &str) -> bool {
     reviewers(tmux, panes).iter().any(|reviewer| {
@@ -117,7 +126,7 @@ fn unsigned(text: &str) -> &str {
 /// Mark the pane of `sender` when it is a reviewer: it sent its REVIEW COMPLETE report `text`.
 /// The `report` event has its findings and its verdict.
 pub fn mark_report(
-    root: &Path,
+    project: &Project,
     tmux: &Tmux,
     panes: &[PaneInfo],
     sender: &str,
@@ -127,14 +136,14 @@ pub fn mark_report(
         tmux.set_pane_option(&pane.id, COMPLETE, "1")?;
         let mut event = Event::new("report", sender);
         (event.findings, event.verdict) = numbers::report_values(text);
-        numbers::record(root, &event);
+        numbers::record(project, &event);
     }
     Ok(())
 }
 
 /// The event of a message that a reviewer got: its review (`/codereview`, not the prompt of a part)
 /// or a fix round of its service (`FIXED`).
-pub fn record_message(root: &Path, tmux: &Tmux, recipient: &PaneInfo, text: &str) {
+pub fn record_message(project: &Project, tmux: &Tmux, recipient: &PaneInfo, text: &str) {
     if !is_reviewer(tmux, recipient) {
         return;
     }
@@ -146,7 +155,7 @@ pub fn record_message(root: &Path, tmux: &Tmux, recipient: &PaneInfo, text: &str
     } else {
         return;
     };
-    numbers::record(root, &Event::new(event, name_of(recipient)));
+    numbers::record(project, &Event::new(event, name_of(recipient)));
 }
 
 /// True when the reviewer sent its REVIEW COMPLETE report: `send` marks the pane only when the
@@ -253,7 +262,7 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     }
     let start = start_command(cli, &runtime, &folder, &name, None);
     let mut env = start.env;
-    env.extend(tmux.pane_environment());
+    env.extend(project.environment(&tmux));
     let mut command = vec![start.program];
     command.extend(start.args);
     let spec = PaneSpec {
@@ -284,19 +293,19 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
             "box".to_string(),
             name.clone(),
         ],
-        env: tmux.pane_environment(),
+        env: project.environment(&tmux),
     };
     let pane = panes::add(&tmux, &panes, &box_spec)?;
     tmux.set_pane_option(&pane, crate::agentcli::AGENT, &name)?;
     tmux.set_pane_option(&pane, BOX, "1")?;
     tmux.set_pane_option(&pane, TITLE, &title)?;
     log::write(
-        &project.root,
+        &project.state(),
         &format!("reviewer opened: {name} for {}", wanted.join(", ")),
     );
     let mut event = Event::new("opened", &name);
     event.services = wanted.iter().map(|service| service.to_string()).collect();
-    numbers::record(&project.root, &event);
+    numbers::record(&project, &event);
     println!("Opened: the reviewer `{name}` for {}.", wanted.join(", "));
     let home = wanted
         .iter()
@@ -405,7 +414,7 @@ pub fn close_in(cwd: &Path, name: &str, force: bool) -> Result<String> {
         // The lead is gone, and its box stays: close the box.
         panes::close_pane(&project, &tmux, name, true)?;
         log::write(
-            &project.root,
+            &project.state(),
             &format!("reviewer closed: {name} (its lead was gone)"),
         );
         closed(&project, name, true);
@@ -451,7 +460,7 @@ pub fn close_in(cwd: &Path, name: &str, force: bool) -> Result<String> {
     }
     close_all(&project, &tmux, pane, name)?;
     log::write(
-        &project.root,
+        &project.state(),
         &format!(
             "reviewer closed: {name}{}",
             if force { " (forced)" } else { "" }
@@ -491,7 +500,7 @@ fn close_all(project: &Project, tmux: &Tmux, lead: &PaneInfo, name: &str) -> Res
 fn closed(project: &Project, name: &str, forced: bool) {
     let mut event = Event::new("closed", name);
     event.forced = forced;
-    numbers::record(&project.root, &event);
+    numbers::record(project, &event);
     let _ = crate::review::index::write(project);
 }
 
@@ -551,7 +560,7 @@ pub(crate) fn job(
     output: Option<&Path>,
 ) -> Result<()> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
-    let mut variables: Vec<(String, String)> = tmux.pane_environment();
+    let mut variables: Vec<(String, String)> = project.environment(tmux);
     for variable in extra
         .iter()
         .copied()
@@ -599,7 +608,7 @@ pub fn close_when_idle(cwd: &Path, name: &str) -> Result<()> {
         if !busy {
             close_all(&project, &tmux, pane, name)?;
             log::write(
-                &project.root,
+                &project.state(),
                 &format!("reviewer {name} closed (scheduled)"),
             );
             closed(&project, name, false);
@@ -613,7 +622,7 @@ pub fn close_when_idle(cwd: &Path, name: &str) -> Result<()> {
                 format!("{limit} seconds")
             };
             log::write(
-                &project.root,
+                &project.state(),
                 &format!("reviewer {name} still busy after {text}; not closed"),
             );
             return Ok(());

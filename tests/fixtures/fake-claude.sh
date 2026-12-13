@@ -11,6 +11,7 @@
 # With a file `.fake-stuck`, Enter does not submit: the text stays in the input line. With a file
 # `.fake-quiet`, it shows no input line at its start. The text `/lines N` prints N rows.
 printf 'fake claude: agent=%s cli=%s\n' "$LOOPNESS_AGENT" "$LOOPNESS_CLI"
+[ -z "$LOOPNESS_WORK" ] || printf 'fake claude: work=%s\n' "$LOOPNESS_WORK"
 if [ -f .fake-dialog ]; then
   printf 'Quick safety check: Is this a project you created or one you trust?\n'
   printf '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'

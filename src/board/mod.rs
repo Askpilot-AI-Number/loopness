@@ -1,7 +1,8 @@
 //! The board: the task list of the Architect, its commands and its pane
 //! (`docs/scenarios/board.md`).
 //!
-//! The board is 1 JSON file in `.loopness/state/`. The Architect writes it with `loopness board`.
+//! The board is 1 JSON file in the state folder of the session (`.loopness/state/`, or the state of a
+//! work). The Architect writes it with `loopness board`.
 //! The board pane writes it too: a click on a close cell, and the commit check of a SHIP task.
 
 pub mod frame;
@@ -9,9 +10,10 @@ pub mod git;
 pub mod pane;
 pub mod version;
 
-use crate::config::{self, Config};
+use crate::config::Config;
 use crate::lockfile::LockFile;
 use crate::messaging::log;
+use crate::session::{self, Project};
 use crate::vcs;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -22,8 +24,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The board file and its archive. Git ignores `state/`: a tracked board file makes a service
 /// with the path `.` dirty, and the commit check needs a clean folder.
-pub const FILE: &str = ".loopness/state/board.json";
-pub const ARCHIVE: &str = ".loopness/state/board-archive.jsonl";
+pub const FILE: &str = "board.json";
+pub const ARCHIVE: &str = "board-archive.jsonl";
 /// The done tasks that the board keeps. An older done task goes to the archive.
 const DONE_KEPT: usize = 3;
 
@@ -160,13 +162,13 @@ fn now() -> String {
     log::utc_stamp(seconds)
 }
 
-pub fn path(root: &Path) -> PathBuf {
-    root.join(FILE)
+pub fn path(state: &Path) -> PathBuf {
+    state.join(FILE)
 }
 
 /// The board of the project. A project with no board file has an empty board.
-pub fn load(root: &Path) -> Result<Board> {
-    let file = path(root);
+pub fn load(state: &Path) -> Result<Board> {
+    let file = path(state);
     let text = match fs::read_to_string(&file) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -179,8 +181,8 @@ pub fn load(root: &Path) -> Result<Board> {
 }
 
 /// Write the board with a temporary file and a rename, so a reader never gets half a file.
-pub fn save(root: &Path, board: &Board) -> Result<()> {
-    let file = path(root);
+pub fn save(state: &Path, board: &Board) -> Result<()> {
+    let file = path(state);
     let folder = file.parent().context("the board file has a folder")?;
     fs::create_dir_all(folder).with_context(|| format!("cannot make {}", folder.display()))?;
     let temporary = folder.join(format!(".board-{}.tmp", std::process::id()));
@@ -191,31 +193,32 @@ pub fn save(root: &Path, board: &Board) -> Result<()> {
 }
 
 /// The lock of the board file: the commands and the board pane change the board 1 at a time.
-const LOCK_FILE: &str = ".loopness/state/board.lock";
+const LOCK_FILE: &str = "board.lock";
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 /// A lock this old is from a command that stopped: a change takes less than 1 second.
 const STALE_LOCK: Duration = Duration::from_secs(30);
 
-/// Read the board of the project at `root`, change it with `apply`, and write it, with the lock.
-fn change<T>(root: &Path, apply: impl FnOnce(&mut Board) -> Result<T>) -> Result<T> {
+/// Read the board of the session with the state folder `state`, change it with `apply`, and write
+/// it, with the lock.
+fn change<T>(state: &Path, apply: impl FnOnce(&mut Board) -> Result<T>) -> Result<T> {
     let _lock = LockFile::take(
-        &root.join(LOCK_FILE),
+        &state.join(LOCK_FILE),
         LOCK_WAIT,
         STALE_LOCK,
         "a different change of the board",
     )?;
-    let mut board = load(root)?;
+    let mut board = load(state)?;
     let result = apply(&mut board)?;
-    save(root, &board)?;
+    save(state, &board)?;
     Ok(result)
 }
 
 /// Add the tasks to the archive: 1 JSON line for each task.
-fn archive(root: &Path, items: &[Item]) -> Result<()> {
+fn archive(state: &Path, items: &[Item]) -> Result<()> {
     if items.is_empty() {
         return Ok(());
     }
-    let file = root.join(ARCHIVE);
+    let file = state.join(ARCHIVE);
     let mut text = String::new();
     for item in items {
         text.push_str(&serde_json::to_string(item)?);
@@ -232,7 +235,7 @@ fn archive(root: &Path, items: &[Item]) -> Result<()> {
 
 /// Keep the `DONE_KEPT` newest done tasks, and move the older ones to the archive. The result is
 /// the number of tasks that moved.
-fn prune_done(root: &Path, board: &mut Board) -> Result<usize> {
+fn prune_done(state: &Path, board: &mut Board) -> Result<usize> {
     let mut done: Vec<&Item> = board
         .items
         .iter()
@@ -252,7 +255,7 @@ fn prune_done(root: &Path, board: &mut Board) -> Result<usize> {
         .into_iter()
         .partition(|item| old.contains(&item.id));
     board.items = kept;
-    archive(root, &gone)?;
+    archive(state, &gone)?;
     Ok(gone.len())
 }
 
@@ -261,11 +264,9 @@ fn number(id: &str) -> u32 {
     id.trim_start_matches('B').parse().unwrap_or(0)
 }
 
-/// The project of `cwd`: its root and its config.
-fn project(cwd: &Path) -> Result<(PathBuf, Config)> {
-    let root = config::require_root(cwd)?;
-    let config = config::load(&root)?;
-    Ok((root, config))
+/// The project of `cwd`, in its main session or in a work.
+fn project(cwd: &Path) -> Result<Project> {
+    session::project_here(cwd)
 }
 
 /// The index of the task `id` (no case difference), or an error with the IDs of the board.
@@ -303,15 +304,13 @@ fn check_service(config: &Config, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The folder of the service `name`, or None when the config has no such service.
-fn service_folder(root: &Path, config: &Config, name: &str) -> Option<PathBuf> {
-    config.service(name).map(|service| root.join(&service.path))
-}
-
-/// Record the HEAD of the service folder at the status `ship`: a different HEAD later, with a clean
-/// folder, is the commit of the work.
-fn record_ship(root: &Path, config: &Config, item: &mut Item) {
-    let head = service_folder(root, config, &item.service)
+/// Record the HEAD of the service folder (in the code root of the session) at the status `ship`: a
+/// different HEAD later, with a clean folder, is the commit of the work.
+fn record_ship(project: &Project, item: &mut Item) {
+    let head = project
+        .config
+        .service(&item.service)
+        .and_then(|service| project.service_folder(service).ok())
         .and_then(|folder| vcs::git::output(&folder, &["rev-parse", "HEAD"]))
         .map(|text| text.trim().to_string())
         .filter(|head| !head.is_empty());
@@ -332,9 +331,10 @@ pub struct NewItem<'a> {
 
 /// `loopness board add`: the result is the ID of the new task.
 pub fn add(cwd: &Path, new: &NewItem) -> Result<()> {
-    let (root, config) = project(cwd)?;
-    check_service(&config, new.service)?;
-    let item = change(&root, |board| {
+    let project = project(cwd)?;
+    let (state, config) = (project.state(), &project.config);
+    check_service(config, new.service)?;
+    let item = change(&state, |board| {
         let stamp = now();
         let mut item = Item {
             id: format!("B{}", board.next),
@@ -351,15 +351,15 @@ pub fn add(cwd: &Path, new: &NewItem) -> Result<()> {
             commit_problem: None,
         };
         if item.status == Status::Ship {
-            record_ship(&root, &config, &mut item);
+            record_ship(&project, &mut item);
         }
         board.next += 1;
         board.items.push(item.clone());
-        prune_done(&root, board)?;
+        prune_done(&state, board)?;
         Ok(item)
     })?;
     log::write(
-        &root,
+        &state,
         &format!(
             "board: {} {} added ({}): {}",
             item.id,
@@ -374,8 +374,9 @@ pub fn add(cwd: &Path, new: &NewItem) -> Result<()> {
 
 /// `loopness board set ID STATUS [-n NOTE]`.
 pub fn set(cwd: &Path, id: &str, status: Status, note: Option<&str>) -> Result<()> {
-    let (root, config) = project(cwd)?;
-    let (id, service, before, moved) = change(&root, |board| {
+    let project = project(cwd)?;
+    let state = project.state();
+    let (id, service, before, moved) = change(&state, |board| {
         let index = find(board, id)?;
         let item = &mut board.items[index];
         let before = item.status;
@@ -386,14 +387,14 @@ pub fn set(cwd: &Path, id: &str, status: Status, note: Option<&str>) -> Result<(
         item.updated = now();
         // Only a new `ship` records the HEAD: a commit after the first `ship` stays new.
         if status == Status::Ship && before != Status::Ship {
-            record_ship(&root, &config, item);
+            record_ship(&project, item);
         }
         let (id, service) = (item.id.clone(), item.service.clone());
-        Ok((id, service, before, prune_done(&root, board)?))
+        Ok((id, service, before, prune_done(&state, board)?))
     })?;
     if before != status {
         log::write(
-            &root,
+            &state,
             &format!(
                 "board: {id} {service} {} → {}",
                 before.name(),
@@ -422,11 +423,12 @@ pub struct Changes<'a> {
 
 /// `loopness board edit ID`: change only the given fields.
 pub fn edit(cwd: &Path, id: &str, changes: &Changes) -> Result<()> {
-    let (root, config) = project(cwd)?;
+    let project = project(cwd)?;
+    let (state, config) = (project.state(), &project.config);
     if let Some(service) = changes.service {
-        check_service(&config, service)?;
+        check_service(config, service)?;
     }
-    let id = change(&root, |board| {
+    let id = change(&state, |board| {
         let index = find(board, id)?;
         let item = &mut board.items[index];
         let service = item.service.clone();
@@ -444,7 +446,7 @@ pub fn edit(cwd: &Path, id: &str, changes: &Changes) -> Result<()> {
         item.updated = now();
         // A SHIP task of a different service: the HEAD of the new service folder.
         if item.status == Status::Ship && item.service != service {
-            record_ship(&root, &config, item);
+            record_ship(&project, item);
         }
         Ok(item.id.clone())
     })?;
@@ -454,44 +456,46 @@ pub fn edit(cwd: &Path, id: &str, changes: &Changes) -> Result<()> {
 
 /// `loopness board rm ID`.
 pub fn remove(cwd: &Path, id: &str) -> Result<()> {
-    let (root, _) = project(cwd)?;
-    let id = remove_item(&root, id)?;
+    let state = project(cwd)?.state();
+    let id = remove_item(&state, id)?;
     println!("{id} removed");
     Ok(())
 }
 
-/// Remove the task `id` from the board of the project at `root`. The result is its ID.
-pub fn remove_item(root: &Path, id: &str) -> Result<String> {
-    let id = change(root, |board| {
+/// Remove the task `id` from the board of the session with the state folder `state`. The result is
+/// its ID.
+pub fn remove_item(state: &Path, id: &str) -> Result<String> {
+    let id = change(state, |board| {
         let index = find(board, id)?;
         Ok(board.items.remove(index).id)
     })?;
-    log::write(root, &format!("board: {id} removed"));
+    log::write(state, &format!("board: {id} removed"));
     Ok(id)
 }
 
 /// `loopness board clear`.
 pub fn clear(cwd: &Path) -> Result<()> {
-    let (root, _) = project(cwd)?;
-    let count = clear_root(&root)?;
+    let state = project(cwd)?.state();
+    let count = clear_root(&state)?;
     println!(
         "The board is clear: {} moved to {}.",
         tasks(count),
-        root.join(ARCHIVE).display()
+        state.join(ARCHIVE).display()
     );
     Ok(())
 }
 
-/// Move each task of the board of the project at `root` to the archive. The next ID stays, so a
-/// new task does not get the ID of a task in the archive. The result is the number of tasks.
-pub fn clear_root(root: &Path) -> Result<usize> {
-    let items = change(root, |board| {
+/// Move each task of the board of the session with the state folder `state` to the archive. The
+/// next ID stays, so a new task does not get the ID of a task in the archive. The result is the
+/// number of tasks.
+pub fn clear_root(state: &Path) -> Result<usize> {
+    let items = change(state, |board| {
         let items = std::mem::take(&mut board.items);
-        archive(root, &items)?;
+        archive(state, &items)?;
         Ok(items)
     })?;
     log::write(
-        root,
+        state,
         &format!(
             "board: cleared: {} moved to the archive",
             tasks(items.len())
@@ -510,8 +514,7 @@ fn tasks(count: usize) -> String {
 
 /// `loopness board list [--json]`.
 pub fn list(cwd: &Path, json: bool) -> Result<()> {
-    let (root, _) = project(cwd)?;
-    let board = load(&root)?;
+    let board = load(&project(cwd)?.state())?;
     if json {
         println!("{}", serde_json::to_string_pretty(&board)?);
         return Ok(());
@@ -532,8 +535,7 @@ pub fn list(cwd: &Path, json: bool) -> Result<()> {
 
 /// `loopness board check`: the commit check of the SHIP tasks now.
 pub fn check(cwd: &Path) -> Result<()> {
-    let (root, config) = project(cwd)?;
-    let done = commits(&root, &config)?;
+    let done = commits(&project(cwd)?)?;
     match done.len() {
         0 => println!("No SHIP task has a new commit."),
         _ => {
@@ -564,15 +566,18 @@ enum Seen {
     Problem(String),
 }
 
-fn look(root: &Path, config: &Config, item: &Item) -> Seen {
+fn look(project: &Project, item: &Item) -> Seen {
+    let (code, config) = (&project.code_root(), &project.config);
     let Some(service) = config.service(&item.service) else {
         return Seen::Problem(format!("the project has no service {}", item.service));
     };
-    let folder = root.join(&service.path);
+    let Ok(folder) = project.service_folder(service) else {
+        return Seen::Problem(format!("the work has no worktree of {}", item.service));
+    };
     if !folder.is_dir() {
         return Seen::Problem(format!("the folder of {} does not exist", item.service));
     }
-    let dirty = vcs::git::uncommitted(root, &config.services, service);
+    let dirty = vcs::git::uncommitted(code, &config.services, service);
     let head = vcs::git::output(&folder, &["rev-parse", "HEAD"]).map(|t| t.trim().to_string());
     let (Some(dirty), Some(head)) = (dirty, head) else {
         return Seen::Problem(format!("git failed in {}", folder.display()));
@@ -606,20 +611,21 @@ fn look(root: &Path, config: &Config, item: &Item) -> Seen {
 /// 1 round of the commit check. The task of each commit goes to `done`, the loop log gets 1 line,
 /// and the Architect gets 1 `COMMITTED` message. A folder that the check cannot read gets 1 loop
 /// log line, 1 time. The result is the commits.
-pub fn commits(root: &Path, config: &Config) -> Result<Vec<Commit>> {
-    let board = load(root)?;
+pub fn commits(project: &Project) -> Result<Vec<Commit>> {
+    let state = project.state();
+    let board = load(&state)?;
     let seen: Vec<(String, Seen)> = board
         .items
         .iter()
         .filter(|item| item.status == Status::Ship)
-        .map(|item| (item.id.clone(), look(root, config, item)))
+        .map(|item| (item.id.clone(), look(project, item)))
         .collect();
     if seen.iter().all(|(_, seen)| matches!(seen, Seen::Nothing)) {
         return Ok(Vec::new());
     }
     // Read the board again, with the lock, just before the write: the Architect, a click or a
     // second check can change it at the same time. A task that is not `ship` now does not change.
-    let (done, notes) = change(root, |board| {
+    let (done, notes) = change(&state, |board| {
         let stamp = now();
         let mut done = Vec::new();
         let mut notes = Vec::new();
@@ -648,15 +654,15 @@ pub fn commits(root: &Path, config: &Config) -> Result<Vec<Commit>> {
                 Seen::Problem(_) | Seen::Nothing => {}
             }
         }
-        prune_done(root, board)?;
+        prune_done(&state, board)?;
         Ok((done, notes))
     })?;
     for note in notes {
-        log::write(root, &note);
+        log::write(&state, &note);
     }
     for commit in &done {
         log::write(
-            root,
+            &state,
             &format!(
                 "commit seen: {} {}, item {} done",
                 commit.service, commit.short, commit.id
@@ -666,9 +672,9 @@ pub fn commits(root: &Path, config: &Config) -> Result<Vec<Commit>> {
             "COMMITTED {}: {} {}. Board item {} is done.",
             commit.service, commit.short, commit.subject, commit.id
         );
-        if let Err(error) = tell_architect(root, &message) {
+        if let Err(error) = tell_architect(project, &message) {
             log::write(
-                root,
+                &state,
                 &format!("commit seen: the COMMITTED message did not start: {error:#}"),
             );
         }
@@ -678,11 +684,16 @@ pub fn commits(root: &Path, config: &Config) -> Result<Vec<Commit>> {
 
 /// Send `text` to the Architect in the background: `send` waits for the pane, and the board does
 /// not wait for it.
-fn tell_architect(root: &Path, text: &str) -> Result<()> {
+fn tell_architect(project: &Project, text: &str) -> Result<()> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
+    // The work of the task: the check can get it from its folder, and `send` runs in the root.
     let mut child = std::process::Command::new(program)
         .args(["send", "architect", text])
-        .current_dir(root)
+        .current_dir(&project.root)
+        .env(
+            session::work::ENV,
+            project.work.as_deref().unwrap_or_default(),
+        )
         .env(crate::agentcli::ENV_AGENT, "board")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

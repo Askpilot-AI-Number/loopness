@@ -31,9 +31,16 @@ pub struct Cli {
     /// Make the session, and do not attach to it.
     #[arg(long)]
     pub no_attach: bool,
-    /// Stop the session of the project.
+    /// Stop the session of the project, or of the work.
     #[arg(long)]
     pub stop: bool,
+    /// Start the session of the work NAME, or attach to it: a git worktree for each repository.
+    /// The work opens first: `loopness work open NAME`.
+    #[arg(long, value_name = "NAME")]
+    pub work: Option<String>,
+    /// Close the work: `loopness work close NAME`.
+    #[arg(long, requires = "work", conflicts_with_all = ["stop", "no_attach"])]
+    pub close: bool,
 }
 
 /// The commands of loopness.
@@ -184,6 +191,12 @@ pub enum Command {
         /// Print the report as JSON.
         #[arg(long, conflicts_with = "out")]
         json: bool,
+    },
+    /// Open, close, sync or list the works: a second session for 1 task, with a git worktree for each
+    /// repository.
+    Work {
+        #[command(subcommand)]
+        action: WorkAction,
     },
     /// Run a command for a service: on this computer or in Docker, as its exec mode says.
     Exec {
@@ -406,6 +419,32 @@ pub enum ReviewAction {
     /// The program of the review box of a reviewer.
     #[command(hide = true)]
     Box { lead: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum WorkAction {
+    /// Make the work, and give it the worktree of the repository of each service.
+    Open {
+        /// The name of the work: lower case letters, digits, `-` and `_`.
+        name: String,
+        /// The services. `loopness pane open SERVICE` in the work adds a service later.
+        services: Vec<String>,
+    },
+    /// Stop the session of the work, and remove each worktree that holds no work.
+    Close { name: String },
+    /// Close the panes of the worktree of a service, and remove the worktree.
+    Remove { name: String, service: String },
+    /// Bring the branch of each worktree forward to the base branch on origin: a fast-forward only.
+    Sync {
+        name: String,
+        /// Only the worktrees of these services.
+        services: Vec<String>,
+        /// Make a merge commit when a fast-forward is not possible.
+        #[arg(long)]
+        merge: bool,
+    },
+    /// List the works, their sessions and their worktrees.
+    List,
 }
 
 #[derive(Debug, Subcommand)]

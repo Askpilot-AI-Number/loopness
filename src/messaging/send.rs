@@ -11,7 +11,6 @@ use crate::catalog::{self, Cli, Clis};
 use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
-use crate::project::agent_folder;
 use crate::session::{self, Project, named_panes, panes::pane_of, reviewer};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
@@ -190,16 +189,16 @@ fn submit(tmux: &Tmux, panes: &[(PaneId, &Cli)], length: usize) -> Result<(Vec<D
 
 /// The lock of the messages of a session: 1 `send` or `broadcast` at a time types into its panes.
 /// 2 messages at the same time to 1 pane merge in its input line.
-const LOCK_FILE: &str = ".loopness/state/send.lock";
+const LOCK_FILE: &str = "send.lock";
 /// The longest wait for the lock. A message takes about 8 seconds at most: the paste wait and 3
 /// Enter presses.
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 /// A lock this old is from a command that stopped.
 const STALE_LOCK: Duration = Duration::from_secs(60);
 
-fn lock(root: &Path) -> Result<LockFile> {
+fn lock(state: &Path) -> Result<LockFile> {
     LockFile::take(
-        &root.join(LOCK_FILE),
+        &state.join(LOCK_FILE),
         LOCK_WAIT,
         STALE_LOCK,
         "a different message to the session",
@@ -230,7 +229,7 @@ fn typed(project: &Project, agent: &str, text: &str, cli: &Cli) -> String {
     } else {
         agent
     };
-    let translated = match agent_folder(&project.root, &project.config, owner) {
+    let translated = match project.folder(owner) {
         Some(folder) => translate(text, &folder, cli),
         None => text.to_string(),
     };
@@ -251,7 +250,7 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     let agent = routed.as_deref().unwrap_or(agent);
     let pane = pane(&panes, agent)?;
     let cli = cli_of(&clis, pane)?;
-    let not_sent = |note: &str| log::message(&project.root, &sender, agent, &text, note);
+    let not_sent = |note: &str| log::message(&project.state(), &sender, agent, &text, note);
     // The REVIEW COMPLETE report of a reviewer marks its pane: `reviewer close` reads the mark.
     let report = agent == "architect" && reviewer::is_report(&text);
 
@@ -267,10 +266,10 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     let from_review = sender == "codereview" || reviewer::reviews(&tmux, &panes, &sender, agent);
     if let (false, true, Some(service)) = (allow_dirty || from_review, is_dispatch(&text), service)
     {
-        let folder = project.root.join(&service.path);
-        if let Some(count) =
-            crate::vcs::git::uncommitted(&project.root, &project.config.services, service)
-                .filter(|count| *count > 0)
+        let code = project.code_root();
+        let folder = project.service_folder(service)?;
+        if let Some(count) = crate::vcs::git::uncommitted(&code, &project.config.services, service)
+            .filter(|count| *count > 0)
         {
             not_sent(&format!("(NOT sent: {count} uncommitted files)"));
             eprintln!(
@@ -280,7 +279,7 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
             return Ok(DIRTY);
         }
     }
-    let _lock = lock(&project.root)?;
+    let _lock = lock(&project.state())?;
     match precheck(&tmux, pane, cli)? {
         Check::Ready => {}
         Check::Text => {
@@ -315,13 +314,13 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     let (results, rounds) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
     if results[0] != Delivery::Pending {
         if report {
-            reviewer::mark_report(&project.root, &tmux, &panes, &sender, &text)?;
+            reviewer::mark_report(&project, &tmux, &panes, &sender, &text)?;
         }
-        reviewer::record_message(&project.root, &tmux, pane, &text);
+        reviewer::record_message(&project, &tmux, pane, &text);
     }
     match results[0] {
         Delivery::Submitted => {
-            log::message(&project.root, &sender, agent, &text, "");
+            log::message(&project.state(), &sender, agent, &text, "");
             if rounds > 1 {
                 eprintln!("loopness: `{agent}` needed {rounds} Enter presses.");
             }
@@ -335,7 +334,7 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
             Ok(PENDING)
         }
         Delivery::Unknown => {
-            log::message(&project.root, &sender, agent, &text, "");
+            log::message(&project.state(), &sender, agent, &text, "");
             eprintln!(
                 "loopness: sent to `{agent}`, but the screen shows no input line of its CLI to check it. See it with: loopness capture {agent} 30"
             );
@@ -358,7 +357,7 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
     if targets.is_empty() {
         bail!("no agent pane to send to");
     }
-    let _lock = lock(&project.root)?;
+    let _lock = lock(&project.state())?;
     let mut ready = Vec::new();
     let mut skipped = Vec::new();
     for pane in targets {
@@ -374,7 +373,7 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
     } else {
         format!("(NOT sent to {})", skipped.join(", "))
     };
-    log::message(&project.root, &sender, "all", &text, &note);
+    log::message(&project.state(), &sender, "all", &text, &note);
     println!("Broadcast to {} panes:", ready.len());
     for (pane, _, typed) in &ready {
         println!("  {} ({})", pane.options[AGENT_AT], pane.id.0);

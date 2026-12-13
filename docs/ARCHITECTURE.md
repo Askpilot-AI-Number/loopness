@@ -20,7 +20,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
     the-architect/              AGENTS.md, skills, tasks/
     codereview/                 AGENTS.md, skills, tasks/
     state/                      the board and its archive, the loop log, the pane grid, the initialized mark (git ignores it)
-    works/<name>/               the state and the worktrees of a work (git ignores it)
+    works/<name>/               a work (git ignores it): state/ (its board, its loop log, its grid) and tree/ (a git worktree of each repository, in the layout of the project)
   <agent folder>                the Architect, codereview or a service:
     AGENTS.md                   the managed block of the role, with the CLI table and the writing rule
     CLAUDE.md                   1 line: @AGENTS.md (Claude Code reads CLAUDE.md)
@@ -49,7 +49,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/lockfile.rs` | S6a | A lock file between the commands of a project: the messages of `send`, and the changes of the board |
 | `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
 | `src/agentcli/` | S3 | The start command, `hook` and `statusline`, the screen of a pane, the hook files, the model label, `model` |
-| `src/session/` | S4, S8a, S9 | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewer panes and their scheduled close (`reviewer.rs`, S8a); the works (S9) |
+| `src/session/` | S4, S8a, S9a | The launcher, the first run, the layout tree, `pane`, `position` and the saved grid (S4); the reviewer panes and their scheduled close (`reviewer.rs`, S8a); the works: `work open\|close\|remove\|sync\|list`, the folders and the state of a work (`work.rs`, S9a) |
 | `src/ui/` | S4b, S6b, S8d | The title-line buttons and their tooltips (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the CLI, model and effort popup (`model.rs`), the program in a popup and the call of a popup (`mod.rs`), the reviewers popup (`reviewers.rs`, S8d) |
 | `src/messaging/` | S5 | `send`, `broadcast`, `capture` and `focus` (`send.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5, S8b | The exec modes: host, docker-exec, compose-run. `exec::command` builds the command of a service for `exec` and `gate` (S8b) |
@@ -105,6 +105,7 @@ exec = "compose-run"      # decision D12: "host", "docker-exec" or "compose-run"
 cli = "codex"             # optional: cli, model and effort of the agent of the service
 container = "api"         # only with docker-exec (the container) or compose-run (the compose service)
 language = "python"       # optional: a key of languages.toml. It selects the language pack (decision D10)
+work_copy = [".env"]      # optional: the ignored files that a new worktree of a work gets from the service folder
 
 [services.checks]         # optional: the service profile (decision D11). `loopness service set` writes it
 lint = "uv run ruff check ."
@@ -147,6 +148,7 @@ The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with th
 8. **No language in the code.** The gate runs the commands of the service profile and reads standard report formats. A language pack is text and data.
 9. **The board is a side pane.** The board pane is at the right of the Architect pane, and it has no agent: `send`, `broadcast` and `pane list` do not see it. The layout rules treat the Architect and the board as 1 cell. The board is not a column and not a place of the move map, and the Architect does not move while the board is open. The board file is in `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check of a SHIP task needs a clean folder.
 10. **The hot path.** `loopness hook` and `loopness statusline` run on each tool call of a CLI. `main` sends them on a fast path: no full parse of the command line, no load of the project config, 1 tmux call. Measured in S3 (release build, tmux 3.7c, macOS): about 5 ms for each call, with the start of the process and the tmux call.
+11. **A work is a session of its own.** `Project` has its work: the session `<project>-<work>`, the state folder `works/<work>/state/`, and the code root `works/<work>/tree/`. A service folder is the code root and the path of the service, so each command finds the worktree in a work. The Architect and codereview keep their main folders. A pane and a job of a work have `LOOPNESS_WORK`, and the session has `@loopness-work` for the buttons. A pane and a job of the main session have an empty `LOOPNESS_WORK`: tmux 3.7c gives a `run-shell` job the environment of a session. A folder in the code root gives its work too. A work session can have the name of the main session of a different project, so loopness acts on a session only when its `@loopness-root` is the root of the project. `work close` reads the worktrees from the folders of the code root, not from the config, and it removes nothing of a person: an uncommitted file, or a commit of the HEAD or of the branch that no other branch and no remote has.
 
 ## The protocol words
 

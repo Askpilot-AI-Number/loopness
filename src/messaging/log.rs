@@ -1,6 +1,7 @@
 //! The loop log of a session (`docs/scenarios/messaging.md`).
 //!
-//! Each step of the loop adds 1 line to `.loopness/state/loop.log`: the start and the stop of the
+//! Each step of the loop adds 1 line to `loop.log` of the state folder of the session (`.loopness/state/`,
+//! or the state of a work): the start and the stop of the
 //! session, a pane that opens or closes, each message, and `loopness log TEXT`. A line is the time
 //! in UTC (ISO 8601), a tab, and the text. The text has no tab and no newline, and it has
 //! `MAX_TEXT` characters or fewer. A write never fails a command.
@@ -15,16 +16,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The log file of the main session of a project.
-pub const FILE: &str = ".loopness/state/loop.log";
+/// The log file in the state folder of a session.
+pub const FILE: &str = "loop.log";
 /// The longest text of 1 line. A dispatch can have some thousand characters: the log keeps its
 /// start.
 const MAX_TEXT: usize = 300;
 /// The lines that `loopness log` prints.
 const PRINT_LINES: usize = 50;
 
-pub fn path(root: &Path) -> PathBuf {
-    root.join(FILE)
+/// The log file of the session with the state folder `state`.
+pub fn path(state: &Path) -> PathBuf {
+    state.join(FILE)
 }
 
 /// The sender of a command: the agent of the pane, or a person.
@@ -46,12 +48,12 @@ fn clean(text: &str, limit: usize) -> String {
     short
 }
 
-/// Add 1 line to the log of the project. It never fails.
-pub fn write(root: &Path, text: &str) {
-    write_line(root, &clean(text, MAX_TEXT));
+/// Add 1 line to the log of the session with the state folder `state`. It never fails.
+pub fn write(state: &Path, text: &str) {
+    write_line(state, &clean(text, MAX_TEXT));
 }
 
-fn write_line(root: &Path, text: &str) {
+fn write_line(state: &Path, text: &str) {
     if text.is_empty() {
         return;
     }
@@ -59,7 +61,7 @@ fn write_line(root: &Path, text: &str) {
         .duration_since(UNIX_EPOCH)
         .map(|time| time.as_secs())
         .unwrap_or(0);
-    let file = path(root);
+    let file = path(state);
     if let Some(folder) = file.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
@@ -71,14 +73,14 @@ fn write_line(root: &Path, text: &str) {
 
 /// The line of a message: its sender, its recipient and its text, and a note after it. A long
 /// text gets shorter, and the note stays whole.
-pub fn message(root: &Path, sender: &str, recipient: &str, text: &str, note: &str) {
+pub fn message(state: &Path, sender: &str, recipient: &str, text: &str, note: &str) {
     let note = clean(note, MAX_TEXT);
     let head = clean(
         &format!("{sender} → {recipient}: {text}"),
         MAX_TEXT.saturating_sub(note.chars().count()),
     );
     let separator = if note.is_empty() { "" } else { " " };
-    write_line(root, &format!("{head}{separator}{note}"));
+    write_line(state, &format!("{head}{separator}{note}"));
 }
 
 /// The last `limit` lines of a log: the time in seconds since 1970 (UTC) and the text, the
@@ -109,15 +111,18 @@ pub fn run(cwd: &Path, text: &[String], popup: bool) -> Result<()> {
         let Some(client) = tmux.clients(name)?.into_iter().next() else {
             bail!("no terminal shows the session {name}. `loopness` in the project shows it.");
         };
-        ui::show_log(&tmux, &client, &path(&project.root))?;
+        ui::show_log(&tmux, &client, &path(&project.state()))?;
         return Ok(());
     }
     if !text.is_empty() {
-        write(&project.root, &format!("{}: {}", sender(), text.join(" ")));
+        write(
+            &project.state(),
+            &format!("{}: {}", sender(), text.join(" ")),
+        );
         return Ok(());
     }
     let offset = local_offset();
-    for (time, text) in read(&path(&project.root), PRINT_LINES) {
+    for (time, text) in read(&path(&project.state()), PRINT_LINES) {
         println!("{}  {text}", local_time(time, offset));
     }
     Ok(())

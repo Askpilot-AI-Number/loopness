@@ -226,12 +226,14 @@ And the `report` event has the findings 3, 2 and 1, and the verdict `SHIP`
 Given an event file with:
 - a complete review of `codereview-api` (dispatch at 10:00, 1 FIXED, report at 10:30 with `Findings: 3 raised, 2 fixed, 1 accepted as-is.` and `SHIP`);
 - 2 opens of `codereview-web` with no close between them, the second in parts mode;
-- a review of `codereview-db` with a forced close and no report.
+- a review of `codereview-db` with a forced close and no report;
+- a review of `codereview-api` in the work `fix`, open.
 
 When a person runs `loopness review numbers`
 Then the table has 1 line for each review, with `30` minutes, 1 fix round, `3/2/1` and `SHIP` for `codereview-api`
 And the first review of `codereview-web` and the review of `codereview-db` show `ended`, and the second review of `codereview-web` shows `open`
-And the summary gives 4 reviews (1 complete, 2 ended with no report, 1 open), 1 review in parts mode, and 1 accepted of 3 raised
+And the review of the work is a different review: its line shows `fix/codereview-api` and `open`
+And the summary gives 5 reviews (1 complete, 2 ended with no report, 2 open), 1 review in parts mode, and 1 accepted of 3 raised
 And `--since` with a later date gives no review, and `--json` gives the same data as JSON
 
 ### SC225 — The task index

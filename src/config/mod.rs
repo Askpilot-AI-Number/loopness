@@ -17,6 +17,9 @@ use std::str::FromStr;
 
 /// The path of the config, relative to the project root.
 pub const CONFIG_FILE: &str = ".loopness/loopness.toml";
+/// The folder of the works of a project (`docs/scenarios/works.md`). A work `<name>` has its state
+/// in `<name>/state/` and its worktrees in `<name>/tree/`.
+pub const WORKS: &str = ".loopness/works";
 
 /// The newest format of the config that this version can read.
 pub const SCHEMA: i64 = 1;
@@ -220,6 +223,10 @@ pub struct Service {
     /// The service profile: the commands of the checks (decision D11).
     #[serde(default)]
     pub checks: Checks,
+    /// The files that git ignores and that a new worktree of a work needs, relative to the service
+    /// folder (`docs/scenarios/works.md`).
+    #[serde(default)]
+    pub work_copy: Vec<PathBuf>,
 }
 
 /// The commands of the checks of a service: `[services.checks]`. A check with no command is not
@@ -317,6 +324,7 @@ impl Service {
             model: None,
             effort: None,
             checks: Checks::default(),
+            work_copy: Vec::new(),
         }
     }
 
@@ -364,10 +372,35 @@ pub fn name_from(text: &str) -> String {
 
 /// The project root: the first folder from `start` upward that has `.loopness/loopness.toml`.
 pub fn find_root(start: &Path) -> Option<PathBuf> {
+    // A worktree of the root repository has its own copy of the config: the project is the root of
+    // the work.
+    if let Some((root, _)) = work_of(start).filter(|(root, _)| root.join(CONFIG_FILE).is_file()) {
+        return Some(root);
+    }
     start
         .ancestors()
         .find(|folder| folder.join(CONFIG_FILE).is_file())
         .map(Path::to_path_buf)
+}
+
+/// The project root and the work of a folder in the code root of a work:
+/// `<root>/.loopness/works/<name>/tree/…`.
+pub fn work_of(path: &Path) -> Option<(PathBuf, String)> {
+    let parts: Vec<Component> = path.components().collect();
+    parts
+        .windows(4)
+        .position(|window| {
+            window[0].as_os_str() == ".loopness"
+                && window[1].as_os_str() == "works"
+                && window[3].as_os_str() == "tree"
+        })
+        .map(|at| {
+            let root: PathBuf = parts[..at].iter().collect();
+            (
+                root,
+                parts[at + 2].as_os_str().to_string_lossy().into_owned(),
+            )
+        })
 }
 
 /// The project root of the folder `cwd`, or an error for a person.
@@ -483,6 +516,16 @@ impl Config {
                 bail!(
                     "{key}.path: `{}` is not a valid path. Give `.` (the project root), or a relative path with no `.` or `..` part, for example `api`.",
                     service.path.display()
+                );
+            }
+            if let Some(path) = service
+                .work_copy
+                .iter()
+                .find(|path| !inside_root(path) || *path == Path::new("."))
+            {
+                bail!(
+                    "{key}.work_copy: `{}` is not a valid path. Give a path in the service folder with no `.` or `..` part, for example `.env`.",
+                    path.display()
                 );
             }
             match (service.exec, &service.container) {

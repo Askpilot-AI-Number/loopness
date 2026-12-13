@@ -21,7 +21,8 @@ pub fn agent_folder(root: &Path, config: &Config, agent: &str) -> Option<PathBuf
     }
 }
 
-fn service_folder(root: &Path, service: &Service) -> PathBuf {
+/// The folder of `service` under `root`: the project root, or the code root of a work.
+pub fn service_folder(root: &Path, service: &Service) -> PathBuf {
     if service.path == Path::new(".") {
         root.to_path_buf()
     } else {
@@ -29,12 +30,16 @@ fn service_folder(root: &Path, service: &Service) -> PathBuf {
     }
 }
 
-/// `loopness info`: the facts of the project, 1 for each line.
+/// `loopness info`: the facts of the project, 1 for each line. In a work, the folder of a service
+/// is its worktree.
 pub fn info(cwd: &Path) -> Result<()> {
-    let root = config::require_root(cwd)?;
-    let config = config::load(&root)?;
+    let project = crate::session::project_here(cwd)?;
+    let (root, config) = (&project.root, &project.config);
     println!("project: {}", config.project.name);
     println!("root: {}", root.display());
+    if let Some(work) = &project.work {
+        println!("work: {work} (session {})", project.session());
+    }
     match (config.git.flow, &config.git.integration) {
         (Flow::Integration, Some(integration)) => println!(
             "git flow: integration (integration branch: {integration}, release branch: {})",
@@ -49,10 +54,15 @@ pub fn info(cwd: &Path) -> Result<()> {
     println!("AI agent CLI: {}", config.agents.cli);
     let languages = catalog::languages()?;
     for service in &config.services {
+        let folder = match project.has(service) {
+            true => service_folder(&project.code_root(), service)
+                .display()
+                .to_string(),
+            false => "no worktree in the work".to_string(),
+        };
         println!(
-            "service {}: {} ({})",
+            "service {}: {folder} ({})",
             service.name,
-            service_folder(&root, service).display(),
             exec_text(service)
         );
         if let Some(language) = &service.language {
@@ -75,18 +85,28 @@ fn exec_text(service: &Service) -> String {
     }
 }
 
-/// `loopness where AGENT`: the absolute folder of the agent.
+/// `loopness where AGENT`: the absolute folder of the agent. In a work, a service has its folder in
+/// the worktree.
 pub fn where_agent(cwd: &Path, agent: &str) -> Result<()> {
-    let root = config::require_root(cwd)?;
-    let config = config::load(&root)?;
-    match agent_folder(&root, &config, agent) {
+    let project = crate::session::project_here(cwd)?;
+    if let Some(service) = project.config.service(agent) {
+        println!("{}", project.service_folder(service)?.display());
+        return Ok(());
+    }
+    match project.folder(agent) {
         Some(folder) => {
             println!("{}", folder.display());
             Ok(())
         }
         None => {
             let mut names: Vec<&str> = AGENTS.to_vec();
-            names.extend(config.services.iter().map(|service| service.name.as_str()));
+            names.extend(
+                project
+                    .config
+                    .services
+                    .iter()
+                    .map(|service| service.name.as_str()),
+            );
             bail!("no agent `{agent}`. The agents: {}", names.join(", "))
         }
     }

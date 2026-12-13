@@ -1,7 +1,7 @@
 //! `loopness grid save|show|apply|undo`: the saved grid of a person (`docs/scenarios/panes.md`).
 //!
 //! The grid is the layout tree of the window, with the agent name in place of each pane ID, in
-//! `.loopness/state/grid.json` (git ignores `state/`). `pane open` and `pane close` give the window
+//! `grid.json` of the state folder of the session (git ignores it). `pane open` and `pane close` give the window
 //! the saved grid of the open panes when each agent with a pane is in the saved grid.
 
 use crate::mux::{Mux, Tmux};
@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const GRID_FILE: &str = ".loopness/state/grid.json";
-const PREVIOUS_FILE: &str = ".loopness/state/grid.previous.json";
+const GRID_FILE: &str = "grid.json";
+const PREVIOUS_FILE: &str = "grid.previous.json";
 /// The name of the board pane in the grid. No agent name can be this text.
 const BOARD_NAME: &str = "@board";
 
@@ -42,13 +42,20 @@ pub struct Cell {
     pub cells: Vec<Cell>,
 }
 
-fn grid_file(root: &Path) -> PathBuf {
-    root.join(GRID_FILE)
+/// The grid file of the session, and its path from the project root for a person.
+fn grid_file(project: &Project) -> (PathBuf, String) {
+    let path = project.state().join(GRID_FILE);
+    let text = path
+        .strip_prefix(&project.root)
+        .unwrap_or(&path)
+        .display()
+        .to_string();
+    (path, text)
 }
 
-/// The saved grid of the project. None when there is none.
-fn load(root: &Path) -> Result<Option<Cell>> {
-    let path = grid_file(root);
+/// The saved grid of the session. None when there is none.
+fn load(project: &Project) -> Result<Option<Cell>> {
+    let (path, _) = grid_file(project);
     if !path.is_file() {
         return Ok(None);
     }
@@ -140,7 +147,7 @@ fn agents(cell: &Cell) -> Vec<String> {
 /// Give the window the saved grid of its panes. False, with no change, when there is no saved grid
 /// or a pane of the window has an agent that the saved grid does not have.
 pub fn apply_saved(tmux: &Tmux, project: &Project, window: &str) -> Result<bool> {
-    let Some(saved) = load(&project.root)? else {
+    let Some(saved) = load(project)? else {
         return Ok(false);
     };
     let (_, panes) = agent_window(tmux, project.session())?;
@@ -184,13 +191,13 @@ pub fn save(cwd: &Path) -> Result<()> {
         .map(|pane| (super::panes::number(&pane.id), name(pane, &panes)))
         .collect();
     let cell = cell_of(&layout::parse(&text)?, &names)?;
-    let path = grid_file(&project.root);
+    let (path, text) = grid_file(&project);
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)
             .with_context(|| format!("cannot make the folder {}", folder.display()))?;
     }
     if path.is_file() {
-        fs::rename(&path, project.root.join(PREVIOUS_FILE))
+        fs::rename(&path, project.state().join(PREVIOUS_FILE))
             .context("cannot keep the grid from before")?;
     }
     let mut json = serde_json::to_string_pretty(&cell)?;
@@ -200,7 +207,7 @@ pub fn save(cwd: &Path) -> Result<()> {
         .iter()
         .filter(|agent| *agent != BOARD_NAME)
         .count();
-    println!("Saved: the grid of {count} panes in {GRID_FILE}.");
+    println!("Saved: the grid of {count} panes in {text}.");
     print!("{}", lines(&cell, 0));
     Ok(())
 }
@@ -208,8 +215,9 @@ pub fn save(cwd: &Path) -> Result<()> {
 /// `loopness grid show`.
 pub fn show(cwd: &Path) -> Result<()> {
     let project = session::project(cwd, None)?;
-    let Some(cell) = load(&project.root)? else {
-        bail!("no saved grid: {GRID_FILE} does not exist. `loopness grid save` saves it.");
+    let Some(cell) = load(&project)? else {
+        let (_, text) = grid_file(&project);
+        bail!("no saved grid: {text} does not exist. `loopness grid save` saves it.");
     };
     print!("{}", lines(&cell, 0));
     Ok(())
@@ -232,11 +240,17 @@ pub fn apply(cwd: &Path) -> Result<()> {
 /// `loopness grid undo`: the grid from before the last save becomes the saved grid, and the other way.
 pub fn undo(cwd: &Path) -> Result<()> {
     let project = session::project(cwd, None)?;
-    let (grid, previous) = (grid_file(&project.root), project.root.join(PREVIOUS_FILE));
+    let ((grid, _), previous) = (grid_file(&project), project.state().join(PREVIOUS_FILE));
     if !previous.is_file() {
-        bail!("no grid from before: {PREVIOUS_FILE} does not exist");
+        bail!(
+            "no grid from before: {} does not exist",
+            previous
+                .strip_prefix(&project.root)
+                .unwrap_or(&previous)
+                .display()
+        );
     }
-    let swap = project.root.join(".loopness/state/grid.swap.json");
+    let swap = project.state().join("grid.swap.json");
     if grid.is_file() {
         fs::rename(&grid, &swap)?;
     }
