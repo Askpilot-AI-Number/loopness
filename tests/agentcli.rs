@@ -832,6 +832,10 @@ fn sc288_a_suggestion_in_the_empty_input_line_of_claude_code() {
     assert_eq!(input_state_escaped(screen, &typed), InputState::Pending);
     let partly = escaped.replace(dim, "che\x1b[2mck billing progress\x1b[0m");
     assert_eq!(input_state_escaped(screen, &partly), InputState::Pending);
+    // A CLI with no `dim_suggestions`: its dim text is text.
+    let mut other = screen.clone();
+    other.dim_suggestions = false;
+    assert_eq!(input_state_escaped(&other, &escaped), InputState::Pending);
     assert_eq!(
         plain(
             "\x1b[38;5;244mab\x1b[38;2;1;2;3mcd\x1b[2mef\x1b[22mgh",
@@ -846,4 +850,11 @@ fn sc288_a_suggestion_in_the_empty_input_line_of_claude_code() {
         ),
         "abcdefgh"
     );
+    // A sub-parameter after `:` is not an attribute: tmux 3.7c sends double underline as `4:2`.
+    assert_eq!(
+        plain("\x1b[4:2mab\x1b[38:2::1:2:2mcd\x1b[0;2mef", true),
+        "abcd  "
+    );
+    // After a color with `:`, the next parameter is an attribute again.
+    assert_eq!(plain("\x1b[38:2::1:2:2;2mab", true), "  ");
 }

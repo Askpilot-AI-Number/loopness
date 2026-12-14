@@ -51,9 +51,57 @@ The CI job on Linux runs `cargo publish --dry-run --locked`. It packages the cra
 
 ## The test build
 
-1. Open the release workflow in the Actions tab, and run it with the tag `dry-run`. `dist` 0.34.0 builds `aarch64-unknown-linux-gnu` on the runner `ubuntu-22.04-arm` and `x86_64-apple-darwin` on `macos-15-intel`. If a job of the private repository waits and does not start, the plan of the organization does not give that runner: set `github-custom-runners` in `dist-workspace.toml`.
+1. Open the release workflow in the Actions tab, and run it with the tag `dry-run`. `dist` 0.34.0 builds `aarch64-unknown-linux-gnu` on the runner `ubuntu-22.04-arm` and `x86_64-apple-darwin` on `macos-15-intel`. If a job of the private repository waits and does not start, the plan of the organization does not give that runner: set `github-custom-runners` in `dist-workspace.toml`. In S12b, both runners worked for the private repository.
 2. Download the artifacts of the run, for example with `gh run download <run>`.
 3. Install from them with `LOOPNESS_DOWNLOAD_URL` set to a local server, as in the manual check.
+
+## The test round (S12b, 2026-12-13 and 2026-12-14)
+
+**The test builds:**
+- 3 manual runs of the release workflow with the tag `dry-run`: 1 on `main`, then 2 on the branch of S12b with its fixes.
+- Each run took about 7 minutes, and built the 4 archives and the installers. `dist` skipped the jobs `host` and `announce`, so it published nothing.
+- The checksums of each run agreed with `sha256.sum` and with the installer.
+
+**Ubuntu 24.04 in Docker, as a normal user `tester`:**
+
+| Step | arm64 | x86_64 (emulated) |
+|---|---|---|
+| The installer, from the artifacts with `LOOPNESS_DOWNLOAD_URL=file:///…` | works | works |
+| `loopness --version` in a new login shell and in a new interactive shell | works | works |
+| The profile files | `.profile`, `.bashrc`, `.zshrc`, and a file of fish | the same |
+| `loopness doctor` | git 2.43.0 and tmux 3.4 found; no AI agent CLI | the same |
+| `scripts/sample.sh` | works | works |
+| `self-update` with a local repository of the releases (`v99.0.0`) | replaced the program; the profiles did not change | the same |
+| A session with Claude Code 2.1.346, then 1 message to the Architect | the reply OK, after the fix of SC288 | not run |
+
+Both Linux programs need glibc 2.34 or newer: for example Ubuntu 22.04, Debian 12 or RHEL 9.
+
+**macOS 27.2, a new standard user account on the same Mac:**
+1. The installer, from a local server of the artifacts: works. `loopness --version` works in a new Terminal window.
+2. `doctor`: on this Mac, the file `/etc/paths.d/homebrew` (owner root) puts `/opt/homebrew/bin` on the `PATH` of each account, so tmux 3.7c, `gh` and Codex 0.172.0 were there. With no such file, a new account does not find the programs of Homebrew. It found 1 problem, no git user, and it named each missing CLI with its install command.
+3. The 4 missing CLIs, with the install commands of `doctor`: Claude Code 2.1.346, Grok Build 1.0.112, Mistral Vibe 3.2.3 and Antigravity CLI 1.5.30. Then `doctor` found no problem.
+4. `/loopness-init` asked for `cargo`: the account had no Rust. The person installed rustup and `cargo-llvm-cov`, then started the session again for the new `PATH`.
+5. **The loop with a request for `billing` only:**
+   - the Architect made the plan;
+   - Grok Build built the change;
+   - the Codex reviewer gave SHIP with 0 findings;
+   - the person committed the change;
+   - the board set the task to `done` and sent `COMMITTED`.
+6. The short check of `web` (Mistral Vibe 3.2.3) and `api` (Antigravity CLI 1.5.30): `pane open`, `send` exit 0, the reply OK, `idle`.
+7. `self-update`: "cannot read the version tags", exit 2, because the repository is private.
+8. The close button of the Architect stopped the session.
+
+**Facts of a new account:**
+- Claude Code asks 1 time in each new agent folder whether you trust it. Codex asks for its sign-in and for the review of the hooks of loopness in the first reviewer pane. loopness types nothing into such a question. The Architect waits until the person tells it that the question is answered.
+- Docker Desktop runs for 1 account at a time. The new account could not use the Docker of the main account, so `web` and `api` did not run their checks there.
+- The clipboard belongs to each account. The steps of the round went through scripts in the shared folder of macOS.
+
+**The defect:** on a new account, Claude Code 2.1.346 shows a suggestion in dim text in its empty input line. loopness read it as the text of a person. So `send` typed nothing, and the first run could not type `/loopness-init`. Now loopness reads the attributes of the screen (SC288, SC289, SC290).
+
+**Not checked in this round:**
+- WSL (`docs/wsl-check.md`);
+- the Docker services in a second account;
+- the public URLs of the installer, Homebrew and crates.io, before the publication.
 
 ## The first publication
 

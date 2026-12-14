@@ -54,6 +54,8 @@ The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMU
 | In a bracketed paste, Claude Code drops each LF, and it keeps each CR as a new line. `alpha one LF bravo two` arrived as `alpha onebravo two`. With CR, each line stayed. | live |
 | A second Enter on an empty input line changes nothing: with Claude Code idle, and with Claude Code busy ("esc to interrupt" on the screen). The turn ended normally, and the prompt count did not change. | live |
 | The model IDs of the Claude 5 family: `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. | help (full model names), live (haiku) |
+| 2.1.346 on a new account shows a suggestion in dim text (SGR 2) in its empty input line: `Try "fix typecheck errors"` at the start, and the next message after a reply, for example `check billing progress`. The words change. So `dim_suggestions = true`: loopness reads the screen with its attributes (`capture-pane -e`), and an input line with only dim text is empty. | live (S12b: a Linux container and a new macOS account; `capture-pane -e` gave `ESC[2mTry "fix typecheck errors"ESC[0m` and `ESC[2mcheck billing progressESC[0m`), program text |
+| 2.1.346 on a new account asks 1 time in each new agent folder whether you trust it. A trusted parent folder of your own account hides this question. | live (S12b) |
 
 ## Codex 0.172.0
 
@@ -123,6 +125,7 @@ Grok Build was not signed in on the computer of the check. So no prompt was poss
 | Models and thinking levels (`~/.vibe/model_catalog_cache.json`): `mistral-large-4-0` (low, medium, high), `mistral-medium-latest` (none, high), `zai-glm-5-3` (low, high, max), `zai-glm-5-3-flash` (low, high, max), `deepseek-v4-1-flash-1017` (none, low, high, max). | cache |
 | Vibe reads the skills of `.agents/skills`. | live |
 | A skill starts with `/<name>`. The file `vibe/app_server/_skill_invocation.py` of the installed package starts with "User-invoked skills: a leading ``/name`` command". | program text |
+| 3.2.3: `pane open` said "ready", `send` gave exit 0, the reply came, and the state went back to `idle`. The input line was the same as in 3.1.5. | live (S12b, a new macOS account) |
 
 ## Antigravity CLI 1.5.29
 

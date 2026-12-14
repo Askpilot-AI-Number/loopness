@@ -31,7 +31,9 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S11a | End-to-end check: the sample | A sample project with 3 services (Rust, TypeScript, Python; with Docker and with no Docker). A live check of each of the 5 CLIs in a pane. The Linux check in a container, and the WSL checklist | done |
 | S11b | End-to-end check: the loop | A full loop from the plan to SHIP in the sample project, with the 5 CLIs (`docs/loop-check.md`). The maintainer drives it, and each defect gets a fix with a test | done |
 | S12a | Release: the path | The release workflow of `dist` (a manual run, `dry-run` by default), the shell installer and the Homebrew formula, `install.ps1` for WSL, `self-update`, the crates.io check in CI, the install section of the README, `docs/release.md`. This part publishes nothing | done |
-| S12b | Release: the test round | A `dry-run` build of the release workflow, and the install on clean machines (macOS, a Linux container, WSL), each with `loopness init` on the sample and 1 loop | next |
+| S12b | Release: the test round | 3 `dry-run` builds of the release workflow. The install on Ubuntu (arm64 and x86_64) and in a new macOS account, with the sample, a session, and 1 full loop on macOS (`docs/release.md`). The fix of the dim suggestions of Claude Code. The WSL check stays open | done |
+
+**Next:** the WSL check (`docs/wsl-check.md`) on a Windows computer, then the first publication on the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

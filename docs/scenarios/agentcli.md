@@ -145,11 +145,12 @@ And the command has `-c check_for_update_on_startup=false`: Codex shows no updat
 
 ### SC288 — A suggestion in the empty input line of Claude Code
 
-In the test round of S12b, Claude Code 2.1.346 on a new account showed a suggestion in dim text (SGR 2) in its empty input line. At the start, the suggestion was for example `Try "fix typecheck errors"`. After a reply, it was the next message, for example `check billing progress`. loopness read it as the text of a person. So `send` typed nothing (exit 4), and the first run cannot type `/loopness-init`. The words of a suggestion change, so loopness reads the attribute of the text (`capture-pane -e`): `dim_suggestions = true` in `[clis.screen]`.
+In the test round of S12b, Claude Code 2.1.346 on a new account showed a suggestion in dim text (SGR 2) in its empty input line. At the start, the suggestion was for example `Try "fix typecheck errors"`. After a reply, it was the next message, for example `check billing progress`. loopness read it as the text of a person. So `send` typed nothing (exit 4), and the first run could not type `/loopness-init`. The words of a suggestion change, so loopness reads the attribute of the text (`capture-pane -e`): `dim_suggestions = true` in `[clis.screen]`.
 
 Given the screen of Claude Code with its attributes, with `❯ check billing progress` in dim text in its input line (`tests/fixtures/screens-extra/claude-suggestion.txt`)
 When loopness reads the input line
 Then the input line is empty
 And the line `❯ Try "fix typecheck errors"` in dim text is empty too
 And the line `❯ check billing progress` in normal text has text, and a typed `che` before a dim `ck billing progress` has text
-And a color code such as `38;5;244` or `38;2;1;2;3` does not make text dim
+And a color code such as `38;5;244`, `38;2;1;2;3` or `38:2::1:2:2`, and the double underline `4:2` of tmux 3.7c, do not make text dim
+And for a CLI with no `dim_suggestions`, the dim line has text

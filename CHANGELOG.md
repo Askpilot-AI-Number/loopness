@@ -106,3 +106,4 @@
 - `install.ps1`: the installer for Windows. It checks WSL and runs the shell installer in it.
 - `loopness self-update`: it runs the installer of the newest release. A program of Homebrew, of cargo or of a build of the source gets the command that updates it.
 - CI runs `cargo publish --dry-run --locked` on Linux.
+- On a new account, Claude Code shows a suggestion in dim text in its empty input line. `send` and the first run now read the screen with its attributes, and an input line with only dim text is empty (`dim_suggestions` in the catalog). The test round of S12b found it (`docs/release.md`).

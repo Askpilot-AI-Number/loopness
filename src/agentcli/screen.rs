@@ -166,19 +166,22 @@ pub fn plain(escaped: &str, drop_dim: bool) -> String {
 }
 
 /// The dim state after the SGR parameters `parameters`: 2 sets it, 0 (or none) and 22 clear it. The
-/// numbers of a color (`38;5;n`, `38;2;r;g;b`, also 48 and 58) are not attributes.
+/// numbers of a color (`38;5;n`, `38;2;r;g;b`, also 48 and 58) are not attributes. A parameter
+/// with `:` holds its sub-parameters in itself: tmux 3.7c sends double underline as `4:2`, and a
+/// color can come as `38:2::r:g:b`.
 fn sgr_dim(parameters: &str, mut dim: bool) -> bool {
-    let numbers: Vec<u32> = parameters
-        .split([';', ':'])
-        .map(|part| part.parse().unwrap_or(0))
-        .collect();
+    let parts: Vec<&str> = parameters.split(';').collect();
     let mut at = 0;
-    while at < numbers.len() {
-        match numbers[at] {
+    while at < parts.len() {
+        let (code, colon) = match parts[at].split_once(':') {
+            Some((code, _)) => (code, true),
+            None => (parts[at], false),
+        };
+        match code.parse().unwrap_or(0) {
             0 | 22 => dim = false,
             2 => dim = true,
-            38 | 48 | 58 => {
-                at += match numbers.get(at + 1) {
+            38 | 48 | 58 if !colon => {
+                at += match parts.get(at + 1).map(|part| part.parse().unwrap_or(0)) {
                     Some(5) => 2,
                     Some(2) => 4,
                     _ => 0,
