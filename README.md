@@ -1,5 +1,7 @@
 # $\color{#ff5f57}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ Loopness
 
+[![CI](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml) [![Quality](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-0a84ff)](LICENSE) [![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-febc2e)](docs/guide/install.md#from-the-source) [![macOS, Linux, WSL2](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-28c840)](docs/guide/install.md#requirements) [![5 AI agent CLIs](https://img.shields.io/badge/AI%20agent%20CLIs-5-ff00ff)](docs/guide/clis.md)
+
 **An orchestrator for AI coding agents, in tmux.**
 
 Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.

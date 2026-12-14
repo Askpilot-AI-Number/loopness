@@ -47,7 +47,7 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 
 ## CI
 
-- **The job `quality`** runs `sh scripts/quality.sh` on Linux, on each push to `main` and on each pull request.
+- **The job `quality`** runs `sh scripts/quality.sh` on Linux, on each push to `main` and on each pull request. It has its own workflow, `.github/workflows/quality.yml`, so the README can show its state with the badge of GitHub.
 - **The job `mutants`** runs on each pull request, in 8 shards. Each shard runs its part of the mutants of the changed code: `cargo mutants --in-diff`.
   - A surviving mutant fails the job. A timeout passes: the mutant made a test hang, so the tests did not pass.
   - cargo-mutants does not read `cfg`. So a mutant of code behind `cfg(windows)` or `cfg(not(unix))` survives on Linux, and the job fails. If your change has such code, add an exclusion with its reason to `.cargo/mutants.toml`, and name it in the pull request.
