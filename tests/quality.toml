@@ -3,7 +3,8 @@
 # [[exception]]: a function that no test can reach, with its reason.
 # [[debt]]: a function that was under the bar on 2026-12-14, when S13a started, with its CC. Its
 # CC must not get higher. When it meets the bar, remove its entry. Do not add a debt entry: a new
-# function meets the bar. 5 runs on macOS and 3 runs on Linux made this list.
+# function meets the bar. 5 runs on macOS, 3 runs on Linux arm64 and 1 run of the CI job `quality`
+# (Linux x86_64) made this list.
 
 [[debt]]
 function = "src/agentcli/files.rs install_all"
@@ -844,6 +845,10 @@ cc = 3
 [[debt]]
 function = "src/project.rs service_add"
 cc = 6
+
+[[debt]]
+function = "src/review/boxes.rs Color.code"
+cc = 5
 
 [[debt]]
 function = "src/review/boxes.rs elapsed"

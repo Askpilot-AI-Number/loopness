@@ -11,7 +11,7 @@ This bar is for the code of loopness itself (decision D25). The gate of loopness
   - `[[exception]]`: a function that no test can reach, with its reason. The list of exceptions stays short.
   - `[[debt]]`: a function that was under the bar on 2026-12-14, when S13a started, with its CC. Its CC must not get higher. When it meets the bar, the check gives a note: remove its entry. Do not add a debt entry: a new function meets the bar.
   - **The list does not grow:** the check compares it with the list at the start of the branch on `origin/main`. A new debt entry or a higher CC fails the check. A new exception gives a note: name it and its reason in the pull request.
-- **The coverage changes** with the system, the version of Rust and the timing of the tests. In 5 runs on macOS, 6 functions changed their coverage: the lines of a loop that waits run only when a test is slow. On Linux, about 240 functions had a lower coverage than on macOS, or were under the bar only there. So a debt entry has the CC, which comes from the text of the code. The debt list has each function that was under the bar in 5 runs on macOS (Rust 1.99.1) or in 3 runs on Linux (Rust 1.100.1).
+- **The coverage changes** with the system, the version of Rust and the timing of the tests. In 5 runs on macOS, 6 functions changed their coverage: the lines of a loop that waits run only when a test is slow. On Linux, about 240 functions had a lower coverage than on macOS, or were under the bar only there. So a debt entry has the CC, which comes from the text of the code. The debt list has each function that was under the bar in 5 runs on macOS (Rust 1.99.1), in 3 runs on Linux arm64 (Rust 1.100.1), or in the first run of the CI job `quality` (Linux x86_64).
 
 ## The commands
 
@@ -47,7 +47,7 @@ The start of S13a, with the 2 coverage fixes. The coverage is of 1 run on macOS:
 |---|---|
 | Line coverage | 93.9% (before the fixes, `cargo llvm-cov` showed 32.8%) |
 | Function coverage | 92.4% |
-| Functions of `src/` | 2,021: 456 debts (345 in the first run on macOS), 42 with no coverage line on macOS |
+| Functions of `src/` | 2,021: 457 debts (345 in the first run on macOS), 42 with no coverage line on macOS |
 | CC above 10 | 46 functions |
 | Mutants of all the code | 4,492. A sample of 8 mutants in `src/assets/render.rs`: 2 survived |
 
