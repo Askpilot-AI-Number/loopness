@@ -480,6 +480,26 @@ esac"#;
                 .expect("start loopness in a terminal")
         }
 
+        /// Put a `tmux` into `bin/` that runs the real tmux. Before the first call whose arguments
+        /// match the shell pattern `glob`, it runs the real tmux with `before` on the server of
+        /// `LOOPNESS_TMUX_SOCKET`: a change that a person or an other command makes between 2 calls
+        /// of loopness.
+        pub fn tmux_before(&self, glob: &str, before: &str) {
+            let real = program::find("tmux").expect("the tests need tmux on the PATH");
+            let marker = self.path("tmux-before.done");
+            let _ = fs::remove_file(&marker);
+            self.fake(
+                "tmux",
+                &format!(
+                    "case \"$*\" in\n{glob})\n  if [ ! -e '{marker}' ]; then\n    : > '{marker}'\n    \
+                     '{real}' -L \"$LOOPNESS_TMUX_SOCKET\" -f /dev/null {before} >/dev/null 2>&1\n  \
+                     fi ;;\nesac\nexec '{real}' \"$@\"",
+                    marker = marker.display(),
+                    real = real.display(),
+                ),
+            );
+        }
+
         /// Put the real program `name` into `bin/`, in place of a fake.
         pub fn link(&self, name: &str) {
             let path = self.path(&format!("bin/{name}"));

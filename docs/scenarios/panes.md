@@ -113,3 +113,40 @@ And with a saved grid that loopness cannot read, `pane open` tells it, and the r
 Given a saved grid A, and a second save of a grid B
 When a person runs `loopness grid undo`
 Then the saved grid is A, and a second `grid undo` makes B the saved grid again
+
+### SC301 — The edges of the grid
+
+Given a session with no saved grid
+When a person runs `grid show`, `grid apply` and `grid undo`
+Then `grid show` gives an error that names the file and tells that `grid save` saves it, and `grid apply` has nothing to do
+And `grid undo` with no grid from before gives an error that names its file
+And when only the grid from before exists, `grid undo` makes it the saved grid
+And when the panes of a column of the saved grid closed, `grid apply` gives the other panes their places
+And with the board and no Architect pane, `grid apply` has nothing to do
+And when a pane opens between the 2 tmux commands of `grid save`, the save gives an error: the pane has no agent
+And when loopness cannot make the folder of the grid, the save gives an error that names the folder
+
+### SC302 — The edges of the panes
+
+Given a session with the panes of `api` and `web`
+When a person runs the pane commands at their limits
+Then `pane close`, `pane minimize` and `pane zoom` of an agent with no pane give an error that names the agent
+And `pane list` shows the state of a pane, and `ended` for a pane whose CLI ended
+And `pane close` with a saved grid that loopness cannot read closes the pane, and tells that it did not use the saved grid
+And `pane close` with a saved grid that applies gives the other panes their places from the grid
+And when a pane opens while loopness places a new pane, `pane open` tells that the new pane did not get its place, and `loopness position` can move it
+And when the new pane closes before its CLI is ready, `pane open` tells it
+And in a window with no space for 1 more pane, `pane open` gives an error: make the terminal window larger
+
+### SC303 — The edges of position
+
+Given a session with the Architect, `api` and `web`, each in its own column
+When a person runs `loopness position` at its limits
+Then an agent with no pane gives an error with the agents that have a pane
+And a column or a row that is not a number, 4 arguments, and a row that does not exist each give an error with a hint
+And a swap of a pane with itself, and a move to the place where the pane is, have nothing to do
+And a move in its own column moves the pane 1 row at a time
+And a move of the last pane of a column to the bottom of that column, and of a pane alone in the last column to a new column, have nothing to do
+And a pane alone in its column can go to a new column at the right
+And with the board, a pane can go to a new column when the board keeps its 24 characters
+And when each column then gets fewer than 40 characters, the move gives an error

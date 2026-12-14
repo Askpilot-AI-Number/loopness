@@ -518,7 +518,17 @@ fn scheduled(tmux: &Tmux, pane: &PaneInfo) -> Option<f64> {
         .and_then(|text| text.parse().ok())
 }
 
-fn seconds(variable: &str, default: f64) -> f64 {
+/// The limit of a scheduled close for a person: minutes from 60 seconds, else seconds.
+pub fn limit_text(limit: f64) -> String {
+    if limit >= 60.0 {
+        format!("{} minutes", limit / 60.0)
+    } else {
+        format!("{limit} seconds")
+    }
+}
+
+/// The seconds in the variable `variable`, or `default`. A test gives a shorter time with it.
+pub(crate) fn seconds(variable: &str, default: f64) -> f64 {
     std::env::var(variable)
         .ok()
         .and_then(|text| text.parse::<f64>().ok())
@@ -617,14 +627,12 @@ pub fn close_when_idle(cwd: &Path, name: &str) -> Result<()> {
         }
         if start.elapsed().as_secs_f64() >= limit {
             tmux.set_pane_option(&pane.id, SCHEDULED, "")?;
-            let text = if limit >= 60.0 {
-                format!("{} minutes", limit / 60.0)
-            } else {
-                format!("{limit} seconds")
-            };
             log::write(
                 &project.state(),
-                &format!("reviewer {name} still busy after {text}; not closed"),
+                &format!(
+                    "reviewer {name} still busy after {}; not closed",
+                    limit_text(limit)
+                ),
             );
             return Ok(());
         }

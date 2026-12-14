@@ -514,8 +514,21 @@ fn sc194_close_a_reviewer() {
     reviewer(&sandbox, &server, "api");
     let lead = pane(&server, "codereview-api");
     let review_box = box_of(&server, "codereview-api").unwrap();
-    server.raw(&["join-pane", "-d", "-s", &lead.0, "-t", &review_box.0]);
+    // The pane of `api` has the space for the lead: the box can be too small for a split.
+    server.raw(&[
+        "join-pane",
+        "-d",
+        "-s",
+        &lead.0,
+        "-t",
+        &pane(&server, "api").0,
+    ]);
     server.raw(&["kill-pane", "-t", &review_box.0]);
+    assert_eq!(
+        server.raw(&["display", "-p", "-t", &lead.0, "#{window_name}"]),
+        "agents",
+        "the lead is in the window of the agents"
+    );
     success(&run(
         &sandbox,
         &server,
@@ -1622,4 +1635,140 @@ fn sc225_the_task_index() {
         &["reviewer", "close", "codereview-api", "--force"],
     ));
     assert!(read(&tasks.join("INDEX.md")).contains("| 2026-12-12 | api | new |"));
+}
+
+#[test]
+fn sc305_the_edges_of_the_reviewers() {
+    // The limit of a scheduled close, for a person.
+    assert_eq!(
+        loopness::session::reviewer::limit_text(1800.0),
+        "30 minutes"
+    );
+    assert_eq!(loopness::session::reviewer::limit_text(5.0), "5 seconds");
+
+    let (sandbox, server) = session(&["api", "web"], "");
+    let architect = |args: &[&str]| run(&sandbox, &server, "architect", args);
+    let refused = |args: &[&str], text: &str| {
+        let (code, error) = failure(&architect(args));
+        assert_eq!(code, 2, "{args:?}: {error}");
+        assert!(error.contains(text), "{args:?}: {error}");
+    };
+    refused(
+        &["reviewer", "close", "codereview-x"],
+        "no pane with the name `codereview-x`. The reviewers: none",
+    );
+
+    // A service 2 times: 1 reviewer for it.
+    success(&architect(&["reviewer", "open", "api", "api"]));
+    let lead = pane(&server, "codereview-api");
+    wait_for(&server.tmux, &lead, "agent=codereview-api");
+    refused(
+        &["reviewer", "close", "codereview-x"],
+        "The reviewers: codereview-api",
+    );
+    refused(
+        &["reviewer", "open", "web", "--name", "api"],
+        "a pane with the name `codereview-api` exists",
+    );
+
+    // The list shows the state and a scheduled close. A close job with no schedule ends, and the
+    // reviewer stays.
+    server.raw(&["set-option", "-p", "-t", &lead.0, "@loopness-state", "idle"]);
+    server.raw(&[
+        "set-option",
+        "-p",
+        "-t",
+        &lead.0,
+        "@loopness-review-close",
+        "1",
+    ]);
+    let text = success(&architect(&["reviewer", "list"]));
+    assert!(text.contains("state: idle"), "{text}");
+    assert!(text.contains("close scheduled"), "{text}");
+    server.raw(&[
+        "set-option",
+        "-p",
+        "-u",
+        "-t",
+        &lead.0,
+        "@loopness-review-close",
+    ]);
+    success(&architect(&[
+        "reviewer",
+        "close-when-idle",
+        "codereview-api",
+    ]));
+    assert!(try_pane(&server, "codereview-api").is_some());
+    // The job of a reviewer with no pane ends.
+    success(&architect(&[
+        "reviewer",
+        "close-when-idle",
+        "codereview-gone",
+    ]));
+
+    // A REVIEW COMPLETE from an agent with a pane that is not a reviewer marks nothing.
+    open(&sandbox, &server, &["web"]);
+    success(&run(
+        &sandbox,
+        &server,
+        "web",
+        &["send", "architect", "REVIEW COMPLETE — tasks/x/ — web"],
+    ));
+    let events = read(&sandbox.path("work/shop/.loopness/state/reviews.jsonl"));
+    assert!(!events.contains("\"report\""), "{events}");
+    success(&architect(&["pane", "close", "web"]));
+
+    // A person closed the box: the close closes the window of the lead.
+    let review_box = box_of(&server, "codereview-api").expect("the box");
+    server.raw(&["kill-pane", "-t", &review_box.0]);
+    success(&architect(&[
+        "reviewer",
+        "close",
+        "codereview-api",
+        "--force",
+    ]));
+    assert!(try_pane(&server, "codereview-api").is_none());
+
+    // A pane opens while loopness places the box.
+    sandbox.tmux_before(
+        "*'list-panes -t @'*'pane_dead}'",
+        "split-window -d -t =shop:agents",
+    );
+    let text = success(&architect(&["reviewer", "open", "web"]));
+    assert!(
+        text.contains("codereview-web: the box did not get its place"),
+        "{text}"
+    );
+    sandbox.link("tmux");
+
+    // No folder of codereview.
+    std::fs::remove_dir_all(sandbox.path("work/shop/.loopness/codereview")).unwrap();
+    refused(
+        &["reviewer", "open", "api"],
+        "the folder of `codereview` does not exist",
+    );
+
+    // A tmux older than 3.7: the title line of the window of the lead tells the keys of the back.
+    let (sandbox, server) = session(&["api"], "");
+    let real = loopness::detect::program::find("tmux").expect("tmux on the PATH");
+    sandbox.fake(
+        "tmux",
+        &format!(
+            "for arg in \"$@\"; do [ \"$arg\" = -V ] && {{ printf 'tmux 3.6\\n'; exit 0; }}; done\nexec {} \"$@\"",
+            real.display()
+        ),
+    );
+    reviewer(&sandbox, &server, "api");
+    let format = server.raw(&[
+        "show-options",
+        "-w",
+        "-v",
+        "-t",
+        "=shop:codereview-api",
+        "pane-border-format",
+    ]);
+    assert!(
+        format.ends_with("back: the tmux prefix, then l"),
+        "{format}"
+    );
 }

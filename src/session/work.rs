@@ -338,7 +338,7 @@ pub fn open(project: &Project, name: &str, services: &[String]) -> Result<Vec<St
         .flat_map(|planned| planned.services.clone())
         .collect();
     if !all.is_empty() {
-        lines.extend(agent_files(project, name, &all));
+        lines.extend(agent_files(project, name, &all)?);
     }
     if !made.is_empty() {
         log::write(
@@ -355,10 +355,11 @@ pub fn open(project: &Project, name: &str, services: &[String]) -> Result<Vec<St
 fn add_worktree(planned: &Planned, branch: &str) -> Result<String> {
     let label = planned.services.join(", ");
     git(&planned.main, &["worktree", "prune"])?;
-    if let Some(parent) = planned.path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("cannot make {}", parent.display()))?;
-    }
+    let parent = planned
+        .path
+        .parent()
+        .context("a worktree has a parent folder")?;
+    std::fs::create_dir_all(parent).with_context(|| format!("cannot make {}", parent.display()))?;
     let target = planned.path.to_string_lossy().into_owned();
     let has_branch = git(
         &planned.main,
@@ -400,9 +401,7 @@ fn files(count: usize, word: &str) -> String {
 
 /// Copy the file or the folder `source` to `target`.
 fn copy_path(source: &Path, target: &Path) -> Result<()> {
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    std::fs::create_dir_all(target.parent().context("a copy has a parent folder")?)?;
     if source.is_dir() {
         for entry in std::fs::read_dir(source)? {
             let entry = entry?;
@@ -417,18 +416,14 @@ fn copy_path(source: &Path, target: &Path) -> Result<()> {
 
 /// The files of the agents in the new worktrees of `services`: the hook files of the CLIs and the
 /// skills links, which git does not see. The result names the managed files of the lock file that
-/// the branch does not have: the person commits them in the main folder.
-fn agent_files(project: &Project, name: &str, services: &[String]) -> Vec<String> {
+/// the branch does not have: the person commits them in the main folder. The load of the project
+/// read the catalog already, so an error of the catalog here is an error of the command.
+fn agent_files(project: &Project, name: &str, services: &[String]) -> Result<Vec<String>> {
     let (root, config) = (&project.root, &project.config);
     let tree = tree(root, name);
     let mut lines = Vec::new();
-    match crate::catalog::clis() {
-        Ok(clis) => {
-            if let Err(error) = crate::agentcli::files::install(&tree, config, &clis) {
-                lines.push(format!("the hook files were not written: {error:#}"));
-            }
-        }
-        Err(error) => lines.push(format!("the hook files were not written: {error:#}")),
+    if let Err(error) = crate::agentcli::files::install(&tree, config, &crate::catalog::clis()?) {
+        lines.push(format!("the hook files were not written: {error:#}"));
     }
     let paths: Vec<String> = config
         .services
@@ -437,20 +432,15 @@ fn agent_files(project: &Project, name: &str, services: &[String]) -> Vec<String
         .map(|service| service.path_text())
         .collect();
     let lock = crate::config::lock::Lock::load(root).unwrap_or_default();
-    let links = crate::catalog::clis_with(None)
-        .and_then(|clis| crate::init::managed::package(&tree, config, &clis, &lock));
-    match links {
-        Ok(package) => {
-            let links: Vec<_> = package
-                .links
-                .into_iter()
-                .filter(|link| paths.contains(&folder_text(&link.folder)))
-                .collect();
-            match crate::init::managed::make_links(&tree, &links) {
-                Ok(notes) => lines.extend(notes),
-                Err(error) => lines.push(format!("the skills links were not made: {error:#}")),
-            }
-        }
+    let package =
+        crate::init::managed::package(&tree, config, &crate::catalog::clis_with(None)?, &lock)?;
+    let links: Vec<_> = package
+        .links
+        .into_iter()
+        .filter(|link| paths.contains(&folder_text(&link.folder)))
+        .collect();
+    match crate::init::managed::make_links(&tree, &links) {
+        Ok(notes) => lines.extend(notes),
         Err(error) => lines.push(format!("the skills links were not made: {error:#}")),
     }
     let mut missing: Vec<&String> = lock
@@ -474,7 +464,7 @@ fn agent_files(project: &Project, name: &str, services: &[String]) -> Vec<String
             shown.join(", ")
         ));
     }
-    lines
+    Ok(lines)
 }
 
 /// The path of a service folder as the config writes it: `.` for the root.
@@ -739,9 +729,8 @@ pub fn sync(
 ) -> Result<u8> {
     let mut emit = |event: &SyncEvent| {
         if events {
-            if let Ok(line) = serde_json::to_string(event) {
-                println!("{line}");
-            }
+            // An event is plain data: its JSON text has no error.
+            println!("{}", serde_json::to_string(event).unwrap_or_default());
         } else if let SyncEvent::Done { worktree, text, .. } = event {
             println!("{worktree}: {text}");
         }
@@ -865,11 +854,9 @@ pub fn sync_at_start(project: &Project, name: &str) {
         let mut emit = |event: &SyncEvent| {
             let _ = sender.send(event.clone());
         };
-        if let Err(error) = run_sync(&work, &name, &[], false, true, &mut emit) {
-            emit(&SyncEvent::Error {
-                text: format!("{error:#}"),
-            });
-        }
+        // `start` opened the work, and no service is named: the sync has no error of its own. A
+        // worktree that fails is an event.
+        let _ = run_sync(&work, &name, &[], false, true, &mut emit);
     });
     let mut view = crate::ui::sync::SyncView::new(&base);
     let mut out = std::io::stdout();
@@ -968,28 +955,30 @@ fn fetch(
     };
     // A thread reads the error output of git: the lines come on a channel, so the wait has a limit.
     let (sender, lines) = std::sync::mpsc::channel::<String>();
-    if let Some(mut stderr) = child.stderr.take() {
-        std::thread::spawn(move || {
-            let mut part = Vec::new();
-            let mut buffer = [0u8; 4096];
-            while let Ok(count) = stderr.read(&mut buffer) {
-                if count == 0 {
-                    break;
-                }
-                part.extend_from_slice(&buffer[..count]);
-                // git writes a percent again after a carriage return, and the end of a phase after
-                // a newline.
-                while let Some(at) = part
-                    .iter()
-                    .position(|byte| *byte == b'\r' || *byte == b'\n')
-                {
-                    let line: Vec<u8> = part.drain(..=at).collect();
-                    let _ = sender.send(String::from_utf8_lossy(&line).trim().to_string());
-                }
+    let mut stderr = child
+        .stderr
+        .take()
+        .expect("the error output of git is piped");
+    std::thread::spawn(move || {
+        let mut part = Vec::new();
+        let mut buffer = [0u8; 4096];
+        while let Ok(count) = stderr.read(&mut buffer) {
+            if count == 0 {
+                break;
             }
-            let _ = sender.send(String::from_utf8_lossy(&part).trim().to_string());
-        });
-    }
+            part.extend_from_slice(&buffer[..count]);
+            // git writes a percent again after a carriage return, and the end of a phase after
+            // a newline.
+            while let Some(at) = part
+                .iter()
+                .position(|byte| *byte == b'\r' || *byte == b'\n')
+            {
+                let line: Vec<u8> = part.drain(..=at).collect();
+                let _ = sender.send(String::from_utf8_lossy(&line).trim().to_string());
+            }
+        }
+        let _ = sender.send(String::from_utf8_lossy(&part).trim().to_string());
+    });
     let limit = crate::board::git::fetch_timeout();
     let deadline = std::time::Instant::now() + limit;
     let mut other = Vec::new();

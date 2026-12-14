@@ -7,3 +7,7 @@ copy_vcs = true
 # Only a coverage build has the code of this file (`cfg(coverage)`), so no test can catch its
 # mutants in a normal build.
 exclude_globs = ["src/coverage.rs"]
+
+# Equivalent mutants: a measured time is never exactly its limit, so `<` and `<=` give the same
+# loop.
+exclude_re = ["replace < with <= in first_run"]

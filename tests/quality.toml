@@ -19,10 +19,6 @@ function = "src/agentcli/files.rs install.<anonymous> #4"
 cc = 1
 
 [[debt]]
-function = "src/agentcli/files.rs read.<anonymous>"
-cc = 1
-
-[[debt]]
 function = "src/agentcli/files.rs write"
 cc = 3
 
@@ -115,10 +111,6 @@ function = "src/assets/sync.rs plan"
 cc = 11
 
 [[debt]]
-function = "src/assets/sync.rs local"
-cc = 4
-
-[[debt]]
 function = "src/assets/sync.rs local.<anonymous>"
 cc = 1
 
@@ -163,10 +155,6 @@ function = "src/board/frame.rs tooltip.<anonymous> #5"
 cc = 2
 
 [[debt]]
-function = "src/board/git.rs apart"
-cc = 2
-
-[[debt]]
 function = "src/board/git.rs columns"
 cc = 4
 
@@ -196,10 +184,6 @@ cc = 3
 
 [[debt]]
 function = "src/board/mod.rs load.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/board/mod.rs change"
 cc = 1
 
 [[debt]]
@@ -279,14 +263,6 @@ function = "src/board/pane.rs watch_version"
 cc = 4
 
 [[debt]]
-function = "src/board/pane.rs seconds_now"
-cc = 1
-
-[[debt]]
-function = "src/board/pane.rs seconds_now.<anonymous>"
-cc = 1
-
-[[debt]]
 function = "src/board/pane.rs Watch.collect"
 cc = 32
 
@@ -304,10 +280,6 @@ cc = 1
 
 [[debt]]
 function = "src/board/pane.rs Watch.collect.<anonymous>.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/board/pane.rs Watch.collect.<anonymous> #3"
 cc = 1
 
 [[debt]]
@@ -431,10 +403,6 @@ function = "src/config/edit.rs set_pack_value"
 cc = 10
 
 [[debt]]
-function = "src/config/lock.rs Lock.load"
-cc = 4
-
-[[debt]]
 function = "src/config/lock.rs Lock.load.<anonymous>"
 cc = 1
 
@@ -485,10 +453,6 @@ cc = 2
 [[debt]]
 function = "src/config/registry.rs path.<anonymous> #2"
 cc = 1
-
-[[debt]]
-function = "src/config/registry.rs Registry.load"
-cc = 3
 
 [[debt]]
 function = "src/config/registry.rs Registry.load.<anonymous>"
@@ -583,10 +547,6 @@ function = "src/init/managed.rs make_link"
 cc = 2
 
 [[debt]]
-function = "src/init/managed.rs make_link.<anonymous>"
-cc = 1
-
-[[debt]]
 function = "src/init/managed.rs make_link.<anonymous> #2"
 cc = 1
 
@@ -645,10 +605,6 @@ cc = 3
 [[debt]]
 function = "src/init/mod.rs with_exec"
 cc = 5
-
-[[debt]]
-function = "src/init/update.rs update"
-cc = 2
 
 [[debt]]
 function = "src/init/update.rs install"
@@ -753,14 +709,6 @@ cc = 2
 [[debt]]
 function = "src/mux/tmux.rs Tmux.popup"
 cc = 3
-
-[[debt]]
-function = "src/mux/tmux.rs Tmux.bind_mouse"
-cc = 1
-
-[[debt]]
-function = "src/mux/tmux.rs Tmux.message"
-cc = 1
 
 [[debt]]
 function = "src/mux/tmux.rs Tmux.attach"
@@ -1207,420 +1155,32 @@ function = "src/selfupdate.rs download_base"
 cc = 2
 
 [[debt]]
-function = "src/session/grid.rs cell_of"
-cc = 3
-
-[[debt]]
-function = "src/session/grid.rs node_of"
-cc = 5
-
-[[debt]]
-function = "src/session/grid.rs apply_saved"
-cc = 6
-
-[[debt]]
-function = "src/session/grid.rs save"
-cc = 3
-
-[[debt]]
-function = "src/session/grid.rs save.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/session/grid.rs show"
-cc = 1
-
-[[debt]]
-function = "src/session/grid.rs apply"
-cc = 2
-
-[[debt]]
-function = "src/session/grid.rs undo"
-cc = 4
-
-[[debt]]
-function = "src/session/layout.rs parse"
-cc = 6
-
-[[debt]]
-function = "src/session/layout.rs JsonCell.node"
-cc = 4
-
-[[debt]]
-function = "src/session/layout.rs JsonCell.node.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/session/layout.rs Parser<'_>.number"
-cc = 3
-
-[[debt]]
-function = "src/session/layout.rs Parser<'_>.expect"
-cc = 2
-
-[[debt]]
-function = "src/session/layout.rs share"
-cc = 4
-
-[[debt]]
-function = "src/session/layout.rs place"
-cc = 7
-
-[[debt]]
-function = "src/session/layout.rs remove"
-cc = 6
-
-[[debt]]
-function = "src/session/layout.rs stack_cell"
-cc = 2
-
-[[debt]]
-function = "src/session/layout.rs insert"
-cc = 7
-
-[[debt]]
-function = "src/session/layout.rs has_width_for_a_column"
-cc = 2
-
-[[debt]]
-function = "src/session/layout.rs min_height"
-cc = 4
-
-[[debt]]
-function = "src/session/layout.rs resize_cell"
-cc = 4
-
-[[debt]]
-function = "src/session/layout.rs resize_in_column"
-cc = 3
-
-[[debt]]
-function = "src/session/layout.rs share_min"
-cc = 3
-
-[[debt]]
-function = "src/session/layout.rs share_min.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/session/mod.rs owns"
-cc = 1
-
-[[debt]]
-function = "src/session/mod.rs registry_root"
-cc = 2
-
-[[debt]]
-function = "src/session/mod.rs registry_root.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/session/mod.rs choose_project"
-cc = 3
-
-[[debt]]
-function = "src/session/mod.rs agent_pane"
-cc = 2
-
-[[debt]]
 function = "src/session/mod.rs start"
 cc = 12
-
-[[debt]]
-function = "src/session/mod.rs make"
-cc = 7
-
-[[debt]]
-function = "src/session/mod.rs first_run"
-cc = 4
-
-[[debt]]
-function = "src/session/mod.rs agent_window"
-cc = 1
-
-[[debt]]
-function = "src/session/mod.rs named_panes"
-cc = 2
-
-[[debt]]
-function = "src/session/mod.rs hidden_window"
-cc = 2
-
-[[debt]]
-function = "src/session/mod.rs grouped"
-cc = 2
-
-[[debt]]
-function = "src/session/mod.rs apply_tree"
-cc = 4
-
-[[debt]]
-function = "src/session/mod.rs running"
-cc = 2
-
-[[debt]]
-function = "src/session/panes.rs open"
-cc = 9
-
-[[debt]]
-function = "src/session/panes.rs add"
-cc = 3
-
-[[debt]]
-function = "src/session/panes.rs wait"
-cc = 6
-
-[[debt]]
-function = "src/session/panes.rs close_pane"
-cc = 7
-
-[[debt]]
-function = "src/session/panes.rs close_pane.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/panes.rs minimize"
-cc = 1
-
-[[debt]]
-function = "src/session/panes.rs toggle_minimize"
-cc = 3
-
-[[debt]]
-function = "src/session/panes.rs zoom"
-cc = 2
-
-[[debt]]
-function = "src/session/panes.rs list"
-cc = 6
-
-[[debt]]
-function = "src/session/position.rs change"
-cc = 6
-
-[[debt]]
-function = "src/session/position.rs change.find"
-cc = 2
-
-[[debt]]
-function = "src/session/position.rs change.find.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/position.rs map"
-cc = 9
 
 [[debt]]
 function = "src/session/position.rs move_pane"
 cc = 21
 
 [[debt]]
-function = "src/session/reviewer.rs mark_report"
-cc = 2
-
-[[debt]]
 function = "src/session/reviewer.rs open"
 cc = 14
-
-[[debt]]
-function = "src/session/reviewer.rs below"
-cc = 1
-
-[[debt]]
-function = "src/session/reviewer.rs list"
-cc = 6
-
-[[debt]]
-function = "src/session/reviewer.rs close_in"
-cc = 10
-
-[[debt]]
-function = "src/session/reviewer.rs close_in.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/session/reviewer.rs close_all"
-cc = 3
-
-[[debt]]
-function = "src/session/reviewer.rs close_when_idle"
-cc = 6
-
-[[debt]]
-function = "src/session/work.rs existing"
-cc = 2
 
 [[debt]]
 function = "src/session/work.rs open"
 cc = 16
 
 [[debt]]
-function = "src/session/work.rs open.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs open.<anonymous> #5"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs add_worktree"
-cc = 3
-
-[[debt]]
-function = "src/session/work.rs add_worktree.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs add_worktree.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs add_worktree.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs add_worktree.<anonymous> #5"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs copy_path"
-cc = 4
-
-[[debt]]
-function = "src/session/work.rs copy_path.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs agent_files"
-cc = 7
-
-[[debt]]
-function = "src/session/work.rs owner"
-cc = 2
-
-[[debt]]
-function = "src/session/work.rs own_commits"
-cc = 2
-
-[[debt]]
-function = "src/session/work.rs work_of_person"
-cc = 4
-
-[[debt]]
-function = "src/session/work.rs remove_worktree"
-cc = 2
-
-[[debt]]
-function = "src/session/work.rs remove_worktree.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs close.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs remove"
-cc = 9
-
-[[debt]]
-function = "src/session/work.rs remove.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs base.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs sync"
-cc = 4
-
-[[debt]]
-function = "src/session/work.rs sync.emit"
-cc = 4
-
-[[debt]]
-function = "src/session/work.rs run_sync"
-cc = 4
-
-[[debt]]
 function = "src/session/work.rs sync_at_start"
 cc = 14
-
-[[debt]]
-function = "src/session/work.rs sync_at_start.<anonymous> #2"
-cc = 2
-
-[[debt]]
-function = "src/session/work.rs fetch"
-cc = 11
 
 [[debt]]
 function = "src/session/work.rs sync_one"
 cc = 13
 
 [[debt]]
-function = "src/session/work.rs close_facts"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs close_facts.lines.<anonymous>.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/session/work.rs list"
-cc = 6
-
-[[debt]]
-function = "src/ui/buttons.rs Action.name"
-cc = 7
-
-[[debt]]
-function = "src/ui/buttons.rs Action.control"
-cc = 7
-
-[[debt]]
-function = "src/ui/buttons.rs Action.color"
-cc = 6
-
-[[debt]]
-function = "src/ui/buttons.rs button"
-cc = 2
-
-[[debt]]
-function = "src/ui/buttons.rs border_format"
-cc = 1
-
-[[debt]]
-function = "src/ui/buttons.rs hidden_format"
-cc = 1
-
-[[debt]]
-function = "src/ui/buttons.rs bind"
-cc = 3
-
-[[debt]]
 function = "src/ui/buttons.rs tooltip_text"
 cc = 8
-
-[[debt]]
-function = "src/ui/buttons.rs tooltip"
-cc = 1
-
-[[debt]]
-function = "src/ui/buttons.rs show_tooltip"
-cc = 2
-
-[[debt]]
-function = "src/ui/buttons.rs show_tooltip.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/ui/buttons.rs show_tooltip.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/ui/buttons.rs click"
-cc = 2
 
 [[debt]]
 function = "src/ui/buttons.rs capital"
@@ -1633,26 +1193,6 @@ cc = 17
 [[debt]]
 function = "src/ui/buttons.rs close_session"
 cc = 4
-
-[[debt]]
-function = "src/ui/buttons.rs close_session.<anonymous>"
-cc = 2
-
-[[debt]]
-function = "src/ui/buttons.rs close_session.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/ui/buttons.rs move_pane"
-cc = 4
-
-[[debt]]
-function = "src/ui/buttons.rs move_pane.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/ui/buttons.rs move_pane.<anonymous> #2"
-cc = 1
 
 [[debt]]
 function = "src/ui/dialog.rs Popup.size"
@@ -1675,14 +1215,6 @@ function = "src/ui/dialog.rs foreground_of"
 cc = 2
 
 [[debt]]
-function = "src/ui/dialog.rs entries"
-cc = 2
-
-[[debt]]
-function = "src/ui/dialog.rs entries.<anonymous>"
-cc = 2
-
-[[debt]]
 function = "src/ui/dialog.rs events"
 cc = 26
 
@@ -1693,14 +1225,6 @@ cc = 13
 [[debt]]
 function = "src/ui/dialog.rs LogView.scroll"
 cc = 6
-
-[[debt]]
-function = "src/ui/mod.rs ask_model"
-cc = 2
-
-[[debt]]
-function = "src/ui/mod.rs ask_reviewers"
-cc = 2
 
 [[debt]]
 function = "src/ui/mod.rs open.<anonymous> #2"

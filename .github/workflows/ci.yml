@@ -30,10 +30,9 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+      # The version and the components come from rust-toolchain.toml (decision D26).
       - name: Install the Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal --no-self-update --component rustfmt --component clippy
-          rustup default stable
+        run: rustup toolchain install --no-self-update
       # The tests of docs/scenarios/mux.md need tmux. They do not run on Windows.
       - name: Install tmux (Linux)
         if: runner.os == 'Linux'
@@ -64,15 +63,15 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install the Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal --no-self-update --component llvm-tools-preview
-          rustup default stable
-      - name: Install tmux
-        run: sudo apt-get update && sudo apt-get install -y tmux
+        run: rustup toolchain install --no-self-update
+      # The coverage of a function changes with the version of tmux. The job `checks` keeps the tmux
+      # of Ubuntu (3.4).
+      - name: Install tmux 3.7c
+        run: sh scripts/install-tmux.sh
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.4
       - name: The quality check
         run: sh scripts/quality.sh
 
@@ -91,11 +90,10 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install the Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          rustup default stable
-      - name: Install tmux
-        run: sudo apt-get update && sudo apt-get install -y tmux
+        run: rustup toolchain install --no-self-update
+      # A mutant of the code of the buttons needs tmux 3.7, as in the job `quality`.
+      - name: Install tmux 3.7c
+        run: sh scripts/install-tmux.sh
       - name: Install cargo-mutants
         uses: taiki-e/install-action@v2
         with:

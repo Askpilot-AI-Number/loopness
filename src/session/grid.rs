@@ -167,9 +167,8 @@ pub fn apply_saved(tmux: &Tmux, project: &Project, window: &str) -> Result<bool>
         }
         numbers.insert(agent, super::panes::number(&pane.id));
     }
-    let Some(mut tree) = node_of(&saved, &numbers) else {
-        return Ok(false);
-    };
+    // Each pane of the window is in the grid, and the window has an agent pane (`agent_window`).
+    let mut tree = node_of(&saved, &numbers).context("the saved grid has no pane of the window")?;
     if let Some(board) = board {
         let Some(architect) = numbers.get("architect") else {
             return Ok(false);
@@ -192,10 +191,9 @@ pub fn save(cwd: &Path) -> Result<()> {
         .collect();
     let cell = cell_of(&layout::parse(&text)?, &names)?;
     let (path, text) = grid_file(&project);
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)
-            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-    }
+    let folder = project.state();
+    fs::create_dir_all(&folder)
+        .with_context(|| format!("cannot make the folder {}", folder.display()))?;
     if path.is_file() {
         fs::rename(&path, project.state().join(PREVIOUS_FILE))
             .context("cannot keep the grid from before")?;
