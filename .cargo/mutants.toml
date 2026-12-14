@@ -1,0 +1,9 @@
+# The config of cargo-mutants 27.1.0 (docs/quality.md). CI runs the mutants of the changed code of
+# each pull request.
+
+# SC286 runs git in the source folder: cargo-mutants copies the .git folder too.
+copy_vcs = true
+
+# Only a coverage build has the code of this file (`cfg(coverage)`), so no test can catch its
+# mutants in a normal build.
+exclude_globs = ["src/coverage.rs"]

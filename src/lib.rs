@@ -9,6 +9,8 @@ pub mod board;
 pub mod catalog;
 pub mod cli;
 pub mod config;
+#[cfg(all(coverage, unix))]
+pub mod coverage;
 pub mod detect;
 pub mod exec;
 pub mod init;

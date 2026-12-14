@@ -2,7 +2,7 @@
 
 loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 13 sessions, S0 to S12. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts and S8 has 4 parts. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
+The work has 14 sessions, S0 to S13. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
 
 ## Sessions
 
@@ -32,8 +32,12 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | S11b | End-to-end check: the loop | A full loop from the plan to SHIP in the sample project, with the 5 CLIs (`docs/loop-check.md`). The maintainer drives it, and each defect gets a fix with a test | done |
 | S12a | Release: the path | The release workflow of `dist` (a manual run, `dry-run` by default), the shell installer and the Homebrew formula, `install.ps1` for WSL, `self-update`, the crates.io check in CI, the install section of the README, `docs/release.md`. This part publishes nothing | done |
 | S12b | Release: the test round | 3 `dry-run` builds of the release workflow. The install on Ubuntu (arm64 and x86_64) and in a new macOS account, with the sample, a session, and 1 full loop on macOS (`docs/release.md`). The fix of the dim suggestions of Claude Code. The WSL check stays open | done |
+| S13a | Quality: the measurement | The coverage build keeps the coverage of a program that tmux stops. `sh scripts/quality.sh`: 100% line coverage and CRAP 10 for each function of `src/`, with the list `tests/quality.toml` (exceptions and the debt of 2026-12-14). The CI jobs `quality` and `mutants` (`docs/quality.md`) | done |
+| S13b | Quality: coverage | Tests for the debt functions with less than 100% coverage, also the functions whose coverage depends on the timing of a test. The named exceptions | planned |
+| S13c | Quality: CRAP | Split the functions with a CC above 10. The full coverage of S13b protects each split | planned |
+| S13d | Quality: mutants | All mutants of the code, and a test for each mutant that survives | planned |
 
-**Next:** the WSL check (`docs/wsl-check.md`) on a Windows computer, then the first publication on the word of the maintainer (`docs/release.md`, D24).
+**Next:** S13b. The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 
@@ -63,6 +67,7 @@ The work has 13 sessions, S0 to S12. Each session has its own plan, its own scen
 | D22 | Optional packs | Version 0.1.0 has 4 packs: Sentry fix, release status, Linear tasks, LangSmith fix. Each pack is off until a person turns it on (`loopness pack on`), and it reads its vendor values from the config (`[packs.<pack>]`, `loopness pack show`). The Architect asks for a missing value at the first use, and writes it with `loopness pack set` (the maintainer, 2026-12-13). The service skills of Sentry and LangSmith go only into the services of the pack. `loopness release status` collects the data of the release status, with no bash script (D1). |
 | D23 | Codex | The sandbox of Codex blocks the tmux server and Docker. So each Codex agent gets the commands of the loop as `allow` rules in `.codex/rules/loopness.rules`: they run with no question and outside the sandbox, as in Claude Code. This includes `loopness gate`, so a Codex agent runs the check commands of a service outside the sandbox with no question. Claude Code has no sandbox by default, so it runs them in the same way. A Codex agent can write to the task folder of the Architect (`--add-dir`). loopness turns the update check of Codex off, and the person updates Codex (the maintainer, 2026-12-13). |
 | D24 | Publication | loopness publishes nothing before the test round. The repository stays private. The first release, crates.io and the Homebrew tap wait for the word of the maintainer (2026-12-13). A release starts only with a manual run of the release workflow, and its default tag `dry-run` publishes nothing. |
+| D25 | Quality bar | Each function of `src/` has 100% line coverage and a CRAP of 10 or less, with a short list of named exceptions. No mutant of the changed code of a pull request survives: CI runs cargo-mutants on each pull request (the maintainer, 2026-12-14). The debt of 2026-12-14 only gets shorter (`docs/quality.md`). |
 
 ## Not in version 0.1.0
 

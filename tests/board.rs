@@ -614,7 +614,7 @@ fn sc166_the_tooltip_of_each_button_of_the_board() {
 #[cfg(unix)]
 mod sandbox {
     use super::common;
-    use common::{Sandbox, Terminal, TmuxServer, read, wait_for, write};
+    use common::{Sandbox, Terminal, TmuxServer, profile_variable, read, wait_for, write};
     use loopness::board::frame::{self, Cell, ServiceRow, Services, Tasks};
     use loopness::board::git::{self, State};
     use loopness::board::{Board, Status};
@@ -1284,12 +1284,15 @@ mod sandbox {
         let script = format!(
             "cd '{}' && env -i PATH='{}' HOME='{}' GIT_CONFIG_GLOBAL='{}' GIT_CONFIG_NOSYSTEM=1 \
              TERM=xterm-256color LOOPNESS_TMUX_SOCKET={} LOOPNESS_TMUX_CONFIG=/dev/null \
-             LOOPNESS_VERSION_CHECK=0 '{}'; sleep 600",
+             LOOPNESS_VERSION_CHECK=0 {}'{}'; sleep 600",
             sandbox.path("work/shop").display(),
             sandbox.path("bin").display(),
             sandbox.path("home").display(),
             sandbox.path("gitconfig").display(),
             server.name,
+            profile_variable()
+                .map(|profile| format!("'{profile}' "))
+                .unwrap_or_default(),
             env!("CARGO_BIN_EXE_loopness"),
         );
         let terminal = Terminal::run(&server, &script, 200, 50);

@@ -53,6 +53,75 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo publish --dry-run --locked
 
+  # The quality bar of loopness (docs/quality.md): the coverage of all tests, then the coverage and
+  # the CRAP of each function of src/.
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    steps:
+      # The check compares the list with the list on origin/main (SC297).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update --component llvm-tools-preview
+          rustup default stable
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      - name: The quality check
+        run: sh scripts/quality.sh
+
+  # The mutants of the changed code of a pull request (docs/quality.md), in 8 shards. The job
+  # `checks` runs the tests of the code with no mutant, so each shard skips that run.
+  mutants:
+    name: mutants (${{ matrix.shard }} of 8)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: The changed code
+        run: git diff "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/pr.diff"
+      # Exit code 2: a mutant survived. Exit code 3: only timeouts. A timeout passes: the mutant made
+      # a test hang, so the tests did not pass.
+      - name: The mutants
+        run: |
+          code=0
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/8 \
+            --baseline=skip --timeout 600 --output "$RUNNER_TEMP" || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "Only timeouts: they pass."
+            exit 0
+          fi
+          exit "$code"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutants.out
+          if-no-files-found: ignore
+
   scan:
     name: leak scan
     runs-on: ubuntu-latest

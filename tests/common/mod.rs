@@ -37,6 +37,14 @@ mod unix {
     use std::{env, fs, thread};
     use tempfile::TempDir;
 
+    /// The variable of a coverage build (`docs/quality.md`) as `NAME=value`, when it is set. A test
+    /// that clears the environment of loopness gives it on, so the coverage of loopness stays.
+    pub fn profile_variable() -> Option<String> {
+        env::var("LLVM_PROFILE_FILE")
+            .ok()
+            .map(|value| format!("LLVM_PROFILE_FILE={value}"))
+    }
+
     /// A private tmux server. It reads no `tmux.conf`. When the test ends, the server stops and its
     /// socket file goes: tmux 3.7c keeps the socket file after `kill-server`.
     pub struct TmuxServer {
@@ -454,8 +462,10 @@ esac"#;
                 format!("HOME={}", self.path("home").display()),
                 format!("GIT_CONFIG_GLOBAL={}", self.path("gitconfig").display()),
             ];
+            let profile = profile_variable();
             let mut command = vec!["/usr/bin/env", "-i"];
             command.extend(environment.iter().map(String::as_str));
+            command.extend(profile.as_deref());
             command.extend(extra.iter().map(String::as_str));
             command.extend([
                 "GIT_CONFIG_NOSYSTEM=1",
@@ -579,6 +589,9 @@ esac"#;
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 // No test goes to GitHub: SC169 turns the version check on with a local repository.
                 .env("LOOPNESS_VERSION_CHECK", "0");
+            if let Some(profile) = env::var_os("LLVM_PROFILE_FILE") {
+                command.env("LLVM_PROFILE_FILE", profile);
+            }
             command
         }
 

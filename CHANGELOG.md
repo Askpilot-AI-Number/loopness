@@ -107,3 +107,5 @@
 - `loopness self-update`: it runs the installer of the newest release. A program of Homebrew, of cargo or of a build of the source gets the command that updates it.
 - CI runs `cargo publish --dry-run --locked` on Linux.
 - On a new account, Claude Code shows a suggestion in dim text in its empty input line. `send` and the first run now read the screen with its attributes, and an input line with only dim text is empty (`dim_suggestions` in the catalog). The test round of S12b found it (`docs/release.md`).
+- The quality bar of the code of loopness (S13a, `docs/quality.md`). `sh scripts/quality.sh` checks that each function of `src/` has 100% line coverage and a CRAP of 10 or less, or is in the list `tests/quality.toml`. The CI job `quality` runs it, and the CI job `mutants` runs the mutants of the changed code of each pull request.
+- A coverage build of loopness keeps the coverage of a program that tmux stops, and of `loopness` before it attaches. The tests give the coverage variable to each run of loopness.
