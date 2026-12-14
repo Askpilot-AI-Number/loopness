@@ -334,6 +334,7 @@ And solo mode with no cause gives no cause
 And each state of the gate gives its text: waiting, incomplete, error, and an unknown state
 And a skipped part with no detail "does not apply"
 And a step with no start has no time, and a step that is not done shows its state
+And a done part with 1 finding shows "1 finding"
 And the lines with no color have the mark and the text
 
 ### SC333 — The review box in the session
@@ -345,6 +346,6 @@ And a part that waits for a person shows it
 And a click below the rows does nothing
 And a click on the gate row opens the popup of the report of the gate
 And with no report or with no tmux client, a click on the gate row does nothing
-And the box keeps its size when its window is zoomed
+And the box keeps its size when its window is zoomed, and when it is alone in its window
 And when the CLI of the lead ends, the box tells it
 And when the pane of the lead closes, the box tells it, and then the box ends

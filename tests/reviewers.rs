@@ -2080,6 +2080,7 @@ fn sc332_the_edges_of_the_rows_of_the_review_box() {
         };
         steps.insert("gate".to_string(), step(gate, None));
         steps.insert("correctness".to_string(), step("done", Some(0)));
+        steps.insert("scenarios".to_string(), step("done", Some(1)));
         steps.insert("tests".to_string(), step("skipped", None));
         steps.insert("security".to_string(), step("error", None));
         State {
@@ -2105,7 +2106,7 @@ fn sc332_the_edges_of_the_rows_of_the_review_box() {
         shown("green")[2..],
         [
             "correctness no findings",
-            "scenarios waiting",
+            "scenarios 1 finding",
             "tests skipped: does not apply",
             "security error",
         ]
@@ -2214,16 +2215,21 @@ fn sc333_the_review_box_in_the_session() {
     assert_eq!(height(), before);
     server.raw(&["resize-pane", "-Z", "-t", &pane(&server, "api").0]);
 
-    // The CLI of the lead ends, then its pane closes: the box tells it, then the box ends.
+    // The CLI of the lead ends, then its pane closes: the box tells it, then the box ends. The box
+    // is alone in its window first: it keeps the size of the window when its rows change.
     server.raw(&["respawn-pane", "-k", "-t", &lead.0, "true"]);
     wait_for(&server.tmux, &review_box, "the CLI ended");
+    server.raw(&["break-pane", "-d", "-s", &review_box.0]);
+    let alone = height();
     server.raw(&["kill-pane", "-t", &lead.0]);
     wait_for(&server.tmux, &review_box, "the lead pane is closed");
+    assert_eq!(height(), alone);
+    // The window of the box has no `remain-on-exit`: the pane of a box that ended goes.
     wait_until(15, "the end of the box", || {
-        server
-            .raw(&["display", "-p", "-t", &review_box.0, "#{pane_dead}"])
-            .trim()
-            == "1"
+        !server
+            .raw(&["list-panes", "-a", "-F", "#{pane_id}"])
+            .lines()
+            .any(|pane| pane == review_box.0)
     });
 }
 
