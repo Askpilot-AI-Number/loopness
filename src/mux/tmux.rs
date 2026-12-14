@@ -189,6 +189,10 @@ impl Mux for Tmux {
         self.ok(&["capture-pane", "-p", "-t", &pane.0])
     }
 
+    fn capture_escaped(&self, pane: &PaneId) -> Result<String> {
+        self.ok(&["capture-pane", "-e", "-p", "-t", &pane.0])
+    }
+
     fn set_pane_option(&self, pane: &PaneId, name: &str, value: &str) -> Result<()> {
         self.ok(&["set-option", "-p", "-t", &pane.0, name, value])
             .map(drop)

@@ -120,3 +120,10 @@ Given a project, and a `tmux` that gives "error connecting to /tmp/tmux-1/loopne
 When a person runs `loopness send architect "hi"`
 Then the send fails with the exit code 2, and the error has the text of tmux and tells that a sandbox can block the tmux server
 And the error does not say that the session does not run
+
+### SC289 — `send` to a pane with a suggestion
+
+Given the pane of `api`, whose CLI shows a suggestion in dim text in each empty input line, also after a message (the fake Claude Code with a file `.fake-suggestion`)
+When the Architect sends a message to `api`
+Then the CLI gets the message 1 time, with 1 Enter, and the exit code of `send` is 0
+And the check after the Enter reads the new suggestion as an empty input line, so `send` presses no second Enter

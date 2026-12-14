@@ -78,6 +78,8 @@
 #                   with `prompt_mark`.
 #   border          A side border of the box: not text.
 #   placeholders    The text of an empty input line.
+#   dim_suggestions True when the CLI draws a suggestion in dim text (SGR 2) in its empty input
+#                   line. loopness then reads the screen with its attributes (`capture-pane -e`).
 #   busy_marks, trust_marks   A text on the screen that shows that the CLI works, or asks for trust.
 #   dialog_marks    A text in the last 8 rows with text that shows a dialog that waits for a person.
 #                   Never type into a dialog: a key or a text in it can approve a command.
@@ -201,6 +203,9 @@ effort = "effort.level"
 [clis.screen]
 input = "box"
 prompt_mark = "❯"
+# 2.1.346 on a new account shows a suggestion in dim text in its empty input line: for example
+# `Try "fix typecheck errors"` at the start, and the next message after a reply (S12b).
+dim_suggestions = true
 busy_marks = ["esc to interrupt"]
 trust_marks = ["trust this folder"]
 dialog_marks = ["esc to cancel", "enter to confirm", "Do you want to proceed?"]

@@ -12,7 +12,7 @@ pub mod reviewer;
 pub mod work;
 
 use crate::agentcli::label::pane_label;
-use crate::agentcli::screen::{InputState, input_state, shows_dialog};
+use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
 use crate::agentcli::start::start_command;
 use crate::agentcli::{AGENT, CLI, MODEL, TITLE};
 use crate::catalog::{self, Cli, Clis};
@@ -413,13 +413,13 @@ pub fn first_run(pane: &str, cli: &str) -> Result<()> {
     let start = Instant::now();
     while start.elapsed() < FIRST_RUN_TIMEOUT {
         std::thread::sleep(Duration::from_millis(500));
-        let Ok(screen) = tmux.capture(&pane) else {
+        let Ok(escaped) = tmux.capture_escaped(&pane) else {
             return Ok(());
         };
-        if shows_dialog(&entry.screen, &screen) {
+        if shows_dialog(&entry.screen, &plain(&escaped, false)) {
             continue;
         }
-        if input_state(&entry.screen, &screen) == InputState::Submitted {
+        if input_state_escaped(&entry.screen, &escaped) == InputState::Submitted {
             tmux.send_text(&pane, &text)?;
             std::thread::sleep(Duration::from_millis(300));
             return tmux.send_enter(&pane);

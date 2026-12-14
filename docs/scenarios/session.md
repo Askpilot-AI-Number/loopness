@@ -61,3 +61,11 @@ When a person runs `loopness --no-attach` in a project
 Then the error names the version 3.2 that loopness needs, and the exit code is 2
 And `loopness doctor` shows a `fail` line for tmux with the version 3.2
 And a tmux that gives `tmux next-3.3` (a build of the git source of tmux) works
+
+### SC290 — The first run with a suggestion
+
+The first run types `/loopness-init` only into an empty input line. A new account of Claude Code 2.1.346 shows a suggestion in dim text there (SC288).
+
+Given a new project whose Architect CLI shows a suggestion in dim text in its empty input line (the fake Claude Code with a file `.fake-suggestion`)
+When the session starts
+Then the first run types `/loopness-init` into the Architect pane

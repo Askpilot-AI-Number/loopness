@@ -499,3 +499,14 @@ fn sc278_a_sandbox_blocks_the_tmux_server() {
     assert!(error.contains("sandbox"), "{error}");
     assert!(!error.contains("does not run"), "{error}");
 }
+
+#[test]
+fn sc289_send_to_a_pane_with_a_suggestion() {
+    let (sandbox, server) = session(&["api"], &["api/.fake-suggestion"]);
+    open(&sandbox, &server, &["api"]);
+
+    let output = architect(&sandbox, &server, &["send", "api", "hi"]);
+
+    assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "api"), format!("{START}hi{END}\r"));
+}

@@ -274,6 +274,9 @@ pub struct Screen {
     pub border: Option<String>,
     #[serde(default)]
     pub placeholders: Vec<String>,
+    /// True when the CLI draws a suggestion of its own in dim text (SGR 2) in its empty input line.
+    #[serde(default)]
+    pub dim_suggestions: bool,
     #[serde(default = "rule_min")]
     pub rule_min: usize,
     #[serde(default)]

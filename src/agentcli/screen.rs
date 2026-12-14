@@ -125,3 +125,84 @@ fn is_empty(screen: &Screen, content: &str) -> bool {
             .iter()
             .any(|mark| text == mark || text.ends_with(mark.as_str()))
 }
+
+/// The text of a screen of `capture-pane -e`, with no escape sequence. With `drop_dim`, each dim
+/// character (SGR 2) is a space: a CLI draws a suggestion of its own in dim text.
+pub fn plain(escaped: &str, drop_dim: bool) -> String {
+    let mut out = String::new();
+    let mut dim = false;
+    let mut chars = escaped.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            out.push(if dim && drop_dim && c != '\n' { ' ' } else { c });
+            continue;
+        }
+        match chars.next() {
+            // CSI: parameters, then a final byte. Only `m` (SGR) changes the dim state.
+            Some('[') => {
+                let mut parameters = String::new();
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        if c == 'm' {
+                            dim = sgr_dim(&parameters, dim);
+                        }
+                        break;
+                    }
+                    parameters.push(c);
+                }
+            }
+            // OSC, for example a link: up to BEL or ESC \.
+            Some(']') => {
+                while let Some(c) = chars.next() {
+                    if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The dim state after the SGR parameters `parameters`: 2 sets it, 0 (or none) and 22 clear it. The
+/// numbers of a color (`38;5;n`, `38;2;r;g;b`, also 48 and 58) are not attributes. A parameter
+/// with `:` holds its sub-parameters in itself: tmux 3.7c sends double underline as `4:2`, and a
+/// color can come as `38:2::r:g:b`.
+fn sgr_dim(parameters: &str, mut dim: bool) -> bool {
+    let parts: Vec<&str> = parameters.split(';').collect();
+    let mut at = 0;
+    while at < parts.len() {
+        let (code, colon) = match parts[at].split_once(':') {
+            Some((code, _)) => (code, true),
+            None => (parts[at], false),
+        };
+        match code.parse().unwrap_or(0) {
+            0 | 22 => dim = false,
+            2 => dim = true,
+            38 | 48 | 58 if !colon => {
+                at += match parts.get(at + 1).map(|part| part.parse().unwrap_or(0)) {
+                    Some(5) => 2,
+                    Some(2) => 4,
+                    _ => 0,
+                };
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    dim
+}
+
+/// The state of the input line of a screen of `capture-pane -e`. With `dim_suggestions`, an input
+/// line with only dim text is empty: the text is a suggestion of the CLI, not of a person.
+pub fn input_state_escaped(screen: &Screen, escaped: &str) -> InputState {
+    let state = input_state(screen, &plain(escaped, false));
+    if state == InputState::Pending
+        && screen.dim_suggestions
+        && input_state(screen, &plain(escaped, true)) == InputState::Submitted
+    {
+        return InputState::Submitted;
+    }
+    state
+}

@@ -11,7 +11,8 @@
 # With a file `.fake-late-dialog`, it shows its input line after 1.5 seconds, then the trust
 # question 1 second after the input line.
 # With a file `.fake-stuck`, Enter does not submit: the text stays in the input line. With a file
-# `.fake-quiet`, it shows no input line at its start. The text `/lines N` prints N rows.
+# `.fake-quiet`, it shows no input line at its start. With a file `.fake-suggestion`, each empty input
+# line shows a suggestion in dim text, as Claude Code 2.1.346 does. The text `/lines N` prints N rows.
 printf 'fake claude: agent=%s cli=%s\n' "$LOOPNESS_AGENT" "$LOOPNESS_CLI"
 [ -z "$LOOPNESS_WORK" ] || printf 'fake claude: work=%s\n' "$LOOPNESS_WORK"
 if [ -f .fake-late-dialog ]; then
@@ -33,6 +34,15 @@ end=$(printf '\033[201~')
 cr=$(printf '\r')
 eot=$(printf '\004')
 box() { printf '%s\n❯ %s\n%s\n' "$rule" "$1" "$rule"; }
+# An empty input box: with `.fake-suggestion`, a suggestion in dim text, as Claude Code 2.1.346
+# shows at its start and after each reply.
+empty_box() {
+  if [ -f .fake-suggestion ]; then
+    printf '%s\n❯ \033[2mcheck the progress\033[0m\n%s\n' "$rule" "$rule"
+  else
+    box ''
+  fi
+}
 # The text of the input: no paste markers, no CR at its end, and each other CR as `|`.
 text_of() {
   t=$1
@@ -52,7 +62,7 @@ text_of() {
   printf '%s' "$t" | tr '\r' '|'
 }
 stty -icanon -echo -icrnl min 1 time 0
-[ -f .fake-quiet ] || box ''
+[ -f .fake-quiet ] || empty_box
 buffer=''
 while :; do
   # The `x` keeps a newline at the end of the input.
@@ -84,7 +94,7 @@ while :; do
         esac
         printf 'got: %s\n' "$text"
         buffer=''
-        box ''
+        empty_box
         continue
       fi
       ;;

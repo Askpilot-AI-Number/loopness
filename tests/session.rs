@@ -256,3 +256,22 @@ fn sc99_an_old_tmux() {
     success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
     assert!(server.tmux.has_session("shop").unwrap());
 }
+
+#[test]
+fn sc290_the_first_run_with_a_suggestion() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &[]);
+    write(
+        &sandbox.path("work/shop/.loopness/the-architect/.fake-suggestion"),
+        "",
+    );
+    let server = TmuxServer::new();
+
+    success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+
+    wait_for(
+        &server.tmux,
+        &architect(&server, "shop"),
+        "got: /loopness-init",
+    );
+}

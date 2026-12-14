@@ -30,3 +30,7 @@ CI builds loopness and runs its tests on Ubuntu (x86_64) for each pull request. 
 
 - **A UTF-8 locale for the tests.** The outer terminal of the tests is a tmux client with no `-u`. With no `LANG`, it shows `─` as `q`, `│` as `x` and `❯` as `_`. Then 6 click tests of the board did not find the cells of the pane. With `LANG=C.UTF-8`, each test passes. loopness itself calls tmux with `-u`, so a person with no UTF-8 locale still sees the right characters.
 - **Memory.** With the default number of build jobs, the linker of a test program stopped with signal 9 in a Docker VM of 8 GB. `-j 2` gave each link enough memory.
+
+## The install check of S12b (2026-12-14)
+
+The release archives of a `dry-run` build, installed with the shell installer in `ubuntu:24.04` (Ubuntu 24.04.5 LTS, tmux 3.4, git 2.43.0), as a normal user. `docs/release.md` has the steps and the results on arm64 and on x86_64 (emulated). Both programs need glibc 2.34 or newer.
