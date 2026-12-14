@@ -68,12 +68,9 @@ pub fn record(project: &Project, event: &Event) {
         work: project.work.clone().unwrap_or_default(),
         ..event.clone()
     };
-    let Ok(line) = serde_json::to_string(&event) else {
-        return;
-    };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
+    // An event has only text, numbers, lists and a flag: it always gives JSON.
+    let line = serde_json::to_string(&event).expect("an event gives JSON");
+    let _ = std::fs::create_dir_all(path.parent().expect("the event file is in a folder"));
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

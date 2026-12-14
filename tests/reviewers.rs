@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Sandbox, TmuxServer, read, wait_for, write};
+use common::{Mode, Sandbox, Terminal, TmuxServer, read, wait_for, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use std::process::{Output, Stdio};
@@ -1635,6 +1635,602 @@ fn sc225_the_task_index() {
         &["reviewer", "close", "codereview-api", "--force"],
     ));
     assert!(read(&tasks.join("INDEX.md")).contains("| 2026-12-12 | api | new |"));
+}
+
+#[test]
+fn sc328_the_edges_of_review_start() {
+    let (sandbox, server) = parts_session(
+        "",
+        &[("lint", "echo ok"), ("tests", "sleep 5; echo '1 passed'")],
+    );
+    sandbox.link("sleep");
+    // A new file of 2 lines: git does not know it yet.
+    write(&sandbox.path("work/shop/api/new.py"), "a\nb\n");
+    let start = |agent: &str, args: &[&str]| {
+        let mut all = vec!["review", "start"];
+        all.extend(args);
+        run_as(&sandbox, &server, agent, &POLL, &all)
+    };
+    let refused = |agent: &str, args: &[&str], text: &str| {
+        let (code, error) = failure(&start(agent, args));
+        assert_ne!(code, 0);
+        assert!(error.contains(text), "{error}");
+    };
+    refused(
+        "architect",
+        &["api", "--folder", "r1"],
+        "`architect` is not a reviewer",
+    );
+    refused(
+        "codereview-api",
+        &["api", "--folder", "r1", "--skip", "nope"],
+        "`nope` is not a part. The parts: correctness, scenarios, tests, security",
+    );
+    refused(
+        "codereview-api",
+        &["nothing", "--folder", "r1"],
+        "`nothing` is not a service of the project. The services: api",
+    );
+
+    // `api` 2 times, and 2 plans: 3 changed lines and the 2 lines of the new file.
+    let (first, second) = (sandbox.path("plan-1.md"), sandbox.path("plan-2.md"));
+    let output = success(&start(
+        "codereview-api",
+        &[
+            "api",
+            "api",
+            "--folder",
+            "r1",
+            "--plan",
+            first.to_str().unwrap(),
+            "--plan",
+            second.to_str().unwrap(),
+        ],
+    ));
+    assert!(
+        output.starts_with("mode: parts — 5 changed lines."),
+        "{output}"
+    );
+    let folder = review_folder(&sandbox, "r1");
+    let context = read(&folder.join("context.md"));
+    assert_eq!(context.matches("### api").count(), 1, "{context}");
+    assert!(
+        context.contains(&format!("`{}`, `{}`", first.display(), second.display())),
+        "{context}"
+    );
+    refused(
+        "codereview-api",
+        &["api", "--folder", "r1"],
+        "a runner works for",
+    );
+    wait_until(20, "a part window", || {
+        windows(&server)
+            .iter()
+            .any(|name| name.starts_with("codereview-api-"))
+    });
+    refused(
+        "codereview-api",
+        &["api", "--folder", "r2"],
+        "the parts of your review are open already",
+    );
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "stop", "r1"],
+    ));
+    wait_until(10, "no part window", || {
+        windows(&server) == ["agents", "codereview-api"]
+    });
+
+    // A review folder that Loopness cannot make, and a context and a state that it cannot write.
+    let tasks = review_folder(&sandbox, "");
+    write(&tasks.join("file"), "");
+    refused(
+        "codereview-api",
+        &["api", "--folder", "file/sub"],
+        "cannot make the folder",
+    );
+    std::fs::create_dir_all(tasks.join("r3/context.md")).unwrap();
+    refused(
+        "codereview-api",
+        &["api", "--folder", "r3"],
+        "cannot write the context of",
+    );
+    std::fs::create_dir_all(tasks.join("r4/state.json")).unwrap();
+    refused(
+        "codereview-api",
+        &["api", "--folder", "r4"],
+        "cannot write the state of",
+    );
+}
+
+/// The step `name` of `state.json` of the review folder `folder`.
+fn step(sandbox: &Sandbox, folder: &str, name: &str) -> serde_json::Value {
+    let path = review_folder(sandbox, folder).join("state.json");
+    let state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default())
+            .unwrap_or_default();
+    state["steps"][name].clone()
+}
+
+#[test]
+fn sc329_the_gate_of_the_runner_gives_an_error() {
+    let (sandbox, server) = parts_session(
+        "",
+        &[("lint", "echo ok"), ("tests", "sleep 5; echo '1 passed'")],
+    );
+    sandbox.link("sleep");
+    let no_parts = |what: &str| {
+        wait_until(20, what, || {
+            windows(&server) == ["agents", "codereview-api"]
+        });
+    };
+
+    // The gate does not start: the runner runs a copy of Loopness, and an update removes the copy
+    // after the start of the runner. Before the gate, the runner calls `has-session` 1 time. With
+    // no program, the runner cannot tell the lead: its state keeps the cause. With no bundle and 2
+    // skipped parts, no part starts before the end of the gate.
+    let copy = sandbox.path("copy/loopness");
+    std::fs::create_dir_all(sandbox.path("copy")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+    let armed = sandbox.path("armed");
+    let real = loopness::detect::program::find("tmux").expect("tmux");
+    sandbox.fake(
+        "tmux",
+        &format!(
+            "case \"$*\" in\n*run-shell*) : > '{armed}' ;;\n*has-session*) if [ -e '{armed}' ]; then /bin/rm -f '{armed}' '{copy}'; fi ;;\nesac\nexec '{real}' \"$@\"",
+            armed = armed.display(),
+            copy = copy.display(),
+            real = real.display()
+        ),
+    );
+    success(
+        &sandbox
+            .command(&copy)
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_AGENT", "codereview-api")
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env(POLL[0].0, POLL[0].1)
+            .args([
+                "review",
+                "start",
+                "api",
+                "--folder",
+                "r1",
+                "--skip",
+                "tests,security",
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap(),
+    );
+    wait_until(20, "the end of the runner", || {
+        step(&sandbox, "r1", "runner")["status"] == "done"
+    });
+    sandbox.link("tmux");
+    assert!(!copy.exists());
+    let gate = step(&sandbox, "r1", "gate");
+    assert_eq!(gate["status"], "error", "{gate}");
+    assert_eq!(
+        gate["services"]["api"]["detail"],
+        "api: the gate did not start"
+    );
+    no_parts("the runner closes the parts");
+
+    // The gate ends with no report: it cannot start the shell of its checks.
+    std::fs::remove_file(sandbox.path("bin/sh")).unwrap();
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &["review", "start", "api", "--folder", "r2"],
+    ));
+    let lead = pane(&server, "codereview-api");
+    wait_until(30, "GATE ERROR", || {
+        joined(&server, &lead).contains("got: GATE ERROR")
+    });
+    sandbox.link("sh");
+    let text = joined(&server, &lead).replace('\n', "");
+    assert!(
+        text.contains("Remove the cause and run loopness review start again"),
+        "{text}"
+    );
+    let gate = step(&sandbox, "r2", "gate");
+    assert!(
+        gate["services"]["api"]["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("cannot start `sh`")),
+        "{gate}"
+    );
+    no_parts("the runner closes the parts");
+
+    // The runner cannot write its state: it tells the lead.
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &["review", "start", "api", "--folder", "r3"],
+    ));
+    // The runner writes the step of the gate: then it runs, and its log file is open.
+    wait_until(20, "the runner runs", || {
+        step(&sandbox, "r3", "gate")["status"] == "running"
+    });
+    let folder = review_folder(&sandbox, "r3");
+    let mode = Mode::set(&folder, 0o555, 0o755);
+    wait_until(30, "REVIEW RUNNER ERROR", || {
+        joined(&server, &lead).contains("got: REVIEW RUNNER ERROR")
+    });
+    drop(mode);
+    let text = joined(&server, &lead).replace('\n', "");
+    assert!(text.contains("cannot write"), "{text}");
+}
+
+#[test]
+fn sc330_a_stop_while_the_parts_start() {
+    let (sandbox, server) = parts_session(
+        "",
+        &[("lint", "echo ok"), ("tests", "sleep 5; echo '1 passed'")],
+    );
+    sandbox.link("sleep");
+    let start = |folder: &str| {
+        success(&run_as(
+            &sandbox,
+            &server,
+            "codereview-api",
+            &POLL,
+            &["review", "start", "api", "--folder", folder],
+        ));
+    };
+    // The runner stops, and no part window stays.
+    let stopped = |folder: &str| {
+        wait_until(20, "the stop of the runner", || {
+            step(&sandbox, folder, "runner")["status"] == "stopped"
+        });
+        wait_until(10, "no part window", || {
+            windows(&server) == ["agents", "codereview-api"]
+        });
+    };
+    let stop_file = |folder: &str| review_folder(&sandbox, folder).join("stop");
+    let write_stop = |folder: &str| format!("run-shell \": > '{}'\"", stop_file(folder).display());
+
+    // Before the start of a part: the runner counts the parts that work, then it reads the stop.
+    sandbox.tmux_before(
+        "*'#{@loopness-review-part}'?'#{@loopness-review-lead}'?'#{@loopness-state}'?'#{@loopness-agent}'",
+        &write_stop("r1"),
+    );
+    start("r1");
+    stopped("r1");
+    assert!(sandbox.path("tmux-before.done").exists());
+    sandbox.link("tmux");
+
+    // While the start of a part waits for the lock of a stop: the test takes the lock. 1 second
+    // after the count of the parts that work, a job writes the stop and gives the lock back. The
+    // runner goes from that count to the lock with no wait.
+    let lock = review_folder(&sandbox, "r2").join(".parts.lock");
+    write(&lock, "");
+    sandbox.tmux_before(
+        "*'#{@loopness-review-part}'?'#{@loopness-review-lead}'?'#{@loopness-state}'?'#{@loopness-agent}'",
+        &format!(
+            "run-shell -b \"/bin/sleep 1; : > '{}'; /bin/rm -f '{}'\"",
+            stop_file("r2").display(),
+            lock.display()
+        ),
+    );
+    start("r2");
+    stopped("r2");
+    assert!(!lock.exists());
+    sandbox.link("tmux");
+
+    // While the window of a part opens.
+    sandbox.tmux_before("*new-window*", &write_stop("r3"));
+    start("r3");
+    stopped("r3");
+    assert!(sandbox.path("tmux-before.done").exists());
+
+    // A stop closes the window of the first part while the runner sets it up: the step of the
+    // runner on that window fails, and the runner ends as stopped.
+    sandbox.tmux_before(
+        "*set-option*@loopness-review-part*",
+        &format!(
+            "kill-window -t '=shop:codereview-api-tests' \\; {}",
+            write_stop("r4")
+        ),
+    );
+    start("r4");
+    stopped("r4");
+    assert!(sandbox.path("tmux-before.done").exists());
+    let log = read(&review_folder(&sandbox, "r4").join("runner.log"));
+    assert!(log.contains("runner: stopped ("), "{log}");
+    sandbox.link("tmux");
+}
+
+#[test]
+fn sc331_the_edges_of_status_stop_and_wait_gate() {
+    let (sandbox, server) = parts_session("", &[("lint", "echo ok")]);
+    let review = |args: &[&str]| {
+        let mut all = vec!["review"];
+        all.extend(args);
+        run(&sandbox, &server, "codereview-api", &all)
+    };
+    let state = |folder: &str, steps: &str| {
+        write(
+            &review_folder(&sandbox, folder).join("state.json"),
+            &format!(
+                "{{\"review\":{{\"folder\":\"\",\"lead\":\"codereview-api\",\"base\":\"HEAD\",\"services\":[],\"bundle\":\"\",\"scenarios\":\"\",\"plans\":[],\"skip\":[],\"codereview\":\"\"}},\"mode\":\"parts\",\"cause\":\"a cause\",\"steps\":{{{steps}}}}}"
+            ),
+        );
+    };
+    // The window of a part of a different reviewer: a stop of `codereview-api` keeps it.
+    let other = server.raw(&[
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "=shop",
+        "-n",
+        "codereview-web-tests",
+        "/bin/sleep 600",
+    ]);
+    let other = other.trim();
+    server.raw(&[
+        "set-option",
+        "-p",
+        "-t",
+        other,
+        "@loopness-review-part",
+        "tests",
+    ]);
+    server.raw(&[
+        "set-option",
+        "-p",
+        "-t",
+        other,
+        "@loopness-review-lead",
+        "codereview-web",
+    ]);
+    // A runner that does not run: nothing to stop.
+    state("s1", r#""runner":{"status":"done"}"#);
+    assert_eq!(success(&review(&["stop", "s1"])).trim(), "nothing to stop");
+    // A stop file that Loopness cannot write.
+    state("s2", r#""runner":{"status":"running"}"#);
+    std::fs::create_dir_all(review_folder(&sandbox, "s2").join("stop")).unwrap();
+    let (_, error) = failure(&review(&["stop", "s2"]));
+    assert!(error.contains("cannot stop the runner of"), "{error}");
+    // The status shows only the steps of the state.
+    state("s3", r#""gate":{"status":"green"}"#);
+    let status = success(&review(&["status", "s3"]));
+    assert!(status.contains("mode parts (a cause)"), "{status}");
+    assert!(status.contains("gate"), "{status}");
+    assert!(!status.contains("security"), "{status}");
+    // The detail of a service, and no tests result.
+    state(
+        "s4",
+        r#""gate":{"status":"error","services":{"api":{"verdict":"error","tests":"","detail":"api: a cause"}}}"#,
+    );
+    let text = String::from_utf8_lossy(&review(&["wait-gate", "s4"]).stdout).into_owned();
+    assert!(
+        text.contains("api: error, tests no result — api: a cause."),
+        "{text}"
+    );
+    // A folder with no state.
+    let (_, error) = failure(&review(&["wait-gate", "s5"]));
+    assert!(error.contains("no state.json in"), "{error}");
+
+    // `api` has no tests command: the runner skips the tests part, and the tests result of the
+    // gate (`skip`) does not skip it again.
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &["review", "start", "api", "--folder", "r1"],
+    ));
+    // The correctness part starts after the check of the tests result of the gate.
+    wait_until(20, "the correctness part", || {
+        step(&sandbox, "r1", "correctness")["status"] == "running"
+    });
+    assert_eq!(step(&sandbox, "r1", "gate")["status"], "green");
+    let tests = step(&sandbox, "r1", "tests");
+    assert_eq!(tests["status"], "skipped", "{tests}");
+    assert_eq!(tests["detail"], "a service has no tests command", "{tests}");
+    success(&review(&["stop", "r1"]));
+    assert!(windows(&server).contains(&"codereview-web-tests".to_string()));
+}
+
+#[test]
+fn sc332_the_edges_of_the_rows_of_the_review_box() {
+    use loopness::review::boxes::{Lead, Row, render, rows};
+    use loopness::review::parts::{Review, ReviewService, State, Step};
+    use std::collections::BTreeMap;
+
+    let texts = |rows: &[Row]| -> Vec<String> {
+        rows.iter()
+            .map(|row| format!("{} {}", row.label, row.text))
+            .collect()
+    };
+    let none = BTreeMap::new();
+    assert_eq!(
+        texts(&rows(&Lead::default(), None, &none, 0)),
+        ["lead the lead pane is closed"]
+    );
+    let lead = |mode: &str| Lead {
+        pane: Some(PaneId("%9".to_string())),
+        state: "idle".to_string(),
+        mode: mode.to_string(),
+        ..Lead::default()
+    };
+    assert_eq!(
+        texts(&rows(&lead("solo"), None, &none, 0))[1],
+        "solo the lead does the gate and the 4 parts"
+    );
+    // A done part with no start has no time, a skipped part with no detail does not apply, and a
+    // part with an error and no detail shows its state.
+    let state = |gate: &str| {
+        let mut steps = BTreeMap::new();
+        let step = |status: &str, findings: Option<usize>| Step {
+            status: status.to_string(),
+            findings,
+            ..Step::default()
+        };
+        steps.insert("gate".to_string(), step(gate, None));
+        steps.insert("correctness".to_string(), step("done", Some(0)));
+        steps.insert("scenarios".to_string(), step("done", Some(1)));
+        steps.insert("tests".to_string(), step("skipped", None));
+        steps.insert("security".to_string(), step("error", None));
+        State {
+            review: Review {
+                folder: "/tmp-review".to_string(),
+                services: vec![ReviewService {
+                    name: "api".to_string(),
+                    ..ReviewService::default()
+                }],
+                ..Review::default()
+            },
+            mode: "parts".to_string(),
+            steps,
+            ..State::default()
+        }
+    };
+    let shown = |gate: &str| texts(&rows(&lead("parts"), Some(&state(gate)), &none, 100));
+    assert_eq!(shown("")[1], "gate waiting");
+    assert_eq!(shown("incomplete")[1], "gate incomplete: a check stopped");
+    assert_eq!(shown("error")[1], "gate error: the gate cannot run");
+    assert_eq!(shown("lost")[1], "gate lost");
+    assert_eq!(
+        shown("green")[2..],
+        [
+            "correctness no findings",
+            "scenarios 1 finding",
+            "tests skipped: does not apply",
+            "security error",
+        ]
+    );
+    // The lines with no color.
+    let lines = render(&rows(&lead("parts"), None, &none, 0), 40, 0, false);
+    assert_eq!(lines, [" ▇ lead        waits"]);
+}
+
+#[test]
+fn sc333_the_review_box_in_the_session() {
+    // The tests check of the gate waits for the file `go` of the test.
+    let (sandbox, server) = parts_session(
+        "",
+        &[
+            ("lint", "echo ok"),
+            (
+                "tests",
+                "while [ ! -e ../go ]; do sleep 0.1; done; echo '1 passed'",
+            ),
+        ],
+    );
+    sandbox.link("sleep");
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    // Outside a pane, the box does not start: its size would change the current pane of tmux.
+    let (_, error) = failure(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "box", "codereview-api"],
+    ));
+    assert!(error.contains("the review box runs in its pane"), "{error}");
+    let review_box = box_of(&server, "codereview-api").unwrap();
+    let lead = pane(&server, "codereview-api");
+    let bundle = sandbox.path("work/shop/.loopness/the-architect/tasks/b1");
+    write(&bundle.join("scenarios.md"), "# Scenarios\n");
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--skip",
+            "correctness,tests,security",
+            "--bundle",
+            bundle.to_str().unwrap(),
+        ],
+    ));
+    wait_for(&server.tmux, &review_box, "scenarios   running");
+    // A press on the line `line` of the box: line 2 is the gate.
+    let press = |line: usize| {
+        server.raw(&[
+            "send-keys",
+            "-t",
+            &review_box.0,
+            "-l",
+            &format!("\x1b[<0;5;{line}M"),
+        ]);
+    };
+    // The gate runs and has no report yet: a click on its row does nothing. A click below the rows
+    // does nothing.
+    press(2);
+    press(20);
+    sleep(Duration::from_millis(500));
+    assert!(!terminal.screen().contains('╭'), "{}", terminal.screen());
+    // With its report, a click on the gate row opens the popup of the report. Enter closes it.
+    write(&sandbox.path("work/shop/go"), "");
+    let report = review_folder(&sandbox, "r1").join("gate-api/gate.md");
+    wait_until(20, "the report of the gate", || report.is_file());
+    press(2);
+    terminal.wait_for("╭");
+    terminal.keys(&["Enter"]);
+    terminal.wait_gone("╭");
+    // With no tmux client, a click on the gate row opens no popup, and the box goes on: the next
+    // step reads its rows.
+    server.raw(&["detach-client", "-s", "=shop"]);
+    press(2);
+
+    // The part waits for a person.
+    let part = pane(&server, "codereview-api-scenarios");
+    server.raw(&["set-option", "-p", "-t", &part.0, "@loopness-waiting", "1"]);
+    wait_for(&server.tmux, &review_box, "scenarios   waits for a person");
+
+    // In a zoomed window, the box keeps its size when its rows change.
+    let height = || {
+        server
+            .raw(&["display", "-p", "-t", &review_box.0, "#{pane_height}"])
+            .trim()
+            .to_string()
+    };
+    let before = height();
+    server.raw(&["resize-pane", "-Z", "-t", &pane(&server, "api").0]);
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "start", "api", "--folder", "r2", "--solo"],
+    ));
+    wait_for(&server.tmux, &review_box, "solo");
+    sleep(Duration::from_millis(1500));
+    assert_eq!(height(), before);
+    server.raw(&["resize-pane", "-Z", "-t", &pane(&server, "api").0]);
+
+    // The CLI of the lead ends, then its pane closes: the box tells it, then the box ends. The box
+    // is alone in its window first: it keeps the size of the window when its rows change.
+    server.raw(&["respawn-pane", "-k", "-t", &lead.0, "true"]);
+    wait_for(&server.tmux, &review_box, "the CLI ended");
+    server.raw(&["break-pane", "-d", "-s", &review_box.0]);
+    let alone = height();
+    server.raw(&["kill-pane", "-t", &lead.0]);
+    wait_for(&server.tmux, &review_box, "the lead pane is closed");
+    assert_eq!(height(), alone);
+    // The window of the box has no `remain-on-exit`: the pane of a box that ended goes.
+    wait_until(15, "the end of the box", || {
+        !server
+            .raw(&["list-panes", "-a", "-F", "#{pane_id}"])
+            .lines()
+            .any(|pane| pane == review_box.0)
+    });
 }
 
 #[test]

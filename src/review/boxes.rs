@@ -22,7 +22,7 @@ use crate::review::parts::{self, PARTS, State, Step};
 use crate::session::reviewer::{CAUSE, COMPLETE, FOLDER, LEAD, MODE, PART};
 use crate::session::{self, apply_tree, layout, named_panes};
 use crate::ui::dialog::{Event, events};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -367,9 +367,9 @@ fn fit(tmux: &Tmux, pane: &PaneId, rows: usize) -> Result<()> {
         &pane.0,
         "#{window_id}\t#{window_zoomed_flag}\t#{pane_height}",
     )?;
-    let [window, zoomed, height] = facts.split('\t').collect::<Vec<_>>()[..] else {
-        return Ok(());
-    };
+    // The format has 3 values, and no value has a tab.
+    let values: Vec<&str> = facts.split('\t').collect();
+    let (window, zoomed, height) = (values[0], values[1], values[2]);
     let minimized = tmux.pane_option(pane, MINIMIZED)?.unwrap_or_default();
     if zoomed == "1" || !minimized.is_empty() || height.parse() == Ok(rows) {
         return Ok(());
@@ -389,7 +389,9 @@ pub fn run(cwd: &Path, name: &str) -> Result<()> {
     let project = session::project(cwd, None)?;
     let tmux = Tmux::loopness();
     let session = project.session().to_string();
-    let own = std::env::var("TMUX_PANE").ok().map(PaneId);
+    // `reviewer open` starts the box in a pane, so tmux gives it `TMUX_PANE` (tmux 3.7c). Outside
+    // a pane, `fit` would change the size of the current pane of tmux.
+    let own = PaneId(std::env::var("TMUX_PANE").context("the review box runs in its pane")?);
     let saved = crate::ui::stty(&["-g"])?;
     crate::ui::stty(&[
         "-icanon", "-echo", "-isig", "-ixon", "min", "1", "time", "0",
@@ -421,9 +423,7 @@ pub fn run(cwd: &Path, name: &str) -> Result<()> {
         let shown = rows(&lead, state.as_ref(), &part_panes, parts::now());
         if shown.len() != asked {
             asked = shown.len();
-            if let Some(own) = &own {
-                let _ = fit(&tmux, own, asked);
-            }
+            let _ = fit(&tmux, &own, asked);
         }
         let (width, height) = size.unwrap_or((60, shown.len()));
         let lines = render(&shown, width, frame, true);

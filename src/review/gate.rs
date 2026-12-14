@@ -167,7 +167,7 @@ pub fn run(
         (Some(_), Some(file)) => Some(file.clone()),
         _ => None,
     };
-    let jobs: Vec<(&'static str, std::thread::JoinHandle<Result<CheckResult>>)> = selected
+    let jobs: Vec<std::thread::JoinHandle<Result<CheckResult>>> = selected
         .iter()
         .copied()
         .filter(|check| *check != "crap")
@@ -186,17 +186,16 @@ pub fn run(
                 .map(|(_, command)| command.to_string());
             let report = report.clone().filter(|_| tests);
             let work = Arc::clone(&work);
-            let job = std::thread::spawn(move || {
+            std::thread::spawn(move || {
                 check_one(check, command.as_deref(), report.as_deref(), &work, limit)
-            });
-            (check, job)
+            })
         })
         .collect();
     let mut checks = Vec::new();
-    for (check, job) in jobs {
-        let result = job
-            .join()
-            .map_err(|_| anyhow::anyhow!("the check {check} stopped"))??;
+    for job in jobs {
+        // A check thread that panics stops the program: the release profile has
+        // `panic = "abort"`.
+        let result = job.join().expect("a check thread gives its result")?;
         checks.push(result);
     }
     if selected.contains(&"crap") {
@@ -352,9 +351,11 @@ fn container_runs(service: &Service) -> Result<()> {
     if service.exec != Exec::DockerExec {
         return Ok(());
     }
-    let Some(container) = service.container.as_deref() else {
-        return Ok(());
-    };
+    // The config check refuses a Docker mode with no container (`docs/scenarios/config.md`).
+    let container = service
+        .container
+        .as_deref()
+        .expect("a docker-exec service has a container");
     let output = Command::new("docker")
         .args(["inspect", "-f", "{{.State.Running}}", container])
         .stdin(Stdio::null())
@@ -530,9 +531,12 @@ fn run_command(mut command: Command, limit: f64) -> Result<Run> {
                 if count == 0 {
                     break;
                 }
-                if let Ok(mut bytes) = output.lock() {
-                    bytes.extend_from_slice(&buffer[..count]);
-                }
+                // No thread panics while it holds the lock: the release profile has
+                // `panic = "abort"`.
+                output
+                    .lock()
+                    .expect("the output of the check")
+                    .extend_from_slice(&buffer[..count]);
             }
             let _ = done.send(());
         });

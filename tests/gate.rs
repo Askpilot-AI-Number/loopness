@@ -2,7 +2,7 @@
 
 mod common;
 
-use loopness::review::forms::{Place, locations};
+use loopness::review::forms::{Place, locations, plain};
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
@@ -172,6 +172,50 @@ fn sc200_the_forms_of_a_location() {
         true,
     );
     assert_eq!(nothing, []);
+}
+
+#[test]
+fn sc322_the_edges_of_the_forms() {
+    let folder = folder_with(&["src/calc.py"]);
+    let read = |output: &str, container: bool| read_in(output, folder.path(), "", container);
+    // An escape with no `[`, `(` or `)` after it goes with its next character.
+    assert_eq!(plain("a\x1b7b\x1b"), "ab");
+    // A path of a container whose end is no file of the service.
+    assert_eq!(read("/app/missing.py:3: an error", true), []);
+    // A path line with rows `line:col` below it: a row of an other form ends the rows.
+    assert_eq!(
+        read("src/calc.py\n3:5 a bad name\nnote:here more text\n", false),
+        [at("src/calc.py", &[3])]
+    );
+    // `path:line:` with a diff below it: a `+` line with no `-` line before it, a `-` line, and a
+    // line of an other form after the diff.
+    assert_eq!(
+        read(
+            "src/calc.py:3:\n+added\n context\n-removed\nmore text\n",
+            false
+        ),
+        [at("src/calc.py", &[3, 4])]
+    );
+    // `path:line:` with no diff below it.
+    assert_eq!(
+        read("src/calc.py:7:\nplain text\n", false),
+        [at("src/calc.py", &[7])]
+    );
+    // A unified diff: a hunk with no count, and a hunk that only adds.
+    let diff = |hunk: &str| format!("--- a/src/calc.py\n+++ b/src/calc.py\n{hunk}");
+    assert_eq!(
+        read(&diff("@@ -3 +3 @@\n-old\n+new\n"), false),
+        [at("src/calc.py", &[3])]
+    );
+    assert_eq!(
+        read(&diff("@@ -3,0 +3,1 @@\n+added\n"), false),
+        [at("src/calc.py", &[3])]
+    );
+    // A unified diff with no hunk, or with a hunk header that is not valid: no location.
+    assert_eq!(read(&diff("not a hunk\n"), false), []);
+    assert_eq!(read(&diff("@@ -x +y @@\n-old\n"), false), []);
+    // A line of more than 3 words that ends with a file and has no line: no location.
+    assert_eq!(read("the tool did not like src/calc.py", false), []);
 }
 
 #[cfg(unix)]
@@ -591,6 +635,97 @@ mod unix {
         assert!(
             calls.contains("exec jobs sh -c { printf '/srv/app/calc.py"),
             "{calls}"
+        );
+    }
+
+    #[test]
+    fn sc324_the_edges_of_the_gate_command() {
+        let long = "x".repeat(300);
+        let sandbox = shop(
+            &[("calc.py", "a\nb")],
+            &[(
+                "lint",
+                &format!(
+                    "printf 'calc.py:3:1: E1 twice\\ncalc.py:3:1: E1 twice\\ncalc.py:3:1: {long} A\\ncalc.py:3:1: {long} B\\n'; exit 1"
+                ),
+            )],
+        );
+        // A file with no newline at its end gets 2 lines: the diff has a `\ No newline` mark in
+        // its hunk. The same finding 2 times shows 1 time.
+        change(&sandbox, "calc.py", "a\nb\nc\n");
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 3, "{report}");
+        let findings = part(&report, "lint: the findings on the changed lines");
+        assert_eq!(
+            findings.matches("- calc.py:3: E1 twice").count(),
+            1,
+            "{report}"
+        );
+        // The report keeps 300 characters of a text: 2 texts that differ after them show 1 time.
+        assert_eq!(
+            findings.matches(&format!("- calc.py:3: {long}")).count(),
+            1,
+            "{report}"
+        );
+
+        let fails = |args: &[&str], text: &str| {
+            let (code, report, error) = gate(&sandbox, args);
+            assert_eq!(code, 2, "{report}{error}");
+            assert!(error.contains(text), "{error}");
+        };
+        fails(&["api", "--only", ","], "--only names no check");
+        fails(&["api", "--base", "nope"], "`nope` is not a commit");
+        // A commit with no history in common with HEAD.
+        let output = sandbox
+            .command(sandbox.path("bin/git"))
+            .current_dir(sandbox.path("work/shop/api"))
+            .args(["commit-tree", "HEAD^{tree}", "-m", "other"])
+            .output()
+            .unwrap();
+        let other = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        fails(
+            &["api", "--base", &other],
+            &format!("git merge-base {other} HEAD failed"),
+        );
+        // A report folder that Loopness cannot make or write.
+        write(&sandbox.path("file"), "");
+        let out = |path: &str| sandbox.path(path).display().to_string();
+        fails(
+            &["api", "--out", &out("file/report")],
+            "cannot make the folder",
+        );
+        std::fs::create_dir_all(sandbox.path("report/gate.md")).unwrap();
+        fails(&["api", "--out", &out("report")], "gate.md");
+        std::fs::remove_dir(sandbox.path("report/gate.md")).unwrap();
+        std::fs::create_dir_all(sandbox.path("report/gate.json")).unwrap();
+        fails(&["api", "--out", &out("report")], "gate.json");
+        // The shell of the checks is not on the PATH.
+        std::fs::remove_file(sandbox.path("bin/sh")).unwrap();
+        fails(&["api"], "cannot start `sh`");
+        sandbox.link("sh");
+    }
+
+    #[test]
+    fn sc325_the_crap_check_with_no_row() {
+        let sandbox = covered();
+        let folder = sandbox.path("work/shop/api");
+        write(&sandbox.path("work/shop/report.xml"), &cobertura(&folder));
+        // A change with no file that has complexity rules: `crap` is `skip`.
+        change(&sandbox, "notes.md", "a note\n");
+        let (code, report, error) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 0, "{report}{error}");
+        assert!(
+            report.contains("| crap | skip | 0 | no changed file with complexity rules |"),
+            "{report}"
+        );
+        // A changed file with no function: `crap` passes with no table.
+        change(&sandbox, "calc.py", "X = 1\n");
+        let (code, report, error) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 0, "{report}{error}");
+        assert!(report.contains("| crap | pass |"), "{report}");
+        assert!(
+            !report.contains("## crap: the changed functions"),
+            "{report}"
         );
     }
 

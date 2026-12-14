@@ -35,13 +35,13 @@ The work has 14 sessions, S0 to S13. Each session has its own plan, its own scen
 | S13a | Quality: the measurement | The coverage build keeps the coverage of a program that tmux stops. `sh scripts/quality.sh`: 100% line coverage and CRAP 10 for each function of `src/`, with the list `tests/quality.toml` (exceptions and the debt of 2026-12-14). The CI jobs `quality` and `mutants` (`docs/quality.md`) | done |
 | S13b1 | Quality: coverage of `session/` | The pin of Rust 1.100.1 (D26), cargo-llvm-cov 0.9.4, tmux 3.7c in the CI job `quality`, the helpers for the tests of errors and races, and 100% line coverage of `session/` | done |
 | S13b2a | Quality: coverage of `board/` | Tests for the board file, the commit check, the frame, the git state, the board pane commands and the board loop: the clicks, the messages and the popups with their errors and races. The dead branches of the board loop | done |
-| S13b2b | Quality: coverage of `review/` | Tests for the debt functions of `review/`, also the timing cases of the runner of the parts | planned |
+| S13b2b | Quality: coverage of `review/` | Tests for the parsers of the gate, the gate command, the review numbers, the task index, `review start`, the runner with its errors and its stops, and the review box. The first named exception | done |
 | S13b3 | Quality: coverage of `ui/`, `init/`, `agentcli/` and `packs/` | Tests for the debt functions of these modules, and the named exceptions | planned |
 | S13b4 | Quality: coverage of the other modules | Tests for the last debt functions with less than 100% coverage, the named exceptions, and the numbers | planned |
 | S13c | Quality: CRAP | Split the functions with a CC above 10. The full coverage of S13b protects each split | planned |
 | S13d | Quality: mutants | All mutants of the code, and a test for each mutant that survives | planned |
 
-**Next:** S13b2b. The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
+**Next:** a fix pull request for the 4 defects that S13b found (`docs/quality.md`), then S13b3. The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

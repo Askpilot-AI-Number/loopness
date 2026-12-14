@@ -83,6 +83,21 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | `board/` | 0 lines with no coverage. The end of the loop of `watch` when the terminal of the pane closes has coverage in some runs only. `watch` stays in the debt list for its CC (S13c) |
 | The debt list | 286 entries |
 
+**2026-12-14, the end of S13b2b,** on macOS:
+
+| Measure | Value |
+|---|---|
+| Line coverage | 97.4% (`cargo llvm-cov`) |
+| `review/` | 1 line with no coverage: the error of a grammar that tree-sitter cannot load. It has the first named exception (`complexity.rs parser_of`) |
+| The debt list | 208 entries and 1 exception |
+
+**The defects that the tests of S13b found.** They get a fix in their own pull request, each with a scenario and a test:
+
+1. `work open` with a `work_copy` file that Loopness cannot read stops after `git worktree add`, and leaves half a work (S13b1).
+2. A click on the board in the 2 seconds after a change of the layout uses the rows of the old frame (S13b2a). The board reads its size only at the start of a pass.
+3. A click on the gate row of the review box opens the log view, and the log view reads `gate.md` as a loop log: it shows "The loop log has no lines yet." (S13b2b).
+4. `review numbers --since` checks only the form of the date: `2026-13-45` is a date for it (S13b2b).
+
 ## The parts of S13
 
 1. **S13a:** the measurement, the check, the list and the 2 CI jobs.
