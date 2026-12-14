@@ -1978,13 +1978,18 @@ fn sc320_the_popups_of_a_work_in_the_board() {
         ]);
     };
     // The rows from the capture of the board. A row of the terminal is 1 more, for the title line
-    // of the pane, and `press` takes the row of the terminal.
+    // of the pane, and `press` takes the row of the terminal. After a new size, the board clears
+    // its screen and draws its frame again for some seconds: a capture can come between the 2.
     let row_of = |text: &str| {
-        board_screen()
-            .lines()
-            .position(|line| line.contains(text))
-            .expect("the row")
-            + 2
+        let start = std::time::Instant::now();
+        loop {
+            let screen = board_screen();
+            if let Some(index) = screen.lines().position(|line| line.contains(text)) {
+                return index + 2;
+            }
+            assert!(start.elapsed().as_secs() < 10, "no `{text}`: {screen}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     };
     let (api, row) = (row_of("▇ api"), row_of("tree/api"));
     press(sync, api);
