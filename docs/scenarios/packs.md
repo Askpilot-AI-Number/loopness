@@ -42,7 +42,7 @@ And the value keys of each pack are unique, and the `services` rule of a pack na
 Given the project `shop` with a comment of the person in `loopness.toml`
 When the person runs `loopness pack list`
 Then the output has 1 line for each pack, for example `sentry (off): Sentry fix. …`
-And `loopness pack on sentry` writes `on = true` in `[packs.sentry]`, keeps the comment, and says `pack sentry: on. Run `loopness update` to install its skills.`
+And `loopness pack on sentry` writes `on = true` in `[packs.sentry]`, keeps the comment, and says `pack sentry: on. Run `Loopness update` to install its skills.`
 And `loopness pack list` then gives `sentry (on): …` with the values that are not set
 And `loopness pack off sentry` writes `on = false`
 And `loopness pack on nothing` fails with the exit code 2, and the error names the 4 packs
@@ -121,5 +121,5 @@ And the part of `web` has 1 commit, `Change the web`, and the merged pull reques
 Given the project `shop` whose root is the repository of the service `site` (path `.`), with the trunk flow and the tag `v1.0.0`
 And a commit after the tag that changes only `.loopness/loopness.toml`
 When the person runs `loopness release status`
-Then the part of `site` has `STATUS: up to date` and `RANGE: v1.0.0..origin/main`: the files of loopness are not a change of the service
+Then the part of `site` has `STATUS: up to date` and `RANGE: v1.0.0..origin/main`: the files of Loopness are not a change of the service
 

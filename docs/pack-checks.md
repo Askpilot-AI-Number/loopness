@@ -22,7 +22,7 @@ Session S7c checked each fact on 2026-12-12, with a small project of 1 function 
 | The block of a package in `uv.lock` starts with `[[package]]` and `name = "<pkg>"`. `awk '/^\[\[package\]\]/{p=0} /^name = "<pkg>"$/{p=1} p' uv.lock` prints its resolved version. | uv 0.12.11 | live |
 | `python3 -m pip show <pkg>` and `uv pip show <pkg>` print the installed version of a package. | pip 26.0.1, uv 0.12.11 | live |
 | `uv run <tool>` runs a tool in the environment of the project (`uv run --with pytest pytest` ran the tests). | uv 0.12.11 | live |
-| `ruff format --check .` also checks the Python code blocks of Markdown files. The example of the pack was not in its format, so a repository with the installed pack failed the check. `[tool.ruff] extend-exclude = [".claude"]` in `pyproject.toml` leaves out the skills of loopness. | ruff 0.17.7 | live (the manual run of S7c) |
+| `ruff format --check .` also checks the Python code blocks of Markdown files. The example of the pack was not in its format, so a repository with the installed pack failed the check. `[tool.ruff] extend-exclude = [".claude"]` in `pyproject.toml` leaves out the skills of Loopness. | ruff 0.17.7 | live (the manual run of S7c) |
 
 ## TypeScript and JavaScript
 
@@ -37,7 +37,7 @@ Session S7c checked each fact on 2026-12-12, with a small project of 1 function 
 | With a terminal, `vitest` with no `run` waits in its watch mode: it did not end. With no terminal, it ran 1 time and ended. | Vitest 5.1.2 | image `node:lts` (`docker run -t`) |
 | `vitest run --coverage --coverage.reporter=lcov` (the package `@vitest/coverage-v8`) writes `coverage/lcov.info`. | Vitest 5.1.2 | image `node:lts` |
 | Jest has `--coverage`, `--coverageReporters`, `--runTestsByPath` and `-t` (`--testNamePattern`). | Jest 30.5.2 | image `node:lts` (`jest --help`) |
-| `prettier --check .` also checks Markdown files: it named 6 skills of loopness and `AGENTS.md`. A `.prettierignore` with `.claude/`, `AGENTS.md` and `CLAUDE.md` leaves them out. | Prettier 3.10.2 | image `node:lts` |
+| `prettier --check .` also checks Markdown files: it named 6 skills of Loopness and `AGENTS.md`. A `.prettierignore` with `.claude/`, `AGENTS.md` and `CLAUDE.md` leaves them out. | Prettier 3.10.2 | image `node:lts` |
 | `npm ls <pkg>` prints the installed version of a package. | npm 11.21.3 | image `node:lts` |
 | The image has `perl`: `perl -pi -e 's/2 \* n/n/' <file>` changes 1 line. | | image `node:lts` |
 | A mutant copy with no `node_modules`: `tar --exclude=./node_modules -cf - . \| tar -xf - -C "$d"`, then `ln -s "$PWD/node_modules" "$d/node_modules"`. `vitest run` in the copy caught the mutant (`TESTS-EXIT 1`), and the working tree did not change. | Vitest 5.1.2 | image `node:lts` |
@@ -130,8 +130,8 @@ The rules of `[languages.complexity]` give the CC of each function of the fixtur
 
 | Fact | Version | Source |
 |---|---|---|
-| lizard gives the same CC for each function of the 7 files, but for 2 cases. A `match` with 3 arms (Python `Cart.kind`, with `case _`) is 4 in lizard and 3 in loopness: lizard counts each `case`. A Java lambda is part of the method around it in lizard (`Calc::total` 4), and a function of its own in loopness (`Calc.total` 3, `Calc.total.price` 2). lizard does not list a Python lambda. | lizard 1.26.1 | `uvx lizard` |
-| radon gives `grade` 3, `total` 3, `Cart.add` 3, `Cart.kind` 3 and `unused` 2: the same as loopness. | radon 6.0.1 | `uvx --python 3.13 radon cc -s` |
-| cargo-crap gives the same CC for the Rust file, but `Cart::kind` (a `match` with 3 arms) is 4. Its coverage of `grade` (85.7%) and `Cart::kind` (66.7%) is the same as the coverage of loopness. | cargo-crap 0.9.0 | live |
-| JaCoCo gives a COMPLEXITY of 2 for `unused` (`flag \|\| false ? 1 : 0`): javac removes `\|\| false`. loopness reads the source, and gives 3. | JaCoCo 0.8.12 | image `maven:3-eclipse-temurin-21` |
+| lizard gives the same CC for each function of the 7 files, but for 2 cases. A `match` with 3 arms (Python `Cart.kind`, with `case _`) is 4 in lizard and 3 in Loopness: lizard counts each `case`. A Java lambda is part of the method around it in lizard (`Calc::total` 4), and a function of its own in Loopness (`Calc.total` 3, `Calc.total.price` 2). lizard does not list a Python lambda. | lizard 1.26.1 | `uvx lizard` |
+| radon gives `grade` 3, `total` 3, `Cart.add` 3, `Cart.kind` 3 and `unused` 2: the same as Loopness. | radon 6.0.1 | `uvx --python 3.13 radon cc -s` |
+| cargo-crap gives the same CC for the Rust file, but `Cart::kind` (a `match` with 3 arms) is 4. Its coverage of `grade` (85.7%) and `Cart::kind` (66.7%) is the same as the coverage of Loopness. | cargo-crap 0.9.0 | live |
+| JaCoCo gives a COMPLEXITY of 2 for `unused` (`flag \|\| false ? 1 : 0`): javac removes `\|\| false`. Loopness reads the source, and gives 3. | JaCoCo 0.8.12 | image `maven:3-eclipse-temurin-21` |
 | The node kinds of the rules are in the `node-types.json` of each grammar crate. The test of SC255 checks each kind with `Language::id_for_node_kind`. | tree-sitter 0.27.2, tree-sitter-python 0.25.0, tree-sitter-typescript 0.23.2, tree-sitter-javascript 0.25.0, tree-sitter-rust 0.24.2, tree-sitter-go 0.25.0, tree-sitter-java 0.23.5 | the crates |

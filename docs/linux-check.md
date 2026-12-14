@@ -1,6 +1,6 @@
 # The Linux check
 
-CI builds loopness and runs its tests on Ubuntu (x86_64) for each pull request. Session S11a also ran the check below in a Linux container on arm64, with the binary and the sample project, on 2026-12-13.
+CI builds Loopness and runs its tests on Ubuntu (x86_64) for each pull request. Session S11a also ran the check below in a Linux container on arm64, with the binary and the sample project, on 2026-12-13.
 
 ## The container
 
@@ -28,7 +28,7 @@ CI builds loopness and runs its tests on Ubuntu (x86_64) for each pull request. 
 
 ## 2 facts of the environment
 
-- **A UTF-8 locale for the tests.** The outer terminal of the tests is a tmux client with no `-u`. With no `LANG`, it shows `─` as `q`, `│` as `x` and `❯` as `_`. Then 6 click tests of the board did not find the cells of the pane. With `LANG=C.UTF-8`, each test passes. loopness itself calls tmux with `-u`, so a person with no UTF-8 locale still sees the right characters.
+- **A UTF-8 locale for the tests.** The outer terminal of the tests is a tmux client with no `-u`. With no `LANG`, it shows `─` as `q`, `│` as `x` and `❯` as `_`. Then 6 click tests of the board did not find the cells of the pane. With `LANG=C.UTF-8`, each test passes. Loopness itself calls tmux with `-u`, so a person with no UTF-8 locale still sees the right characters.
 - **Memory.** With the default number of build jobs, the linker of a test program stopped with signal 9 in a Docker VM of 8 GB. `-j 2` gave each link enough memory.
 
 ## The install check of S12b (2026-12-14)

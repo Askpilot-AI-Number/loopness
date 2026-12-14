@@ -47,7 +47,7 @@ The Architect shows the plan with the full list of scenarios. It writes no task 
 
 ## Scenarios: Given / When / Then
 
-loopness uses behavior-driven development. Each feature and each bug fix gets its scenarios before an agent writes code. A scenario is 1 concrete example of 1 rule, in Given / When / Then form.
+Loopness uses behavior-driven development. Each feature and each bug fix gets its scenarios before an agent writes code. A scenario is 1 concrete example of 1 rule, in Given / When / Then form.
 
 Example. You ask for a shipping fee: "an order under 50.00 EUR pays 4.90 EUR of shipping". The Architect writes rules and scenarios like these:
 
@@ -109,9 +109,9 @@ You look at the result, and you commit it. When you commit the work of a `SHIP` 
 
 ## The messages
 
-The agents send work and reports to each other with `loopness send`. loopness makes sure that the CLI of the other pane took each message. The exit code tells the result.
+The agents send work and reports to each other with `loopness send`. Loopness makes sure that the CLI of the other pane took each message. The exit code tells the result.
 
-loopness never types into a pane that waits for a person. If an agent asks you a question, its cell in the board turns red. Answer it in its pane.
+Loopness never types into a pane that waits for a person. If an agent asks you a question, its cell in the board turns red. Answer it in its pane.
 
 | Message | From | To | It means |
 |---|---|---|---|

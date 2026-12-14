@@ -38,4 +38,4 @@ This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session a
 | `loopness review numbers\|index` | Show the numbers of the reviews, or write the task index of past reviews. |
 | `loopness pack list\|show\|on\|off\|set` | Show the optional packs, turn a pack on or off, and set its values. |
 | `loopness release status` | Show the changes of each service that wait for a release. |
-| `loopness self-update` | Install the newest release of loopness. For a program of Homebrew or of cargo, show the command that updates it. |
+| `loopness self-update` | Install the newest release of Loopness. For a program of Homebrew or of cargo, show the command that updates it. |

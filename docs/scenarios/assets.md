@@ -14,20 +14,20 @@ The tests are in `tests/assets.rs`.
 ### SC11 — The binary holds each asset
 
 Given the files in the folder `assets/` of the repository
-When loopness reads its embedded assets
+When Loopness reads its embedded assets
 Then it has 1 asset for each file, with the same path and the same bytes
 And the assets are in the order of their paths as text, because the search for an asset needs that order
 
 ### SC12 — The render puts in the values
 
 Given the text `Project {{loopness:project}}, example {{name}}` and the value `shop` for `project`
-When loopness renders the text
+When Loopness renders the text
 Then the result is `Project shop, example {{name}}`
 
 ### SC13 — An unknown token
 
 Given the text `Service {{loopness:colour}}` from the source `skills/x/SKILL.md`, and no value for `colour`
-When loopness renders the text
+When Loopness renders the text
 Then the render fails
 And the error names the source `skills/x/SKILL.md` and the token `{{loopness:colour}}`
 
@@ -94,7 +94,7 @@ Then only the text between the 2 marker lines changes
 
 ### SC38 — A block that is not complete
 
-A person can remove a marker line by mistake. Then loopness cannot know where the block ends, and a write of the block can remove text of the person.
+A person can remove a marker line by mistake. Then Loopness cannot know where the block ends, and a write of the block can remove text of the person.
 
 Given an `AGENTS.md` with the first marker line of a block, text of the person after it, and no second marker line
 When the sync makes its plan
@@ -106,5 +106,5 @@ And the file does not change
 Git keeps the lock file, so a clone can bring any path in it. The sync deletes the files of the lock that the package removed.
 
 Given a lock file with the path `../outside.txt`
-When loopness reads the lock file
+When Loopness reads the lock file
 Then the read fails, and the error names the path

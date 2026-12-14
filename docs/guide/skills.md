@@ -7,8 +7,8 @@ Each agent gets its rules and its skills in its own folder. Each supported CLI r
 ## How a skill works
 
 - A skill is a folder with instructions for 1 type of task. Examples: `teamwork` (take work from the Architect), `development-workflow` (build and test), `codereview`, `gitpush`.
-- loopness copies the skills of each role into the folder of each agent: `.claude/skills/<skill>/`. The text of a skill is the same for each project and each language. Your own skills in that folder stay.
-- `.agents/skills` is a link to `.claude/skills`: Claude Code reads `.claude/skills`, and the other 4 CLIs read `.agents/skills`. Git does not see the link: loopness adds it to `.git/info/exclude`. A real `.agents/skills` folder of yours stays, and loopness tells you that it makes no link there.
+- Loopness copies the skills of each role into the folder of each agent: `.claude/skills/<skill>/`. The text of a skill is the same for each project and each language. Your own skills in that folder stay.
+- `.agents/skills` is a link to `.claude/skills`: Claude Code reads `.claude/skills`, and the other 4 CLIs read `.agents/skills`. Git does not see the link: Loopness adds it to `.git/info/exclude`. A real `.agents/skills` folder of yours stays, and Loopness tells you that it makes no link there.
 - An agent loads a skill when a message starts with its command, for example `/teamwork` (`$teamwork` in Codex). It also loads a skill when the task agrees with the description of the skill.
 - A `local.md` in the folder of a skill (for example `.claude/skills/gitpr/local.md`) has the rules of your repository for that skill: the form of the release title, the deploy flags, the test folders. It wins over the skill, but never over the rules of a dispatched session. Your project owns it: `loopness update` never changes it.
 
@@ -149,12 +149,12 @@ An optional pack adds skills to the Architect, and to the services of the pack. 
 
 ## Instruction files
 
-- The rules of each agent are in `AGENTS.md`. loopness writes 1 marked block in the `AGENTS.md` of each agent folder: the Architect, `codereview` and each service. It changes only that block, so your own text before and after it stays.
-- Claude Code reads `CLAUDE.md`, not `AGENTS.md`. So each agent folder also gets a `CLAUDE.md` with the 1 line `@AGENTS.md`. A `CLAUDE.md` with your text and no `AGENTS.md` becomes `AGENTS.md` (init shows the rename in its plan). With text in both files, loopness changes neither, and it tells you to merge them.
+- The rules of each agent are in `AGENTS.md`. Loopness writes 1 marked block in the `AGENTS.md` of each agent folder: the Architect, `codereview` and each service. It changes only that block, so your own text before and after it stays.
+- Claude Code reads `CLAUDE.md`, not `AGENTS.md`. So each agent folder also gets a `CLAUDE.md` with the 1 line `@AGENTS.md`. A `CLAUDE.md` with your text and no `AGENTS.md` becomes `AGENTS.md` (init shows the rename in its plan). With text in both files, Loopness changes neither, and it tells you to merge them.
 - With a service at the project root (`path = "."`), Claude Code asks 1 time in each agent folder below it if it can load the `AGENTS.md` of the root: "Allow external CLAUDE.md file imports?".
-- A format check that reads Markdown files also checks the files of loopness: for example `prettier --check .`, or `ruff format` with the Python code blocks of Markdown. Then the CI of a repository fails after the commit of these files. `/loopness-init` finds such a check, and it proposes the ignore lines (`.claude/`, `AGENTS.md`, `CLAUDE.md`) for your yes.
+- A format check that reads Markdown files also checks the files of Loopness: for example `prettier --check .`, or `ruff format` with the Python code blocks of Markdown. Then the CI of a repository fails after the commit of these files. `/loopness-init` finds such a check, and it proposes the ignore lines (`.claude/`, `AGENTS.md`, `CLAUDE.md`) for your yes.
 - A service whose folder is missing for a time keeps its entries in the lock. A service that you remove keeps its `CLAUDE.md`, so Claude Code still reads its `AGENTS.md`.
-- The blocks have the CLIs of the loopness catalog only: git keeps the blocks, so a CLI of your local catalog does not go into them.
+- The blocks have the CLIs of the Loopness catalog only: git keeps the blocks, so a CLI of your local catalog does not go into them.
 - The facts of your project are in files that your project owns: the service profile in `loopness.toml`, and a `local.md` next to a skill. `/loopness-init` writes their first version.
 
 ## The writing rule
@@ -163,7 +163,7 @@ The agents write in Simplified Technical English: short sentences, active voice,
 
 ## Language packs
 
-loopness finds the main language of each repository, and it installs a language pack for it. A language pack has the usual check commands, the test name of a scenario and the traps of that language.
+Loopness finds the main language of each repository, and it installs a language pack for it. A language pack has the usual check commands, the test name of a scenario and the traps of that language.
 
 - Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack. For a different language, `/loopness-init` writes a pack from a template, and you read it.
 - The language of a service is `language` in its table of `loopness.toml`. `init` finds it for a new service, and `service add` for the service that it adds, from the files of the folder.

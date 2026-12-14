@@ -3,7 +3,7 @@
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
 The tests are in `tests/session.rs`. They run on Linux and macOS, with tmux 3.2 or newer.
 
-- loopness runs its own tmux server: `tmux -L loopness` (decision D4). The server reads the `~/.tmux.conf` of the person, then loopness sets its own options.
+- Loopness runs its own tmux server: `tmux -L loopness` (decision D4). The server reads the `~/.tmux.conf` of the person, then Loopness sets its own options.
 - `LOOPNESS_TMUX_SOCKET` and `LOOPNESS_TMUX_CONFIG` give a different server name and a different config file. Each test uses them for a private server with no config.
 - A fake AI agent CLI (`tests/fixtures/fake-claude.sh`) takes the place of Claude Code: a local CLI catalog in the HOME of the test points `claude` to it. It draws the input box of Claude Code and shows `got: <line>` for each line.
 - `--no-attach` makes the session, and does not attach to it.
@@ -39,7 +39,7 @@ And with no `--project` and no terminal, the error names `shop` and `blog`
 Given a project with no `.loopness/state/initialized`
 When a person runs `loopness --no-attach`
 Then the Architect pane gets the text `/loopness-init` and Enter, after its input line shows
-And while the pane shows a dialog (for example the trust question), loopness types nothing
+And while the pane shows a dialog (for example the trust question), Loopness types nothing
 And with `.loopness/state/initialized`, the Architect pane gets no text
 
 ### SC97 — Stop the session
@@ -58,7 +58,7 @@ Then the server has the 2 sessions `shop` and `blog`
 
 Given a tmux that gives `tmux 3.1` for `tmux -V`
 When a person runs `loopness --no-attach` in a project
-Then the error names the version 3.2 that loopness needs, and the exit code is 2
+Then the error names the version 3.2 that Loopness needs, and the exit code is 2
 And `loopness doctor` shows a `fail` line for tmux with the version 3.2
 And a tmux that gives `tmux next-3.3` (a build of the git source of tmux) works
 
@@ -73,11 +73,11 @@ Then the first run types `/loopness-init` into the Architect pane
 ### SC304 — The edges of the session
 
 Given a project `shop` with the services `api` and `web`, and no session
-When a person runs loopness at its limits
+When a person runs Loopness at its limits
 Then `--stop` tells that the session does not run, and `pane list` gives an error: `loopness` starts the session
 And `--project` with a name that is not in the registry gives an error with the projects of the registry
-And when the board pane does not open, the session starts, and loopness tells how to open the board
-And when the session ends while loopness checks that it is of the project, loopness gives an error
+And when the board pane does not open, the session starts, and Loopness tells how to open the board
+And when the session ends while Loopness checks that it is of the project, Loopness gives an error
 And the hidden command `first-run` gives an error for a CLI that is not in the catalog, ends with no error for a pane that is gone, and ends after its time (`LOOPNESS_FIRST_RUN_TIMEOUT`) for a pane with no input line
 And with no Architect pane, a new pane gets its place, and with no agent pane, `pane list` gives an error
 And `pane open` for an agent whose folder is gone gives an error that names the folder

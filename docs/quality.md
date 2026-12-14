@@ -1,6 +1,6 @@
-# The quality bar of loopness
+# The quality bar of Loopness
 
-This bar is for the code of loopness itself (decision D25). The gate of loopness checks the projects that loopness manages (`docs/scenarios/gate.md`), and it has its own rules. The scenarios of the bar are in `docs/scenarios/quality.md`.
+This bar is for the code of Loopness itself (decision D25). The gate of Loopness checks the projects that Loopness manages (`docs/scenarios/gate.md`), and it has its own rules. The scenarios of the bar are in `docs/scenarios/quality.md`.
 
 ## The bar
 
@@ -14,7 +14,7 @@ This bar is for the code of loopness itself (decision D25). The gate of loopness
 - **The coverage changes** with the version of Rust, the version of tmux and the timing of the tests. So a debt entry has the CC, which comes from the text of the code. The debt list of S13a has each function that was under the bar in 5 runs on macOS (Rust 1.99.1), in 3 runs on Linux arm64 (Rust 1.100.1), or in the first run of the CI job `quality` (Linux x86_64).
 - **The same tools on each system** (S13b1): the repository pins Rust 1.100.1 (`rust-toolchain.toml`, decision D26), the check needs cargo-llvm-cov 0.9.4, and the CI job `quality` builds tmux 3.7c. The causes of the differences of S13a:
   - cargo-llvm-cov 0.9.1 gave wrong counts with Cargo 1.100: a line of a function that ran 2,737 times had the count 0. Version 0.9.3 fixed the folder layout of Cargo 1.100. The Linux runs of S13a had Rust 1.100.1 and cargo-llvm-cov 0.9.1.
-  - The buttons of the title line need tmux 3.7. Ubuntu has tmux 3.4, so on Linux that code did not run, and on macOS the code for an older tmux did not run. A test of the code for an older tmux gives loopness a tmux that tells an older version.
+  - The buttons of the title line need tmux 3.7. Ubuntu has tmux 3.4, so on Linux that code did not run, and on macOS the code for an older tmux did not run. A test of the code for an older tmux gives Loopness a tmux that tells an older version.
   - In some functions, the lines that run depend on the timing of a test, for example a loop that waits. Their tests make each path run at each run.
 
 ## The commands
@@ -32,17 +32,17 @@ This bar is for the code of loopness itself (decision D25). The gate of loopness
 Each line with no coverage gets 1 of 3 results:
 
 1. **A test.** A test of an error checks the message of the error.
-   - `Sandbox::tmux_before` in `tests/common/mod.rs` puts a tmux into the sandbox that changes the session before 1 call of loopness: a race of a person or of an other command, for example a pane that opens between 2 tmux commands.
+   - `Sandbox::tmux_before` in `tests/common/mod.rs` puts a tmux into the sandbox that changes the session before 1 call of Loopness: a race of a person or of an other command, for example a pane that opens between 2 tmux commands.
    - A fake `git` in the sandbox can fail 1 command, or be slow.
-   - A folder with the mode 0o555 is a folder that loopness cannot write. The test gives it its mode back.
+   - A folder with the mode 0o555 is a folder that Loopness cannot write. The test gives it its mode back.
 2. **The removal of the code,** when the case cannot occur: for example, a branch for an error of a function that cannot fail (AGENTS.md rule 8). The comment of the code tells why.
 3. **An exception** in `tests/quality.toml`, with its reason: only for code that no test can reach with no change of the program for the test.
 
 ## The coverage build
 
-cargo-llvm-cov builds loopness with `--cfg coverage`. The profiler runtime writes the coverage of a program when the program exits. 2 cases lost the coverage before S13a:
+cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime writes the coverage of a program when the program exits. 2 cases lost the coverage before S13a:
 
-- **The environment:** some tests clear the environment of loopness. They now give `LLVM_PROFILE_FILE` on: `Sandbox::command`, `Sandbox::terminal_with` and `profile_variable` in `tests/common/mod.rs`.
+- **The environment:** some tests clear the environment of Loopness. They now give `LLVM_PROFILE_FILE` on: `Sandbox::command`, `Sandbox::terminal_with` and `profile_variable` in `tests/common/mod.rs`.
 - **The stop:** tmux stops a long program with SIGHUP, for example the board loop. `Tmux.attach` replaces its process with `tmux attach-session`. In a coverage build, `src/coverage.rs` writes the coverage first (SC295). A normal build has none of this code.
 
 ## CI
@@ -91,6 +91,6 @@ cargo-llvm-cov builds loopness with `--cfg coverage`. The profiler runtime write
 - The coverage is by line. The branch coverage of cargo-llvm-cov needs a nightly Rust.
 - The coverage comes from Linux in CI and from macOS on the computer of the maintainer. Code behind `cfg(windows)` has no coverage line, so it passes the check.
 - The CI job `quality` has tmux 3.7c, and the job `checks` has the tmux of Ubuntu (3.4): the tests of the job `checks` run the code for an older tmux with a real older tmux.
-- The tests with a folder or a file that loopness cannot read or write (SC301, SC307, SC308) fail when the tests run as root: root can write each file.
+- The tests with a folder or a file that Loopness cannot read or write (SC301, SC307, SC308) fail when the tests run as root: root can write each file.
 - The signal handler of a coverage build writes a file. If the signal comes in a call of `malloc`, the write can wait for ever. Only a coverage build has this handler.
 - cargo-mutants does not change the files of `tests/`. So hand mutants prove the check itself (SC291 to SC294 and SC297).

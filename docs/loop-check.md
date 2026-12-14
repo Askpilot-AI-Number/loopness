@@ -1,6 +1,6 @@
 # The loop check of S11b (2026-12-13)
 
-This file records 1 full loop of loopness with the real AI agent CLIs. The loop went from the request to the commit of the person. The maintainer drove it in a terminal. The session of S11b only read the panes, the board and the loop log, and it typed nothing into a pane.
+This file records 1 full loop of Loopness with the real AI agent CLIs. The loop went from the request to the commit of the person. The maintainer drove it in a terminal. The session of S11b only read the panes, the board and the loop log, and it typed nothing into a pane.
 
 ## The setup
 
@@ -55,7 +55,7 @@ The minutes include the time that each review waited for the maintainer (D1).
 | D1 | **The sandbox of Codex.** Codex runs each command in its sandbox. The sandbox blocks the socket of the tmux server and of Docker, and the writes outside the agent folder. So `loopness send` said "the session sample does not run", and `loopness gate` said "the container `sample-api` of `api` does not run". Each command of the loop and each note in `.communication.md` asked the maintainer. Codex did not see that its sandbox blocked the command, so it did not ask to run it outside the sandbox. 1 reviewer tried `loopness start` and `loopness --no-attach`. | The 3 reviewer panes. `codex sandbox -- tmux -L s11b-loop list-sessions` gave "error connecting to … (Operation not permitted)". | SC276, SC277, SC278, SC279 |
 | D3 | **A lost `COMMITTED` message.** The board started 1 `send` for each commit, all at the same time. The third send found the text of an other send in the input line: "(NOT sent: the input line has text)". | The loop log at 21:00:58. | SC280 |
 | D4 | **The model of Grok Build.** Grok Build 1.0.112 lists only `grok-4.7`. The catalog gave `grok-4.6`. Grok started with Grok 4.7, and after `/clear` it showed "Couldn't switch model: Invalid params: "unknown model id"". | The `billing` pane, and `grok models`. | The catalog |
-| — | **The update question of Codex.** Each new reviewer pane showed it, until the maintainer selected "Skip until next version". The maintainer decided: loopness turns the update check of Codex off. | The 3 reviewer panes. | SC277 |
+| — | **The update question of Codex.** Each new reviewer pane showed it, until the maintainer selected "Skip until next version". The maintainer decided: Loopness turns the update check of Codex off. | The 3 reviewer panes. | SC277 |
 
 **D2 is not a defect.** While a Codex reviewer waited for an approval, its review box showed "working". A probe with Codex 0.172.0 showed `PermissionRequest` before the approval, and `@loopness-waiting` stayed set for 6 minutes. In the loop, the options of the pane were probably read after the approval of the maintainer.
 
@@ -78,4 +78,4 @@ The new build, in a copy of the sample on a private tmux server, with Codex as t
 - **No FIXED round:** the 3 reviews had no finding, so the routing of `FIXED` to a reviewer did not run.
 - **No work (`--work`), and no parts mode.**
 - **The other CLIs as reviewers:** only Codex reviewed.
-- **The first start of Codex in a new folder:** the trust of the hooks of loopness stayed from S11a.
+- **The first start of Codex in a new folder:** the trust of the hooks of Loopness stayed from S11a.

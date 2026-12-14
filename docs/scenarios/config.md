@@ -10,30 +10,30 @@ The project config is `.loopness/loopness.toml`. The project root is the folder 
 ### SC4 — Read the project config
 
 Given a project root with a `.loopness/loopness.toml` with `schema = 1`, the project name `shop` and the services `api` and `web`
-When loopness reads the config
+When Loopness reads the config
 Then the project name is `shop`
 And the services are `api` and `web`, in the order of the file, each with its path
 
 ### SC5 — Find the project root
 
 Given a project root with `.loopness/loopness.toml` and a folder `api/src` in it
-When loopness looks for the project from `api/src`
+When Loopness looks for the project from `api/src`
 Then it finds the project root
-And when loopness looks for the project from a folder with no `.loopness/loopness.toml` in it or in a parent folder, it finds no project
+And when Loopness looks for the project from a folder with no `.loopness/loopness.toml` in it or in a parent folder, it finds no project
 
 ### SC6 — An unknown key
 
 Given a `.loopness/loopness.toml` with the key `colour` in the `[project]` table, on line 4
-When loopness reads the config
+When Loopness reads the config
 Then the read fails
 And the error names the file, the line 4 and the key `colour`
 
-### SC7 — A config of a newer loopness
+### SC7 — A config of a newer Loopness
 
 Given a `.loopness/loopness.toml` with `schema = 2` and a key that this version does not know
-When loopness reads the config
+When Loopness reads the config
 Then the read fails
-And the error tells the person to update loopness
+And the error tells the person to update Loopness
 
 ## The keys of S2
 
@@ -42,7 +42,7 @@ The S2 keys: `[git]` (`flow`, `release`, `integration`), `[vcs]` (`host`, `owner
 ### SC40 — Read the S2 keys
 
 Given a config with `flow = "integration"`, `release = "main"`, `integration = "develop"`, the GitHub owner `octo`, the CLI `claude`, the service `api` with `exec = "host"`, and the service `web` with `exec = "compose-run"` and `container = "web"`
-When loopness reads the config
+When Loopness reads the config
 Then it has each of these values
 
 ### SC41 — A name that is not valid
@@ -50,7 +50,7 @@ Then it has each of these values
 tmux 3.7c cannot find a session or a pane with a `.` in its name. The names `architect` and `codereview` are the names of the 2 agents of each project. A name that starts with `codereview-` is the name of a reviewer pane (`docs/scenarios/reviewers.md`).
 
 Given a config with the project name `my.shop`
-When loopness reads the config
+When Loopness reads the config
 Then the read fails, and the error names the key `project.name`
 And the read also fails for the project name `Shop`, for the service names `architect` and `codereview-bot`, and for 2 services with the same name
 
@@ -59,7 +59,7 @@ And the read also fails for the project name `Shop`, for the service names `arch
 The sync writes files into the folder of each service, and the lock file has paths relative to the project root.
 
 Given a config with the service path `../api`
-When loopness reads the config
+When Loopness reads the config
 Then the read fails, and the error names the path
 And the read also fails for an absolute path
 And the path `.` (the project root) is valid
@@ -67,14 +67,14 @@ And the path `.` (the project root) is valid
 ### SC43 — A key that the other keys do not permit
 
 Given a config with `flow = "trunk"` and `integration = "develop"`
-When loopness reads the config
+When Loopness reads the config
 Then the read fails, and the error names the key `git.integration`
 And the read also fails for `flow = "integration"` with no `integration`, for `exec = "host"` with a `container`, and for `exec = "docker-exec"` with no `container`
 
 ### SC44 — An AI agent CLI that the catalog does not have
 
 Given a config with `cli = "cursor"` in `[agents]`
-When loopness reads the config
+When Loopness reads the config
 Then the read fails, and the error names `agents.cli` and the CLIs of the catalog
 
 ### SC45 — An edit keeps the text of the person

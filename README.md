@@ -1,8 +1,8 @@
-# $\color{#ff5f57}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ loopness
+# $\color{#ff5f57}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ Loopness
 
 **An orchestrator for AI coding agents, in tmux.**
 
-loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
+Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
 
 > **Status: early development.** Version 0.0.1 runs the full loop: 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). Version 0.1.0 is the first release. It has no date yet: the tool gets more tests first ([the release](docs/release.md)). The documents describe the design of version 0.1.0. [The roadmap](docs/ROADMAP.md) shows what is done.
 
@@ -17,11 +17,11 @@ loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 a
 └───────────────┴─────────┴────────────────┴────────────────┘
 ```
 
-## $\color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}$ Why loopness
+## $\color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}$ Why Loopness
 
 1 AI coding agent does good work on 1 task in 1 repository. A real change frequently needs more: a plan, changes in 2 or 3 services, tests, and a review by a second reader.
 
-loopness gives each of these jobs to its own agent. Each agent has its own pane, its own folder, its own context and its own rules. A fixed protocol connects the agents, so you always know who does what, and what the state of the work is.
+Loopness gives each of these jobs to its own agent. Each agent has its own pane, its own folder, its own context and its own rules. A fixed protocol connects the agents, so you always know who does what, and what the state of the work is.
 
 ## $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ The main features
 
@@ -30,10 +30,10 @@ loopness gives each of these jobs to its own agent. Each agent has its own pane,
 - $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **1 tmux window.** The Architect is the main pane. Each service of your project gets its own pane. The board shows the tasks and the state of each agent.
 - $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **Scenarios first.** Each feature starts as Given / When / Then scenarios that you approve. Each scenario gets 1 test or more.
 - $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **A review loop.** A reviewer agent checks each change with the gate (the tool checks, with no AI) and 4 parts: correctness, scenarios, tests and security. The findings go back to the service agent until each finding is fixed.
-- $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **Worktrees.** Run more tasks in the same project at the same time. Each task gets its own loopness session, and its services work in git worktrees on their own branch.
+- $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **Worktrees.** Run more tasks in the same project at the same time. Each task gets its own Loopness session, and its services work in git worktrees on their own branch.
 - $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **More projects.** Run the sessions of more projects at the same time.
-- $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **Each language and each project.** loopness finds the language of each service and installs its language pack: the check commands, the test names and the traps of the language. Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack.
-- $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **1 binary.** loopness is 1 Rust program. You install no runtime.
+- $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **Each language and each project.** Loopness finds the language of each service and installs its language pack: the check commands, the test names and the traps of the language. Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack.
+- $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **1 binary.** Loopness is 1 Rust program. You install no runtime.
 
 ## $\color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ How a loop goes
 
@@ -76,9 +76,9 @@ $\color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ **7. You commit.** You look at
 
 ## $\color{#ff00ff}{\rule[-0.15em]{0.55em}{1.05em}}$ The skills: the backbone of the loop
 
-Each agent step of the loop above follows a skill. A skill is a folder of instructions for 1 type of task. Each of the 5 CLIs reads it. loopness gives the commands, for example `send`, `board`, `reviewer` and `gate`. The skills tell each agent when and how to use them.
+Each agent step of the loop above follows a skill. A skill is a folder of instructions for 1 type of task. Each of the 5 CLIs reads it. Loopness gives the commands, for example `send`, `board`, `reviewer` and `gate`. The skills tell each agent when and how to use them.
 
-loopness installs the skills of each role into the folder of each agent. Their text is the same for each project and each language. Only `language-pack` changes with the language of the service. The rules of your project go into a `local.md` next to a skill, and `loopness update` never changes that file.
+Loopness installs the skills of each role into the folder of each agent. Their text is the same for each project and each language. Only `language-pack` changes with the language of the service. The rules of your project go into a `local.md` next to a skill, and `loopness update` never changes that file.
 
 $\color{#ff00ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The Architect** plans and coordinates. It changes no code.
 
@@ -126,7 +126,7 @@ A loop for 1 task can take 1 hour or more. You do not have to wait for it. Start
 loopness --work add-login
 ```
 
-loopness calls this second session a *work*. When the work opens the pane of a service, the repository of that service gets a git worktree on the branch `work/add-login`. The agents of the work change only the worktrees, so your main folders do not change. 2 works can change the same file at the same time, and neither one sees the change of the other.
+Loopness calls this second session a *work*. When the work opens the pane of a service, the repository of that service gets a git worktree on the branch `work/add-login`. The agents of the work change only the worktrees, so your main folders do not change. 2 works can change the same file at the same time, and neither one sees the change of the other.
 
 ```
 my-project/
@@ -190,7 +190,7 @@ $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The user guide**
 | [Optional packs](docs/guide/packs.md) | Sentry fix, LangSmith fix, Linear tasks and release status. |
 | [Commands](docs/guide/commands.md) | Each `loopness` command. |
 
-$\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The development of loopness**
+$\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The development of Loopness**
 
 | Page | What it tells |
 |---|---|
@@ -204,4 +204,4 @@ $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The development of loopness*
 
 ## $\color{#ff00ff}{\rule[-0.15em]{0.55em}{1.05em}}$ License
 
-The license is [MIT](LICENSE). loopness is made by the Askpilot team.
+The license is [MIT](LICENSE). Loopness is made by the Askpilot team.
