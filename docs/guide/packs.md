@@ -7,7 +7,7 @@ A pack is a group of skills for a vendor or a task. Each pack is off until you t
 | Pack | What it does | Its values |
 |---|---|---|
 | `sentry` | The Architect reads a Sentry issue, finds the root cause and the owner service, and sends the fix through the loop. After SHIP, it marks the issue resolved. Each service with a Sentry project gets a skill for its part of the fix. | `organization`, `region` (optional), `projects.<service>.<environment>` |
-| `langsmith` | The Architect finds an errored run of the AI agent of the project in LangSmith, and sends the fix through the loop. The services where the agent runs get a skill for their part. | `project`, `filter` (optional), `services` |
+| `langsmith` | The Architect finds a failed run of the AI agent of the project in LangSmith, and sends the fix through the loop. The services where the agent runs get a skill for their part. | `project`, `filter` (optional), `services` |
 | `linear` | The Architect makes and changes the issues of a Linear team. | `team` |
 | `release-status` | The Architect lists the services with changes that wait for a release, and proposes the deploy order. | `services` (optional) |
 
