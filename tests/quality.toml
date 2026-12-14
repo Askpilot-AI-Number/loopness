@@ -1,0 +1,1830 @@
+# The list of the quality bar of loopness: docs/quality.md and docs/scenarios/quality.md.
+#
+# [[exception]]: a function that no test can reach, with its reason.
+# [[debt]]: a function that was under the bar on 2026-12-14, when S13a started, with its CC. Its
+# CC must not get higher. When it meets the bar, remove its entry. Do not add a debt entry: a new
+# function meets the bar. 5 runs on macOS and 3 runs on Linux made this list.
+
+[[debt]]
+function = "src/agentcli/files.rs install_all"
+cc = 4
+
+[[debt]]
+function = "src/agentcli/files.rs install"
+cc = 5
+
+[[debt]]
+function = "src/agentcli/files.rs install.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/agentcli/files.rs read.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/agentcli/files.rs write"
+cc = 3
+
+[[debt]]
+function = "src/agentcli/files.rs write.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/agentcli/files.rs text"
+cc = 4
+
+[[debt]]
+function = "src/agentcli/files.rs vibe_toml"
+cc = 4
+
+[[debt]]
+function = "src/agentcli/files.rs antigravity_json"
+cc = 5
+
+[[debt]]
+function = "src/agentcli/files.rs exclude"
+cc = 6
+
+[[debt]]
+function = "src/agentcli/files.rs exclude.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/agentcli/hook.rs action"
+cc = 7
+
+[[debt]]
+function = "src/agentcli/hook.rs changes"
+cc = 6
+
+[[debt]]
+function = "src/agentcli/label.rs model_label"
+cc = 7
+
+[[debt]]
+function = "src/agentcli/label.rs pane_label"
+cc = 2
+
+[[debt]]
+function = "src/agentcli/label.rs capitalize"
+cc = 2
+
+[[debt]]
+function = "src/agentcli/model.rs run"
+cc = 7
+
+[[debt]]
+function = "src/agentcli/model.rs run.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/agentcli/model.rs run.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/agentcli/model.rs run.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/agentcli/screen.rs plain"
+cc = 15
+
+[[debt]]
+function = "src/agentcli/screen.rs sgr_dim"
+cc = 8
+
+[[debt]]
+function = "src/agentcli/start.rs settings"
+cc = 7
+
+[[debt]]
+function = "src/agentcli/statusline.rs run"
+cc = 2
+
+[[debt]]
+function = "src/assets/render.rs render"
+cc = 3
+
+[[debt]]
+function = "src/assets/render.rs first_line"
+cc = 1
+
+[[debt]]
+function = "src/assets/sync.rs plan"
+cc = 11
+
+[[debt]]
+function = "src/assets/sync.rs local"
+cc = 4
+
+[[debt]]
+function = "src/assets/sync.rs local.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/assets/sync.rs write"
+cc = 5
+
+[[debt]]
+function = "src/assets/sync.rs write.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/assets/sync.rs write.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/board/frame.rs tasks"
+cc = 20
+
+[[debt]]
+function = "src/board/frame.rs keep_end"
+cc = 3
+
+[[debt]]
+function = "src/board/frame.rs values"
+cc = 12
+
+[[debt]]
+function = "src/board/frame.rs services"
+cc = 23
+
+[[debt]]
+function = "src/board/frame.rs tooltip_rows"
+cc = 3
+
+[[debt]]
+function = "src/board/frame.rs pane"
+cc = 5
+
+[[debt]]
+function = "src/board/frame.rs tooltip.<anonymous> #5"
+cc = 2
+
+[[debt]]
+function = "src/board/git.rs apart"
+cc = 2
+
+[[debt]]
+function = "src/board/git.rs columns"
+cc = 4
+
+[[debt]]
+function = "src/board/git.rs quiet"
+cc = 5
+
+[[debt]]
+function = "src/board/git.rs stop"
+cc = 4
+
+[[debt]]
+function = "src/board/mod.rs Status.name"
+cc = 9
+
+[[debt]]
+function = "src/board/mod.rs Status.label"
+cc = 9
+
+[[debt]]
+function = "src/board/mod.rs first"
+cc = 1
+
+[[debt]]
+function = "src/board/mod.rs load"
+cc = 3
+
+[[debt]]
+function = "src/board/mod.rs load.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/board/mod.rs change"
+cc = 1
+
+[[debt]]
+function = "src/board/mod.rs archive"
+cc = 3
+
+[[debt]]
+function = "src/board/mod.rs archive.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/board/mod.rs find"
+cc = 2
+
+[[debt]]
+function = "src/board/mod.rs check_service"
+cc = 2
+
+[[debt]]
+function = "src/board/mod.rs set"
+cc = 4
+
+[[debt]]
+function = "src/board/mod.rs tasks"
+cc = 2
+
+[[debt]]
+function = "src/board/mod.rs look"
+cc = 6
+
+[[debt]]
+function = "src/board/mod.rs look.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/board/mod.rs commits"
+cc = 6
+
+[[debt]]
+function = "src/board/mod.rs commits.<anonymous> #4"
+cc = 4
+
+[[debt]]
+function = "src/board/pane.rs open"
+cc = 3
+
+[[debt]]
+function = "src/board/pane.rs close"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs pane_states"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs pane_states.<anonymous> #2"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs show"
+cc = 3
+
+[[debt]]
+function = "src/board/pane.rs watch_git"
+cc = 3
+
+[[debt]]
+function = "src/board/pane.rs watch_git.update"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs work_folder"
+cc = 3
+
+[[debt]]
+function = "src/board/pane.rs watch_version"
+cc = 4
+
+[[debt]]
+function = "src/board/pane.rs seconds_now"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs seconds_now.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs Watch.collect"
+cc = 32
+
+[[debt]]
+function = "src/board/pane.rs Watch.collect.<anonymous>"
+cc = 5
+
+[[debt]]
+function = "src/board/pane.rs Watch.collect.<anonymous>.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs Watch.collect.<anonymous>.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs Watch.collect.<anonymous>.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs Watch.collect.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs Watch.save_reviewers"
+cc = 3
+
+[[debt]]
+function = "src/board/pane.rs Watch.write_reviewers"
+cc = 5
+
+[[debt]]
+function = "src/board/pane.rs Watch.save_model"
+cc = 3
+
+[[debt]]
+function = "src/board/pane.rs Watch.refresh"
+cc = 3
+
+[[debt]]
+function = "src/board/pane.rs Watch.read_config"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs Watch.read_title_tip"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs Watch.press"
+cc = 14
+
+[[debt]]
+function = "src/board/pane.rs Watch.client"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs Watch.ask_remove"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs Watch.activity.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/board/pane.rs Watch.ask_sync"
+cc = 4
+
+[[debt]]
+function = "src/board/pane.rs Watch.ask_close_tree"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs Watch.ask_reviewers"
+cc = 2
+
+[[debt]]
+function = "src/board/pane.rs Watch.ask_model"
+cc = 4
+
+[[debt]]
+function = "src/board/pane.rs watch"
+cc = 18
+
+[[debt]]
+function = "src/catalog/mod.rs clis_with"
+cc = 5
+
+[[debt]]
+function = "src/catalog/mod.rs clis_with.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/catalog/mod.rs clis_with.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/catalog/mod.rs clis_with.<anonymous> #5"
+cc = 1
+
+[[debt]]
+function = "src/config/edit.rs open.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/config/edit.rs save"
+cc = 2
+
+[[debt]]
+function = "src/config/edit.rs save.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/config/edit.rs save.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/config/edit.rs set_agents"
+cc = 3
+
+[[debt]]
+function = "src/config/edit.rs set_agent"
+cc = 12
+
+[[debt]]
+function = "src/config/edit.rs set_language"
+cc = 3
+
+[[debt]]
+function = "src/config/edit.rs remove_service"
+cc = 2
+
+[[debt]]
+function = "src/config/edit.rs fill"
+cc = 6
+
+[[debt]]
+function = "src/config/edit.rs pack_table"
+cc = 2
+
+[[debt]]
+function = "src/config/edit.rs set_pack_value"
+cc = 10
+
+[[debt]]
+function = "src/config/lock.rs Lock.load"
+cc = 4
+
+[[debt]]
+function = "src/config/lock.rs Lock.load.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/config/lock.rs Lock.save"
+cc = 2
+
+[[debt]]
+function = "src/config/lock.rs Lock.save.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/config/lock.rs Lock.save.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/config/mod.rs Exec.from_str"
+cc = 2
+
+[[debt]]
+function = "src/config/mod.rs name_from"
+cc = 2
+
+[[debt]]
+function = "src/config/mod.rs name_from.<anonymous>"
+cc = 2
+
+[[debt]]
+function = "src/config/mod.rs parse.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/config/mod.rs Config.check"
+cc = 16
+
+[[debt]]
+function = "src/config/mod.rs Config.runtime"
+cc = 4
+
+[[debt]]
+function = "src/config/mod.rs Config.part_runtime"
+cc = 7
+
+[[debt]]
+function = "src/config/registry.rs path"
+cc = 2
+
+[[debt]]
+function = "src/config/registry.rs path.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/config/registry.rs Registry.load"
+cc = 3
+
+[[debt]]
+function = "src/config/registry.rs Registry.load.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/config/registry.rs Registry.save"
+cc = 2
+
+[[debt]]
+function = "src/config/registry.rs Registry.save.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/config/registry.rs Registry.save.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/detect/doctor.rs run"
+cc = 21
+
+[[debt]]
+function = "src/detect/doctor.rs project"
+cc = 8
+
+[[debt]]
+function = "src/detect/git.rs languages"
+cc = 7
+
+[[debt]]
+function = "src/detect/program.rs version_at_least"
+cc = 1
+
+[[debt]]
+function = "src/exec/mod.rs run.<anonymous> #6"
+cc = 1
+
+[[debt]]
+function = "src/exec/mod.rs command"
+cc = 5
+
+[[debt]]
+function = "src/exec/mod.rs compose_on_worktree"
+cc = 6
+
+[[debt]]
+function = "src/exec/mod.rs compose_on_worktree.top.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/exec/mod.rs compose_on_worktree.moved.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/init/ask.rs Asker.read"
+cc = 2
+
+[[debt]]
+function = "src/init/ask.rs Asker.text"
+cc = 5
+
+[[debt]]
+function = "src/init/ask.rs Asker.yes_no"
+cc = 7
+
+[[debt]]
+function = "src/init/ask.rs Asker.choice"
+cc = 5
+
+[[debt]]
+function = "src/init/ask.rs Asker.numbers"
+cc = 6
+
+[[debt]]
+function = "src/init/ask.rs numbers_text"
+cc = 3
+
+[[debt]]
+function = "src/init/ask.rs numbers_text.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/init/managed.rs package"
+cc = 13
+
+[[debt]]
+function = "src/init/managed.rs add_folder"
+cc = 16
+
+[[debt]]
+function = "src/init/managed.rs make_link"
+cc = 2
+
+[[debt]]
+function = "src/init/managed.rs make_link.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/init/managed.rs make_link.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/init/mod.rs run"
+cc = 35
+
+[[debt]]
+function = "src/init/mod.rs run.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/init/mod.rs run.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/init/mod.rs run.<anonymous> #20"
+cc = 1
+
+[[debt]]
+function = "src/init/mod.rs done"
+cc = 2
+
+[[debt]]
+function = "src/init/mod.rs done.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/init/mod.rs make_service.<anonymous>"
+cc = 3
+
+[[debt]]
+function = "src/init/mod.rs ask_name"
+cc = 3
+
+[[debt]]
+function = "src/init/mod.rs owner"
+cc = 9
+
+[[debt]]
+function = "src/init/mod.rs services"
+cc = 16
+
+[[debt]]
+function = "src/init/mod.rs choose_services"
+cc = 11
+
+[[debt]]
+function = "src/init/mod.rs discover.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/init/mod.rs folder_in"
+cc = 3
+
+[[debt]]
+function = "src/init/mod.rs with_exec"
+cc = 5
+
+[[debt]]
+function = "src/init/update.rs update"
+cc = 2
+
+[[debt]]
+function = "src/init/update.rs install"
+cc = 4
+
+[[debt]]
+function = "src/init/update.rs install.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/init/update.rs decide"
+cc = 5
+
+[[debt]]
+function = "src/init/update.rs word"
+cc = 7
+
+[[debt]]
+function = "src/lockfile.rs LockFile.take"
+cc = 6
+
+[[debt]]
+function = "src/lockfile.rs LockFile.take.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/lockfile.rs LockFile.take.<anonymous> #5"
+cc = 1
+
+[[debt]]
+function = "src/main.rs run"
+cc = 62
+
+[[debt]]
+function = "src/main.rs board"
+cc = 11
+
+[[debt]]
+function = "src/main.rs decision"
+cc = 2
+
+[[debt]]
+function = "src/messaging/log.rs write_line"
+cc = 4
+
+[[debt]]
+function = "src/messaging/log.rs read"
+cc = 1
+
+[[debt]]
+function = "src/messaging/log.rs run"
+cc = 5
+
+[[debt]]
+function = "src/messaging/log.rs parse_stamp"
+cc = 6
+
+[[debt]]
+function = "src/messaging/log.rs local_offset"
+cc = 5
+
+[[debt]]
+function = "src/messaging/send.rs cli_of.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/messaging/send.rs prompts.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/messaging/send.rs delivery"
+cc = 5
+
+[[debt]]
+function = "src/messaging/send.rs typed"
+cc = 3
+
+[[debt]]
+function = "src/messaging/send.rs send"
+cc = 15
+
+[[debt]]
+function = "src/messaging/send.rs broadcast"
+cc = 14
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.pane_environment"
+cc = 3
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.update_pane_options"
+cc = 6
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.layout"
+cc = 1
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.client_size"
+cc = 2
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.popup"
+cc = 3
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.bind_mouse"
+cc = 1
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.message"
+cc = 1
+
+[[debt]]
+function = "src/mux/tmux.rs Tmux.attach"
+cc = 6
+
+[[debt]]
+function = "src/packs/mod.rs check"
+cc = 12
+
+[[debt]]
+function = "src/packs/mod.rs services_of"
+cc = 3
+
+[[debt]]
+function = "src/packs/mod.rs value_lines"
+cc = 9
+
+[[debt]]
+function = "src/packs/mod.rs value_lines.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/packs/mod.rs missing.<anonymous>.<anonymous> #2"
+cc = 3
+
+[[debt]]
+function = "src/packs/mod.rs show"
+cc = 3
+
+[[debt]]
+function = "src/packs/mod.rs set"
+cc = 9
+
+[[debt]]
+function = "src/packs/release.rs status.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/packs/release.rs status.<anonymous>.<anonymous>.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/packs/release.rs status.<anonymous>.<anonymous>.<anonymous> #3"
+cc = 3
+
+[[debt]]
+function = "src/packs/release.rs status.<anonymous>.<anonymous>.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/packs/release.rs fetch_again"
+cc = 4
+
+[[debt]]
+function = "src/packs/release.rs report"
+cc = 13
+
+[[debt]]
+function = "src/packs/release.rs run.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/packs/release.rs fetch"
+cc = 4
+
+[[debt]]
+function = "src/packs/release.rs fetch.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/packs/release.rs fetch.<anonymous> #2"
+cc = 2
+
+[[debt]]
+function = "src/project.rs projects"
+cc = 4
+
+[[debt]]
+function = "src/project.rs service_list"
+cc = 3
+
+[[debt]]
+function = "src/project.rs service_add"
+cc = 6
+
+[[debt]]
+function = "src/review/boxes.rs elapsed"
+cc = 3
+
+[[debt]]
+function = "src/review/boxes.rs result"
+cc = 5
+
+[[debt]]
+function = "src/review/boxes.rs rows"
+cc = 29
+
+[[debt]]
+function = "src/review/boxes.rs render.<anonymous>"
+cc = 6
+
+[[debt]]
+function = "src/review/boxes.rs read"
+cc = 4
+
+[[debt]]
+function = "src/review/boxes.rs read.<anonymous>.<anonymous> #3"
+cc = 3
+
+[[debt]]
+function = "src/review/boxes.rs fit"
+cc = 5
+
+[[debt]]
+function = "src/review/boxes.rs run"
+cc = 12
+
+[[debt]]
+function = "src/review/boxes.rs click"
+cc = 3
+
+[[debt]]
+function = "src/review/boxes.rs click.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/boxes.rs click.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/review/complexity.rs grammar"
+cc = 8
+
+[[debt]]
+function = "src/review/complexity.rs matches"
+cc = 4
+
+[[debt]]
+function = "src/review/complexity.rs functions"
+cc = 10
+
+[[debt]]
+function = "src/review/complexity.rs functions.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/coverage.rs read"
+cc = 7
+
+[[debt]]
+function = "src/review/coverage.rs lcov"
+cc = 10
+
+[[debt]]
+function = "src/review/coverage.rs go"
+cc = 2
+
+[[debt]]
+function = "src/review/coverage.rs cobertura.<anonymous> #2"
+cc = 2
+
+[[debt]]
+function = "src/review/coverage.rs jacoco.<anonymous>"
+cc = 6
+
+[[debt]]
+function = "src/review/coverage.rs files_of"
+cc = 17
+
+[[debt]]
+function = "src/review/crap.rs rows"
+cc = 11
+
+[[debt]]
+function = "src/review/forms.rs plain"
+cc = 7
+
+[[debt]]
+function = "src/review/forms.rs file_of"
+cc = 9
+
+[[debt]]
+function = "src/review/forms.rs row_line"
+cc = 3
+
+[[debt]]
+function = "src/review/forms.rs diff_lines"
+cc = 6
+
+[[debt]]
+function = "src/review/forms.rs side"
+cc = 2
+
+[[debt]]
+function = "src/review/forms.rs unified"
+cc = 7
+
+[[debt]]
+function = "src/review/forms.rs locations"
+cc = 19
+
+[[debt]]
+function = "src/review/gate.rs run.<anonymous> #6"
+cc = 1
+
+[[debt]]
+function = "src/review/gate.rs run.<anonymous> #9"
+cc = 1
+
+[[debt]]
+function = "src/review/gate.rs run.<anonymous> #10"
+cc = 1
+
+[[debt]]
+function = "src/review/gate.rs run.<anonymous> #11"
+cc = 1
+
+[[debt]]
+function = "src/review/gate.rs changed_line_count.<anonymous>"
+cc = 2
+
+[[debt]]
+function = "src/review/gate.rs changed_line_count.<anonymous>.<anonymous>.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/gate.rs selected"
+cc = 4
+
+[[debt]]
+function = "src/review/gate.rs git_text"
+cc = 2
+
+[[debt]]
+function = "src/review/gate.rs git_ready"
+cc = 3
+
+[[debt]]
+function = "src/review/gate.rs container_runs"
+cc = 5
+
+[[debt]]
+function = "src/review/gate.rs changed"
+cc = 9
+
+[[debt]]
+function = "src/review/gate.rs run_command.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/gate.rs run_command.<anonymous> #4"
+cc = 4
+
+[[debt]]
+function = "src/review/gate.rs crap_check"
+cc = 6
+
+[[debt]]
+function = "src/review/gate.rs check_one"
+cc = 21
+
+[[debt]]
+function = "src/review/index.rs lines"
+cc = 11
+
+[[debt]]
+function = "src/review/index.rs lines.<anonymous> #3"
+cc = 2
+
+[[debt]]
+function = "src/review/index.rs lines.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/review/index.rs write"
+cc = 3
+
+[[debt]]
+function = "src/review/index.rs write.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/index.rs write.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/review/numbers.rs record"
+cc = 3
+
+[[debt]]
+function = "src/review/numbers.rs report_values.<anonymous> #2"
+cc = 3
+
+[[debt]]
+function = "src/review/numbers.rs reviews"
+cc = 9
+
+[[debt]]
+function = "src/review/numbers.rs reviews.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/review/numbers.rs median"
+cc = 3
+
+[[debt]]
+function = "src/review/numbers.rs run"
+cc = 5
+
+[[debt]]
+function = "src/review/numbers.rs run.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs save_state.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs save_state.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs start"
+cc = 16
+
+[[debt]]
+function = "src/review/parts.rs start.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs start.<anonymous> #9"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs start.<anonymous> #15"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs start.<anonymous> #16"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs context"
+cc = 3
+
+[[debt]]
+function = "src/review/parts.rs context.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs part_panes.<anonymous> #2"
+cc = 2
+
+[[debt]]
+function = "src/review/parts.rs stop"
+cc = 4
+
+[[debt]]
+function = "src/review/parts.rs stop.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs stop_command"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs status"
+cc = 4
+
+[[debt]]
+function = "src/review/parts.rs gate_text"
+cc = 4
+
+[[debt]]
+function = "src/review/parts.rs wait_gate"
+cc = 7
+
+[[debt]]
+function = "src/review/parts.rs run"
+cc = 3
+
+[[debt]]
+function = "src/review/parts.rs run.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs run.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs Runner.gate.<anonymous>"
+cc = 2
+
+[[debt]]
+function = "src/review/parts.rs Runner.gate.<anonymous>.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs Runner.start_part"
+cc = 2
+
+[[debt]]
+function = "src/review/parts.rs Runner.run"
+cc = 29
+
+[[debt]]
+function = "src/review/parts.rs Runner.run.<anonymous>.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs Runner.run.<anonymous> #15"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs Runner.run.<anonymous> #16"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs Runner.run.<anonymous> #17"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs Runner.run.<anonymous> #23"
+cc = 1
+
+[[debt]]
+function = "src/review/parts.rs gate_message"
+cc = 4
+
+[[debt]]
+function = "src/selfupdate.rs run"
+cc = 3
+
+[[debt]]
+function = "src/selfupdate.rs install"
+cc = 4
+
+[[debt]]
+function = "src/selfupdate.rs download_base"
+cc = 2
+
+[[debt]]
+function = "src/session/grid.rs cell_of"
+cc = 3
+
+[[debt]]
+function = "src/session/grid.rs node_of"
+cc = 5
+
+[[debt]]
+function = "src/session/grid.rs apply_saved"
+cc = 6
+
+[[debt]]
+function = "src/session/grid.rs save"
+cc = 3
+
+[[debt]]
+function = "src/session/grid.rs save.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/session/grid.rs show"
+cc = 1
+
+[[debt]]
+function = "src/session/grid.rs apply"
+cc = 2
+
+[[debt]]
+function = "src/session/grid.rs undo"
+cc = 4
+
+[[debt]]
+function = "src/session/layout.rs parse"
+cc = 6
+
+[[debt]]
+function = "src/session/layout.rs JsonCell.node"
+cc = 4
+
+[[debt]]
+function = "src/session/layout.rs JsonCell.node.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/session/layout.rs Parser<'_>.number"
+cc = 3
+
+[[debt]]
+function = "src/session/layout.rs Parser<'_>.expect"
+cc = 2
+
+[[debt]]
+function = "src/session/layout.rs share"
+cc = 4
+
+[[debt]]
+function = "src/session/layout.rs place"
+cc = 7
+
+[[debt]]
+function = "src/session/layout.rs remove"
+cc = 6
+
+[[debt]]
+function = "src/session/layout.rs stack_cell"
+cc = 2
+
+[[debt]]
+function = "src/session/layout.rs insert"
+cc = 7
+
+[[debt]]
+function = "src/session/layout.rs has_width_for_a_column"
+cc = 2
+
+[[debt]]
+function = "src/session/layout.rs min_height"
+cc = 4
+
+[[debt]]
+function = "src/session/layout.rs resize_cell"
+cc = 4
+
+[[debt]]
+function = "src/session/layout.rs resize_in_column"
+cc = 3
+
+[[debt]]
+function = "src/session/layout.rs share_min"
+cc = 3
+
+[[debt]]
+function = "src/session/layout.rs share_min.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/session/mod.rs owns"
+cc = 1
+
+[[debt]]
+function = "src/session/mod.rs registry_root"
+cc = 2
+
+[[debt]]
+function = "src/session/mod.rs registry_root.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/session/mod.rs choose_project"
+cc = 3
+
+[[debt]]
+function = "src/session/mod.rs agent_pane"
+cc = 2
+
+[[debt]]
+function = "src/session/mod.rs start"
+cc = 12
+
+[[debt]]
+function = "src/session/mod.rs make"
+cc = 7
+
+[[debt]]
+function = "src/session/mod.rs first_run"
+cc = 4
+
+[[debt]]
+function = "src/session/mod.rs agent_window"
+cc = 1
+
+[[debt]]
+function = "src/session/mod.rs named_panes"
+cc = 2
+
+[[debt]]
+function = "src/session/mod.rs hidden_window"
+cc = 2
+
+[[debt]]
+function = "src/session/mod.rs grouped"
+cc = 2
+
+[[debt]]
+function = "src/session/mod.rs apply_tree"
+cc = 4
+
+[[debt]]
+function = "src/session/mod.rs running"
+cc = 2
+
+[[debt]]
+function = "src/session/panes.rs open"
+cc = 9
+
+[[debt]]
+function = "src/session/panes.rs add"
+cc = 3
+
+[[debt]]
+function = "src/session/panes.rs wait"
+cc = 6
+
+[[debt]]
+function = "src/session/panes.rs close_pane"
+cc = 7
+
+[[debt]]
+function = "src/session/panes.rs close_pane.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/panes.rs minimize"
+cc = 1
+
+[[debt]]
+function = "src/session/panes.rs toggle_minimize"
+cc = 3
+
+[[debt]]
+function = "src/session/panes.rs zoom"
+cc = 2
+
+[[debt]]
+function = "src/session/panes.rs list"
+cc = 6
+
+[[debt]]
+function = "src/session/position.rs change"
+cc = 6
+
+[[debt]]
+function = "src/session/position.rs change.find"
+cc = 2
+
+[[debt]]
+function = "src/session/position.rs change.find.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/position.rs map"
+cc = 9
+
+[[debt]]
+function = "src/session/position.rs move_pane"
+cc = 21
+
+[[debt]]
+function = "src/session/reviewer.rs mark_report"
+cc = 2
+
+[[debt]]
+function = "src/session/reviewer.rs open"
+cc = 14
+
+[[debt]]
+function = "src/session/reviewer.rs below"
+cc = 1
+
+[[debt]]
+function = "src/session/reviewer.rs list"
+cc = 6
+
+[[debt]]
+function = "src/session/reviewer.rs close_in"
+cc = 10
+
+[[debt]]
+function = "src/session/reviewer.rs close_in.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/session/reviewer.rs close_all"
+cc = 3
+
+[[debt]]
+function = "src/session/reviewer.rs close_when_idle"
+cc = 6
+
+[[debt]]
+function = "src/session/work.rs existing"
+cc = 2
+
+[[debt]]
+function = "src/session/work.rs open"
+cc = 16
+
+[[debt]]
+function = "src/session/work.rs open.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs open.<anonymous> #5"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs add_worktree"
+cc = 3
+
+[[debt]]
+function = "src/session/work.rs add_worktree.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs add_worktree.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs add_worktree.<anonymous> #4"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs add_worktree.<anonymous> #5"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs copy_path"
+cc = 4
+
+[[debt]]
+function = "src/session/work.rs copy_path.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs agent_files"
+cc = 7
+
+[[debt]]
+function = "src/session/work.rs owner"
+cc = 2
+
+[[debt]]
+function = "src/session/work.rs own_commits"
+cc = 2
+
+[[debt]]
+function = "src/session/work.rs work_of_person"
+cc = 4
+
+[[debt]]
+function = "src/session/work.rs remove_worktree"
+cc = 2
+
+[[debt]]
+function = "src/session/work.rs remove_worktree.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs close.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs remove"
+cc = 9
+
+[[debt]]
+function = "src/session/work.rs remove.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs base.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs sync"
+cc = 4
+
+[[debt]]
+function = "src/session/work.rs sync.emit"
+cc = 4
+
+[[debt]]
+function = "src/session/work.rs run_sync"
+cc = 4
+
+[[debt]]
+function = "src/session/work.rs sync_at_start"
+cc = 14
+
+[[debt]]
+function = "src/session/work.rs sync_at_start.<anonymous> #2"
+cc = 2
+
+[[debt]]
+function = "src/session/work.rs fetch"
+cc = 11
+
+[[debt]]
+function = "src/session/work.rs sync_one"
+cc = 13
+
+[[debt]]
+function = "src/session/work.rs close_facts"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs close_facts.lines.<anonymous>.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/session/work.rs list"
+cc = 6
+
+[[debt]]
+function = "src/ui/buttons.rs Action.name"
+cc = 7
+
+[[debt]]
+function = "src/ui/buttons.rs Action.control"
+cc = 7
+
+[[debt]]
+function = "src/ui/buttons.rs Action.color"
+cc = 6
+
+[[debt]]
+function = "src/ui/buttons.rs button"
+cc = 2
+
+[[debt]]
+function = "src/ui/buttons.rs border_format"
+cc = 1
+
+[[debt]]
+function = "src/ui/buttons.rs hidden_format"
+cc = 1
+
+[[debt]]
+function = "src/ui/buttons.rs bind"
+cc = 3
+
+[[debt]]
+function = "src/ui/buttons.rs tooltip_text"
+cc = 8
+
+[[debt]]
+function = "src/ui/buttons.rs tooltip"
+cc = 1
+
+[[debt]]
+function = "src/ui/buttons.rs show_tooltip"
+cc = 2
+
+[[debt]]
+function = "src/ui/buttons.rs show_tooltip.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/ui/buttons.rs show_tooltip.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/ui/buttons.rs click"
+cc = 2
+
+[[debt]]
+function = "src/ui/buttons.rs capital"
+cc = 2
+
+[[debt]]
+function = "src/ui/buttons.rs act"
+cc = 17
+
+[[debt]]
+function = "src/ui/buttons.rs close_session"
+cc = 4
+
+[[debt]]
+function = "src/ui/buttons.rs close_session.<anonymous>"
+cc = 2
+
+[[debt]]
+function = "src/ui/buttons.rs close_session.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/ui/buttons.rs move_pane"
+cc = 4
+
+[[debt]]
+function = "src/ui/buttons.rs move_pane.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/ui/buttons.rs move_pane.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/ui/dialog.rs Popup.size"
+cc = 5
+
+[[debt]]
+function = "src/ui/dialog.rs Popup.frame"
+cc = 5
+
+[[debt]]
+function = "src/ui/dialog.rs Popup.gone"
+cc = 2
+
+[[debt]]
+function = "src/ui/dialog.rs text_lines"
+cc = 2
+
+[[debt]]
+function = "src/ui/dialog.rs foreground_of"
+cc = 2
+
+[[debt]]
+function = "src/ui/dialog.rs entries"
+cc = 2
+
+[[debt]]
+function = "src/ui/dialog.rs entries.<anonymous>"
+cc = 2
+
+[[debt]]
+function = "src/ui/dialog.rs events"
+cc = 26
+
+[[debt]]
+function = "src/ui/dialog.rs LogView.frame"
+cc = 13
+
+[[debt]]
+function = "src/ui/dialog.rs LogView.scroll"
+cc = 6
+
+[[debt]]
+function = "src/ui/mod.rs ask_model"
+cc = 2
+
+[[debt]]
+function = "src/ui/mod.rs ask_reviewers"
+cc = 2
+
+[[debt]]
+function = "src/ui/mod.rs open.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/ui/mod.rs run.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/ui/mod.rs serve"
+cc = 4
+
+[[debt]]
+function = "src/ui/mod.rs serve_model"
+cc = 6
+
+[[debt]]
+function = "src/ui/mod.rs serve_reviewers"
+cc = 6
+
+[[debt]]
+function = "src/ui/mod.rs run_sync.<anonymous>"
+cc = 7
+
+[[debt]]
+function = "src/ui/mod.rs run_sync.<anonymous>.fail"
+cc = 1
+
+[[debt]]
+function = "src/ui/mod.rs run_sync.<anonymous>.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/ui/mod.rs serve_sync"
+cc = 9
+
+[[debt]]
+function = "src/ui/mod.rs serve_close"
+cc = 7
+
+[[debt]]
+function = "src/ui/mod.rs serve_close.<anonymous>.<anonymous> #3"
+cc = 1
+
+[[debt]]
+function = "src/ui/mod.rs serve_log"
+cc = 6
+
+[[debt]]
+function = "src/ui/mod.rs unhex"
+cc = 2
+
+[[debt]]
+function = "src/ui/model.rs ModelView.select_cli"
+cc = 2
+
+[[debt]]
+function = "src/ui/model.rs ModelView.set_selection"
+cc = 1
+
+[[debt]]
+function = "src/ui/model.rs ModelView.press"
+cc = 6
+
+[[debt]]
+function = "src/ui/reviewers.rs choice"
+cc = 2
+
+[[debt]]
+function = "src/ui/reviewers.rs ReviewersView.press"
+cc = 5
+
+[[debt]]
+function = "src/ui/reviewers.rs ReviewersView.body"
+cc = 3
+
+[[debt]]
+function = "src/ui/reviewers.rs ReviewersView.answer"
+cc = 9
+
+[[debt]]
+function = "src/ui/sync.rs SyncView.apply"
+cc = 6
+
+[[debt]]
+function = "src/ui/sync.rs SyncView.lines"
+cc = 15
+
+[[debt]]
+function = "src/ui/sync.rs SyncView.lines.paint.<anonymous>"
+cc = 1
+
+[[debt]]
+function = "src/ui/sync.rs SyncPopup.answer"
+cc = 12
+
+[[debt]]
+function = "src/ui/worktree.rs ClosePopup.blocks"
+cc = 11
+
+[[debt]]
+function = "src/ui/worktree.rs ClosePopup.blocks.list"
+cc = 2
+
+[[debt]]
+function = "src/ui/worktree.rs ClosePopup.frame"
+cc = 12
+
+[[debt]]
+function = "src/ui/worktree.rs ClosePopup.frame.<anonymous> #2"
+cc = 1
+
+[[debt]]
+function = "src/ui/worktree.rs ClosePopup.answer"
+cc = 16
+
+[[debt]]
+function = "src/vcs/git.rs init"
+cc = 2
+
+[[debt]]
+function = "src/vcs/github.rs GitHub.account"
+cc = 3
+
+[[debt]]
+function = "src/vcs/github.rs GitHub.create_repository"
+cc = 2
+
+[[debt]]
+function = "src/vcs/github.rs api"
+cc = 3

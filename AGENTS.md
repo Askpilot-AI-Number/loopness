@@ -26,16 +26,18 @@ loopness is 1 Rust program. It runs a plan, build and review loop of AI coding a
 10. **No absolute path in an installed file.** A skill or a template that loopness installs has no absolute path and no value of 1 session. An agent gets such a value at run time from a loopness command.
 11. **Speed.** The AI agent CLIs run `loopness hook` and `loopness statusline` on each tool call. These 2 commands must not parse the full command line and must not load the project config. Do not add an async runtime. Measure before you say that a change is faster.
 12. **All 3 systems.** The code must build on Linux, macOS and Windows. Put code that only 1 system has behind `cfg`. The tests that need tmux run on Linux and macOS.
+13. **The quality bar.** Each function of `src/` has 100% line coverage and a CRAP of 10 or less (`docs/quality.md`). A new function meets the bar. A function of the debt list in `tests/quality.toml` does not get a higher CC, and the debt list does not grow. CI runs the mutants of the changed code of each pull request, and a test must catch each mutant.
 
 ## The checks
 
-Run the 4 checks before each commit. All 4 must pass.
+Run the 5 checks before each commit. All 5 must pass. The quality check needs cargo-llvm-cov 0.9.1 (`docs/quality.md`).
 
 ```sh
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 sh scripts/scan.sh
+sh scripts/quality.sh
 ```
 
 Turn on the pre-push hook 1 time for each clone. It runs the scan before each push:
@@ -52,7 +54,7 @@ A test that needs tmux starts its own tmux server with `tmux -L <name>`. It neve
 2. Make the plan of the session, and get the approval of the maintainer.
 3. Write the scenarios of the session.
 4. Build, with 1 test for each scenario.
-5. Run the 4 checks.
+5. Run the 5 checks. Run the mutants of your change (`docs/quality.md`).
 6. Get a review from a reader with a new context, for example a review agent. Correct the findings.
 7. Update `README.md`, `CHANGELOG.md` and the state of the session in `docs/ROADMAP.md`.
 8. Commit on the branch, push it, open the pull request, and make sure that CI is green.

@@ -10,6 +10,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    #[cfg(all(coverage, unix))]
+    loopness::coverage::save_on_signal();
     // The fast path: the AI agent CLIs run `hook` and `statusline` on each tool call. They get no
     // parse of the full command line and no load of the project config (rule 11).
     let mut args = std::env::args();

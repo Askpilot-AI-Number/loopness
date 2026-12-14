@@ -43,3 +43,8 @@ inherits = "release"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# cargo-llvm-cov builds with `--cfg coverage`: the coverage code of `src/coverage.rs` and the test of
+# SC295 (`docs/quality.md`).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }

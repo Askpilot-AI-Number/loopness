@@ -16,13 +16,14 @@ git config core.hooksPath .githooks   # 1 time: the leak scan then runs before e
 
 1. Write the scenario of the behavior in `docs/scenarios/<area>.md`, in Given / When / Then form.
 2. Write 1 test for each scenario. The name of the test starts with the ID of the scenario in lower case.
-3. Run the 4 checks. All 4 must pass:
+3. Run the 5 checks. All 5 must pass. The quality check needs cargo-llvm-cov 0.9.1: [docs/quality.md](docs/quality.md) has the bar of each function and the mutants of a pull request.
 
    ```sh
    cargo fmt --all --check
    cargo clippy --all-targets --locked -- -D warnings
    cargo test --locked
    sh scripts/scan.sh
+   sh scripts/quality.sh
    ```
 
 4. Add a line to `CHANGELOG.md`.

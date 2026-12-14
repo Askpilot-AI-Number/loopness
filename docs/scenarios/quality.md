@@ -1,0 +1,72 @@
+# Scenarios: the quality bar of loopness (S13a)
+
+The quality bar is for the code of loopness itself, not for the projects that loopness manages. `docs/quality.md` has the bar, the commands and the numbers.
+
+- **The bar:** each function of `src/` has 100% line coverage and a CRAP of 10 or less. CRAP = CC² × (1 − cov)³ + CC, as in the gate (`docs/scenarios/gate.md`). So a function with a CC above 10 is always above the bar.
+- **The list** `tests/quality.toml` has 2 kinds of entries:
+  - `[[exception]]`: a function that no test can reach, with its reason.
+  - `[[debt]]`: a function that was under the bar when S13a started, with its CC. Its CC must not get higher. The debt list only gets shorter.
+- **The coverage changes:** the coverage of a function changes with the system, the version of Rust and the timing of the tests. For example, the lines of a loop that waits run only when the test is slow. So a debt entry has the CC, which comes from the text of the code, and not the coverage. The debt list has each function that was under the bar in 5 runs on macOS or in 3 runs on Linux. A listed function that meets the bar gives a note, not a problem.
+- **The key** of a function in the list is its file and its name, as in the CRAP table: `src/main.rs run`. The second function with the same name in the same file has the key `<file> <name> #2`, the third `#3`, and so on, in the order of the file.
+- **The base:** `sh scripts/quality.sh` gives the check the start of the branch on `origin/main`. The debt list must not grow after it. A new function earlier in a file can change the `#n` of a key, so the check compares the entries of the same name with no `#n`: their number and their highest CC must not grow. A new exception gives a note with its reason.
+- **The check** reuses the CRAP code of the gate, and each file of `src/` counts as a new file. `sh scripts/quality.sh` makes the coverage report with `cargo llvm-cov`, and then runs the check.
+
+The tests of SC291 to SC294 and SC297 are in `tests/quality.rs`, and they run on each system. The test of SC295 runs only in a coverage build, so only in `sh scripts/quality.sh` and in the CI job `quality`. The test of SC296 is the check itself: it has `#[ignore]`, because it needs the coverage report.
+
+### SC291 — A function under the bar
+
+Given the rows of 3 functions: 100% coverage and CC 10, 90% coverage and CC 2, and 100% coverage and CC 11
+When the check runs with an empty list
+Then the first function meets the bar: its CRAP is 10
+And the check fails for the other 2 functions, and names each with its key, its line, its CC, its coverage and its CRAP
+And 2 functions with the same name in a file get the keys `<file> <name>` and `<file> <name> #2`
+
+### SC292 — An exception
+
+Given a function under the bar, and an exception for its key with a reason
+When the check runs
+Then the check passes, and the summary counts 1 exception
+And with an exception that has no reason, the check fails and says that the exception needs a reason
+
+### SC293 — The debt
+
+Given a function under the bar with the CC 11 and the coverage 80%, and a debt entry for its key with the CC 11
+When the check runs
+Then the check passes, and the summary counts 1 debt
+And with a coverage of 10%, the check passes too
+And with the CC 12, the check fails and says that the function has a higher CC than its debt entry
+And when the function meets the bar, the check passes with a note: remove it from the list. The same is true for an exception
+And with an entry whose key names no function, the check fails and says: remove it from the list
+
+### SC294 — A function with no coverage line
+
+Given a function with no coverage line: code of another system behind `cfg`, or no line that runs
+When the check runs
+Then the function passes, and the summary counts it as a function with no coverage line
+
+### SC295 — A program that tmux stops keeps its coverage
+
+Given a coverage build of loopness
+When tmux stops `loopness init` while it waits for an answer, with SIGHUP
+Then the program writes its coverage before it ends
+And the program ends with the signal, as in a normal build: a popup gives tmux the number of the signal
+And when `loopness` attaches a terminal to its session, it writes its coverage before it replaces itself with `tmux attach-session`
+
+### SC296 — The quality bar of loopness
+
+Given the coverage report of all tests, from `sh scripts/quality.sh`
+When the check runs on each function of `src/` with the list `tests/quality.toml`
+Then each function meets the bar, is an exception, or has no higher CC than its debt entry
+And the debt list did not grow after the base (SC297)
+And the output gives the notes and the problems, and ends with the summary line: the number of functions, of exceptions, of debts, of functions with no coverage line, of notes and of problems
+
+### SC297 — The debt list does not grow
+
+Given a base list with the debts `src/a.rs run` (CC 11), `src/a.rs f.<anonymous>` (CC 1) and `src/a.rs f.<anonymous> #2` (CC 2)
+When a new closure at the start of `f` changes the keys of the 2 closures to `#2` and `#3`, and the list has the same 2 entries with the new keys
+Then the check passes
+And with an entry less, the check passes
+And with a new debt entry `src/a.rs new`, the check fails and says that a new function meets the bar
+And with the CC 12 for `src/a.rs run` in the list, the check fails and says that the CC is higher than in the list of the base
+And with a new exception, the check passes with a note that names the exception and its reason
+And with no list at the base, the check does not compare
