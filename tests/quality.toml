@@ -6,6 +6,10 @@
 # function meets the bar. 5 runs on macOS, 3 runs on Linux arm64 and 1 run of the CI job `quality`
 # (Linux x86_64) made this list.
 
+[[exception]]
+function = "src/review/complexity.rs parser_of.<anonymous>"
+reason = "The error text of a grammar that tree-sitter cannot load. Only a build with no Cargo.lock (cargo install with no --locked) can get a grammar of a version that the tree-sitter of the build does not read. SC255 parses a file with each grammar of Cargo.lock."
+
 [[debt]]
 function = "src/agentcli/files.rs install_all"
 cc = 4
@@ -459,10 +463,6 @@ function = "src/messaging/log.rs run"
 cc = 5
 
 [[debt]]
-function = "src/messaging/log.rs parse_stamp"
-cc = 6
-
-[[debt]]
 function = "src/messaging/log.rs local_offset"
 cc = 5
 
@@ -590,16 +590,9 @@ cc = 3
 function = "src/project.rs service_add"
 cc = 6
 
+# The CI job `quality` (Linux x86_64) gave 87.5% in S13b1, and macOS gives 100%.
 [[debt]]
 function = "src/review/boxes.rs Color.code"
-cc = 5
-
-[[debt]]
-function = "src/review/boxes.rs elapsed"
-cc = 3
-
-[[debt]]
-function = "src/review/boxes.rs result"
 cc = 5
 
 [[debt]]
@@ -607,72 +600,8 @@ function = "src/review/boxes.rs rows"
 cc = 29
 
 [[debt]]
-function = "src/review/boxes.rs render.<anonymous>"
-cc = 6
-
-[[debt]]
-function = "src/review/boxes.rs read"
-cc = 4
-
-[[debt]]
-function = "src/review/boxes.rs read.<anonymous>.<anonymous> #3"
-cc = 3
-
-[[debt]]
-function = "src/review/boxes.rs fit"
-cc = 5
-
-[[debt]]
 function = "src/review/boxes.rs run"
 cc = 12
-
-[[debt]]
-function = "src/review/boxes.rs click"
-cc = 3
-
-[[debt]]
-function = "src/review/boxes.rs click.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/boxes.rs click.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/review/complexity.rs grammar"
-cc = 8
-
-[[debt]]
-function = "src/review/complexity.rs matches"
-cc = 4
-
-[[debt]]
-function = "src/review/complexity.rs functions"
-cc = 10
-
-[[debt]]
-function = "src/review/complexity.rs functions.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/coverage.rs read"
-cc = 7
-
-[[debt]]
-function = "src/review/coverage.rs lcov"
-cc = 10
-
-[[debt]]
-function = "src/review/coverage.rs go"
-cc = 2
-
-[[debt]]
-function = "src/review/coverage.rs cobertura.<anonymous> #2"
-cc = 2
-
-[[debt]]
-function = "src/review/coverage.rs jacoco.<anonymous>"
-cc = 6
 
 [[debt]]
 function = "src/review/coverage.rs files_of"
@@ -683,88 +612,8 @@ function = "src/review/crap.rs rows"
 cc = 11
 
 [[debt]]
-function = "src/review/forms.rs plain"
-cc = 7
-
-[[debt]]
-function = "src/review/forms.rs file_of"
-cc = 9
-
-[[debt]]
-function = "src/review/forms.rs row_line"
-cc = 3
-
-[[debt]]
-function = "src/review/forms.rs diff_lines"
-cc = 6
-
-[[debt]]
-function = "src/review/forms.rs side"
-cc = 2
-
-[[debt]]
-function = "src/review/forms.rs unified"
-cc = 7
-
-[[debt]]
 function = "src/review/forms.rs locations"
 cc = 19
-
-[[debt]]
-function = "src/review/gate.rs run.<anonymous> #6"
-cc = 1
-
-[[debt]]
-function = "src/review/gate.rs run.<anonymous> #9"
-cc = 1
-
-[[debt]]
-function = "src/review/gate.rs run.<anonymous> #10"
-cc = 1
-
-[[debt]]
-function = "src/review/gate.rs run.<anonymous> #11"
-cc = 1
-
-[[debt]]
-function = "src/review/gate.rs changed_line_count.<anonymous>"
-cc = 2
-
-[[debt]]
-function = "src/review/gate.rs changed_line_count.<anonymous>.<anonymous>.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/gate.rs selected"
-cc = 4
-
-[[debt]]
-function = "src/review/gate.rs git_text"
-cc = 2
-
-[[debt]]
-function = "src/review/gate.rs git_ready"
-cc = 3
-
-[[debt]]
-function = "src/review/gate.rs container_runs"
-cc = 5
-
-[[debt]]
-function = "src/review/gate.rs changed"
-cc = 9
-
-[[debt]]
-function = "src/review/gate.rs run_command.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/gate.rs run_command.<anonymous> #4"
-cc = 4
-
-[[debt]]
-function = "src/review/gate.rs crap_check"
-cc = 6
 
 [[debt]]
 function = "src/review/gate.rs check_one"
@@ -775,168 +624,12 @@ function = "src/review/index.rs lines"
 cc = 11
 
 [[debt]]
-function = "src/review/index.rs lines.<anonymous> #3"
-cc = 2
-
-[[debt]]
-function = "src/review/index.rs lines.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/review/index.rs write"
-cc = 3
-
-[[debt]]
-function = "src/review/index.rs write.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/index.rs write.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/review/numbers.rs record"
-cc = 3
-
-[[debt]]
-function = "src/review/numbers.rs report_values.<anonymous> #2"
-cc = 3
-
-[[debt]]
-function = "src/review/numbers.rs reviews"
-cc = 9
-
-[[debt]]
-function = "src/review/numbers.rs reviews.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/review/numbers.rs median"
-cc = 3
-
-[[debt]]
-function = "src/review/numbers.rs run"
-cc = 5
-
-[[debt]]
-function = "src/review/numbers.rs run.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs save_state.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs save_state.<anonymous> #2"
-cc = 1
-
-[[debt]]
 function = "src/review/parts.rs start"
 cc = 16
 
 [[debt]]
-function = "src/review/parts.rs start.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs start.<anonymous> #9"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs start.<anonymous> #15"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs start.<anonymous> #16"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs context"
-cc = 3
-
-[[debt]]
-function = "src/review/parts.rs context.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs part_panes.<anonymous> #2"
-cc = 2
-
-[[debt]]
-function = "src/review/parts.rs stop"
-cc = 4
-
-[[debt]]
-function = "src/review/parts.rs stop.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs stop_command"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs status"
-cc = 4
-
-[[debt]]
-function = "src/review/parts.rs gate_text"
-cc = 4
-
-[[debt]]
-function = "src/review/parts.rs wait_gate"
-cc = 7
-
-[[debt]]
-function = "src/review/parts.rs run"
-cc = 3
-
-[[debt]]
-function = "src/review/parts.rs run.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs run.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs Runner.gate.<anonymous>"
-cc = 2
-
-[[debt]]
-function = "src/review/parts.rs Runner.gate.<anonymous>.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs Runner.start_part"
-cc = 2
-
-[[debt]]
 function = "src/review/parts.rs Runner.run"
 cc = 29
-
-[[debt]]
-function = "src/review/parts.rs Runner.run.<anonymous>.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs Runner.run.<anonymous> #15"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs Runner.run.<anonymous> #16"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs Runner.run.<anonymous> #17"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs Runner.run.<anonymous> #23"
-cc = 1
-
-[[debt]]
-function = "src/review/parts.rs gate_message"
-cc = 4
 
 [[debt]]
 function = "src/selfupdate.rs run"

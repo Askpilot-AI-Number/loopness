@@ -1,5 +1,5 @@
-//! SC224 of `docs/scenarios/reviewers.md`: the review numbers from a written event file. It runs
-//! on each system.
+//! SC224, SC326 and SC327 of `docs/scenarios/reviewers.md`: the review numbers and the task index
+//! from written files. They run on each system.
 
 mod common;
 
@@ -116,4 +116,140 @@ fn sc224_the_review_numbers() {
     assert_eq!(json.as_array().unwrap().len(), 5);
     assert_eq!(json[0]["minutes"], 30);
     assert_eq!(json[0]["verdict"], "SHIP");
+}
+
+#[test]
+fn sc326_the_edges_of_the_review_numbers() {
+    use loopness::review::numbers::{self, Event};
+    let root = TempDir::new().unwrap();
+    write(
+        &root.path().join(".loopness/loopness.toml"),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n[agents]\ncli = \"claude\"\n",
+    );
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(root.path())
+            .args(["review", "numbers"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    // No event file: no review.
+    let table = numbers(root.path(), &[]);
+    assert!(table.contains("Reviews: 0 (0 complete"), "{table}");
+    // An event file that Loopness cannot read, and a date that is not valid.
+    let events = root.path().join(".loopness/state/reviews.jsonl");
+    std::fs::create_dir_all(&events).unwrap();
+    let output = run(&[]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("cannot read") && error.contains("reviews.jsonl"),
+        "{error}"
+    );
+    // A failure to write an event stops nothing: the event is not in the file.
+    let project = loopness::session::project(root.path(), None).unwrap();
+    let event = Event {
+        time: "2026-12-12T09:00:00Z".to_string(),
+        event: "opened".to_string(),
+        reviewer: "codereview-api".to_string(),
+        ..Event::default()
+    };
+    numbers::record(&project, &event);
+    assert_eq!(std::fs::read_dir(&events).unwrap().count(), 0);
+    std::fs::remove_dir(&events).unwrap();
+    let output = run(&["--since", "12/12/2026"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("`12/12/2026` is not a date in the form YYYY-MM-DD"),
+        "{error}"
+    );
+
+    // A report of no open review and an event of an other kind count nothing. A report with no
+    // dispatch counts the minutes from the open. 2 complete reviews give the median of 2 values.
+    let lines = [
+        r#"{"time":"2026-12-12T09:00:00Z","event":"report","reviewer":"codereview-x","findings":[9,9,9],"verdict":"SHIP"}"#,
+        r#"{"time":"2026-12-12T10:00:00Z","event":"opened","reviewer":"codereview-a","services":["api"]}"#,
+        r#"{"time":"2026-12-12T10:20:00Z","event":"report","reviewer":"codereview-a","findings":[1,1,0],"verdict":"SHIP"}"#,
+        r#"{"time":"2026-12-12T11:00:00Z","event":"opened","reviewer":"codereview-b","services":["web"]}"#,
+        r#"{"time":"2026-12-12T11:00:00Z","event":"dispatch","reviewer":"codereview-b"}"#,
+        // A dispatch with a time that is not valid: the minutes count from the open.
+        r#"{"time":"2026-12-12T12:00:00Z","event":"opened","reviewer":"codereview-c","services":["db"]}"#,
+        r#"{"time":"later","event":"dispatch","reviewer":"codereview-c"}"#,
+        r#"{"time":"2026-12-12T12:40:00Z","event":"report","reviewer":"codereview-c","findings":[0,0,0],"verdict":"SHIP"}"#,
+        r#"{"time":"2026-12-12T13:00:00Z","event":"opened","reviewer":"codereview-d","services":["db"]}"#,
+        r#"{"time":"2026-12-12T13:50:00Z","event":"report","reviewer":"codereview-d","findings":[0,0,0],"verdict":"SHIP"}"#,
+        r#"{"time":"2026-12-12T11:10:00Z","event":"pause","reviewer":"codereview-b"}"#,
+        r#"{"time":"2026-12-12T11:30:00Z","event":"report","reviewer":"codereview-b","findings":[2,1,1],"verdict":"DO NOT SHIP"}"#,
+    ];
+    write(&events, &(lines.join("\n") + "\n"));
+    let table = numbers(root.path(), &[]);
+    assert!(table.contains("Reviews: 4 (4 complete"), "{table}");
+    assert!(!table.contains("codereview-x"), "{table}");
+    let row = table
+        .lines()
+        .find(|line| line.contains("codereview-c"))
+        .unwrap_or_default();
+    assert_eq!(row.split_whitespace().nth(4), Some("40"), "{table}");
+    // 4 values, 20, 30, 40 and 50: the median is the mean of the 2 in the middle.
+    assert!(
+        table.contains("Time: median 35 minutes from the dispatch to REVIEW COMPLETE."),
+        "{table}"
+    );
+
+    // The verdict of a report: DO NOT SHIP, and a text that is no verdict.
+    assert_eq!(
+        numbers::report_values("Verdict: DO NOT SHIP"),
+        (None, "DO NOT SHIP".to_string())
+    );
+    assert_eq!(
+        numbers::report_values("Verdict: maybe"),
+        (None, String::new())
+    );
+}
+
+#[test]
+fn sc327_the_edges_of_the_task_index() {
+    let root = TempDir::new().unwrap();
+    write(
+        &root.path().join(".loopness/loopness.toml"),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n[agents]\ncli = \"claude\"\n\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n[[services]]\nname = \"api-v2\"\npath = \"api-v2\"\nexec = \"host\"\n",
+    );
+    let index = |root: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(root)
+            .args(["review", "index"])
+            .output()
+            .unwrap()
+    };
+    let tasks = root.path().join(".loopness/codereview/tasks");
+    // No task file of a service: the longest service at the start of the name, and the topic
+    // with no `-review` at its end. A name of no service: no service.
+    write(
+        &tasks.join("2026-12-10-api-v2-filters-review/notes.md"),
+        "No finding.\n",
+    );
+    write(&tasks.join("2026-12-11-misc/notes.md"), "No finding.\n");
+    let output = index(root.path());
+    assert!(output.status.success(), "{output:?}");
+    let text = std::fs::read_to_string(tasks.join("INDEX.md")).unwrap();
+    assert!(text.contains("| 2026-12-11 | — | misc |"), "{text}");
+    assert!(text.contains("| 2026-12-10 | api-v2 | filters |"), "{text}");
+    // An index file or a tasks folder that Loopness cannot write.
+    std::fs::remove_file(tasks.join("INDEX.md")).unwrap();
+    std::fs::create_dir_all(tasks.join("INDEX.md")).unwrap();
+    let output = index(root.path());
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("cannot write") && error.contains("INDEX.md"),
+        "{error}"
+    );
+    std::fs::remove_dir_all(&tasks).unwrap();
+    write(&tasks, "");
+    let output = index(root.path());
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("cannot make the folder"), "{error}");
 }

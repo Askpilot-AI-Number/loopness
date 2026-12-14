@@ -260,3 +260,91 @@ And with no folder of `codereview`, `reviewer open` gives an error: `loopness up
 And with a tmux older than 3.7, the title line of the window of the lead tells the keys of the back
 And the limit of a scheduled close shows in minutes from 60 seconds, else in seconds
 
+### SC326 — The edges of the review numbers
+
+Given a project with no event file of the reviews
+When the person runs `loopness review numbers` at its limits
+Then the table has no review
+And an event file that Loopness cannot read gives an error
+And Loopness cannot write an event when the event file is a folder: the command goes on, and the file gets no event
+And a `--since` date that is not in the form YYYY-MM-DD gives an error
+And a report of no open review and an event of an unknown kind count nothing
+And a report with no dispatch counts the minutes from the open of the review
+And a dispatch with a time that is not valid counts the minutes from the open of the review
+And the median of an even count of values is the mean of the 2 in the middle
+And a report text with `Verdict: DO NOT SHIP` gives that verdict, and a different verdict text gives no verdict
+
+### SC327 — The edges of the task index
+
+Given a project with the services `api` and `api-v2`
+When the person runs `loopness review index`
+Then a task folder with no task file of a service gets the longest service at the start of its name
+And the topic has no `-review` at its end
+And a task folder whose name has no service gets no service
+And an index file or a tasks folder that Loopness cannot write gives an error
+
+### SC328 — The edges of review start
+
+Given a session in parts mode with the reviewer of `api` and a change of 3 lines
+When the lead runs `loopness review start` at its limits
+Then a start from a pane that is not a reviewer gives an error
+And a part or a service that is not known gives an error with the list
+And `review start api api` reviews `api` 1 time, and the changed lines count a new file
+And the context of the review names each plan
+And a second start of the same folder while its runner works gives an error
+And a start in a different folder while the parts of the lead are open gives an error
+And a review folder that Loopness cannot make gives an error
+And a context or a state that Loopness cannot write gives an error
+
+### SC329 — The gate of the runner gives an error
+
+Given a session in parts mode with the reviewer of `api`
+When the gate of the runner does not start, or ends with no report
+Then the step of the gate has the cause, and the runner ends
+And when the gate ends with no report, the lead gets GATE ERROR with the cause
+And when the gate does not start because the program is gone, the runner cannot tell the lead
+And when the runner cannot write its state, the lead gets REVIEW RUNNER ERROR with the cause
+
+### SC330 — A stop while the parts start
+
+Given a runner in parts mode
+When a stop comes before the start of a part, at the lock of a part, or while the window of a part opens
+Then the runner starts no more parts, and it ends as stopped
+And no window of a part stays
+And when a stop closes the window of a part while the runner sets it up, the runner ends as stopped
+
+### SC331 — The edges of status, stop and wait-gate
+
+Given review folders with a written state
+When the lead runs `loopness review status`, `review stop` and `review wait-gate`
+Then a stop of a runner that does not run tells "nothing to stop"
+And a stop of the lead keeps the windows of the parts of a different reviewer
+And a stop file that Loopness cannot write gives an error
+And `review status` shows only the steps that the state has
+And `review wait-gate` shows the detail of a service, and "no result" for no tests result
+And `review wait-gate` of a folder with no state gives an error
+And when a service has no tests command, the runner skips the tests part, and the result of the gate does not skip it again
+
+### SC332 — The edges of the rows of the review box
+
+Given a lead and a review state at their limits
+When the box makes its rows
+Then a closed lead pane gives "the lead pane is closed"
+And solo mode with no cause gives no cause
+And each state of the gate gives its text: waiting, incomplete, error, and an unknown state
+And a skipped part with no detail "does not apply"
+And a step with no start has no time, and a step that is not done shows its state
+And the lines with no color have the mark and the text
+
+### SC333 — The review box in the session
+
+Given the review box of the reviewer of `api` in parts mode
+When the parts and the lead change, and a person clicks the box
+Then outside a pane, `review box` gives an error
+And a part that waits for a person shows it
+And a click below the rows does nothing
+And a click on the gate row opens the popup of the report of the gate
+And with no report or with no tmux client, a click on the gate row does nothing
+And the box keeps its size when its window is zoomed
+And when the CLI of the lead ends, the box tells it
+And when the pane of the lead closes, the box tells it, and then the box ends

@@ -393,3 +393,81 @@ fn sc256_the_coverage_of_each_function() {
         "{error}"
     );
 }
+
+#[test]
+fn sc323_the_edges_of_the_reports_and_the_rules() {
+    use loopness::review::coverage::{self, Unit};
+    /// The line, the total and the covered count of each unit of each file.
+    type Lines = Vec<(String, Vec<(usize, u64, u64)>)>;
+    let lines = |text: &str| -> Lines {
+        coverage::read(text)
+            .unwrap()
+            .into_iter()
+            .map(|(path, units)| {
+                let units = units
+                    .iter()
+                    .map(
+                        |Unit {
+                             line,
+                             total,
+                             covered,
+                             ..
+                         }| (*line, *total, *covered),
+                    )
+                    .collect();
+                (path, units)
+            })
+            .collect()
+    };
+    // An XML text that is not Cobertura or JaCoCo is not a report.
+    let error = coverage::read("<html></html>\n").unwrap_err().to_string();
+    assert!(error.contains("Its first line: <html></html>"), "{error}");
+    // LCOV: a `DA` line or a `BRDA` line that is not valid counts nothing.
+    assert_eq!(
+        lines("SF:calc.py\nDA:x,1\nDA:3\nBRDA:3,0,0\nDA:4,1\nend_of_record\n"),
+        [("calc.py".to_string(), vec![(4, 1, 1)])]
+    );
+    // The Go profile: a line with an other count of words, with no `:`, with no `.` or with a
+    // value that is not a number counts nothing.
+    let profile = "mode: set\nonly two\ncalc.go 1 1\ncalc.go:3,4.2 1 1\ncalc.go:x.1,4.2 1 1\ncalc.go:5.1,6.2 2 1\n";
+    assert_eq!(lines(profile), [("calc.go".to_string(), vec![(5, 2, 2)])]);
+    // Cobertura with 2 sources: the paths stay as the report gives them.
+    let cobertura = "<?xml version=\"1.0\" ?>\n<coverage><sources><source>/a</source><source>/b</source></sources><packages><package><classes><class filename=\"calc.py\"><lines><line number=\"2\" hits=\"1\"/></lines></class></classes></package></packages></coverage>\n";
+    assert_eq!(lines(cobertura), [("calc.py".to_string(), vec![(2, 1, 1)])]);
+    // JaCoCo: a class of the default package has no folder.
+    let jacoco = "<?xml version=\"1.0\" ?>\n<report name=\"calc\"><package name=\"\"><sourcefile name=\"Calc.java\"><line nr=\"3\" mi=\"0\" ci=\"2\" mb=\"0\" cb=\"0\"/></sourcefile></package></report>\n";
+    assert_eq!(lines(jacoco), [("Calc.java".to_string(), vec![(3, 1, 1)])]);
+
+    // A grammar that Loopness does not have.
+    let languages = catalog::languages().unwrap();
+    let (rules, _) = complexity::rules_of(&languages, "calc.py").unwrap();
+    assert!(complexity::grammar("cobol").is_none());
+    let error = complexity::functions("x = 1\n", rules, "cobol")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(error, "loopness has no grammar `cobol`");
+    // A skip pattern with a `*` at each end and in the middle: `*.test.*`.
+    let (rules, _) = complexity::rules_of(&languages, "src/calc.ts").unwrap();
+    assert!(complexity::is_skipped(rules, "src/calc.test.ts"));
+    assert!(!complexity::is_skipped(rules, "src/calc.ts"));
+    // A skip pattern with no `*`: only that name.
+    let (rules, _) = complexity::rules_of(&languages, "conftest.py").unwrap();
+    assert!(complexity::is_skipped(rules, "conftest.py"));
+    assert!(!complexity::is_skipped(rules, "myconftest.py"));
+    // A changed file that is not UTF-8 gets no row.
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(
+        folder.path().join("calc.py"),
+        b"def calc():\n    return '\xff'\n",
+    )
+    .unwrap();
+    assert_eq!(
+        rows_in(
+            folder.path(),
+            "",
+            "calc.py",
+            "SF:calc.py\nDA:2,1\nend_of_record\n"
+        ),
+        []
+    );
+}

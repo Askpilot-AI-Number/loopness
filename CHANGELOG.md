@@ -116,3 +116,4 @@
 - The README: each heading has a color mark. Each bold label of a section has a mark of the same color, and the text keeps the font of the page. The colors are the colors of the buttons of a title line.
 - The documents write the name of the tool with a capital L: Loopness. A command, a path and a file name keep `loopness`.
 - 100% line coverage of `board/` (S13b2a): tests for the board file, the commit check, the frame, the git state, the board pane commands, and the clicks, the messages and the popups of the board, with their errors and races (SC309 to SC321).
+- 100% line coverage of `review/` (S13b2b), with 1 named exception: tests for the parsers of the gate, the gate command, the review numbers, the task index, `review start`, the runner with its errors and its stops, and the review box (SC322 to SC333).

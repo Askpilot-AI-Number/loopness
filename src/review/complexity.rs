@@ -85,6 +85,17 @@ pub(crate) fn matches(pattern: &str, name: &str) -> bool {
     rest.len() >= last.len() && rest.ends_with(last)
 }
 
+/// A parser for `language`. A build with no `Cargo.lock` (`cargo install` with no `--locked`) can
+/// get a grammar of a version that the tree-sitter of the build does not read: then an error
+/// (verified with the source of tree-sitter 0.27.2).
+fn parser_of(language: &Language, grammar: &str) -> Result<Parser> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(language)
+        .with_context(|| format!("cannot load the grammar `{grammar}`"))?;
+    Ok(parser)
+}
+
 /// A frame of the walk: a scope or a function that the walk is in.
 struct Frame {
     depth: usize,
@@ -98,13 +109,11 @@ pub fn functions(text: &str, rules: &Complexity, grammar: &str) -> Result<Vec<Fu
     let Some(language) = self::grammar(grammar) else {
         bail!("loopness has no grammar `{grammar}`");
     };
-    let mut parser = Parser::new();
-    parser
-        .set_language(&language)
-        .with_context(|| format!("cannot load the grammar `{grammar}`"))?;
-    let Some(tree) = parser.parse(text, None) else {
-        bail!("tree-sitter did not read the file");
-    };
+    let mut parser = parser_of(&language, grammar)?;
+    // `parse` gives no tree only to a parser with no language (tree-sitter 0.27.2).
+    let tree = parser
+        .parse(text, None)
+        .expect("the parser has its language");
     let source = text.as_bytes();
     let mut found: Vec<Function> = Vec::new();
     let mut frames: Vec<Frame> = Vec::new();

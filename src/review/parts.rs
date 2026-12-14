@@ -465,23 +465,13 @@ fn parts_lock(folder: &Path) -> Result<LockFile> {
     )
 }
 
-/// The part panes of the lead `lead`: (part, pane, state).
-fn part_panes(tmux: &Tmux, session: &str, lead: &str) -> Result<Vec<(String, PaneId, String)>> {
+/// The part panes of the lead `lead`: (part, pane).
+fn part_panes(tmux: &Tmux, session: &str, lead: &str) -> Result<Vec<(String, PaneId)>> {
     Ok(tmux
-        .panes(session, &[PART, LEAD, STATE])?
+        .panes(session, &[PART, LEAD])?
         .into_iter()
         .filter(|pane| !pane.options[0].is_empty() && pane.options[1] == lead)
-        .map(|pane| {
-            (
-                pane.options[0].clone(),
-                pane.id,
-                if pane.dead {
-                    "ended".to_string()
-                } else {
-                    pane.options[2].clone()
-                },
-            )
-        })
+        .map(|pane| (pane.options[0].clone(), pane.id))
         .collect())
 }
 
@@ -507,7 +497,7 @@ pub fn stop(
             did.push("stopped the runner".to_string());
         }
     }
-    for (part, pane, _) in part_panes(tmux, project.session(), lead)? {
+    for (part, pane) in part_panes(tmux, project.session(), lead)? {
         tmux.kill_window(&pane)?;
         did.push(format!("closed the part {part}"));
     }
@@ -855,7 +845,7 @@ impl Runner {
     /// Close each part window of the lead: also a part that is complete, because the review
     /// starts again after the fix round.
     fn close_parts(&self) -> Result<()> {
-        for (_, pane, _) in part_panes(&self.tmux, self.project.session(), &self.review.lead)? {
+        for (_, pane) in part_panes(&self.tmux, self.project.session(), &self.review.lead)? {
             let _ = self.tmux.kill_window(&pane);
         }
         Ok(())
@@ -926,14 +916,9 @@ impl Runner {
                 let verdicts: BTreeMap<String, GateOf> = jobs
                     .drain(..)
                     .map(|(name, job)| {
-                        (
-                            name,
-                            job.join().unwrap_or_else(|_| GateOf {
-                                verdict: "error".to_string(),
-                                tests: String::new(),
-                                detail: "the gate stopped".to_string(),
-                            }),
-                        )
+                        // A gate thread that panics stops the program: the release profile has
+                        // `panic = "abort"`.
+                        (name, job.join().expect("a gate thread gives its verdict"))
                     })
                     .collect();
                 let overall = ["red", "error", "incomplete"]

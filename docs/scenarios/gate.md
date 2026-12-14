@@ -228,3 +228,49 @@ When the person runs `loopness gate worker`
 Then the gate fails with the exit code 2, and the error has the text of docker
 And the error does not say that the container does not run
 And with a `docker` that gives "Error: no such object: jobs", the error says that the container `jobs` of `worker` does not run
+
+### SC322 — The edges of the forms
+
+Given a service with the file `src/calc.py`
+When the gate reads the output of a tool at the limits of its forms
+Then an escape sequence with no `[`, `(` or `)` goes from the text with its next character
+And a path of a container whose end is no file of the service gives no location
+And below a path line, a row of a different form ends the rows `line:col`
+And `path:line:` with a diff below it gives the line of each `-` line and of a `+` line with no `-` line before it
+And `path:line:` with no diff below it gives its line
+And a unified diff with a hunk with no count, or with a hunk that only adds, gives its line
+And a unified diff with no hunk, or with a hunk header that is not valid, gives no location
+And a line of more than 3 words that ends with a file and has no line gives no location
+
+### SC323 — The edges of the reports and the rules
+
+Given the coverage reports and the complexity rules at their limits
+When Loopness reads them
+Then an XML text that is not Cobertura or JaCoCo is not a report
+And an LCOV `DA` line or `BRDA` line that is not valid counts nothing
+And a line of a Go profile that is not valid counts nothing
+And Cobertura with 2 sources keeps the paths of the report
+And a JaCoCo class of the default package has no folder
+And a grammar that Loopness does not have gives an error
+And the skip pattern `*.test.*` skips `src/calc.test.ts`, not `src/calc.ts`
+And the skip pattern `conftest.py` skips only that name
+And a changed file that is not UTF-8 gets no CRAP row
+
+### SC324 — The edges of the gate command
+
+Given the service `api` with a `lint` command
+When the person runs `loopness gate api` at its limits
+Then a change of a file with no newline at its end gives its new lines
+And the same finding 2 times shows 1 time
+And the report keeps 300 characters of a text: 2 findings whose texts differ after them show 1 time
+And `--only ,` and a base that is not a commit each give an error with the exit code 2
+And a base with no history in common with `HEAD` gives an error with the exit code 2
+And a report folder that Loopness cannot make, or a `gate.md` or `gate.json` that it cannot write, gives an error
+And when `sh` is not on the `PATH`, the gate tells that it cannot start `sh`
+
+### SC325 — The CRAP check with no row
+
+Given the service `api` with a coverage report
+When a change has no file with complexity rules
+Then `crap` is `skip` with the cause "no changed file with complexity rules"
+And when the changed file has no function, `crap` passes with no table

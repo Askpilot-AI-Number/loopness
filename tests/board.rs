@@ -734,7 +734,7 @@ fn sc166_the_tooltip_of_each_button_of_the_board() {
 #[cfg(unix)]
 mod sandbox {
     use super::common;
-    use common::{Sandbox, Terminal, TmuxServer, profile_variable, read, wait_for, write};
+    use common::{Mode, Sandbox, Terminal, TmuxServer, profile_variable, read, wait_for, write};
     use loopness::board::frame::{self, Cell, ServiceRow, Services, Tasks};
     use loopness::board::git::{self, State};
     use loopness::board::{Board, Status};
@@ -1945,29 +1945,6 @@ mod sandbox {
             "{:?}",
             lines.last()
         );
-    }
-
-    /// The mode of a file or a folder for a step of a test. The mode `back` comes back at the end
-    /// of the step, also when the test fails: a folder with no write mode stops the removal of
-    /// the sandbox.
-    struct Mode(std::path::PathBuf, u32);
-
-    impl Mode {
-        fn set(path: &Path, mode: u32, back: u32) -> Mode {
-            set_mode(path, mode);
-            Mode(path.to_path_buf(), back)
-        }
-    }
-
-    impl Drop for Mode {
-        fn drop(&mut self) {
-            set_mode(&self.0, self.1);
-        }
-    }
-
-    fn set_mode(path: &Path, mode: u32) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
     #[test]

@@ -37,6 +37,29 @@ mod unix {
     use std::{env, fs, thread};
     use tempfile::TempDir;
 
+    /// Set the mode of a file or a folder.
+    pub fn set_mode(path: &Path, mode: u32) {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("set the mode");
+    }
+
+    /// The mode of a file or a folder for a step of a test. The mode `back` comes back at the end
+    /// of the step, also when the test fails: a folder with no write mode stops the removal of
+    /// the sandbox.
+    pub struct Mode(PathBuf, u32);
+
+    impl Mode {
+        pub fn set(path: &Path, mode: u32, back: u32) -> Mode {
+            set_mode(path, mode);
+            Mode(path.to_path_buf(), back)
+        }
+    }
+
+    impl Drop for Mode {
+        fn drop(&mut self) {
+            set_mode(&self.0, self.1);
+        }
+    }
+
     /// The variable of a coverage build (`docs/quality.md`) as `NAME=value`, when it is set. A test
     /// that clears the environment of loopness gives it on, so the coverage of loopness stays.
     pub fn profile_variable() -> Option<String> {
