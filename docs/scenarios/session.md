@@ -69,3 +69,17 @@ The first run types `/loopness-init` only into an empty input line. A new accoun
 Given a new project whose Architect CLI shows a suggestion in dim text in its empty input line (the fake Claude Code with a file `.fake-suggestion`)
 When the session starts
 Then the first run types `/loopness-init` into the Architect pane
+
+### SC304 — The edges of the session
+
+Given a project `shop` with the services `api` and `web`, and no session
+When a person runs loopness at its limits
+Then `--stop` tells that the session does not run, and `pane list` gives an error: `loopness` starts the session
+And `--project` with a name that is not in the registry gives an error with the projects of the registry
+And when the board pane does not open, the session starts, and loopness tells how to open the board
+And when the session ends while loopness checks that it is of the project, loopness gives an error
+And the hidden command `first-run` gives an error for a CLI that is not in the catalog, ends with no error for a pane that is gone, and ends after its time (`LOOPNESS_FIRST_RUN_TIMEOUT`) for a pane with no input line
+And with no Architect pane, a new pane gets its place, and with no agent pane, `pane list` gives an error
+And `pane open` for an agent whose folder is gone gives an error that names the folder
+And `loopness` in a folder with no project asks for the project in a terminal, and starts its session
+

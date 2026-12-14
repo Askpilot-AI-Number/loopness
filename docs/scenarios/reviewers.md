@@ -242,3 +242,21 @@ Given the task folders `2026-12-10-api-filters` (a task file `api.md` with a Hig
 When a person runs `loopness review index`
 Then `tasks/INDEX.md` has 2 lines, the newest first: `2026-12-11 | web | login | — | — |` and `2026-12-10 | api | filters | 1H 1M | SHIP |`
 And `loopness reviewer close` writes the index too
+
+### SC305 — The edges of the reviewers
+
+Given a session with the services `api` and `web`
+When the Architect runs the reviewer commands at their limits
+Then `reviewer close` of a name with no pane gives an error with the reviewers, or `none`
+And `reviewer open api api` opens 1 reviewer for `api`
+And `reviewer open` with a name that a pane has already gives an error
+And `reviewer list` shows the state of a reviewer and a scheduled close
+And the job of a scheduled close ends when the close is not scheduled, and the reviewer stays
+And the job of a scheduled close of a reviewer with no pane ends
+And a REVIEW COMPLETE from an agent that is not a reviewer gives no `report` event
+And when a person closed the review box, `reviewer close` closes the window of the lead
+And when a pane opens while loopness places the box, `reviewer open` tells that the box did not get its place
+And with no folder of `codereview`, `reviewer open` gives an error: `loopness update` makes it
+And with a tmux older than 3.7, the title line of the window of the lead tells the keys of the back
+And the limit of a scheduled close shows in minutes from 60 seconds, else in seconds
+

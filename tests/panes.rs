@@ -465,6 +465,278 @@ fn sc116_an_agent_that_is_not_in_the_saved_grid() {
     assert_eq!(server.columns("shop"), names(&[&["architect"], &["api"]]));
 }
 
+/// The output and the exit code 2 of a run that must fail.
+fn failure(output: &Output) -> String {
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn sc301_the_edges_of_the_grid() {
+    let (sandbox, server) = session(&["api", "web"]);
+    let run = |args: &[&str]| loopness(&sandbox, &server, args);
+    let grid = sandbox.path("work/shop/.loopness/state/grid.json");
+    let previous = sandbox.path("work/shop/.loopness/state/grid.previous.json");
+
+    // No saved grid.
+    let error = failure(&run(&["grid", "show"]));
+    assert!(
+        error.contains("no saved grid: .loopness/state/grid.json does not exist."),
+        "{error}"
+    );
+    let text = success(&run(&["grid", "apply"]));
+    assert!(text.contains("Nothing to do: no saved grid"), "{text}");
+    success(&run(&["pane", "open", "api", "web"]));
+    success(&run(&["position", "web", "2", "2"]));
+    success(&run(&["grid", "save"]));
+    let first = read(&grid);
+    let error = failure(&run(&["grid", "undo"]));
+    assert!(
+        error.contains("no grid from before: .loopness/state/grid.previous.json does not exist"),
+        "{error}"
+    );
+    // Only the grid from before: it becomes the saved grid.
+    success(&run(&["grid", "save"]));
+    std::fs::remove_file(&grid).unwrap();
+    success(&run(&["grid", "undo"]));
+    assert_eq!(read(&grid), first);
+    assert!(!previous.exists());
+
+    // The panes of the column of the services closed: the grid has the Architect only.
+    success(&run(&["pane", "close", "api"]));
+    success(&run(&["pane", "close", "web"]));
+    let text = success(&run(&["grid", "apply"]));
+    assert!(
+        text.contains("Done: the window has the saved grid."),
+        "{text}"
+    );
+
+    // The board, and no Architect: nothing to do.
+    success(&run(&["pane", "open", "api"]));
+    success(&run(&["board", "pane", "open"]));
+    server.raw(&["kill-pane", "-t", &pane_of(&server, "architect").0]);
+    let text = success(&run(&["grid", "apply"]));
+    assert!(text.contains("Nothing to do"), "{text}");
+    // The board writes into the state folder: it closes before the steps below.
+    success(&run(&["board", "pane", "close"]));
+
+    // A pane opens between the 2 tmux commands of the save.
+    sandbox.tmux_before("*window_layout*", "split-window -d -t =shop:agents");
+    let error = failure(&run(&["grid", "save"]));
+    assert!(
+        error.contains("has no agent"),
+        "a pane with no agent: {error}"
+    );
+
+    // No folder for the grid, and loopness cannot make it.
+    let state = sandbox.path("work/shop/.loopness/state");
+    let dot = sandbox.path("work/shop/.loopness");
+    let kept = sandbox.path("state-kept");
+    std::fs::rename(&state, &kept).unwrap();
+    set_mode(&dot, 0o555);
+    let output = run(&["grid", "save"]);
+    set_mode(&dot, 0o755);
+    std::fs::rename(&kept, &state).unwrap();
+    let error = failure(&output);
+    assert!(error.contains("cannot make the folder"), "{error}");
+}
+
+#[test]
+fn sc302_the_edges_of_the_panes() {
+    let (sandbox, server) = session(&["api", "web"]);
+    let run = |args: &[&str]| loopness(&sandbox, &server, args);
+
+    // An agent with no pane.
+    for action in ["close", "minimize", "zoom"] {
+        let error = failure(&run(&["pane", action, "web"]));
+        assert!(error.contains("`web` has no pane"), "{action}: {error}");
+    }
+
+    // The list shows the state of a pane, and a pane whose CLI ended.
+    success(&run(&["pane", "open", "api", "web"]));
+    let api = pane_of(&server, "api");
+    server.raw(&["set-option", "-p", "-t", &api.0, "@loopness-state", "idle"]);
+    let web = pane_of(&server, "web");
+    server.raw(&["send-keys", "-t", &web.0, "C-d"]);
+    let start = std::time::Instant::now();
+    while server.raw(&["display", "-p", "-t", &web.0, "#{pane_dead}"]) != "1" {
+        assert!(start.elapsed().as_secs() < 10, "the CLI of web runs");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let list = success(&run(&["pane", "list"]));
+    let row = |agent: &str| {
+        list.lines()
+            .find(|line| line.starts_with(&format!("{agent} ")))
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert!(row("api").contains(" idle "), "{list}");
+    assert!(row("web").contains(" ended "), "{list}");
+
+    // A saved grid that applies: the close gives the panes their places from the grid, also their
+    // order. A saved grid that loopness cannot read: the close tells it.
+    success(&run(&["grid", "save"]));
+    success(&run(&["position", "architect", "api"]));
+    assert_eq!(
+        server.columns("shop"),
+        names(&[&["api"], &["architect"], &["web"]])
+    );
+    let text = success(&run(&["pane", "close", "web"]));
+    assert_eq!(text.trim(), "web: the pane is closed.");
+    assert_eq!(server.columns("shop"), names(&[&["architect"], &["api"]]));
+    let grid = sandbox.path("work/shop/.loopness/state/grid.json");
+    write(&grid, "{\"w\": 1}");
+    let text = success(&run(&["pane", "close", "api"]));
+    assert!(
+        text.contains("loopness did not use the saved grid"),
+        "{text}"
+    );
+    std::fs::remove_file(&grid).unwrap();
+
+    // A pane opens while loopness places a new pane.
+    sandbox.tmux_before(
+        "*'list-panes -t @'*'pane_dead}'",
+        "split-window -d -t =shop:agents",
+    );
+    let text = success(&run(&["pane", "open", "api"]));
+    assert!(
+        text.contains(
+            "api: the pane did not get its place (the panes of the window changed during the \
+             command)"
+        ),
+        "{text}"
+    );
+
+    // The pane closes before its CLI is ready.
+    let (sandbox, server) = session(&["api"]);
+    sandbox.tmux_before("*capture-pane*", "kill-pane -t '=shop:agents.{right}'");
+    let text = success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+    assert!(
+        text.contains("api: the pane closed before its CLI was ready."),
+        "{text}"
+    );
+
+    // A window with no space for 1 more pane.
+    let (sandbox, server) = session(&["api"]);
+    server.raw(&["resize-window", "-t", "=shop:agents", "-x", "2", "-y", "2"]);
+    let error = failure(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+    assert!(
+        error.contains("no pane has the space for 1 more pane"),
+        "{error}"
+    );
+}
+
+#[test]
+fn sc303_the_edges_of_position() {
+    let (sandbox, server) = session(&["api", "web"]);
+    let run = |args: &[&str]| loopness(&sandbox, &server, args);
+    success(&run(&["pane", "open", "api", "web"]));
+    assert_eq!(
+        server.columns("shop"),
+        names(&[&["architect"], &["api"], &["web"]])
+    );
+    let says = |args: &[&str], text: &str| {
+        let output = success(&run(args));
+        assert!(output.contains(text), "{args:?}: {output}");
+    };
+    let refuses = |args: &[&str], text: &str| {
+        let error = failure(&run(args));
+        assert!(error.contains(text), "{args:?}: {error}");
+    };
+
+    refuses(
+        &["position", "db", "api"],
+        "no pane of `db`. The agents with a pane: architect, api, web",
+    );
+    refuses(
+        &["position", "api", "x", "1"],
+        "the column and the row must be numbers",
+    );
+    refuses(
+        &["position", "api", "2", "1", "1"],
+        "give no argument, 2 agents, or an agent, a column and a row",
+    );
+    refuses(
+        &["position", "api", "2", "9"],
+        "Use a position that exists, or row 2 for the bottom of column 2",
+    );
+    says(
+        &["position", "api", "api"],
+        "Nothing to do: `api` and `api` are the same pane.",
+    );
+    says(
+        &["position", "api", "2", "1"],
+        "Nothing to do: `api` is at column 2, row 1 already.",
+    );
+
+    // In its own column: the pane moves 1 row at a time.
+    success(&run(&["position", "web", "2", "2"]));
+    says(
+        &["position", "web", "2", "1"],
+        "Done: `web` moved to column 2, row 1.",
+    );
+    assert_eq!(
+        server.columns("shop"),
+        names(&[&["architect"], &["web", "api"]])
+    );
+    says(
+        &["position", "api", "2", "3"],
+        "Nothing to do: `api` is the last pane of column 2 already.",
+    );
+
+    // A new column: from a column of 2 panes, then for a pane alone in its column.
+    success(&run(&["position", "api", "3", "1"]));
+    success(&run(&["position", "web", "4", "1"]));
+    assert_eq!(
+        server.columns("shop"),
+        names(&[&["architect"], &["api"], &["web"]])
+    );
+    says(
+        &["position", "web", "4", "1"],
+        "Nothing to do: `web` is alone in the last column already.",
+    );
+    // With the board: the board keeps its part of the column of the Architect.
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop:agents",
+        "-x",
+        "260",
+        "-y",
+        "50",
+    ]);
+    success(&run(&["board", "pane", "open"]));
+    success(&run(&["position", "web", "2", "2"]));
+    says(&["position", "web", "3", "1"], "Done: `web` moved.");
+    success(&run(&["board", "pane", "close"]));
+
+    // A window with no space for 1 more column.
+    success(&run(&["position", "web", "2", "2"]));
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop:agents",
+        "-x",
+        "110",
+        "-y",
+        "50",
+    ]);
+    refuses(
+        &["position", "web", "3", "1"],
+        "no space for column 3: each column gets 36 characters, and the minimum is 40",
+    );
+}
+
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
 #[test]
 fn sc117_undo_a_save() {
     let (sandbox, server) = session(&["api", "web"]);

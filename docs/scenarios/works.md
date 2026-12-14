@@ -232,3 +232,48 @@ Given the work `fix` with a worktree of `api`, and `api` on Claude Code
 When the person runs `loopness model api --cli codex`
 Then the folder of `api` and its worktree have `.codex/rules/loopness.rules`, and the output names the 2 files
 And after the file of the worktree is removed, `loopness update` writes it again
+
+### SC306 — The edges of work open
+
+Given a project with `api`, `web` in the repository of `api`, and `ext`, a link to a repository outside the project
+When a person runs `work open` and `work close` at their limits
+Then `work close` of a work that does not exist gives an error with the works, or `none`
+And `work list` with no work tells that `work open` makes one
+And `work open` with a service that does not exist gives an error with the services
+And a service whose repository is not in the project gives an error
+And a folder in the place of a worktree that is not a worktree gives an error
+And `work open fix api web` makes 1 worktree for the repository of the 2 services
+And it tells the number of files that are not committed in the main folder
+And it copies a folder of `work_copy` with its files, and skips a file that the worktree has and a file that does not exist
+
+### SC307 — The git edges of work open
+
+Given a project with the service `api` on Codex
+When the branch of the work exists, the worktree continues it
+And when the main folder has the branch of the work, git cannot make the worktree, and loopness gives the error of git
+And when the main folder has no branch, the new branch starts from its HEAD
+And a file in the place of the worktree, no folder for the worktree, and a file to copy that loopness cannot read each give an error
+And when the branch has files in the places of the rules file of Codex and of the skills link, `work open` tells that the hook files were not written and the skills links were not made
+And it names the first 3 managed files that the branch does not have, and the number of the others
+And a managed file in `.loopness/` is of no service
+
+### SC308 — The edges of close, remove and sync
+
+Given a work `fix` with a worktree of `api`
+When a person runs `work remove`, `work sync` and `work close` at their limits
+Then `work remove` and `work sync` of a service with no worktree give an error
+And `work sync` of a work that does not exist gives an error, also as an error event with `--events`
+And a sync of a worktree that has the base tells that there are no new commits
+And a worktree on a different branch stays as it is, and the sync tells it
+And when git cannot start for the fetch, the sync tells it
+And with the integration flow, the base is the integration branch
+And the facts of the close popup have the commits of the worktree, and a service with no worktree gives an error
+And when the branch of the work is gone, `work close` removes the worktree and tells that the branch stays
+And when git cannot count the commits, the worktree stays
+And when git cannot remove a worktree, `work close` and `work remove` give the error of git
+And when git cannot count the commits, `work remove` keeps the branch
+And when loopness cannot remove the folder of the work, `work close` gives an error
+And at the start of a work with no worktree, loopness asks no question
+And for 2 worktrees, the question names them, and a no gives no sync
+And a slow fetch with a phase of git that the view does not show ends, and the start continues
+

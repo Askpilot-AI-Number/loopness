@@ -229,8 +229,9 @@ pub fn text(node: &Node) -> String {
     format!("{},{body}", checksum(&body))
 }
 
-/// Scale the sizes to the sum `total`. Each result is 1 or more.
-fn share(sizes: &[usize], total: usize) -> Result<Vec<usize>> {
+/// Scale the sizes to the sum `total`. Each result is 1 or more. `place` gives a `total` of 1 or
+/// more for each size, so a sum above `total` always has a cell with more than 1.
+fn share(sizes: &[usize], total: usize) -> Vec<usize> {
     let old: usize = sizes.iter().sum::<usize>().max(1);
     let mut result: Vec<usize> = sizes
         .iter()
@@ -243,13 +244,11 @@ fn share(sizes: &[usize], total: usize) -> Result<Vec<usize>> {
             .unwrap_or(0);
         if result.iter().sum::<usize>() < total {
             result[largest] += 1;
-        } else if result[largest] <= 1 {
-            bail!("the window is too small for the layout");
         } else {
             result[largest] -= 1;
         }
     }
-    Ok(result)
+    result
 }
 
 /// Give the node its position and its size, and do the same for its cells. 2 cells have 1 border
@@ -266,7 +265,7 @@ pub fn place(node: &mut Node, x: usize, y: usize, w: usize, h: usize) -> Result<
             if w < gaps + children.len() {
                 bail!("the window is too narrow for the layout");
             }
-            let widths = share(&children.iter().map(|c| c.w).collect::<Vec<_>>(), w - gaps)?;
+            let widths = share(&children.iter().map(|c| c.w).collect::<Vec<_>>(), w - gaps);
             let mut x = x;
             for (child, width) in children.iter_mut().zip(widths) {
                 place(child, x, y, width, h)?;
@@ -279,7 +278,7 @@ pub fn place(node: &mut Node, x: usize, y: usize, w: usize, h: usize) -> Result<
             if h < gaps + children.len() {
                 bail!("the window has too few rows for the layout");
             }
-            let heights = share(&children.iter().map(|c| c.h).collect::<Vec<_>>(), h - gaps)?;
+            let heights = share(&children.iter().map(|c| c.h).collect::<Vec<_>>(), h - gaps);
             let mut y = y;
             for (child, height) in children.iter_mut().zip(heights) {
                 place(child, x, y, w, height)?;

@@ -30,7 +30,7 @@ loopness is 1 Rust program. It runs a plan, build and review loop of AI coding a
 
 ## The checks
 
-Run the 5 checks before each commit. All 5 must pass. The quality check needs cargo-llvm-cov 0.9.1 (`docs/quality.md`).
+Run the 5 checks before each commit. All 5 must pass. The quality check needs cargo-llvm-cov 0.9.4 and tmux 3.7c (`docs/quality.md`).
 
 ```sh
 cargo fmt --all --check

@@ -34,8 +34,10 @@ pub const WINDOW: &str = "agents";
 pub const MIN_TMUX: &str = "3.2";
 /// The file that `/loopness-init` writes when it ran (session S7c).
 pub const INITIALIZED: &str = ".loopness/state/initialized";
-/// The time that the first run waits for the input line of the Architect.
-const FIRST_RUN_TIMEOUT: Duration = Duration::from_secs(600);
+/// The seconds that the first run waits for the input line of the Architect. A test gives a
+/// shorter time with the variable `LOOPNESS_FIRST_RUN_TIMEOUT`.
+const FIRST_RUN_TIMEOUT: f64 = 600.0;
+const ENV_FIRST_RUN_TIMEOUT: &str = "LOOPNESS_FIRST_RUN_TIMEOUT";
 
 /// The title line of each pane with a tmux older than 3.7: its title and the label of its model.
 const BORDER_FORMAT: &str =
@@ -306,9 +308,8 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
         }
         work::check_name(name)?;
         if !flags.stop {
-            for line in work::open(&project, name, &[])? {
-                println!("{line}");
-            }
+            // With no service, `open` makes only the folder of the work: it has no line to show.
+            work::open(&project, name, &[])?;
         }
         project = Project::new(project.root, project.config, Some(name.to_string()));
     }
@@ -410,8 +411,9 @@ pub fn first_run(pane: &str, cli: &str) -> Result<()> {
     };
     let pane = PaneId(pane.to_string());
     let text = entry.skill_call.replace("<skill>", "loopness-init");
+    let limit = reviewer::seconds(ENV_FIRST_RUN_TIMEOUT, FIRST_RUN_TIMEOUT);
     let start = Instant::now();
-    while start.elapsed() < FIRST_RUN_TIMEOUT {
+    while start.elapsed().as_secs_f64() < limit {
         std::thread::sleep(Duration::from_millis(500));
         let Ok(escaped) = tmux.capture_escaped(&pane) else {
             return Ok(());

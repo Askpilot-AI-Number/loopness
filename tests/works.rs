@@ -1455,3 +1455,358 @@ fn sc281_a_cli_change_in_a_work() {
     success(&run(&sandbox, &server, &["update"]));
     assert!(in_tree.is_file(), "update writes it again");
 }
+
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn sc306_the_edges_of_work_open() {
+    let sandbox = fixture(
+        &[
+            Service {
+                name: "api",
+                path: "api",
+                extra: "work_copy = [\"conf\", \"web/page.txt\", \"missing\"]\n",
+            },
+            service("web", "api/web"),
+            service("ext", "ext"),
+        ],
+        &["api"],
+        &[("api/web/page.txt", "page\n")],
+    );
+    // `ext` is a link to a repository outside the project.
+    std::fs::create_dir_all(sandbox.path("outside")).unwrap();
+    sandbox.git("outside", &["init", "--quiet", "-b", "main"]);
+    std::os::unix::fs::symlink(sandbox.path("outside"), sandbox.path("work/shop/ext")).unwrap();
+    let server = TmuxServer::new();
+    let refuses = |args: &[&str], text: &str| {
+        let (code, output) = failure(&run(&sandbox, &server, args));
+        assert_eq!(code, 2, "{args:?}: {output}");
+        assert!(output.contains(text), "{args:?}: {output}");
+    };
+
+    refuses(&["work", "close", "fix"], "no work `fix`. The works: none");
+    let output = success(&run(&sandbox, &server, &["work", "list"]));
+    assert!(
+        output.contains("No work. `loopness work open NAME` makes one."),
+        "{output}"
+    );
+    refuses(
+        &["work", "open", "fix", "nope"],
+        "no service `nope`. The services: api, web, ext",
+    );
+    refuses(&["work", "open", "fix", "ext"], "is not in the project");
+    write(&sandbox.path(&tree("api/old.txt")), "old\n");
+    refuses(&["work", "open", "fix", "api"], "is not a worktree of");
+    std::fs::remove_dir_all(sandbox.path(TREE)).unwrap();
+
+    // 2 services of 1 repository, 2 files that are not committed, and the copies: a folder, a file
+    // that the worktree has from git, and a file that does not exist.
+    write(&sandbox.path("work/shop/api/notes.txt"), "notes\n");
+    write(&sandbox.path("work/shop/api/web/page.txt"), "changed\n");
+    write(&sandbox.path("work/shop/api/conf/a.txt"), "a\n");
+    write(&sandbox.path("work/shop/api/conf/sub/b.txt"), "b\n");
+    let output = success(&run(
+        &sandbox,
+        &server,
+        &["work", "open", "fix", "api", "web"],
+    ));
+    assert!(output.contains("worktree made: api, web"), "{output}");
+    assert!(
+        output.contains(
+            "api, web: the main folder has 3 uncommitted files that the worktree does not have"
+        ),
+        "{output}"
+    );
+    assert!(
+        output.contains("api: copied conf from the main folder"),
+        "{output}"
+    );
+    assert!(!output.contains("copied web/page.txt"), "{output}");
+    assert_eq!(read(&sandbox.path(&tree("api/web/page.txt"))), "page\n");
+    assert_eq!(read(&sandbox.path(&tree("api/conf/sub/b.txt"))), "b\n");
+    refuses(&["work", "close", "nope"], "no work `nope`. The works: fix");
+}
+
+#[test]
+fn sc307_the_git_edges_of_work_open() {
+    let sandbox = fixture(
+        &[Service {
+            name: "api",
+            path: "api",
+            extra: "cli = \"codex\"\nwork_copy = [\"secret.txt\"]\n",
+        }],
+        &["api"],
+        &[],
+    );
+    let server = TmuxServer::new();
+    let open = || run(&sandbox, &server, &["work", "open", "fix", "api"]);
+    let close = || success(&run(&sandbox, &server, &["work", "close", "fix"]));
+    let refused = |text: &str| {
+        let (code, output) = failure(&open());
+        assert_eq!(code, 2, "{output}");
+        assert!(output.contains(text), "{output}");
+    };
+
+    // The branch of the work exists: the worktree continues it.
+    sandbox.git("work/shop/api", &["branch", "work/fix"]);
+    let output = success(&open());
+    assert!(
+        output.contains("the branch work/fix exists: the worktree continues it"),
+        "{output}"
+    );
+    close();
+    // The main folder has the branch of the work: git cannot make a worktree of it.
+    sandbox.git("work/shop/api", &["checkout", "--quiet", "-b", "work/fix"]);
+    refused("api: git worktree add");
+    sandbox.git("work/shop/api", &["checkout", "--quiet", "main"]);
+    sandbox.git("work/shop/api", &["branch", "--quiet", "-D", "work/fix"]);
+    std::fs::remove_dir_all(sandbox.path("work/shop/.loopness/works/fix")).unwrap();
+    // A main folder with no branch: the new branch starts from its HEAD.
+    sandbox.git("work/shop/api", &["checkout", "--quiet", "--detach"]);
+    let output = success(&open());
+    assert!(output.contains("new branch work/fix from HEAD"), "{output}");
+    close();
+    sandbox.git("work/shop/api", &["checkout", "--quiet", "main"]);
+    // A file in the place of the worktree: git cannot make it.
+    write(&sandbox.path(&tree("api")), "a file\n");
+    refused("api: git worktree add");
+    std::fs::remove_dir_all(sandbox.path("work/shop/.loopness/works/fix")).unwrap();
+    // No folder for the worktree.
+    let work = sandbox.path("work/shop/.loopness/works/fix");
+    std::fs::create_dir_all(work.join("state")).unwrap();
+    set_mode(&work, 0o555);
+    let output = open();
+    set_mode(&work, 0o755);
+    let (code, text) = failure(&output);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("cannot make"), "{text}");
+    std::fs::remove_dir_all(&work).unwrap();
+    // A file to copy that loopness cannot read.
+    let secret = sandbox.path("work/shop/api/secret.txt");
+    write(&secret, "secret\n");
+    set_mode(&secret, 0o000);
+    let output = open();
+    set_mode(&secret, 0o644);
+    let (code, text) = failure(&output);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("cannot copy"), "{text}");
+    close();
+    std::fs::remove_file(&secret).unwrap();
+
+    // The files of the agents: the branch has files in the places of the rules file and of the
+    // skills link, and the lock file has 4 managed files that the branch does not have.
+    write(&sandbox.path("work/shop/api/.codex/rules"), "a file\n");
+    write(&sandbox.path("work/shop/api/.agents"), "a file\n");
+    sandbox.git("work/shop/api", &["add", "--all"]);
+    sandbox.git("work/shop/api", &["commit", "--quiet", "-m", "files"]);
+    write(
+        &sandbox.path("work/shop/.loopness/loopness.lock"),
+        "loopness = \"0.0.1\"\n\n[files]\n\"api/a.md\" = \"x\"\n\"api/b.md\" = \"x\"\n\
+         \"api/c.md\" = \"x\"\n\"api/d.md\" = \"x\"\n\".loopness/the-architect/AGENTS.md\" = \"x\"\n",
+    );
+    let output = success(&open());
+    assert!(
+        output.contains("the hook files were not written"),
+        "{output}"
+    );
+    assert!(
+        output.contains("the skills links were not made"),
+        "{output}"
+    );
+    assert!(
+        output.contains(
+            "does not have 4 managed files of loopness: api/a.md, api/b.md, api/c.md and 1 more"
+        ),
+        "{output}"
+    );
+}
+
+#[test]
+fn sc308_the_edges_of_close_remove_and_sync() {
+    let sandbox = fixture(
+        &[service("api", "api"), service("web", "web")],
+        &["api", "web"],
+        &[],
+    );
+    let server = TmuxServer::new();
+    let real = loopness::detect::program::find("git").expect("git on the PATH");
+    let git_with = |script: &str| {
+        sandbox.fake(
+            "git",
+            &format!("{script}\nexec '{}' \"$@\"", real.display()),
+        );
+    };
+    let refuses = |args: &[&str], text: &str| {
+        let (code, output) = failure(&run(&sandbox, &server, args));
+        assert_eq!(code, 2, "{args:?}: {output}");
+        assert!(output.contains(text), "{args:?}: {output}");
+    };
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+
+    refuses(
+        &["work", "remove", "fix", "web"],
+        "the work fix has no worktree of web",
+    );
+    refuses(
+        &["work", "sync", "fix", "web"],
+        "the work fix has no worktree of web",
+    );
+    refuses(&["work", "sync", "nope"], "no work `nope`");
+    let (code, output) = failure(&run(
+        &sandbox,
+        &server,
+        &["work", "sync", "nope", "--events"],
+    ));
+    assert_eq!(code, 1, "{output}");
+    assert!(output.contains("no work `nope`"), "{output}");
+
+    // The worktree has the base already.
+    let output = success(&run(
+        &sandbox,
+        &server,
+        &["work", "sync", "fix", "--events"],
+    ));
+    assert!(output.contains("no new commits on origin/main"), "{output}");
+    assert!(
+        output.contains("HEAD = origin/main · no new commits"),
+        "{output}"
+    );
+    // A worktree on a different branch.
+    sandbox.git(&tree("api"), &["checkout", "--quiet", "-b", "other"]);
+    let (code, output) = failure(&run(&sandbox, &server, &["work", "sync", "fix"]));
+    assert_eq!(code, 1, "{output}");
+    assert!(
+        output.contains("the worktree is on the branch other, not work/fix. Nothing changed."),
+        "{output}"
+    );
+    sandbox.git(&tree("api"), &["checkout", "--quiet", "work/fix"]);
+    // git cannot start for the fetch.
+    git_with(&format!(
+        "case \"$*\" in *show-current*) '{}' \"$@\"; s=$?; /bin/rm -f \"$0\"; exit $s;; esac",
+        real.display()
+    ));
+    let output = String::from_utf8_lossy(
+        &run(&sandbox, &server, &["work", "sync", "fix", "--events"]).stdout,
+    )
+    .into_owned();
+    assert!(output.contains("cannot start git"), "{output}");
+    sandbox.link("git");
+    // The integration flow: the base is the integration branch.
+    let path = sandbox.path("work/shop/.loopness/loopness.toml");
+    let config = read(&path);
+    write(
+        &path,
+        &config.replace(
+            "flow = \"trunk\"",
+            "flow = \"integration\"\nintegration = \"develop\"",
+        ),
+    );
+    let output = String::from_utf8_lossy(
+        &run(&sandbox, &server, &["work", "sync", "fix", "--events"]).stdout,
+    )
+    .into_owned();
+    assert!(output.contains("origin/develop"), "{output}");
+    write(&path, &config);
+
+    // The facts of the close popup: the commits of the worktree, and a service with no worktree.
+    commit(&sandbox, &tree("api"), "own.txt");
+    let root = sandbox.path("work/shop");
+    let project =
+        loopness::session::Project::new(root.clone(), loopness::config::load(&root).unwrap(), None);
+    let facts = loopness::session::work::close_facts(&project, "fix", "api").unwrap();
+    assert_eq!(facts.commits.len(), 1, "{:?}", facts.commits);
+    let Err(error) = loopness::session::work::close_facts(&project, "fix", "web") else {
+        panic!("a service with no worktree");
+    };
+    assert_eq!(format!("{error:#}"), "the work fix has no worktree of web");
+    sandbox.git(&tree("api"), &["reset", "--quiet", "--hard", "HEAD~1"]);
+
+    // The branch of the work is gone: the close removes the worktree, and tells it.
+    sandbox.git(&tree("api"), &["checkout", "--quiet", "--detach"]);
+    sandbox.git("work/shop/api", &["branch", "--quiet", "-D", "work/fix"]);
+    let output = success(&run(&sandbox, &server, &["work", "close", "fix"]));
+    assert!(output.contains("the branch work/fix stays"), "{output}");
+    assert!(output.contains("The work fix is closed."), "{output}");
+
+    // git cannot count the commits: the worktree stays. git cannot remove a worktree.
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    git_with("case \"$*\" in *rev-list*) exit 1;; esac");
+    let (code, output) = failure(&run(&sandbox, &server, &["work", "close", "fix"]));
+    assert_eq!(code, 1, "{output}");
+    assert!(
+        output.contains("git cannot count the commits of its HEAD"),
+        "{output}"
+    );
+    assert!(sandbox.path(&tree("api")).is_dir(), "the worktree stays");
+    git_with("case \"$*\" in *'worktree remove'*) exit 1;; esac");
+    refuses(&["work", "close", "fix"], "api: git worktree remove");
+    git_with("case \"$*\" in *rev-list*|*'worktree remove'*) exit 1;; esac");
+    refuses(
+        &["work", "remove", "fix", "api"],
+        "api: git worktree remove",
+    );
+    git_with("case \"$*\" in *rev-list*) exit 1;; esac");
+    let output = success(&run(&sandbox, &server, &["work", "remove", "fix", "api"]));
+    assert!(output.contains("the branch work/fix stays in"), "{output}");
+    sandbox.link("git");
+    git(
+        &sandbox,
+        "work/shop/api",
+        &["rev-parse", "--verify", "--quiet", "refs/heads/work/fix"],
+    );
+
+    // loopness cannot remove the folder of the work.
+    let works = sandbox.path("work/shop/.loopness/works");
+    set_mode(&works, 0o555);
+    let output = run(&sandbox, &server, &["work", "close", "fix"]);
+    set_mode(&works, 0o755);
+    let (code, text) = failure(&output);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("cannot remove"), "{text}");
+
+    // The sync at the start, in a terminal: a work with no worktree has no question. For 2
+    // worktrees, a no, then a slow fetch.
+    let env = [
+        format!("LOOPNESS_TMUX_SOCKET={}", server.name),
+        "LOOPNESS_TMUX_CONFIG=/dev/null".to_string(),
+        "LOOPNESS_VERSION_CHECK=0".to_string(),
+    ];
+    let pane = sandbox.terminal_with(
+        &server,
+        "work/shop",
+        &env,
+        &["--work", "empty", "--no-attach"],
+    );
+    let screen = wait_for(&server.tmux, &pane, "exit=0");
+    assert!(!screen.contains("Bring"), "{screen}");
+    server.raw(&["kill-session", "-t", "=loopness"]);
+    success(&run(
+        &sandbox,
+        &server,
+        &["work", "open", "two", "api", "web"],
+    ));
+    let start = ["--work", "two", "--no-attach"];
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
+    wait_for(
+        &server.tmux,
+        &pane,
+        "Bring the 2 worktrees forward to origin/main now? [Y/n]",
+    );
+    server.raw(&["send-keys", "-t", &pane.0, "n", "Enter"]);
+    wait_for(&server.tmux, &pane, "No sync.");
+    wait_for(&server.tmux, &pane, "exit=0");
+    success(&run(&sandbox, &server, &["--work", "two", "--stop"]));
+    server.raw(&["kill-session", "-t", "=loopness"]);
+    // A slow fetch, with a phase of git that the view does not show.
+    git_with(
+        "case \"$*\" in *fetch*) /bin/sleep 0.3; printf 'Writing objects:  50%%\\r' >&2;; esac",
+    );
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
+    wait_for(&server.tmux, &pane, "[Y/n]");
+    server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
+    wait_for(&server.tmux, &pane, "exit=0");
+    sandbox.link("git");
+}

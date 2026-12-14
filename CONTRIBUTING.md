@@ -4,7 +4,7 @@ Thank you for your interest in loopness. The tool is in early development: read 
 
 ## Build and test
 
-You need the stable Rust toolchain, git and tmux. The tests that need tmux run on Linux and macOS. Each of them starts its own tmux server, so your tmux sessions do not change.
+You need rustup, git and tmux. rustup installs the Rust version of `rust-toolchain.toml` (decision D26). The tests that need tmux run on Linux and macOS. Each of them starts its own tmux server, so your tmux sessions do not change.
 
 ```sh
 cargo build
@@ -16,7 +16,7 @@ git config core.hooksPath .githooks   # 1 time: the leak scan then runs before e
 
 1. Write the scenario of the behavior in `docs/scenarios/<area>.md`, in Given / When / Then form.
 2. Write 1 test for each scenario. The name of the test starts with the ID of the scenario in lower case.
-3. Run the 5 checks. All 5 must pass. The quality check needs cargo-llvm-cov 0.9.1: [docs/quality.md](docs/quality.md) has the bar of each function and the mutants of a pull request.
+3. Run the 5 checks. All 5 must pass. The quality check needs cargo-llvm-cov 0.9.4 and tmux 3.7c: [docs/quality.md](docs/quality.md) has the bar of each function and the mutants of a pull request.
 
    ```sh
    cargo fmt --all --check

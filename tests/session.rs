@@ -275,3 +275,138 @@ fn sc290_the_first_run_with_a_suggestion() {
         "got: /loopness-init",
     );
 }
+
+/// The standard error and the exit code 2 of a run that must fail.
+fn failure(output: &Output) -> String {
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// The pane of the agent `agent` in the session `shop`.
+fn pane_of(server: &TmuxServer, agent: &str) -> PaneId {
+    server
+        .tmux
+        .panes("shop", &["@loopness-agent"])
+        .unwrap()
+        .into_iter()
+        .find(|pane| pane.options[0] == agent)
+        .expect("a pane of the agent")
+        .id
+}
+
+#[test]
+fn sc304_the_edges_of_the_session() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api", "web"]);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    let server = TmuxServer::new();
+    let run = |args: &[&str]| sandbox.session(&server, "work/shop", args);
+
+    // No session yet.
+    let text = success(&run(&["--stop"]));
+    assert!(text.contains("The session shop does not run."), "{text}");
+    let error = failure(&run(&["pane", "list"]));
+    assert!(
+        error.contains("the session shop does not run. `loopness` starts it."),
+        "{error}"
+    );
+    let error = failure(&run(&["--project", "nope", "--no-attach"]));
+    assert!(
+        error.contains("no project `nope` in the registry. The projects: shop"),
+        "{error}"
+    );
+
+    // The board does not open: the session starts with no board.
+    sandbox.tmux_before("*split-window*", "resize-window -t =shop:agents -x 2 -y 2");
+    let output = run(&["--no-attach"]);
+    success(&output);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("the board pane did not open"), "{error}");
+    sandbox.link("tmux");
+
+    // The session ends while loopness checks that it is of the project.
+    sandbox.tmux_before("*display-message*loopness-root*", "kill-session -t =shop");
+    let error = failure(&run(&["--no-attach"]));
+    assert!(
+        error.contains("the session shop is the session of a different project"),
+        "{error}"
+    );
+    sandbox.link("tmux");
+
+    // The hidden command `first-run`: a CLI that is not in the catalog, a pane that is gone, and a
+    // pane with no input line until the end of its time.
+    success(&run(&["--no-attach"]));
+    let error = failure(&run(&["first-run", "--pane", "%0", "--cli", "nope"]));
+    assert!(error.contains("no CLI `nope` in the catalog"), "{error}");
+    success(&run(&["first-run", "--pane", "%999", "--cli", "claude"]));
+    let board = server
+        .tmux
+        .panes("shop", &["@loopness-board"])
+        .unwrap()
+        .into_iter()
+        .find(|pane| pane.options[0] == "1")
+        .expect("the board")
+        .id;
+    let start = std::time::Instant::now();
+    let output = sandbox
+        .command(env!("CARGO_BIN_EXE_loopness"))
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .env("LOOPNESS_FIRST_RUN_TIMEOUT", "1")
+        .args(["first-run", "--pane", &board.0, "--cli", "claude"])
+        .output()
+        .unwrap();
+    success(&output);
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "the variable sets the time"
+    );
+
+    // No Architect pane: a new pane gets its place, and with no agent pane, the pane commands
+    // give an error.
+    success(&run(&["pane", "open", "api"]));
+    server.raw(&["kill-pane", "-t", &pane_of(&server, "architect").0]);
+    let text = success(&run(&["pane", "open", "web"]));
+    assert!(text.contains("web: the pane is open"), "{text}");
+    assert!(!text.contains("did not get its place"), "{text}");
+    for agent in ["api", "web"] {
+        server.raw(&["kill-pane", "-t", &pane_of(&server, agent).0]);
+    }
+    let error = failure(&run(&["pane", "list"]));
+    assert!(
+        error.contains("the session shop has no agent pane"),
+        "{error}"
+    );
+
+    // The folder of an agent is gone.
+    success(&run(&["--stop"]));
+    success(&run(&["--no-attach"]));
+    std::fs::remove_dir_all(sandbox.path("work/shop/api")).unwrap();
+    let error = failure(&run(&["pane", "open", "api"]));
+    assert!(
+        error.contains("the folder of `api` does not exist"),
+        "{error}"
+    );
+
+    // A person starts loopness in a folder with no project, and selects the project.
+    success(&run(&["--stop"]));
+    let env = [
+        format!("LOOPNESS_TMUX_SOCKET={}", server.name),
+        "LOOPNESS_TMUX_CONFIG=/dev/null".to_string(),
+        "LOOPNESS_VERSION_CHECK=0".to_string(),
+    ];
+    let terminal = TmuxServer::new();
+    let pane = sandbox.terminal_with(&terminal, "work", &env, &["--no-attach"]);
+    wait_for(&terminal.tmux, &pane, "Which project? [1]:");
+    terminal.tmux.send_text(&pane, "1").unwrap();
+    terminal.tmux.send_enter(&pane).unwrap();
+    wait_for(&terminal.tmux, &pane, "exit=0");
+    assert!(server.tmux.has_session("shop").unwrap());
+}

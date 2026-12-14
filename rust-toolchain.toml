@@ -1,0 +1,7 @@
+# The Rust version of loopness: decision D26 of docs/ROADMAP.md. The coverage of a function changes
+# with the version of Rust (docs/quality.md), so the repository pins it. A Rust update is its own
+# pull request, and it also updates the debt list in tests/quality.toml.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
+profile = "minimal"
