@@ -75,12 +75,20 @@ cargo-llvm-cov builds loopness with `--cfg coverage`. The profiler runtime write
 | The debt list | 338 entries. The 6 entries of `session/` have 100% coverage and a CC above 10 (S13c) |
 | The most lines with no coverage | `review/` 154, `board/` 134, `ui/` 96, `init/` 64, `packs/` 46 |
 
+**2026-12-14, the end of S13b2a,** on macOS:
+
+| Measure | Value |
+|---|---|
+| Line coverage | 95.8% (`cargo llvm-cov`) |
+| `board/` | 0 lines with no coverage. The end of the loop of `watch` when the terminal of the pane closes has coverage in some runs only. `watch` stays in the debt list for its CC (S13c) |
+| The debt list | 286 entries |
+
 ## The parts of S13
 
 1. **S13a:** the measurement, the check, the list and the 2 CI jobs.
 2. **S13b:** 100% coverage, in 4 parts by module:
    - **S13b1:** the same tools on each system, the helpers for the tests of errors and races, and `session/`.
-   - **S13b2:** `review/` and `board/`.
+   - **S13b2a:** `board/`. **S13b2b:** `review/`.
    - **S13b3:** `ui/`, `init/`, `agentcli/` and `packs/`.
    - **S13b4:** the other modules, the named exceptions, and the numbers.
 3. **S13c:** CRAP 10. Split the 46 functions with a CC above 10. The full coverage of S13b protects each split.
@@ -91,6 +99,6 @@ cargo-llvm-cov builds loopness with `--cfg coverage`. The profiler runtime write
 - The coverage is by line. The branch coverage of cargo-llvm-cov needs a nightly Rust.
 - The coverage comes from Linux in CI and from macOS on the computer of the maintainer. Code behind `cfg(windows)` has no coverage line, so it passes the check.
 - The CI job `quality` has tmux 3.7c, and the job `checks` has the tmux of Ubuntu (3.4): the tests of the job `checks` run the code for an older tmux with a real older tmux.
-- The tests with a folder or a file that loopness cannot read or write (SC301, SC307, SC308) fail when the tests run as root: root can write each file.
+- The tests with a folder or a file that loopness cannot read or write (SC301, SC307, SC308, SC319) fail when the tests run as root: root can write each file.
 - The signal handler of a coverage build writes a file. If the signal comes in a call of `malloc`, the write can wait for ever. Only a coverage build has this handler.
 - cargo-mutants does not change the files of `tests/`. So hand mutants prove the check itself (SC291 to SC294 and SC297).

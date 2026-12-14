@@ -278,3 +278,24 @@ And `loopness --work NAME` makes the work, and `loopness --work NAME --stop` mak
 And for 2 worktrees, the question names them, and a no gives no sync
 And a slow fetch with a phase of git that the view does not show ends, and the start continues
 
+### SC313 — The ssh command and the stop of a fetch
+
+Given a work whose repository has an ssh remote
+When the sync fetches with the ssh command of the person in `GIT_SSH_COMMAND`
+Then git uses that command, and loopness adds no `BatchMode`
+And when no `kill` program is on the `PATH`, the stop of a fetch that waits tries the signals, then stops git itself
+And the sync tells that git gave no answer
+
+### SC320 — The popups of a work in the board
+
+Given the board of a work with a worktree of `api`
+When a person uses the sync cell and the close cell of the board
+Then a click on the folder of the worktree, not on its red cell, opens nothing
+And a second click while a popup shows opens no second popup
+And No in the sync popup and in the close popup changes nothing
+And a sync that fails tells that it did not complete, and a remove that git refuses tells that the worktree stays
+And when the agent of `api` works and a review of `api` runs, the sync popup warns about both
+And after the new panes change the size of the board, the sync cell and the close cell open their popups
+And when the client goes before the popup shows, the board tells the error of tmux
+And with no client, the board tells that it has no client
+

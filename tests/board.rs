@@ -460,6 +460,126 @@ fn sc247_the_cells_of_a_worktree() {
 }
 
 #[test]
+fn sc311_the_edges_of_the_frame() {
+    // A note with no description: the note alone, with no space before it.
+    let mut task = item("B1", "api", "Add login", Status::Build);
+    task.note = "round 1".to_string();
+    let board = Board {
+        next: 2,
+        items: vec![task],
+    };
+    let options = Tasks {
+        width: 60,
+        color: false,
+        done: false,
+        head: None,
+        closes: false,
+    };
+    let (lines, _) = frame::tasks(&board, &[], &options);
+    assert!(
+        lines.iter().any(|line| line == "     [round 1]"),
+        "{lines:#?}"
+    );
+
+    // A worktree 12 commits behind: the tooltip of its sync cell counts them.
+    let (clean, _) = work_states();
+    let behind = State {
+        branches: vec![Some((13, 12))],
+        files: Some(0),
+        fetched: true,
+    };
+    let worktrees = [(
+        "api".to_string(),
+        (".loopness/works/fix/tree/api".to_string(), Some(behind)),
+    )]
+    .into_iter()
+    .collect();
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = || {
+        vec![ServiceRow {
+            name: "api",
+            cell: Cell::Open,
+            state: Some(&clean),
+        }]
+    };
+    let list = work_list(rows(), &titles, &worktrees, true);
+    let shown = frame::pane(&Board::default(), &[], &list, 30, 0);
+    let api = *shown
+        .rows
+        .iter()
+        .find(|(_, name)| name.as_str() == "api")
+        .unwrap()
+        .0;
+    let runtimes = std::collections::BTreeMap::new();
+    let tips = frame::Tips {
+        board: &Board::default(),
+        opened: &["api"],
+        runtimes: &runtimes,
+        agents: &["architect", "codereview"],
+        worktrees: Some(&worktrees),
+        base: "main",
+    };
+    assert_eq!(
+        frame::tooltip(frame::sync_column(70), api, 70, &shown, &tips),
+        "Sync the worktree of api with origin/main: 12 new commits. Fast-forward only."
+    );
+
+    // A cell with no room for the numbers shows the arrows only, and a narrow pane keeps the end of
+    // the folder of the worktree: 1 cell in a pane of 10.
+    let row_at = |width: usize| -> Vec<String> {
+        frame::services(&Services {
+            width,
+            ..work_list(rows(), &titles, &worktrees, true)
+        })
+    };
+    let lines = row_at(26);
+    assert!(
+        lines.iter().any(|line| line.contains("/api   ↑↓ ")),
+        "{lines:#?}"
+    );
+    let lines = row_at(10);
+    assert!(lines.iter().any(|line| line == "   .  x"), "{lines:#?}");
+
+    // No git columns and no buttons: the worktree row has the folder only. No agents: no row
+    // below the line. An empty tooltip has 1 empty row in the place of the version.
+    let bare = Services {
+        titles: &[],
+        buttons: false,
+        agents: &[],
+        tooltip: "",
+        ..work_list(rows(), &titles, &worktrees, true)
+    };
+    let lines = frame::services(&bare);
+    let tree = lines
+        .iter()
+        .find(|line| line.contains(".loopness/works/fix/tree/api"))
+        .unwrap_or_else(|| panic!("no worktree row: {lines:#?}"));
+    assert_eq!(tree.trim_end(), "   .loopness/works/fix/tree/api");
+    let shown = frame::pane(&Board::default(), &[], &bare, 30, 0);
+    assert!(
+        !shown.rows.values().any(|name| name == "architect"),
+        "{:?}",
+        shown.rows
+    );
+    let agent_row = |lines: &[String]| lines.iter().any(|line| line.starts_with(" architect"));
+    assert!(!agent_row(&lines), "{lines:#?}");
+    assert!(agent_row(&frame::services(&list)));
+    let tip = Services {
+        tooltip: " ",
+        ..work_list(rows(), &titles, &worktrees, true)
+    };
+    let with_tip = frame::services(&tip);
+    let plain = frame::services(&list);
+    assert_eq!(with_tip.len(), plain.len());
+    assert_eq!(
+        with_tip.last().map(String::as_str),
+        Some(" "),
+        "{with_tip:#?}"
+    );
+    assert_eq!(plain.last().map(String::as_str), Some(" loopness v0.0.1"));
+}
+
+#[test]
 fn sc165_the_frame_of_the_hover_row_and_of_a_tooltip() {
     let state = State {
         branches: vec![Some((0, 0))],
@@ -1825,5 +1945,719 @@ mod sandbox {
             "{:?}",
             lines.last()
         );
+    }
+
+    /// The mode of a file or a folder for a step of a test. The mode `back` comes back at the end
+    /// of the step, also when the test fails: a folder with no write mode stops the removal of
+    /// the sandbox.
+    struct Mode(std::path::PathBuf, u32);
+
+    impl Mode {
+        fn set(path: &Path, mode: u32, back: u32) -> Mode {
+            set_mode(path, mode);
+            Mode(path.to_path_buf(), back)
+        }
+    }
+
+    impl Drop for Mode {
+        fn drop(&mut self) {
+            set_mode(&self.0, self.1);
+        }
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn sc309_the_edges_of_the_board_file() {
+        let sandbox = project();
+        let state = sandbox.path("work/shop/.loopness/state");
+        let json = state.join("board.json");
+
+        // A board file with no number of the next task: the first task is B1. A clear of an empty
+        // board makes no archive.
+        write(&json, "{\"items\": []}\n");
+        success(&board(&sandbox, &["clear"]));
+        assert!(!state.join("board-archive.jsonl").exists());
+        assert_eq!(success(&board(&sandbox, &["add", "api", "One"])), "B1\n");
+        // The states `integrated` and `review`, as a name and as a label.
+        success(&board(&sandbox, &["add", "web", "Two"]));
+        assert_eq!(
+            success(&board(&sandbox, &["set", "B1", "integrated"])),
+            "B1 integrated\n"
+        );
+        assert_eq!(
+            success(&board(&sandbox, &["set", "B2", "review"])),
+            "B2 review\n"
+        );
+        let text = success(&board(&sandbox, &["show"]));
+        assert!(text.contains("integrated, not released"), "{text}");
+        assert!(text.contains("in review"), "{text}");
+        // A task that is not on the board: the error names the tasks.
+        let error = failure(&board(&sandbox, &["set", "B9", "build"]));
+        assert!(error.contains("The tasks: B1, B2"), "{error}");
+        // A clear of 1 task tells "1 task".
+        success(&board(&sandbox, &["rm", "B2"]));
+        let text = success(&board(&sandbox, &["clear"]));
+        assert!(
+            text.starts_with("The board is clear: 1 task moved to"),
+            "{text}"
+        );
+        // 4 done tasks and 1 more: 2 old done tasks go to the archive.
+        for title in ["A", "B", "C", "D", "E"] {
+            success(&board(&sandbox, &["add", "api", title]));
+        }
+        let mut saved = file(&sandbox);
+        for item in saved.items.iter_mut().take(4) {
+            item.status = Status::Done;
+        }
+        loopness::board::save(&state, &saved).unwrap();
+        let last = saved.items[4].id.clone();
+        assert_eq!(
+            success(&board(&sandbox, &["set", &last, "done"])),
+            format!("{last} done (2 old done tasks moved to the archive)\n")
+        );
+
+        // A board file that loopness cannot read, or that is not valid.
+        let archive = state.join("board-archive.jsonl");
+        std::fs::remove_file(&archive).unwrap();
+        std::fs::create_dir_all(&archive).unwrap();
+        success(&board(&sandbox, &["add", "api", "F"]));
+        let error = failure(&board(&sandbox, &["clear"]));
+        assert!(error.contains("cannot write"), "{error}");
+        std::fs::remove_dir(&archive).unwrap();
+        write(&json, "not json\n");
+        let error = failure(&board(&sandbox, &["show"]));
+        assert!(error.contains("is not a valid board file"), "{error}");
+        std::fs::remove_file(&json).unwrap();
+        std::fs::create_dir_all(&json).unwrap();
+        let error = failure(&board(&sandbox, &["show"]));
+        assert!(error.contains("cannot read"), "{error}");
+
+        // A project with no service.
+        let empty = Sandbox::complete();
+        empty.project("shop", &[]);
+        let error = failure(&board(&empty, &["add", "api", "One"]));
+        assert!(
+            error.contains("no service `api`. The services: none"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn sc310_the_edges_of_the_commit_check() {
+        let sandbox = project();
+        let state = sandbox.path("work/shop/.loopness/state");
+        let real = loopness::detect::program::find("git").expect("git on the PATH");
+        let commit_at = |date: &str, file: &str| {
+            write(&sandbox.path(&format!("work/shop/api/{file}")), file);
+            sandbox.git("work/shop/api", &["add", "-A"]);
+            let output = sandbox
+                .command(sandbox.path("bin/git"))
+                .current_dir(sandbox.path("work/shop/api"))
+                .env("GIT_COMMITTER_DATE", date)
+                .args(["commit", "--quiet", "-m", file])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        sandbox.git("work/shop/api", &["init", "--quiet", "-b", "main"]);
+
+        // A SHIP task of a folder with no commit: only a later commit counts.
+        success(&board(&sandbox, &["add", "api", "First", "-s", "ship"]));
+        assert!(file(&sandbox).items[0].ship_sha.is_none());
+        commit_at("2000-01-01T00:00:00Z", "old.txt");
+        assert_eq!(
+            success(&board(&sandbox, &["check"])),
+            "No SHIP task has a new commit.\n"
+        );
+        commit_at("2090-01-01T00:00:00Z", "new.txt");
+        let text = success(&board(&sandbox, &["check"]));
+        assert!(text.contains("B1"), "{text}");
+        assert_eq!(file(&sandbox).items[0].status, Status::Done);
+
+        // A task that is not SHIP any more when the check writes the board stays as it is.
+        success(&board(&sandbox, &["add", "api", "Second", "-s", "ship"]));
+        commit_at("2090-01-02T00:00:00Z", "second.txt");
+        sandbox.fake(
+            "git",
+            &format!(
+                "case \"$*\" in *--format=%s*) /usr/bin/sed 's/\"status\": \"ship\"/\"status\": \"build\"/' \
+                 '{board}' > '{board}.new' && /bin/mv '{board}.new' '{board}';; esac\nexec '{real}' \"$@\"",
+                board = state.join("board.json").display(),
+                real = real.display()
+            ),
+        );
+        success(&board(&sandbox, &["check"]));
+        sandbox.link("git");
+        let saved = file(&sandbox);
+        let second = saved
+            .items
+            .iter()
+            .find(|item| item.title == "Second")
+            .unwrap();
+        assert_eq!(second.status, Status::Build);
+
+        // The program of loopness is gone when the check tells the Architect: the loop log tells it.
+        success(&board(&sandbox, &["set", "B2", "ship"]));
+        commit_at("2090-01-03T00:00:00Z", "third.txt");
+        let copy = sandbox.path("copy/loopness");
+        std::fs::create_dir_all(sandbox.path("copy")).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+        sandbox.fake(
+            "git",
+            &format!(
+                "case \"$*\" in *--format=%s*) /bin/rm -f '{}';; esac\nexec '{}' \"$@\"",
+                copy.display(),
+                real.display()
+            ),
+        );
+        let output = sandbox
+            .command(&copy)
+            .current_dir(sandbox.path("work/shop"))
+            .args(["board", "check"])
+            .output()
+            .unwrap();
+        sandbox.link("git");
+        success(&output);
+        assert!(
+            log(&sandbox).contains("the COMMITTED message did not start"),
+            "{}",
+            log(&sandbox)
+        );
+
+        // The problems of a SHIP task: no service, no folder, and no worktree in a work. The loop log
+        // gets each 1 time.
+        let mut saved = file(&sandbox);
+        let mut item = saved.items[0].clone();
+        item.status = Status::Ship;
+        item.ship_sha = Some("0".repeat(40));
+        let mut gone = item.clone();
+        gone.id = "B90".to_string();
+        gone.service = "gone".to_string();
+        let mut web = item.clone();
+        web.id = "B91".to_string();
+        web.service = "web".to_string();
+        saved.items = vec![gone, web];
+        loopness::board::save(&state, &saved).unwrap();
+        std::fs::remove_dir_all(sandbox.path("work/shop/web")).unwrap();
+        success(&board(&sandbox, &["check"]));
+        success(&board(&sandbox, &["check"]));
+        let text = log(&sandbox);
+        assert_eq!(
+            text.matches("commit check: item B90: the project has no service gone")
+                .count(),
+            1,
+            "{text}"
+        );
+        assert!(
+            text.contains("commit check: item B91: the folder of web does not exist"),
+            "{text}"
+        );
+        let work = sandbox.path("work/shop/.loopness/works/fix/state");
+        let mut in_work = saved.clone();
+        in_work.items.truncate(1);
+        in_work.items[0].service = "api".to_string();
+        loopness::board::save(&work, &in_work).unwrap();
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_WORK", "fix")
+            .args(["board", "check"])
+            .output()
+            .unwrap();
+        success(&output);
+        let text = std::fs::read_to_string(work.join("loop.log")).unwrap_or_default();
+        assert!(
+            text.contains("commit check: item B90: the work has no worktree of api"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn sc312_the_edges_of_the_git_state() {
+        let (sandbox, root) = git_project();
+        let config = config::load(&root).unwrap();
+        // The integration flow, and the repository has no integration branch on origin: its work
+        // is on the release branch.
+        sandbox.git(
+            "work/shop/api",
+            &["update-ref", "-d", "refs/remotes/origin/develop"],
+        );
+
+        let api = state(&root, &config, "api");
+
+        assert_eq!(api.branches[1], Some((0, 0)), "{:?}", api.branches);
+    }
+
+    #[test]
+    fn sc314_the_edges_of_the_board_pane_commands() {
+        let (sandbox, server) = session(&["api", "web"]);
+        let says = |args: &[&str], text: &str| {
+            let output = success(&run(&sandbox, &server, args));
+            assert!(output.contains(text), "{args:?}: {output}");
+        };
+        says(&["board", "pane", "open"], "The board pane is open already");
+        // The program of the board ended: `open` starts it again.
+        let board = board_pane(&server).unwrap();
+        let pid = server.raw(&["display", "-p", "-t", &board.id.0, "#{pane_pid}"]);
+        std::process::Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .unwrap();
+        until("a dead board", || {
+            board_pane(&server).is_some_and(|pane| pane.dead)
+        });
+        says(&["board", "pane", "open"], "The board pane starts again");
+        until("a live board", || {
+            board_pane(&server).is_some_and(|pane| !pane.dead)
+        });
+        // `board show` while the session runs shows the pane of `api`. When the list of the panes
+        // fails for a moment, it shows no pane. The board pane is closed: it lists the panes too.
+        success(&run(&sandbox, &server, &["pane", "open", "api"]));
+        success(&run(&sandbox, &server, &["board", "pane", "close"]));
+        says(&["board", "show"], " + api");
+        sandbox.tmux_before(
+            "*'#{@loopness-agent}'?'#{@loopness-waiting}'",
+            "rename-session -t =shop other",
+        );
+        says(&["board", "show"], " - api");
+        sandbox.link("tmux");
+        server.raw(&["rename-session", "-t", "=other", "shop"]);
+        // A second close, then an open with no Architect.
+        says(&["board", "pane", "close"], "The board pane is not open.");
+        server.raw(&["kill-pane", "-t", &agent(&server, "architect").id.0]);
+        let error = failure(&run(&sandbox, &server, &["board", "pane", "open"]));
+        assert!(
+            error.contains("the session has no pane of the Architect"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn sc315_the_folder_of_a_work_in_the_board() {
+        // HOME holds the project: the board shows the folder of the work from `~`. The local
+        // catalog of the sandbox, with its fake CLI, stays in `~/.config`.
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &[]);
+        write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+        std::os::unix::fs::symlink(sandbox.path("home/.config"), sandbox.path(".config")).unwrap();
+        let server = TmuxServer::new();
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("HOME", sandbox.real(""))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .args(["--work", "fix", "--no-attach"])
+            .output()
+            .unwrap();
+        success(&output);
+        server.raw(&[
+            "resize-window",
+            "-t",
+            "=shop-fix:agents",
+            "-x",
+            "200",
+            "-y",
+            "50",
+        ]);
+        let board = server
+            .tmux
+            .panes("shop-fix", &["@loopness-board"])
+            .unwrap()
+            .into_iter()
+            .find(|pane| pane.options[0] == "1")
+            .expect("the board of the work");
+        wait_for(&server.tmux, &board.id, "~/work/shop/.loopness/works/fix");
+    }
+
+    /// The row of the board pane, from 1, whose text has `text`.
+    fn board_row(server: &TmuxServer, board: &PaneInfo, text: &str) -> usize {
+        let screen = wait_for(&server.tmux, &board.id, text);
+        screen.lines().position(|line| line.contains(text)).unwrap() + 1
+    }
+
+    /// Type `text` into the board pane: a mouse event in the SGR form, or a key.
+    fn board_input(server: &TmuxServer, board: &PaneInfo, text: &str) {
+        server.raw(&["send-keys", "-t", &board.id.0, "-l", text]);
+    }
+
+    fn press(x: usize, y: usize) -> String {
+        format!("\x1b[<0;{x};{y}M")
+    }
+
+    #[test]
+    fn sc316_the_clicks_and_the_messages_of_the_board() {
+        let (sandbox, server) = session(&["api", "web"]);
+        success(&run(&sandbox, &server, &["pane", "open", "api"]));
+        let board = board_pane(&server).unwrap();
+        let screen = || server.raw(&["capture-pane", "-p", "-t", &board.id.0]);
+        let web_panes = || {
+            panes(&server)
+                .iter()
+                .filter(|pane| pane.options[0] == "web")
+                .count()
+        };
+
+        // A click on a row with no service and on the row of the Architect, a key, and the release
+        // of a button change nothing.
+        let before = panes(&server).len();
+        board_input(&server, &board, &press(3, 1));
+        let architect = board_row(&server, &board, " architect");
+        board_input(&server, &board, &press(3, architect));
+        board_input(&server, &board, "x\x1b[<0;3;1m");
+        sleep(Duration::from_millis(500));
+        assert_eq!(panes(&server).len(), before, "no new pane");
+        assert!(screen().contains("loopness v"), "no message: {}", screen());
+        // 2 clicks on `web` in 1 read: the second click opens no second pane.
+        let web = board_row(&server, &board, "▇ web");
+        board_input(
+            &server,
+            &board,
+            &format!("{}{}", press(3, web), press(3, web)),
+        );
+        until("the pane of web", || web_panes() == 1);
+        sleep(Duration::from_millis(1500));
+        assert_eq!(web_panes(), 1);
+        // The pane of `api` closes, and the board does not know it yet: the click tells the error.
+        sandbox.tmux_before(
+            "*select-window*",
+            &format!("kill-pane -t {}", agent(&server, "api").id.0),
+        );
+        let api = board_row(&server, &board, "▇ api");
+        board_input(&server, &board, &press(3, api));
+        wait_for(&server.tmux, &board.id, "api: tmux select-window failed");
+        sandbox.link("tmux");
+        // The pane of `web` cannot open: its folder is gone. The board tells the cause, and the
+        // message goes after its time.
+        success(&run(&sandbox, &server, &["pane", "close", "web"]));
+        std::fs::remove_dir_all(sandbox.path("work/shop/web")).unwrap();
+        until("no web", || web_panes() == 0);
+        // The board reads the panes again: `web` has no pane now.
+        sleep(Duration::from_millis(4000));
+        board_input(&server, &board, &press(3, web));
+        wait_for(
+            &server.tmux,
+            &board.id,
+            "web: the folder of `web` does not exist",
+        );
+        let start = Instant::now();
+        while screen().contains("the folder of `web`") {
+            assert!(start.elapsed() < Duration::from_secs(40), "{}", screen());
+            sleep(Duration::from_millis(500));
+        }
+
+        // The tooltip of a title-line button: a value with no tab, a time that is not a number,
+        // and an old time show no tooltip. A tooltip goes after its time.
+        let tip = |value: &str| {
+            server.raw(&[
+                "set-option",
+                "-p",
+                "-t",
+                &board.id.0,
+                "@loopness-tooltip",
+                value,
+            ]);
+            board_input(&server, &board, "\x1b[<255;1;1M");
+        };
+        tip("no tab");
+        tip("x\tnot a number");
+        tip("1\tan old tooltip");
+        sleep(Duration::from_millis(500));
+        assert!(!screen().contains("an old tooltip"), "{}", screen());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        tip(&format!("{:.3}\ta short tooltip", now - 3.0));
+        wait_for(&server.tmux, &board.id, "a short tooltip");
+        let start = Instant::now();
+        while screen().contains("a short tooltip") {
+            assert!(start.elapsed() < Duration::from_secs(10), "{}", screen());
+            sleep(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    fn sc317_the_board_with_no_popup() {
+        let (sandbox, server) = session(&["api", "web"]);
+        success(&run(&sandbox, &server, &["board", "add", "api", "One"]));
+        let board = board_pane(&server).unwrap();
+        let blue = frame::blue_column(board.width);
+
+        // No tmux client: the close cell and the blue cells tell it.
+        let b1 = board_row(&server, &board, " B1 ");
+        board_input(
+            &server,
+            &board,
+            &press(frame::close_column(board.width), b1),
+        );
+        wait_for(&server.tmux, &board.id, "B1: no tmux client for the popup");
+        let api = board_row(&server, &board, "▇ api");
+        board_input(&server, &board, &press(blue, api));
+        wait_for(&server.tmux, &board.id, "api: no tmux client for the popup");
+        let codereview = board_row(&server, &board, " codereview");
+        board_input(&server, &board, &press(blue, codereview));
+        wait_for(
+            &server.tmux,
+            &board.id,
+            "codereview: no tmux client for the popup",
+        );
+
+        // A config that is not valid: the board keeps the config from before, so the popup of
+        // `api` gets its data. A board file that is not valid: the board tells it.
+        let path = sandbox.path("work/shop/.loopness/loopness.toml");
+        let config = read(&path);
+        write(&path, "not [ valid\n");
+        board_input(&server, &board, &press(blue, api));
+        wait_for(&server.tmux, &board.id, "api: no tmux client for the popup");
+        write(&path, &config);
+        let json = sandbox.path("work/shop/.loopness/state/board.json");
+        let tasks = read(&json);
+        write(&json, "not json\n");
+        // The message starts with the path of the board file, and the pane cuts its end.
+        let start: String = sandbox
+            .real("")
+            .display()
+            .to_string()
+            .chars()
+            .take(24)
+            .collect();
+        wait_for(&server.tmux, &board.id, &format!(" {start}"));
+        write(&json, &tasks);
+
+        // A model that the catalog of the board does not have: a CLI of the person gets it after
+        // the start of the board. The popups tell the error with the key of the config.
+        let catalog = sandbox.path("home/.config/loopness/clis.toml");
+        write(
+            &catalog,
+            &format!(
+                "{}models = [{{ id = \"claude-opus-5-5\" }}, {{ id = \"claude-new\" }}]\n",
+                read(&catalog)
+            ),
+        );
+        for agent in ["api", "codereview"] {
+            success(&run(
+                &sandbox,
+                &server,
+                &["model", agent, "--model", "claude-new"],
+            ));
+        }
+        board_input(&server, &board, &press(blue, api));
+        wait_for(&server.tmux, &board.id, "api: services[0].model");
+        board_input(&server, &board, &press(blue, codereview));
+        wait_for(
+            &server.tmux,
+            &board.id,
+            "codereview: agents.codereview.model",
+        );
+
+        // `pane open` from the board ends with no error text: the board tells that the pane did
+        // not open.
+        let real = loopness::detect::program::find("tmux").expect("tmux");
+        sandbox.fake(
+            "tmux",
+            &format!(
+                "case \"$*\" in *split-window*) kill -KILL $PPID;; esac\nexec '{}' \"$@\"",
+                real.display()
+            ),
+        );
+        let web = board_row(&server, &board, "▇ web");
+        board_input(&server, &board, &press(3, web));
+        wait_for(&server.tmux, &board.id, "web: the pane did not open");
+        sandbox.link("tmux");
+    }
+
+    #[test]
+    fn sc318_the_program_of_loopness_is_gone() {
+        // A session from a copy of loopness: the board runs that copy, and an update removes it.
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["api"]);
+        write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+        let server = TmuxServer::new();
+        let copy = sandbox.path("copy/loopness");
+        std::fs::create_dir_all(sandbox.path("copy")).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+        let output = sandbox
+            .command(&copy)
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .arg("--no-attach")
+            .output()
+            .unwrap();
+        success(&output);
+        server.raw(&[
+            "resize-window",
+            "-t",
+            "=shop:agents",
+            "-x",
+            "200",
+            "-y",
+            "50",
+        ]);
+        let board = board_pane(&server).expect("the board");
+        let api = board_row(&server, &board, "▇ api");
+        std::fs::remove_file(&copy).unwrap();
+
+        board_input(&server, &board, &press(3, api));
+
+        wait_for(
+            &server.tmux,
+            &board.id,
+            "api: cannot start loopness pane open",
+        );
+    }
+
+    #[test]
+    fn sc319_the_answers_of_the_popups() {
+        let (sandbox, server, terminal) = attached(&["api", "web"], 1);
+        settled(&terminal, &server);
+        let board = board_pane(&server).unwrap();
+        let path = sandbox.path("work/shop/.loopness/loopness.toml");
+        let model_title = "AI agent CLI, model and effort of api";
+        let reviewers_title = "AI agent CLI, model and effort of each reviewer";
+        let (x, y) = blue_cell(&terminal, &server, "▇ api");
+
+        // A Save with no change changes nothing, and a click on a second blue cell while the popup
+        // shows opens no second popup.
+        let before = read(&path);
+        terminal.click(x, y);
+        terminal.wait_for(model_title);
+        let web = board_row(&server, &board, "▇ web");
+        board_input(
+            &server,
+            &board,
+            &press(frame::blue_column(board.width), web),
+        );
+        let task = board_row(&server, &board, " B1 ");
+        board_input(
+            &server,
+            &board,
+            &press(frame::close_column(board.width), task),
+        );
+        sleep(Duration::from_millis(500));
+        assert!(!terminal.screen().contains("Remove B1 from the board?"));
+        terminal.click_text(" Save ", "Save");
+        terminal.wait_gone(model_title);
+        assert_eq!(read(&path), before);
+        assert!(!terminal.screen().contains("model and effort of web"));
+        // A config that loopness cannot write: the Save tells the error.
+        let mode = Mode::set(&path, 0o444, 0o644);
+        terminal.click(x, y);
+        terminal.wait_for(model_title);
+        terminal.click_text("Sonnet 5.5", "Sonnet 5.5");
+        terminal.click_text(" Save ", "Save");
+        terminal.wait_gone(model_title);
+        wait_for(&server.tmux, &board.id, "api: ");
+        drop(mode);
+        assert_eq!(read(&path), before);
+
+        // The reviewers popup: Cancel, a Save with no change, a Save that cannot write, and the
+        // change of a part only.
+        let (cx, cy) = blue_cell(&terminal, &server, " codereview");
+        terminal.click(cx, cy);
+        terminal.wait_for(reviewers_title);
+        terminal.keys(&["c"]);
+        terminal.wait_gone(reviewers_title);
+        terminal.click(cx, cy);
+        terminal.wait_for(reviewers_title);
+        terminal.keys(&["s"]);
+        terminal.wait_gone(reviewers_title);
+        assert_eq!(read(&path), before);
+        let mode = Mode::set(&path, 0o444, 0o644);
+        terminal.click(cx, cy);
+        terminal.wait_for(reviewers_title);
+        terminal.click_text("Sonnet 5.5", "Sonnet 5.5");
+        terminal.keys(&["s"]);
+        terminal.wait_gone(reviewers_title);
+        wait_for(&server.tmux, &board.id, "codereview: ");
+        drop(mode);
+        terminal.click(cx, cy);
+        terminal.wait_for(reviewers_title);
+        terminal.click_text("Security", "Tests");
+        terminal.click_text("Haiku 5.5", "Haiku 5.5");
+        terminal.keys(&["s"]);
+        terminal.wait_gone(reviewers_title);
+        terminal.wait_for("Saved: codereview.tests.");
+        let config = read(&path);
+        assert!(config.contains("[reviewers.parts.tests]"), "{config}");
+        assert!(!config.contains("[agents.codereview]"), "{config}");
+        // The removal of a task that loopness cannot write tells the error.
+        let state = sandbox.path("work/shop/.loopness/state");
+        let (_, row) = terminal.find_in(" B1 ", "B1");
+        let column = board.left + frame::close_column(board.width);
+        let mode = Mode::set(&state, 0o555, 0o755);
+        terminal.click(column, row);
+        terminal.wait_for("Remove B1 from the board?");
+        terminal.click_text(" Yes ", "Yes");
+        terminal.wait_gone("Remove B1 from the board?");
+        wait_for(&server.tmux, &board.id, "B1: ");
+        drop(mode);
+
+        // The client goes before the popup shows: the popup tells the error of tmux. 1 terminal for
+        // each popup.
+        sandbox.tmux_before("*display-popup*", "detach-client -s =shop");
+        terminal.click(x, y);
+        wait_for(&server.tmux, &board.id, "api: tmux display-popup failed");
+        // The message of the error takes the row of the version: the board shows its rows.
+        let second = Terminal::attach(&server, "shop", 200, 50);
+        second.wait_for("SERVICES");
+        sandbox.tmux_before("*display-popup*", "detach-client -s =shop");
+        second.click(cx, cy);
+        wait_for(
+            &server.tmux,
+            &board.id,
+            "codereview: tmux display-popup failed",
+        );
+        sandbox.link("tmux");
+    }
+
+    #[test]
+    fn sc321_the_board_pane_tells_a_new_version() {
+        let sandbox = project();
+        write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+        std::fs::create_dir_all(sandbox.path("work/tags")).unwrap();
+        sandbox.git("work/tags", &["init", "--quiet", "-b", "main"]);
+        write(&sandbox.path("work/tags/README.md"), "loopness\n");
+        commit_all(&sandbox, "work/tags", "release");
+        sandbox.git("work/tags", &["tag", "v99.0.0"]);
+        sandbox.git(
+            "work",
+            &["init", "--bare", "--quiet", "-b", "main", "new.git"],
+        );
+        let new = sandbox.path("work/new.git");
+        sandbox.git(
+            "work/tags",
+            &["push", "--quiet", &new.to_string_lossy(), "--tags"],
+        );
+        let server = TmuxServer::new();
+        // The tmux server of the session has the variables: the board pane gets them.
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_VERSION_CHECK", "1")
+            .env("LOOPNESS_RELEASES", &new)
+            .arg("--no-attach")
+            .output()
+            .unwrap();
+        success(&output);
+        server.raw(&[
+            "resize-window",
+            "-t",
+            "=shop:agents",
+            "-x",
+            "200",
+            "-y",
+            "50",
+        ]);
+        let board = board_pane(&server).expect("the board");
+
+        wait_for(&server.tmux, &board.id, "new version v99.0.0");
     }
 }

@@ -366,3 +366,108 @@ When the person clicks the red cell of the worktree row of `api`
 Then the popup `CLOSE WORKTREE  api` says that nothing is lost: the commit is on `main`
 And after `y`, it shows "worktree removed: api", and after Enter the popup goes, and the folder of the worktree is gone
 And the board pane has no worktree row of `api`
+
+### SC309 — The edges of the board file
+
+Given a project with the services `api` and `web`
+When a person runs the board commands at their limits
+Then a board file with no number of the next task gives the first task the ID B1
+And a clear of an empty board makes no archive, and a clear of 1 task tells "1 task"
+And the states `integrated` and `review` show with their names and their labels
+And a task that is not on the board gives an error with the tasks of the board
+And when 2 done tasks are older than the 3 newest, `board set` moves the 2 to the archive
+And an archive or a board file that loopness cannot write or read gives an error
+And a board file that is not valid gives an error
+And in a project with no service, `board add` gives an error: the services are `none`
+
+### SC310 — The edges of the commit check
+
+Given a SHIP task of `api`
+When the commit check runs
+Then for a task of a folder with no commit at the state `ship`, only a later commit moves the task to done
+And a task that is not SHIP any more when the check writes the board stays as it is
+And when the program of loopness is gone, the loop log tells that the COMMITTED message did not start
+And a task of a service that is not in the project gives 1 line in the loop log
+And a task of a folder that does not exist gives 1 line in the loop log
+And a task of a work with no worktree of its service gives 1 line in the loop log
+
+### SC311 — The edges of the frame
+
+Given the frames of the board in a pane of each width
+When loopness draws them
+Then a task with a note and no description shows the note alone
+And the tooltip of the sync cell of a worktree 12 commits behind tells "12 new commits"
+And a git cell with no room for its numbers shows the arrows only
+And in a pane of 10 characters, the folder of a worktree keeps 1 character
+And with no git column and no buttons, the row of a worktree has its folder only
+And with no agent, the service list has no row below the line
+
+### SC312 — The edges of the git state
+
+Given a project with the integration flow, and a repository with no integration branch on origin
+When the board reads the git state of its service
+Then the second column has the state of the release branch: the work of the service is there
+
+### SC314 — The edges of the board pane commands
+
+Given a session with the board pane
+When a person runs `board pane open`, `board pane close` and `board show` at their limits
+Then `board pane open` tells that the board is open already
+And when the program of the board ended, `board pane open` starts it again
+And `board show` shows the open pane of `api` while the session runs
+And when a list of the panes fails for a moment, `board show` shows no pane
+And a second `board pane close` tells that the board is not open
+And `board pane open` with no Architect pane gives an error
+
+### SC315 — The folder of a work in the board
+
+Given a work whose folder is in the home folder of the person
+When the board pane of the work draws its rows
+Then it shows the folder of the work from `~`
+
+### SC316 — The clicks and the messages of the board
+
+Given a session with the board pane, and a pane of `api`
+When a person clicks the board, and tmux gives the board other input
+Then a click on a row with no service or on the row of the Architect changes nothing
+And a key and the release of a button change nothing
+And 2 clicks on a service in 1 read open 1 pane
+And when the pane of the service closed and the board does not know it yet, the click tells the error of tmux
+And when the pane of a service cannot open, the board tells the cause, and the message goes after 30 seconds
+And the tooltip of a title-line button shows only for a value with a tab and a time that is not too old
+And the tooltip of a title-line button goes after its time
+
+### SC317 — The board with no popup
+
+Given a session with the board pane, and no tmux client
+When a person clicks the close cell of a task or a blue cell
+Then the board tells that it has no tmux client for the popup
+And a config that is not valid keeps the config from before, and a board file that is not valid gives a message
+And when the catalog of the board does not have the model of the config, the blue cell tells the error
+And the error names the key of the config
+And when `pane open` from the board ends with no error text, the board tells that the pane did not open
+
+### SC318 — The program of loopness is gone
+
+Given a board pane that runs a program of loopness that an update removed
+When a person clicks a service with no pane
+Then the board tells that it cannot start `loopness pane open`
+
+### SC319 — The answers of the popups
+
+Given a session with the board pane, a task, and a terminal
+When a person answers the popups of the board
+Then a Save with no change changes nothing
+And a click on a second blue cell or on a close cell while a popup shows opens no second popup
+And a Save of the model popup or of the reviewers popup that cannot write the config tells the error
+And Cancel and a Save with no change of the reviewers popup change nothing
+And a change of 1 part writes only the table of that part
+And the removal of a task that loopness cannot write tells the error
+And when the client goes before the popup shows, the board tells the error of tmux
+
+### SC321 — The board pane tells a new version
+
+Given a session whose tmux server has the version check on, and a repository of the releases with a newer tag
+When the board pane runs
+Then its last row names the new version
+
