@@ -72,7 +72,7 @@ cargo-llvm-cov builds loopness with `--cfg coverage`. The profiler runtime write
 |---|---|
 | Line coverage | 94.9% (`cargo llvm-cov`), 689 lines with no coverage |
 | `session/` | 0 lines with no coverage |
-| The debt list | 337 entries. The 6 entries of `session/` have 100% coverage and a CC above 10 (S13c) |
+| The debt list | 338 entries. The 6 entries of `session/` have 100% coverage and a CC above 10 (S13c) |
 | The most lines with no coverage | `review/` 154, `board/` 134, `ui/` 96, `init/` 64, `packs/` 46 |
 
 ## The parts of S13

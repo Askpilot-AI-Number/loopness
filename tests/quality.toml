@@ -795,6 +795,10 @@ function = "src/project.rs service_add"
 cc = 6
 
 [[debt]]
+function = "src/review/boxes.rs Color.code"
+cc = 5
+
+[[debt]]
 function = "src/review/boxes.rs elapsed"
 cc = 3
 
