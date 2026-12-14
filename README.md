@@ -26,6 +26,7 @@ loopness gives each of these jobs to its own agent. Each agent has its own pane,
 ## The main features
 
 - **5 AI agent CLIs.** Claude Code (Anthropic), Codex (OpenAI), Grok Build (xAI), Mistral Vibe (Mistral AI) and Antigravity CLI (Google). Each agent can use a different CLI, model and effort level.
+- **Skills.** Each agent follows the skills of its role: plan, send the work, build test-first, review, report. The skills are the backbone of the loop.
 - **1 tmux window.** The Architect is the main pane. Each service of your project gets its own pane. The board shows the tasks and the state of each agent.
 - **Scenarios first.** Each feature starts as Given / When / Then scenarios that you approve. Each scenario gets 1 test or more.
 - **A review loop.** A reviewer agent checks each change with the gate (the tool checks, with no AI) and 4 parts: correctness, scenarios, tests and security. The findings go back to the service agent until each finding is fixed.
@@ -72,6 +73,50 @@ Then the total is 34.90 EUR
 ```
 
 [The loop](docs/guide/the-loop.md) has the full details: the roles, the scenario rules, the task bundle and the messages.
+
+## The skills: the backbone of the loop
+
+Each agent step of the loop above follows a skill. A skill is a folder of instructions for 1 type of task. Each of the 5 CLIs reads it. loopness gives the commands, for example `send`, `board`, `reviewer` and `gate`. The skills tell each agent when and how to use them.
+
+loopness installs the skills of each role into the folder of each agent. Their text is the same for each project and each language. Only `language-pack` changes with the language of the service. The rules of your project go into a `local.md` next to a skill, and `loopness update` never changes that file.
+
+**The Architect** plans and coordinates. It changes no code.
+
+| Skill | What it does |
+|---|---|
+| `product` | Plans a feature, a fix or a change with you. It finds the services and the contract, and it writes the scenarios and 1 task file for each service. You approve the plan. |
+| `delegate` | Sends the work. It opens the service panes, sends `/teamwork` to each service, opens a reviewer after `DONE` and keeps the board current. It makes sure that each message arrived. |
+| `communicate` | Reads the pane of an agent, and finds why a message did not arrive. |
+| `discussion` | Talks with you about the project, and changes no file. |
+| `loopness-init` | The first-run setup: the language, the check commands and the `local.md` files of each service. |
+| `clearall`, `pane-position`, `pane-save-grid` | Clear the context of each agent, move the panes, and save their grid. |
+
+**A service agent** builds its part of the work.
+
+| Skill | What it does |
+|---|---|
+| `teamwork` | Takes a task bundle from the Architect. It reads the contract, the scenarios and its task file, then it plans, builds and reports. |
+| `development-workflow` | The method for each change of code: plan, build test-first, document. It has the test rules, the checks before each report and 9 security rules. In a dispatched session (work from the Architect or the reviewer), git is read-only, and the agent reports `DONE`, `FIXED` or `BLOCKED`. |
+| `language-pack` | The check commands, the test names, the mutation check and the traps of the language, when the service has a pack. |
+| `communicate` | Sends `DONE` to the Architect and `FIXED` to the reviewer. |
+| `discussion` | Talks with you about the project, and changes no file. |
+| `gitpush`, `gitbranchpush`, `gitpr`, `gitbranchpr` | Commit, push, open a pull request and release. They work only when you ask, in a standalone session, for example after `/clear`. |
+
+**The reviewer** checks the change of 1 service, or of services that depend on each other.
+
+| Skill | What it does |
+|---|---|
+| `codereview` | Reviews 1 change with the gate and the 4 parts, 1 at a time or all at the same time. It sends the findings to the service as fix rounds, checks each fix, and reports `REVIEW COMPLETE` 1 time. |
+| `communicate` | Sends the fix rounds to the service and the verdict to the Architect. |
+
+**How the skills test the code.** 4 skills work together, so each rule of the plan has a test that can fail:
+
+1. `product` gives each rule a scenario. A bug fix gets a scenario that reproduces the bug.
+2. `development-workflow` writes the test first and sees it fail. Each scenario gets 1 test or more, with the scenario ID in its name. Before each `DONE` and `FIXED` report, the agent runs the checks and 1 to 4 mutants for each changed function with logic.
+3. `language-pack` gives the test names and the test commands of the language.
+4. `codereview` runs the full suite in the gate. It checks that each test asserts the Then lines of its scenario. It runs the test of a bug on the old code, and it adds its own mutants.
+
+The [optional packs](docs/guide/packs.md) add skills for Sentry, LangSmith, Linear and the release status. [Skills and instruction files](docs/guide/skills.md) has each skill in detail.
 
 ## Worktrees: more tasks at the same time
 
@@ -141,7 +186,7 @@ At the first run, the Architect reads your repositories and tells you what it fo
 | [The session](docs/guide/session.md) | The panes, the buttons of a title line, the positions of the panes and more projects. |
 | [The board](docs/guide/board.md) | The rows, the clicks and the popups of the board. |
 | [The AI agent CLIs](docs/guide/clis.md) | The 5 CLIs, the models and the effort levels, the hooks and the allowed commands. |
-| [Skills and instruction files](docs/guide/skills.md) | The skills, `AGENTS.md`, the writing rule, the language packs and the service profile. |
+| [Skills and instruction files](docs/guide/skills.md) | Each skill of each role, `AGENTS.md`, the writing rule, the language packs and the service profile. |
 | [Optional packs](docs/guide/packs.md) | Sentry fix, LangSmith fix, Linear tasks and release status. |
 | [Commands](docs/guide/commands.md) | Each `loopness` command. |
 
