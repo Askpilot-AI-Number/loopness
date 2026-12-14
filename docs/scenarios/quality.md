@@ -1,6 +1,6 @@
-# Scenarios: the quality bar of loopness (S13a)
+# Scenarios: the quality bar of Loopness (S13a)
 
-The quality bar is for the code of loopness itself, not for the projects that loopness manages. `docs/quality.md` has the bar, the commands and the numbers.
+The quality bar is for the code of Loopness itself, not for the projects that Loopness manages. `docs/quality.md` has the bar, the commands and the numbers.
 
 - **The bar:** each function of `src/` has 100% line coverage and a CRAP of 10 or less. CRAP = CC² × (1 − cov)³ + CC, as in the gate (`docs/scenarios/gate.md`). So a function with a CC above 10 is always above the bar.
 - **The list** `tests/quality.toml` has 2 kinds of entries:
@@ -46,13 +46,13 @@ Then the function passes, and the summary counts it as a function with no covera
 
 ### SC295 — A program that tmux stops keeps its coverage
 
-Given a coverage build of loopness
+Given a coverage build of Loopness
 When tmux stops `loopness init` while it waits for an answer, with SIGHUP
 Then the program writes its coverage before it ends
 And the program ends with the signal, as in a normal build: a popup gives tmux the number of the signal
 And when `loopness` attaches a terminal to its session, it writes its coverage before it replaces itself with `tmux attach-session`
 
-### SC296 — The quality bar of loopness
+### SC296 — The quality bar of Loopness
 
 Given the coverage report of all tests, from `sh scripts/quality.sh`
 When the check runs on each function of `src/` with the list `tests/quality.toml`

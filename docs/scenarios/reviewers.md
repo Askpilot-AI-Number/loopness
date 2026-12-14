@@ -197,7 +197,7 @@ And `PARTS DONE` gives `security error`
 ## The runtime of a part, the events, the numbers and the index (S8d)
 
 - A part starts with the runtime of its key `codereview.<part>` (`docs/scenarios/config.md`, SC218).
-- **The events of a review:** loopness adds 1 JSON line to `.loopness/state/reviews.jsonl` for each event. A failure to write the line stops no command.
+- **The events of a review:** Loopness adds 1 JSON line to `.loopness/state/reviews.jsonl` for each event. A failure to write the line stops no command.
   - `opened`: `reviewer open`, with the services.
   - `mode`: `review start`, with the mode, the cause and the folder.
   - `dispatch`: `send` delivers a text that starts with `/codereview` to a reviewer. A part prompt (`/codereview part`) is not a dispatch.
@@ -255,7 +255,7 @@ And the job of a scheduled close ends when the close is not scheduled, and the r
 And the job of a scheduled close of a reviewer with no pane ends
 And a REVIEW COMPLETE from an agent that is not a reviewer gives no `report` event
 And when a person closed the review box, `reviewer close` closes the window of the lead
-And when a pane opens while loopness places the box, `reviewer open` tells that the box did not get its place
+And when a pane opens while Loopness places the box, `reviewer open` tells that the box did not get its place
 And with no folder of `codereview`, `reviewer open` gives an error: `loopness update` makes it
 And with a tmux older than 3.7, the title line of the window of the lead tells the keys of the back
 And the limit of a scheduled close shows in minutes from 60 seconds, else in seconds

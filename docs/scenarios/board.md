@@ -31,7 +31,7 @@ The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166,
 - The blue cell at the right end of the row of each agent opens the popup for its AI agent CLI, its model and its effort. A new value applies at the next start of the CLI of the pane.
 - The hover row: the row below the mouse pointer has a dark grey background. tmux sends no event when the pointer leaves the pane. So the hover row goes 0.4 seconds after a last movement on an edge cell of the pane, and 20 seconds after a movement on a different cell.
 - A tooltip takes the place of the last row while the pointer is on a button of the board. tmux runs no command for a pointer on a title line, so a right-click on a title-line button shows its tooltip in the board for 8 seconds.
-- The version check: the board pane runs `git ls-remote --tags` of the loopness repository at its start and each 10 minutes. `LOOPNESS_RELEASES` gives a different repository, and `LOOPNESS_VERSION_CHECK=0` stops the check.
+- The version check: the board pane runs `git ls-remote --tags` of the Loopness repository at its start and each 10 minutes. `LOOPNESS_RELEASES` gives a different repository, and `LOOPNESS_VERSION_CHECK=0` stops the check.
 - A SHIP task: the board records the HEAD of the service folder at the status `ship`. When the folder has no uncommitted file and its HEAD is a different commit, the person committed the work. The board pane checks each 30 seconds. `loopness board check` checks at once.
 
 ## Scenarios
@@ -99,7 +99,7 @@ Then the cell before `api` is red, before `web` green, and before `worker` dark 
 And below a dark grey line come `architect` and `codereview`, with no cell and no git columns
 And a wide pane shows the titles of the git columns, a narrower pane the short titles, and a very narrow pane no columns
 And a file count with no room shows the biggest number that has room and `+`, for example `99+`
-And the last row is the loopness version in grey, or a message of the pane in black on green
+And the last row is the Loopness version in grey, or a message of the pane in black on green
 
 ### SC152 — The git state of a service
 
@@ -376,7 +376,7 @@ And a clear of an empty board makes no archive, and a clear of 1 task tells "1 t
 And the states `integrated` and `review` show with their names and their labels
 And a task that is not on the board gives an error with the tasks of the board
 And when 2 done tasks are older than the 3 newest, `board set` moves the 2 to the archive
-And an archive or a board file that loopness cannot write or read gives an error
+And an archive or a board file that Loopness cannot write or read gives an error
 And a board file that is not valid gives an error
 And in a project with no service, `board add` gives an error: the services are `none`
 
@@ -386,7 +386,7 @@ Given a SHIP task of `api`
 When the commit check runs
 Then for a task of a folder with no commit at the state `ship`, only a later commit moves the task to done
 And a task that is not SHIP any more when the check writes the board stays as it is
-And when the program of loopness is gone, the loop log tells that the COMMITTED message did not start
+And when the program of Loopness is gone, the loop log tells that the COMMITTED message did not start
 And a task of a service that is not in the project gives 1 line in the loop log
 And a task of a folder that does not exist gives 1 line in the loop log
 And a task of a work with no worktree of its service gives 1 line in the loop log
@@ -394,7 +394,7 @@ And a task of a work with no worktree of its service gives 1 line in the loop lo
 ### SC311 — The edges of the frame
 
 Given the frames of the board in a pane of each width
-When loopness draws them
+When Loopness draws them
 Then a task with a note and no description shows the note alone
 And the tooltip of the sync cell of a worktree 12 commits behind tells "12 new commits"
 And a git cell with no room for its numbers shows the arrows only
@@ -447,9 +447,9 @@ And when the catalog of the board does not have the model of the config, the blu
 And the error names the key of the config
 And when `pane open` from the board ends with no error text, the board tells that the pane did not open
 
-### SC318 — The program of loopness is gone
+### SC318 — The program of Loopness is gone
 
-Given a board pane that runs a program of loopness that an update removed
+Given a board pane that runs a program of Loopness that an update removed
 When a person clicks a service with no pane
 Then the board tells that it cannot start `loopness pane open`
 
@@ -462,7 +462,7 @@ And a click on a second blue cell or on a close cell while a popup shows opens n
 And a Save of the model popup or of the reviewers popup that cannot write the config tells the error
 And Cancel and a Save with no change of the reviewers popup change nothing
 And a change of 1 part writes only the table of that part
-And the removal of a task that loopness cannot write tells the error
+And the removal of a task that Loopness cannot write tells the error
 And when the client goes before the popup shows, the board tells the error of tmux
 
 ### SC321 — The board pane tells a new version

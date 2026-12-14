@@ -1,7 +1,7 @@
 # Scenarios: `loopness init`
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/init.rs`. They run on Linux and macOS: they put small shell programs on the `PATH` in place of gh, the package managers and the AI agent CLIs. A fake program writes its arguments into a log file, so a test can read each command that loopness ran.
+The tests are in `tests/init.rs`. They run on Linux and macOS: they put small shell programs on the `PATH` in place of gh, the package managers and the AI agent CLIs. A fake program writes its arguments into a log file, so a test can read each command that Loopness ran.
 
 `loopness init` makes a project in the current folder: the folder that holds the repositories. The project root is that folder.
 

@@ -6,30 +6,30 @@ The tests of SC282 to SC284 are in `tests/selfupdate.rs` (Linux and macOS). A lo
 
 ### SC282 — `self-update` installs a newer version
 
-Given an installed loopness, and a repository of the releases with the tag `v99.0.0` and the file `releases/download/v99.0.0/loopness-installer.sh`
+Given an installed Loopness, and a repository of the releases with the tag `v99.0.0` and the file `releases/download/v99.0.0/loopness-installer.sh`
 When the person runs `loopness self-update`
-Then loopness downloads that installer with `curl` and runs it with `sh`, with `LOOPNESS_INSTALL_DIR` set to the folder of the installed program and `LOOPNESS_NO_MODIFY_PATH=1`
+Then Loopness downloads that installer with `curl` and runs it with `sh`, with `LOOPNESS_INSTALL_DIR` set to the folder of the installed program and `LOOPNESS_NO_MODIFY_PATH=1`
 And the output names the installed version and `99.0.0`, and the exit code is 0
 
 ### SC283 — No newer version, or no answer
 
 Given a repository of the releases whose newest tag is the installed version
 When the person runs `loopness self-update`
-Then the output says that the installed version is the newest version, the exit code is 0, and loopness downloads nothing
+Then the output says that the installed version is the newest version, the exit code is 0, and Loopness downloads nothing
 And with a repository of the releases that does not exist, the exit code is 2, and the error names the repository
 
 ### SC284 — A program of Homebrew or of cargo
 
 Given a repository of the releases with a newer tag
 When the person runs `loopness self-update` with a program in `…/Cellar/loopness/…/bin/`
-Then the output tells the person to run `brew upgrade loopness`, and loopness downloads nothing
+Then the output tells the person to run `brew upgrade loopness`, and Loopness downloads nothing
 And with a program in `$CARGO_HOME/bin` that `$CARGO_HOME/.crates.toml` lists from crates.io, the output tells the person to run `cargo install --locked loopness`
 And with a program from a folder of the source (`path+file://<folder>` in `.crates.toml`), the output names the folder
 And it tells the person to run `git pull` and `cargo install --locked --path .` in that folder
 
 ### SC285 — `install.ps1`
 
-Windows runs loopness in WSL2. `install.ps1` runs the shell installer in the default distribution of WSL. The test runs on Windows only (CI), with a fake `wsl.cmd` first on the `PATH`.
+Windows runs Loopness in WSL2. `install.ps1` runs the shell installer in the default distribution of WSL. The test runs on Windows only (CI), with a fake `wsl.cmd` first on the `PATH`.
 
 Given a Windows computer with a WSL distribution, and `LOOPNESS_INSTALLER_URL` set to the URL of an installer
 When the person runs `install.ps1`
@@ -48,7 +48,7 @@ Then the list has each file of `assets/` that git tracks
 
 ### SC287 — The shell command of `install.ps1`
 
-In `curl … | sh`, the exit code is the exit code of `sh`. So a failed download gave exit code 0, and `install.ps1` said that loopness was installed (the review of S12a). The command downloads the installer to a temporary file first, then it runs the file. The test runs on Linux and macOS: it takes the command out of `install.ps1`, and runs it with `sh` and a fake `curl` and `wget`.
+In `curl … | sh`, the exit code is the exit code of `sh`. So a failed download gave exit code 0, and `install.ps1` said that Loopness was installed (the review of S12a). The command downloads the installer to a temporary file first, then it runs the file. The test runs on Linux and macOS: it takes the command out of `install.ps1`, and runs it with `sh` and a fake `curl` and `wget`.
 
 Given the shell command of `install.ps1` with the URL of an installer
 When `sh` runs it

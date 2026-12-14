@@ -5,9 +5,9 @@ The tests are in `tests/doctor.rs`. They run on Linux and macOS: they put small 
 
 `loopness doctor` checks the system, the tools, the git user, the GitHub account, the AI agent CLIs and the project. It changes nothing. Each line has a mark:
 
-- `ok`: the check found what loopness needs.
+- `ok`: the check found what Loopness needs.
 - `note`: an optional part is missing or does not work. This is not a problem.
-- `fail`: a problem. loopness cannot work until the person corrects it.
+- `fail`: a problem. Loopness cannot work until the person corrects it.
 
 The exit code is 0 when no line has `fail`, else 1. The exit code is 2 when `doctor` cannot run, for example when it cannot read the current folder.
 
@@ -86,7 +86,7 @@ And the exit code is 1
 ### SC32 — The main language of a service
 
 Given a git folder with 3 Python files, 1 TypeScript file, 2 Markdown files and a `Makefile`
-When loopness finds the languages of the folder
+When Loopness finds the languages of the folder
 Then the result is Python with 3 files, then TypeScript with 1 file
 And the files with an extension that the language catalog does not have do not count
 And a git folder with only such files has no language

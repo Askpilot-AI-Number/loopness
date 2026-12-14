@@ -11,7 +11,7 @@ Each scenario has 1 test. The name of the test starts with the ID of the scenari
   | `api` | Python | `docker-exec` (`sample-api`) | Antigravity CLI |
 
   The Architect uses Claude Code, and `codereview` uses Codex. So each of the 5 CLIs has an agent.
-- **`sh scripts/sample.sh <folder>`** makes it. It is a script for development, not a part of loopness at run time (D1). It first checks the program and the git user. Then it copies the sources, makes a bare `origin` for each service with `main` and `develop`, and runs `loopness init` with `examples/sample/answers.toml`. Then it sets the CLI of `codereview`, and commits the files of loopness in each service. `LOOPNESS` gives the program, and `XDG_CONFIG_HOME` the folder of the registry.
+- **`sh scripts/sample.sh <folder>`** makes it. It is a script for development, not a part of Loopness at run time (D1). It first checks the program and the git user. Then it copies the sources, makes a bare `origin` for each service with `main` and `develop`, and runs `loopness init` with `examples/sample/answers.toml`. Then it sets the CLI of `codereview`, and commits the files of Loopness in each service. `LOOPNESS` gives the program, and `XDG_CONFIG_HOME` the folder of the registry.
 
 ## Scenarios
 

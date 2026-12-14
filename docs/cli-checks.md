@@ -8,7 +8,7 @@ Sources:
 - **help**: the output of `<cli> --help` or of an other command of the CLI that sends no prompt.
 - **program text**: a text in the program file of the CLI (for example the name of a hook event).
 - **cache**: a model list that the CLI keeps in the home folder of the person.
-- **devkit**: a capture or a note of the private tool that loopness came from, made on 2026-11-29. The version is the same as here, except where the row gives a different version. loopness has no copy of these files. The facts are written again here and in `tests/fixtures/`.
+- **devkit**: a capture or a note of the private tool that Loopness came from, made on 2026-11-29. The version is the same as here, except where the row gives a different version. Loopness has no copy of these files. The facts are written again here and in `tests/fixtures/`.
 
 The checks sent about 10 short prompts, for example "Reply with the word OK." and "Run the shell command: echo hi > note.txt".
 
@@ -54,7 +54,7 @@ The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMU
 | In a bracketed paste, Claude Code drops each LF, and it keeps each CR as a new line. `alpha one LF bravo two` arrived as `alpha onebravo two`. With CR, each line stayed. | live |
 | A second Enter on an empty input line changes nothing: with Claude Code idle, and with Claude Code busy ("esc to interrupt" on the screen). The turn ended normally, and the prompt count did not change. | live |
 | The model IDs of the Claude 5 family: `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. | help (full model names), live (haiku) |
-| 2.1.346 on a new account shows a suggestion in dim text (SGR 2) in its empty input line: `Try "fix typecheck errors"` at the start, and the next message after a reply, for example `check billing progress`. The words change. So `dim_suggestions = true`: loopness reads the screen with its attributes (`capture-pane -e`), and an input line with only dim text is empty. | live (S12b: a Linux container and a new macOS account; `capture-pane -e` gave `ESC[2mTry "fix typecheck errors"ESC[0m` and `ESC[2mcheck billing progressESC[0m`), program text |
+| 2.1.346 on a new account shows a suggestion in dim text (SGR 2) in its empty input line: `Try "fix typecheck errors"` at the start, and the next message after a reply, for example `check billing progress`. The words change. So `dim_suggestions = true`: Loopness reads the screen with its attributes (`capture-pane -e`), and an input line with only dim text is empty. | live (S12b: a Linux container and a new macOS account; `capture-pane -e` gave `ESC[2mTry "fix typecheck errors"ESC[0m` and `ESC[2mcheck billing progressESC[0m`), program text |
 | 2.1.346 on a new account asks 1 time in each new agent folder whether you trust it. A trusted parent folder of your own account hides this question. | live (S12b) |
 
 ## Codex 0.172.0
@@ -68,15 +68,15 @@ The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMU
 | 0.172.0 shows its input line about 400 ms after its start, and the question "Hooks need review" about 1 second later. So `settle_ms = 2000` in `[clis.screen]`: `pane open` waits for it after the input line. | live (2026-12-13, a private tmux server, a new test hook `true`) |
 | The hooks run with the environment of the pane: `LOOPNESS_CLI`, `LOOPNESS_AGENT`, `TMUX` and `TMUX_PANE`, and the `PATH`. | live (2026-12-13) |
 | Codex records the trust of each hook in `~/.codex/config.toml`: `[hooks.state."/<session-flags>/config.toml:<event>:0:0"]` with `trusted_hash`. So the trust stays for the next start, and only a new or changed hook asks again. The command `/hooks` shows the hooks of each event and their review, with the keys "t trust all · enter review · esc close". | live (2026-12-13) |
-| After the review of the first question, Codex trusted 6 of the 8 hooks of loopness, but not `Stop` and `Interrupt`. `/hooks` then showed "2 hooks need review", and `t` trusted them. Without the trust of `Stop`, the state stays `busy` after a reply. | live (2026-12-13) |
-| `-c check_for_update_on_startup=false` stops the question "Update available" and the update box at the start. loopness sets it (the decision of the maintainer in S11b): each new reviewer pane showed the question. The person updates Codex. | program text, live (2026-12-13) |
+| After the review of the first question, Codex trusted 6 of the 8 hooks of Loopness, but not `Stop` and `Interrupt`. `/hooks` then showed "2 hooks need review", and `t` trusted them. Without the trust of `Stop`, the state stays `busy` after a reply. | live (2026-12-13) |
+| `-c check_for_update_on_startup=false` stops the question "Update available" and the update box at the start. Loopness sets it (the decision of the maintainer in S11b): each new reviewer pane showed the question. The person updates Codex. | program text, live (2026-12-13) |
 | After "Skip until next version" in the update question, Codex shows only a box "Update available!" with no question. It keeps the choice in `~/.codex/version.json` (`dismissed_version`). | live (2026-12-13) |
 | The sandbox of Codex (`workspace-write`) blocks the socket of the tmux server ("error connecting to <socket> (Operation not permitted)") and of Docker ("permission denied while trying to connect to the docker API at …"). It blocks a write outside the agent folder and `/tmp` ("operation not permitted"). | live (2026-12-13, `codex sandbox`, `codex exec`) |
 | Codex reads the `*.rules` files of `.codex/rules/` in a trusted folder. A line `prefix_rule(pattern = ["tmux", "-L", "x"], decision = "allow")` runs a matching command with no question and outside the sandbox: the command reached the tmux server. With no rule, the same command failed. `codex execpolicy check --rules <file> <command>` shows the decision. A `#` line is a comment. | live (2026-12-13, `codex exec`, `codex execpolicy check`) |
 | `--add-dir <folder>` makes a folder writable in the sandbox. A folder that does not exist at the start works too: a command made it, then wrote into it. | live (2026-12-13, `codex exec`, a folder outside `/tmp`) |
 | The model asks to run a command outside the sandbox with "Would you like to run the following command?", "Environment: local" and "Reason: …". `PermissionRequest` comes before it, and `@loopness-waiting` stayed set for 6 minutes. | live (2026-12-13, a private tmux server) |
-| With `-c` options, Codex shows the warning "Running without the shared background server: command-line configuration overrides (-c, --enable, --disable, or --search) requires embedded mode." It changes nothing for loopness. | live (2026-12-13) |
-| Hooks from `-c hooks=…` need a review by a person: the screen "Hooks need review" with "1. Review hooks / 2. Trust all and continue / 3. Continue without trusting (hooks won't run)" and the footer "enter confirm · esc skip". loopness never skips this review (the maintainer's rule), and it does not use `--dangerously-bypass-hook-trust`. Codex keeps the trust for the next start (S11a, below). | help, live |
+| With `-c` options, Codex shows the warning "Running without the shared background server: command-line configuration overrides (-c, --enable, --disable, or --search) requires embedded mode." It changes nothing for Loopness. | live (2026-12-13) |
+| Hooks from `-c hooks=…` need a review by a person: the screen "Hooks need review" with "1. Review hooks / 2. Trust all and continue / 3. Continue without trusting (hooks won't run)" and the footer "enter confirm · esc skip". Loopness never skips this review (the maintainer's rule), and it does not use `--dangerously-bypass-hook-trust`. Codex keeps the trust for the next start (S11a, below). | help, live |
 | The trust question of a folder: "Trust this folder?", "1. Trust and continue", "enter continue · esc back". | devkit |
 | At the start, Codex can show an update dialog ("Update available! … enter continue · esc skip"). A typed text and Enter go into it. | live |
 | `-a` takes `on-request` or `never`. | help |
@@ -145,7 +145,7 @@ Antigravity CLI updated itself from 1.5.20 to 1.5.29 between 2026-12-11 morning 
 | The input line: `>` under a rule. An empty input line can show "(shift+tab to cycle)". The busy screen has "Generating...". | live |
 | The trust question of a folder: "Do you trust the contents of this project?", "↑/↓ Navigate · enter Confirm". | devkit (1.5.20) |
 | Antigravity CLI reads the skills of `.agents/skills`. | live |
-| A skill starts with `/<name>`. The program has `SkillsManager.GetCachedSlashSkills` and "The user has explicitly invoked the (%s) skill". The live check stopped at the trust question of a new folder: loopness does not answer it for the person. | program text |
+| A skill starts with `/<name>`. The program has `SkillsManager.GetCachedSlashSkills` and "The user has explicitly invoked the (%s) skill". The live check stopped at the trust question of a new folder: Loopness does not answer it for the person. | program text |
 
 ## Instruction files, skills and features (2026-12-12)
 
