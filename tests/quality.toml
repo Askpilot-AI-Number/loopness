@@ -131,10 +131,6 @@ function = "src/board/frame.rs tasks"
 cc = 20
 
 [[debt]]
-function = "src/board/frame.rs keep_end"
-cc = 3
-
-[[debt]]
 function = "src/board/frame.rs values"
 cc = 12
 
@@ -143,200 +139,12 @@ function = "src/board/frame.rs services"
 cc = 23
 
 [[debt]]
-function = "src/board/frame.rs tooltip_rows"
-cc = 3
-
-[[debt]]
-function = "src/board/frame.rs pane"
-cc = 5
-
-[[debt]]
-function = "src/board/frame.rs tooltip.<anonymous> #5"
-cc = 2
-
-[[debt]]
-function = "src/board/git.rs columns"
-cc = 4
-
-[[debt]]
-function = "src/board/git.rs quiet"
-cc = 5
-
-[[debt]]
-function = "src/board/git.rs stop"
-cc = 4
-
-[[debt]]
-function = "src/board/mod.rs Status.name"
-cc = 9
-
-[[debt]]
-function = "src/board/mod.rs Status.label"
-cc = 9
-
-[[debt]]
-function = "src/board/mod.rs first"
-cc = 1
-
-[[debt]]
-function = "src/board/mod.rs load"
-cc = 3
-
-[[debt]]
-function = "src/board/mod.rs load.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/board/mod.rs archive"
-cc = 3
-
-[[debt]]
-function = "src/board/mod.rs archive.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/board/mod.rs find"
-cc = 2
-
-[[debt]]
-function = "src/board/mod.rs check_service"
-cc = 2
-
-[[debt]]
-function = "src/board/mod.rs set"
-cc = 4
-
-[[debt]]
-function = "src/board/mod.rs tasks"
-cc = 2
-
-[[debt]]
-function = "src/board/mod.rs look"
-cc = 6
-
-[[debt]]
-function = "src/board/mod.rs look.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/board/mod.rs commits"
-cc = 6
-
-[[debt]]
-function = "src/board/mod.rs commits.<anonymous> #4"
-cc = 4
-
-[[debt]]
-function = "src/board/pane.rs open"
-cc = 3
-
-[[debt]]
-function = "src/board/pane.rs close"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs pane_states"
-cc = 1
-
-[[debt]]
-function = "src/board/pane.rs pane_states.<anonymous> #2"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs show"
-cc = 3
-
-[[debt]]
-function = "src/board/pane.rs watch_git"
-cc = 3
-
-[[debt]]
-function = "src/board/pane.rs watch_git.update"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs work_folder"
-cc = 3
-
-[[debt]]
-function = "src/board/pane.rs watch_version"
-cc = 4
-
-[[debt]]
 function = "src/board/pane.rs Watch.collect"
 cc = 32
 
 [[debt]]
-function = "src/board/pane.rs Watch.collect.<anonymous>"
-cc = 5
-
-[[debt]]
-function = "src/board/pane.rs Watch.collect.<anonymous>.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/board/pane.rs Watch.collect.<anonymous>.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/board/pane.rs Watch.collect.<anonymous>.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/board/pane.rs Watch.save_reviewers"
-cc = 3
-
-[[debt]]
-function = "src/board/pane.rs Watch.write_reviewers"
-cc = 5
-
-[[debt]]
-function = "src/board/pane.rs Watch.save_model"
-cc = 3
-
-[[debt]]
-function = "src/board/pane.rs Watch.refresh"
-cc = 3
-
-[[debt]]
-function = "src/board/pane.rs Watch.read_config"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs Watch.read_title_tip"
-cc = 2
-
-[[debt]]
 function = "src/board/pane.rs Watch.press"
 cc = 14
-
-[[debt]]
-function = "src/board/pane.rs Watch.client"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs Watch.ask_remove"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs Watch.activity.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/board/pane.rs Watch.ask_sync"
-cc = 4
-
-[[debt]]
-function = "src/board/pane.rs Watch.ask_close_tree"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs Watch.ask_reviewers"
-cc = 2
-
-[[debt]]
-function = "src/board/pane.rs Watch.ask_model"
-cc = 4
 
 [[debt]]
 function = "src/board/pane.rs watch"
@@ -368,10 +176,6 @@ cc = 2
 
 [[debt]]
 function = "src/config/edit.rs save.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/config/edit.rs save.<anonymous> #2"
 cc = 1
 
 [[debt]]
@@ -429,10 +233,6 @@ cc = 2
 [[debt]]
 function = "src/config/mod.rs name_from.<anonymous>"
 cc = 2
-
-[[debt]]
-function = "src/config/mod.rs parse.<anonymous>"
-cc = 1
 
 [[debt]]
 function = "src/config/mod.rs Config.check"
@@ -705,10 +505,6 @@ cc = 1
 [[debt]]
 function = "src/mux/tmux.rs Tmux.client_size"
 cc = 2
-
-[[debt]]
-function = "src/mux/tmux.rs Tmux.popup"
-cc = 3
 
 [[debt]]
 function = "src/mux/tmux.rs Tmux.attach"
@@ -1289,10 +1085,6 @@ cc = 1
 [[debt]]
 function = "src/ui/model.rs ModelView.press"
 cc = 6
-
-[[debt]]
-function = "src/ui/reviewers.rs choice"
-cc = 2
 
 [[debt]]
 function = "src/ui/reviewers.rs ReviewersView.press"

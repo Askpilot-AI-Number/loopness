@@ -395,12 +395,19 @@ esac"#;
 
         /// Put the program `name` into `bin/`: a shell script with the body `body`.
         pub fn fake(&self, name: &str, body: &str) {
-            let path = self.path(&format!("bin/{name}"));
-            // A link to a real program goes first: a write through it changes the real program.
-            let _ = fs::remove_file(&path);
-            write(&path, &format!("#!/bin/sh\n{body}\n"));
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+            // A new file, not a write through a link: that write changes the real program.
+            let new = self.path(&format!("bin/.{name}.new"));
+            let _ = fs::remove_file(&new);
+            write(&new, &format!("#!/bin/sh\n{body}\n"));
+            fs::set_permissions(&new, fs::Permissions::from_mode(0o755))
                 .expect("make the program executable");
+            self.replace(&new, name);
+        }
+
+        /// Put the file `new` in the place of the program `name` in 1 step: a process that loopness
+        /// starts at the same time, for example the git thread of a board, finds a program.
+        fn replace(&self, new: &Path, name: &str) {
+            fs::rename(new, self.path(&format!("bin/{name}"))).expect("replace the program");
         }
 
         /// Put the program `name` into `bin/`: a shell script that writes its arguments as 1 line
@@ -502,11 +509,12 @@ esac"#;
 
         /// Put the real program `name` into `bin/`, in place of a fake.
         pub fn link(&self, name: &str) {
-            let path = self.path(&format!("bin/{name}"));
-            let _ = fs::remove_file(&path);
+            let new = self.path(&format!("bin/.{name}.new"));
+            let _ = fs::remove_file(&new);
             let real =
                 program::find(name).unwrap_or_else(|| panic!("the tests need {name} on the PATH"));
-            symlink(real, path).expect("link the program");
+            symlink(real, &new).expect("link the program");
+            self.replace(&new, name);
         }
 
         /// A project `name` in `work/<name>` with the Architect on Claude Code and the services

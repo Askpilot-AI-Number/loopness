@@ -1815,3 +1815,225 @@ fn sc308_the_edges_of_close_remove_and_sync() {
     wait_for(&server.tmux, &pane, "exit=0");
     sandbox.link("git");
 }
+
+#[test]
+fn sc313_the_ssh_command_and_the_stop_of_a_fetch() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    sandbox.git(
+        "work/shop/api",
+        &["remote", "set-url", "origin", "ssh://git.invalid/api.git"],
+    );
+    let sync = |env: &[(&str, String)]| {
+        let mut command = sandbox.command(env!("CARGO_BIN_EXE_loopness"));
+        command
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_FETCH_TIMEOUT", "2")
+            .args(["work", "sync", "fix", "--events"])
+            .stdin(Stdio::null());
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let output = command.output().expect("run loopness");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+
+    // The ssh command of the person stays: loopness adds no BatchMode.
+    sandbox.recorder("mine", "exit 1");
+    let mine = sandbox.path("bin/mine").display().to_string();
+    sync(&[("GIT_SSH_COMMAND", mine)]);
+    let calls = sandbox.calls("mine");
+    assert!(!calls.is_empty(), "the ssh command of the person ran");
+    assert!(
+        calls.iter().all(|call| !call.contains("BatchMode")),
+        "{calls:?}"
+    );
+
+    // No `kill` program: the stop of a fetch that waits tries the signals, then stops git itself.
+    let pid = sandbox.path("ssh.pid");
+    sandbox.recorder(
+        "ssh",
+        &format!("echo $$ > '{}'\nexec /bin/sleep 600", pid.display()),
+    );
+    let start = std::time::Instant::now();
+    let text = sync(&[]);
+    // The ssh that git started stays: the test stops it before its checks.
+    let _ = std::process::Command::new("kill")
+        .args(["-KILL", read(&pid).trim()])
+        .status();
+    assert!(start.elapsed() >= std::time::Duration::from_secs(10));
+    assert!(text.contains("no answer in 2 seconds"), "{text}");
+}
+
+#[test]
+fn sc320_the_popups_of_a_work_in_the_board() {
+    let (sandbox, server, terminal) = work_terminal(true);
+    let (left, width) = board_geometry(&server, "shop-fix");
+    let sync = left + loopness::board::frame::sync_column(width);
+    let (_, api) = terminal.find_in("▇ api", "api");
+    let (_, row) = terminal.find_in("tree/api", "tree/api");
+    let board = server
+        .raw(&[
+            "list-panes",
+            "-s",
+            "-t",
+            "=shop-fix",
+            "-F",
+            "#{@loopness-board}\t#{pane_id}",
+        ])
+        .lines()
+        .find_map(|line| line.strip_prefix("1\t").map(str::to_string))
+        .expect("the board pane");
+    // A click in the board pane with no terminal: the mouse event in the SGR form, in the cells of
+    // the pane. A row of the terminal is 1 more: the title line of the pane is above it.
+    let press = |x: usize, y: usize| {
+        server.raw(&[
+            "send-keys",
+            "-t",
+            &board,
+            "-l",
+            &format!("\x1b[<0;{};{}M", x - left, y - 1),
+        ]);
+    };
+    let board_screen = || server.raw(&["capture-pane", "-p", "-t", &board]);
+
+    // A click on the folder of the worktree, not on its red cell: nothing.
+    terminal.click(left + 5, row);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!terminal.screen().contains("CLOSE WORKTREE"));
+    // The sync popup: a second click while it shows opens no second popup, and No changes
+    // nothing.
+    terminal.click(sync, api);
+    terminal.wait_for("WORK SYNC  api");
+    press(sync, row);
+    press(sync, api);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!terminal.screen().contains("CLOSE WORKTREE"));
+    terminal.keys(&["n"]);
+    terminal.wait_gone("WORK SYNC  api");
+    // A sync that fails: the worktree is on a different branch.
+    sandbox.git(&tree("api"), &["checkout", "--quiet", "-b", "other"]);
+    terminal.click(sync, api);
+    terminal.wait_for("WORK SYNC  api");
+    terminal.keys(&["y"]);
+    terminal.wait_for("not work/fix");
+    terminal.keys(&["Enter"]);
+    terminal.wait_gone("WORK SYNC  api");
+    terminal.wait_for("api: the sync did not complete.");
+    sandbox.git(&tree("api"), &["checkout", "--quiet", "work/fix"]);
+    // The close popup: No changes nothing, and a remove that git refuses keeps the worktree.
+    terminal.click(sync, row);
+    terminal.wait_for("CLOSE WORKTREE  api");
+    terminal.keys(&["n"]);
+    terminal.wait_gone("CLOSE WORKTREE  api");
+    let real = loopness::detect::program::find("git").expect("git on the PATH");
+    sandbox.fake(
+        "git",
+        &format!(
+            "case \"$*\" in *'worktree remove'*) exit 1;; esac\nexec '{}' \"$@\"",
+            real.display()
+        ),
+    );
+    terminal.click(sync, row);
+    terminal.wait_for("CLOSE WORKTREE  api");
+    terminal.keys(&["y"]);
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    terminal.keys(&["Enter"]);
+    terminal.wait_gone("CLOSE WORKTREE  api");
+    terminal.wait_for("api: the worktree stays.");
+    sandbox.link("git");
+    assert!(sandbox.path(&tree("api")).is_dir());
+    // The agent of api works now, and a review of api runs: the sync popup warns.
+    success(&in_work(&sandbox, &server, &["pane", "open", "api"]));
+    let pane = server
+        .raw(&[
+            "list-panes",
+            "-s",
+            "-t",
+            "=shop-fix",
+            "-F",
+            "#{@loopness-agent}\t#{pane_id}",
+        ])
+        .lines()
+        .find_map(|line| line.strip_prefix("api\t").map(str::to_string))
+        .expect("the pane of api");
+    server.raw(&["set-option", "-p", "-t", &pane, "@loopness-state", "busy"]);
+    success(&in_work(&sandbox, &server, &["reviewer", "open", "api"]));
+    // The new panes changed the size of the board. tmux fits the old frame to the new size at
+    // once, so the screen does not tell when the board knows its new size. The board reads its size
+    // in each pass, and with no input it makes a pass each 2 seconds (`STATE_PERIOD`).
+    std::thread::sleep(std::time::Duration::from_millis(3000));
+    let (left, width) = board_geometry(&server, "shop-fix");
+    let sync = left + loopness::board::frame::sync_column(width);
+    let press = |x: usize, y: usize| {
+        server.raw(&[
+            "send-keys",
+            "-t",
+            &board,
+            "-l",
+            &format!("\x1b[<0;{};{}M", x - left, y - 1),
+        ]);
+    };
+    // The rows from the capture of the board. A row of the terminal is 1 more, for the title line
+    // of the pane, and `press` takes the row of the terminal. After a new size, the board clears
+    // its screen and draws its frame again for some seconds: a capture can come between the 2.
+    let row_of = |text: &str| {
+        let start = std::time::Instant::now();
+        loop {
+            let screen = board_screen();
+            if let Some(index) = screen.lines().position(|line| line.contains(text)) {
+                return index + 2;
+            }
+            assert!(start.elapsed().as_secs() < 10, "no `{text}`: {screen}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let (api, row) = (row_of("▇ api"), row_of("tree/api"));
+    press(sync, api);
+    terminal.wait_for("WORK SYNC  api");
+    terminal.wait_for("The agent of api works now.");
+    terminal.wait_for("A review of api runs now (codereview-api).");
+    terminal.keys(&["n"]);
+    terminal.wait_gone("WORK SYNC  api");
+    // The red cell of the worktree row is at its place too: the steps below click it.
+    press(sync, row);
+    terminal.wait_for("CLOSE WORKTREE  api");
+    terminal.keys(&["n"]);
+    terminal.wait_gone("CLOSE WORKTREE  api");
+
+    // The client goes before a popup shows: the board tells the error of tmux. With no client,
+    // the board tells it.
+    sandbox.tmux_before("*display-popup*", "detach-client -s =shop-fix");
+    press(sync, api);
+    let start = std::time::Instant::now();
+    while !board_screen().contains("api: tmux display-popup failed") {
+        assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    sandbox.link("tmux");
+    press(sync, row);
+    let start = std::time::Instant::now();
+    while !board_screen().contains("api: no tmux client for the popup") {
+        assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let second = common::Terminal::attach(&server, "shop-fix", 200, 50);
+    second.wait_for("tree/api");
+    sandbox.tmux_before("*display-popup*", "detach-client -s =shop-fix");
+    press(sync, row);
+    let start = std::time::Instant::now();
+    while !board_screen().contains("api: tmux display-popup failed") {
+        assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    sandbox.link("tmux");
+    press(sync, api);
+    let start = std::time::Instant::now();
+    while !board_screen().contains("api: no tmux client for the popup") {
+        assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}

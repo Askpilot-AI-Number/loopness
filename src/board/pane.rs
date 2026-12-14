@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -108,12 +108,12 @@ pub fn close(cwd: &Path) -> Result<()> {
         return Ok(());
     };
     let (text, width, height) = tmux.layout(&window)?;
-    let after = layout::remove(layout::parse(&text)?, panes::number(&board.id));
+    // The window has an agent pane (`agent_window`), so the layout keeps a pane.
+    let mut tree = layout::remove(layout::parse(&text)?, panes::number(&board.id))
+        .context("the window has no pane other than the board")?;
     tmux.kill_pane(&board.id)?;
-    if let Some(mut tree) = after {
-        // tmux alone gives the space of the pane to 1 neighbor: the tree gives it to each one.
-        let _ = apply_tree(&tmux, &window, &mut tree, width, height);
-    }
+    // tmux alone gives the space of the pane to 1 neighbor: the tree gives it to each one.
+    let _ = apply_tree(&tmux, &window, &mut tree, width, height);
     println!("The board pane is closed. `loopness board pane open` opens it again.");
     Ok(())
 }
@@ -243,9 +243,8 @@ fn watch_git(project: Project, store: GitStore, wake: Receiver<()>) {
                     (service, (label, Some(state)))
                 })
                 .collect();
-            if let Ok(mut store) = store.lock() {
-                *store = (states, lines, worktrees);
-            }
+            // No thread panics while it holds the lock: the release profile has `panic = "abort"`.
+            *store.lock().expect("the store of the git thread") = (states, lines, worktrees);
         };
         update(&fetched);
         if fetched_at.is_none_or(|at| at.elapsed() >= FETCH_PERIOD) {
@@ -253,12 +252,9 @@ fn watch_git(project: Project, store: GitStore, wake: Receiver<()>) {
             fetched_at = Some(Instant::now());
             update(&fetched);
         }
-        if matches!(
-            wake.recv_timeout(GIT_PERIOD),
-            Err(RecvTimeoutError::Disconnected)
-        ) {
-            std::thread::sleep(GIT_PERIOD);
-        }
+        // The loop of the pane holds the sender: the channel closes only when `watch` returns, just
+        // before the process ends.
+        let _ = wake.recv_timeout(GIT_PERIOD);
     }
 }
 
@@ -404,25 +400,29 @@ impl Watch {
     /// Collect the `pane open` commands that ended, and the answer of a popup.
     fn collect(&mut self) {
         let mut ended = Vec::new();
-        self.opening
-            .retain_mut(|(service, child)| match child.try_wait() {
-                Ok(None) => true,
-                Ok(Some(status)) => {
-                    if !status.success() {
-                        let mut text = String::new();
-                        if let Some(mut error) = child.stderr.take() {
-                            let _ = error.read_to_string(&mut text);
-                        }
-                        let last = text.lines().rev().find(|line| !line.trim().is_empty());
-                        let cause = last
-                            .map(|line| line.trim_start_matches("loopness: ").to_string())
-                            .unwrap_or_else(|| "the pane did not open".to_string());
-                        ended.push(format!("{service}: {cause}"));
-                    }
-                    false
-                }
-                Err(_) => false,
-            });
+        self.opening.retain_mut(|(service, child)| {
+            let status = child.try_wait();
+            if let Ok(None) = status {
+                return true;
+            }
+            if let Ok(Some(status)) = status
+                && !status.success()
+            {
+                let mut text = String::new();
+                let _ = child
+                    .stderr
+                    .take()
+                    .expect("the error output is piped")
+                    .read_to_string(&mut text);
+                let last = text.lines().rev().find(|line| !line.trim().is_empty());
+                let cause = last
+                    .map(|line| line.trim_start_matches("loopness: ").to_string())
+                    .unwrap_or_else(|| "the pane did not open".to_string());
+                ended.push(format!("{service}: {cause}"));
+            }
+            // The command ended, or `try_wait` has an error: the OS cannot give the state.
+            false
+        });
         for text in ended {
             self.tell(text);
         }
@@ -436,26 +436,20 @@ impl Watch {
                         self.state_at = None;
                     }
                 }
-                Err(TryRecvError::Empty) => self.asking = Some(Asking::Remove(id, answer)),
-                Err(TryRecvError::Disconnected) => {}
+                // The thread of a popup always sends 1 answer: the release profile has `panic = "abort"`.
+                Err(_) => self.asking = Some(Asking::Remove(id, answer)),
             },
             Some(Asking::Model(agent, now, answer)) => match answer.try_recv() {
                 Ok(Ok(Some(chosen))) => self.save_model(&agent, &now, &chosen),
                 Ok(Ok(None)) => {}
                 Ok(Err(error)) => self.tell(format!("{agent}: {error:#}")),
-                Err(TryRecvError::Empty) => {
-                    self.asking = Some(Asking::Model(agent, now, answer));
-                }
-                Err(TryRecvError::Disconnected) => {}
+                Err(_) => self.asking = Some(Asking::Model(agent, now, answer)),
             },
             Some(Asking::Reviewers(now, answer)) => match answer.try_recv() {
                 Ok(Ok(Some(chosen))) => self.save_reviewers(&now, &chosen),
                 Ok(Ok(None)) => {}
                 Ok(Err(error)) => self.tell(format!("codereview: {error:#}")),
-                Err(TryRecvError::Empty) => {
-                    self.asking = Some(Asking::Reviewers(now, answer));
-                }
-                Err(TryRecvError::Disconnected) => {}
+                Err(_) => self.asking = Some(Asking::Reviewers(now, answer)),
             },
             Some(Asking::Sync(service, answer)) => match answer.try_recv() {
                 Ok(Ok(code)) => {
@@ -473,8 +467,7 @@ impl Watch {
                     let _ = self.wake.send(());
                 }
                 Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
-                Err(TryRecvError::Empty) => self.asking = Some(Asking::Sync(service, answer)),
-                Err(TryRecvError::Disconnected) => {}
+                Err(_) => self.asking = Some(Asking::Sync(service, answer)),
             },
             Some(Asking::CloseTree(service, answer)) => match answer.try_recv() {
                 Ok(Ok(code)) => {
@@ -491,10 +484,7 @@ impl Watch {
                     self.state_at = None;
                 }
                 Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
-                Err(TryRecvError::Empty) => {
-                    self.asking = Some(Asking::CloseTree(service, answer));
-                }
-                Err(TryRecvError::Disconnected) => {}
+                Err(_) => self.asking = Some(Asking::CloseTree(service, answer)),
             },
             None => {}
         }
@@ -553,9 +543,8 @@ impl Watch {
         now: &BTreeMap<String, Selection>,
         chosen: &BTreeMap<String, Selection>,
     ) -> Result<()> {
-        let (Some(lead_now), Some(lead)) = (now.get("codereview"), chosen.get("codereview")) else {
-            return Ok(());
-        };
+        // The reviewers popup always has the lead: `ui::reviewers::choice` puts it first.
+        let (lead_now, lead) = (&now["codereview"], &chosen["codereview"]);
         let root = self.project.root.clone();
         let mut document = edit::open(&root)?;
         if lead != lead_now {
@@ -567,11 +556,9 @@ impl Watch {
             };
             edit::set_agent(&mut document, "codereview", &change, &lead_now.cli);
         }
+        // The reviewers popup has each part (`ui::reviewers::choice`).
         for part in crate::config::REVIEW_PARTS {
-            let key = format!("{}{part}", crate::config::PART_KEY);
-            let Some(selection) = chosen.get(&key) else {
-                continue;
-            };
+            let selection = &chosen[&format!("{}{part}", crate::config::PART_KEY)];
             let values = (selection != lead).then_some([
                 selection.cli.as_str(),
                 selection.model.as_str(),
@@ -652,10 +639,9 @@ impl Watch {
 
     /// The tooltip of a title-line button in the pane option of this pane: `<time>\t<text>`.
     fn read_title_tip(&mut self) {
-        let Ok(own) = std::env::var("TMUX_PANE") else {
-            return;
-        };
-        let Ok(Some(value)) = self.tmux.pane_option(&PaneId(own), TOOLTIP) else {
+        // `place` starts the board in a pane, so tmux gives it `TMUX_PANE` (tmux 3.7c).
+        let own = PaneId(std::env::var("TMUX_PANE").unwrap_or_default());
+        let Ok(Some(value)) = self.tmux.pane_option(&own, TOOLTIP) else {
             return;
         };
         let Some((when, text)) = value.split_once('\t') else {
@@ -723,19 +709,18 @@ impl Watch {
         if self.opening.iter().any(|(service, _)| *service == key) {
             return;
         }
-        let program = match std::env::current_exe() {
-            Ok(program) => program,
-            Err(error) => return self.tell(format!("{key}: {error}")),
-        };
-        // A person clicked: the pane opens with no sender.
-        let child = Command::new(program)
-            .args(["pane", "open", &key])
-            .current_dir(&self.project.root)
-            .env_remove(crate::agentcli::ENV_AGENT)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn();
+        // A person clicked: the pane opens with no sender. The program of loopness can be gone: a
+        // person or an update removed it while the board ran.
+        let child = std::env::current_exe().and_then(|program| {
+            Command::new(program)
+                .args(["pane", "open", &key])
+                .current_dir(&self.project.root)
+                .env_remove(crate::agentcli::ENV_AGENT)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+        });
         match child {
             Ok(child) => {
                 self.opening.push((key, child));
@@ -817,9 +802,8 @@ impl Watch {
 
     /// Show the sync popup of the worktree of `service`. Only 1 popup shows at a time.
     fn ask_sync(&mut self, service: &str) {
-        let Some(work) = self.project.work.clone() else {
-            return;
-        };
+        // Only a work has worktree rows and sync cells.
+        let work = self.project.work.clone().expect("a worktree is of a work");
         if self.asking.is_some() {
             return;
         }
@@ -871,9 +855,8 @@ impl Watch {
     /// the worktree reads its folders, so it runs in the thread of the popup, not in the thread that
     /// draws the board.
     fn ask_close_tree(&mut self, service: &str) {
-        let Some(work) = self.project.work.clone() else {
-            return;
-        };
+        // Only a work has worktree rows and sync cells.
+        let work = self.project.work.clone().expect("a worktree is of a work");
         if self.asking.is_some() {
             return;
         }
