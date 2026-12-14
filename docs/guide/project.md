@@ -1,0 +1,67 @@
+# The project
+
+[← README](../../README.md)
+
+A project is the folder that holds your repositories. A service is a repository, or a folder of a repository, that you add to the project. 1 repository can be the full project. loopness keeps its own files in `.loopness/` in the project folder.
+
+## Set up a project
+
+```sh
+cd ~/code/my-project        # the folder that holds your repositories
+loopness init               # answer the questions; loopness makes .loopness/ here
+loopness                    # start the session of the project
+```
+
+- `loopness init` runs 1 time for each project. It finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs.
+- init asks for your services. It can also make a new service with its git repository and its GitHub repository.
+- init shows each missing tool with its install command, and it asks before it installs.
+- `loopness doctor` checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing.
+
+## The first run: `/loopness-init`
+
+At the first run of a project, the Architect runs `/loopness-init`. It reads your repositories and tells you what it found.
+
+- The Architect checks the project (`doctor`, `update`), then reads each repository. For each repository, it:
+  - sets the language;
+  - finds and tests the check commands;
+  - lists the rules of the repository that are in conflict with the loop, and asks you about them;
+  - writes the `local.md` files.
+- At the end it runs `loopness init --done`, so the next session does not start it again. The mark is in `.loopness/state/`, which git does not keep: a new clone runs `/loopness-init` 1 time again, and it changes only what is missing or wrong.
+- After `init`, `update` or `/loopness-init`, commit the new files of loopness in each service repository: init and update name the services. A `/teamwork` dispatch refuses a service with uncommitted files, and the board sees the commit of a `SHIP` task only in a clean folder.
+
+## Try it on the sample project
+
+To try loopness on a small project first, make the sample project from a clone of the loopness repository. It has 3 services in Rust, TypeScript and Python, and an agent for each of the 5 AI agent CLIs. `examples/sample/README.md` tells what it needs.
+
+```sh
+sh scripts/sample.sh ~/loopness-sample
+cd ~/loopness-sample/sample && loopness
+```
+
+## The project folder
+
+```
+my-project/
+  .loopness/
+    loopness.toml        the project: services, git flow, the CLI and the model of each agent
+    loopness.lock        the hash of each installed file, for updates
+    the-architect/       the folder of the Architect: its rules, its skills, the task bundles, the board
+    codereview/          the folder of the review agents: their rules, their skills, the reviews
+    state/               the state of your sessions (git ignores it)
+    works/               the state and the worktrees of your works (git ignores it)
+  api/                   a service: its AGENTS.md block, its skills, its language pack
+  web/                   a second service
+```
+
+- A service is a folder with code. It can be its own git repository, or a folder in a repository with more than 1 service.
+- A task bundle is 1 folder in `the-architect/tasks/` for 1 piece of work: the scenarios, the contract, 1 task file for each service, and the log of the agents.
+- `loopness update` brings the skills and the rules of a new loopness version to your project. It never replaces a file that you changed: it shows the difference and asks. `loopness diff` shows the difference between each managed file that you changed and its managed version.
+- `loopness service add|list|remove` changes the services of the project. After `loopness service add`, run `loopness update`: it installs the files of the new service.
+
+## The git flow
+
+init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names.
+
+## Docker
+
+Each service has an exec mode: `host`, `docker-exec` or `compose-run`. init finds a Dockerfile or a compose file and asks. If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. `loopness exec COMMAND` runs a command for a service in the correct place.
