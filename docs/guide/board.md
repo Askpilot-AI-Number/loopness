@@ -1,0 +1,29 @@
+# The board
+
+[← README](../../README.md)
+
+The board is the side pane of the Architect. It shows the tasks, the state of each agent and the git state of each service.
+
+## The rows
+
+- The task list: each task with its service and its status, from "planned" to "done". The Architect keeps it with `loopness board`. A click on the red cell of a task removes it, after a question.
+- The service list: 1 row for each service. The cell before the name is green when the service has a pane, red when its pane waits for you, and dark gray with no pane.
+- The git columns of each service come from your git flow: the commits that are not on the remote, the commits that are not released, and the number of uncommitted files. The board fetches each repository each 2 minutes. The fetch changes only the `origin/...` refs, never your branches or your files.
+- The row below the mouse pointer is dark gray, and the last row tells what the button below the pointer does.
+- The last row shows the loopness version. It is red when the loopness repository has a newer release tag. The board checks each 10 minutes: `LOOPNESS_VERSION_CHECK=0` stops the check, and `LOOPNESS_RELEASES` gives a different repository, for example a mirror.
+
+## The clicks
+
+- A click on a service opens its pane, or makes its pane the active pane.
+- A click on the blue cell at the end of a row opens the popup for the CLI, the model and the effort level of that agent. The pane of the agent gets the new values at the next start of its CLI.
+- The blue cell of `codereview` opens the reviewers popup: a top row selects the lead reviewer or 1 of the 4 review parts, and each one can have its own CLI, model and effort level. A part with the values of the lead follows a change of the lead.
+- The 2 buttons of its title line (tmux 3.7 or newer): red clears the board, and magenta shows the loop log.
+
+## The commit of a task
+
+- When you commit the work of a `SHIP` task, the board sees the commit, marks the task as done, and tells the Architect.
+- `loopness board check` looks for the commit of each `SHIP` task now.
+
+## The board of a work
+
+A work has its own board, with a row for each worktree. [Works](works.md#the-board-of-a-work) tells more.

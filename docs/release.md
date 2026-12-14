@@ -114,7 +114,7 @@ Do these steps only on the word of the maintainer, after the test round (S12b):
    - make a token with write access to it, and save it as the secret `HOMEBREW_TAP_TOKEN` of loopness;
    - write `tap = "<organization>/homebrew-tap"` and `publish-jobs = ["homebrew"]` in `dist-workspace.toml`, then run `dist generate`;
    - the leak scan then finds the name of the tap, the email address of the bot of `dist` and the path of linuxbrew in the workflow. The maintainer checks them, and adds them to `scripts/scan-allow.txt`;
-   - the README gets the Homebrew command.
+   - the install page (`docs/guide/install.md`) gets the Homebrew command.
 4. **crates.io:** sign in with `cargo login` and a token of the crates.io account of the maintainer.
 5. **The version:**
    - write `0.1.0` in `Cargo.toml`;

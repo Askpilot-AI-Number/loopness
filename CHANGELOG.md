@@ -111,3 +111,4 @@
 - A coverage build of loopness keeps the coverage of a program that tmux stops, and of `loopness` before it attaches. The tests give the coverage variable to each run of loopness.
 - The repository pins Rust 1.100.1 (`rust-toolchain.toml`, decision D26). The quality check uses cargo-llvm-cov 0.9.4: version 0.9.1 gave wrong counts with Cargo 1.100. The CI job `quality` builds tmux 3.7c, as on macOS.
 - 100% line coverage of `session/` (S13b1): tests for its errors, its races with tmux and git, and its limits (SC298 to SC308). The dead branches of `session/` are gone.
+- The documents: the README is short, and it links to the user guide `docs/guide/`. The guide has 1 page for each area: install, the project, the loop, the code review, works, the session, the board, the AI agent CLIs, the skills, the packs and the commands.

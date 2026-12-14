@@ -6,7 +6,7 @@ This file gives the rules of the loopness repository to each AI agent CLI that w
 
 loopness is 1 Rust program. It runs a plan, build and review loop of AI coding agents in tmux. It must work with each AI agent CLI, each programming language and each project.
 
-- `README.md` describes the tool for its users.
+- `README.md` describes the tool for its users in short. `docs/guide/` has the details of each feature for the users.
 - `docs/ROADMAP.md` has the decisions (D1, D2, ...) and the sessions (S0, S1, ...) with their state. Read it at the start of each session.
 - `docs/ARCHITECTURE.md` has the modules and the design rules.
 - `docs/scenarios/` has the behavior of the tool in Given / When / Then form.
@@ -56,7 +56,7 @@ A test that needs tmux starts its own tmux server with `tmux -L <name>`. It neve
 4. Build, with 1 test for each scenario.
 5. Run the 5 checks. Run the mutants of your change (`docs/quality.md`).
 6. Get a review from a reader with a new context, for example a review agent. Correct the findings.
-7. Update `README.md`, `CHANGELOG.md` and the state of the session in `docs/ROADMAP.md`.
+7. Update `README.md`, the pages of `docs/guide/`, `CHANGELOG.md` and the state of the session in `docs/ROADMAP.md`.
 8. Commit on the branch, push it, open the pull request, and make sure that CI is green.
 
 ## Simplified Technical English
