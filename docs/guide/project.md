@@ -2,7 +2,7 @@
 
 [← README](../../README.md)
 
-A project is the folder that holds your repositories. A service is a repository, or a folder of a repository, that you add to the project. 1 repository can be the full project. loopness keeps its own files in `.loopness/` in the project folder.
+A project is the folder that holds your repositories. A service is a repository, or a folder of a repository, that you add to the project. 1 repository can be the full project. Loopness keeps its own files in `.loopness/` in the project folder.
 
 ## Set up a project
 
@@ -27,11 +27,11 @@ At the first run of a project, the Architect runs `/loopness-init`. It reads you
   - lists the rules of the repository that are in conflict with the loop, and asks you about them;
   - writes the `local.md` files.
 - At the end it runs `loopness init --done`, so the next session does not start it again. The mark is in `.loopness/state/`, which git does not keep: a new clone runs `/loopness-init` 1 time again, and it changes only what is missing or wrong.
-- After `init`, `update` or `/loopness-init`, commit the new files of loopness in each service repository: init and update name the services. A `/teamwork` dispatch refuses a service with uncommitted files, and the board sees the commit of a `SHIP` task only in a clean folder.
+- After `init`, `update` or `/loopness-init`, commit the new files of Loopness in each service repository: init and update name the services. A `/teamwork` dispatch refuses a service with uncommitted files, and the board sees the commit of a `SHIP` task only in a clean folder.
 
 ## Try it on the sample project
 
-To try loopness on a small project first, make the sample project from a clone of the loopness repository. It has 3 services in Rust, TypeScript and Python, and an agent for each of the 5 AI agent CLIs. `examples/sample/README.md` tells what it needs.
+To try Loopness on a small project first, make the sample project from a clone of the Loopness repository. It has 3 services in Rust, TypeScript and Python, and an agent for each of the 5 AI agent CLIs. `examples/sample/README.md` tells what it needs.
 
 ```sh
 sh scripts/sample.sh ~/loopness-sample
@@ -55,7 +55,7 @@ my-project/
 
 - A service is a folder with code. It can be its own git repository, or a folder in a repository with more than 1 service.
 - A task bundle is 1 folder in `the-architect/tasks/` for 1 piece of work: the scenarios, the contract, 1 task file for each service, and the log of the agents.
-- `loopness update` brings the skills and the rules of a new loopness version to your project. It never replaces a file that you changed: it shows the difference and asks. `loopness diff` shows the difference between each managed file that you changed and its managed version.
+- `loopness update` brings the skills and the rules of a new Loopness version to your project. It never replaces a file that you changed: it shows the difference and asks. `loopness diff` shows the difference between each managed file that you changed and its managed version.
 - `loopness service add|list|remove` changes the services of the project. After `loopness service add`, run `loopness update`: it installs the files of the new service.
 
 ## The git flow

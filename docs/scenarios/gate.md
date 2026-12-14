@@ -126,9 +126,9 @@ And the errors name the services, the folder with no git repository, and the con
 The tests of SC255 and SC256 are in `tests/crap.rs`, and they run on each system. The tests of SC257 to SC260 are in `tests/gate.rs`.
 
 - **CRAP** = CC² × (1 − cov)³ + CC, for each function. CC is the cyclomatic complexity, and cov is the coverage of the function, from 0 to 1. A function above the limit gets the mark `!`. The limit is `[crap] limit` in `loopness.toml`, with the default 10.
-- **The CC** comes from the rules of `[languages.complexity]` in `assets/catalog/languages.toml`. loopness reads the file with tree-sitter. CC = 1 + the sum of the weights of the decision nodes in the function. The nodes of a nested function count only for that function.
-- **The name** of a function is its `name` field. Else the function is the `value` or the `right` field of a node, and the `name`, `key`, `left` or `pattern` field of that node names it: `const price = (item) => ...`. A list of 1 value can be between them (Go: `price := func...`). Else the name is `<anonymous>`: a function in the arguments of a call has no name. The names of the scopes and of the functions around it come first, with a `.`: `Cart.add`, `total.price`. These field names are the same in each grammar of loopness.
-- **The coverage** comes from the coverage report of the tests check. loopness finds the format from the content: LCOV, Cobertura XML, JaCoCo XML or the Go profile.
+- **The CC** comes from the rules of `[languages.complexity]` in `assets/catalog/languages.toml`. Loopness reads the file with tree-sitter. CC = 1 + the sum of the weights of the decision nodes in the function. The nodes of a nested function count only for that function.
+- **The name** of a function is its `name` field. Else the function is the `value` or the `right` field of a node, and the `name`, `key`, `left` or `pattern` field of that node names it: `const price = (item) => ...`. A list of 1 value can be between them (Go: `price := func...`). Else the name is `<anonymous>`: a function in the arguments of a call has no name. The names of the scopes and of the functions around it come first, with a `.`: `Cart.add`, `total.price`. These field names are the same in each grammar of Loopness.
+- **The coverage** comes from the coverage report of the tests check. Loopness finds the format from the content: LCOV, Cobertura XML, JaCoCo XML or the Go profile.
   - Each line of the report is 1 unit, and each branch is 1 unit. A block of the Go profile is its number of statements, as the percent of `go test`. The coverage of a function is its covered units divided by all its units.
   - A unit belongs to the innermost function whose body contains it. The body starts at the `body` field of the function: so the `def` line of Python, which runs at import, is not a line of the function.
   - A function with no unit is `n/a`.
@@ -161,7 +161,7 @@ The tests of SC255 and SC256 are in `tests/crap.rs`, and they run on each system
 ### SC255 — The CC of each language
 
 Given a source file of each grammar (python, typescript, tsx, javascript, rust, go and java) in `tests/fixtures/crap/`, with a plain function, a nested function, a method, a function in a variable and a multi-way branch
-When loopness reads each file with the rules of `languages.toml`
+When Loopness reads each file with the rules of `languages.toml`
 Then each function has its name, its first line, its last line and its CC: for example `grade` 3, `Cart.kind` 3 and `total.price` 2 in Python
 And a declaration with no body, for example an abstract method, is not a function
 And a Java lambda in the arguments of `forEach` is `<anonymous>`, not `forEach`
@@ -170,7 +170,7 @@ And each node kind of the rules is a node kind of its grammar
 ### SC256 — The coverage of each function
 
 Given the real reports of `tests/fixtures/crap/` with their source files: Cobertura of coverage.py, LCOV of vitest and of cargo llvm-cov, the Go profile and JaCoCo XML
-When loopness reads each report for the files of the service
+When Loopness reads each report for the files of the service
 Then each function has its coverage: for example `grade` 77.8% and `unused` 0% in Python, and in Go `Apply` 80% (4 of 5 statements) and `Apply.double` 0%, where the block `double := func...` that ran and the body of `double` that did not run are on 1 line
 And the container path `/srv/calc/src/calc.rs`, the Go path `example.com/calc/calc.go` and the JaCoCo path `com/example/Calc.java` name the files of the service
 And in an LCOV report of the root of a repository with `packages/api/src/index.ts` (100%) and `packages/web/src/index.ts` (0%), the file `src/index.ts` of the service `packages/api` gets 100%

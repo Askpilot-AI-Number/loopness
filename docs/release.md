@@ -1,6 +1,6 @@
-# The release of loopness
+# The release of Loopness
 
-loopness has no public release yet (D24). This file has the facts of the release tool, the test build, and the steps of the first publication. The maintainer decides the day of the publication.
+Loopness has no public release yet (D24). This file has the facts of the release tool, the test build, and the steps of the first publication. The maintainer decides the day of the publication.
 
 ## The release tool: `dist` 0.34.0
 
@@ -9,7 +9,7 @@ loopness has no public release yet (D24). This file has the facts of the release
 | Fact | Checked |
 |---|---|
 | Version 0.34.0 came out on 2026-11-02. The repository changed on 2026-12-10, so the tool is maintained. | 2026-12-13, the GitHub API |
-| The targets: `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`. No Windows target: Windows runs loopness in WSL2 (D3). | `dist plan` |
+| The targets: `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`. No Windows target: Windows runs Loopness in WSL2 (D3). | `dist plan` |
 | Each target gives an archive `loopness-<target>.tar.xz` with the binary, `CHANGELOG.md`, `LICENSE` and `README.md`, and its `.sha256`. The release also has `loopness-installer.sh`, the Homebrew formula `loopness.rb`, `sha256.sum` and the source archive. | `dist plan`, `dist build` |
 | `dispatch-releases = true`: only a manual run of the release workflow makes a release. A tag push does nothing. The default tag of the run is `dry-run`: it builds each archive and the installers as workflow artifacts, and it publishes nothing. | the docs of `dispatch-releases`, the made workflow |
 | On a pull request, the release workflow runs only `dist plan`. | the made workflow |
@@ -92,11 +92,11 @@ Both Linux programs need glibc 2.34 or newer: for example Ubuntu 22.04, Debian 1
 8. The close button of the Architect stopped the session.
 
 **Facts of a new account:**
-- Claude Code asks 1 time in each new agent folder whether you trust it. Codex asks for its sign-in and for the review of the hooks of loopness in the first reviewer pane. loopness types nothing into such a question. The Architect waits until the person tells it that the question is answered.
+- Claude Code asks 1 time in each new agent folder whether you trust it. Codex asks for its sign-in and for the review of the hooks of Loopness in the first reviewer pane. Loopness types nothing into such a question. The Architect waits until the person tells it that the question is answered.
 - Docker Desktop runs for 1 account at a time. The new account could not use the Docker of the main account, so `web` and `api` did not run their checks there.
 - The clipboard belongs to each account. The steps of the round went through scripts in the shared folder of macOS.
 
-**The defect:** on a new account, Claude Code 2.1.346 shows a suggestion in dim text in its empty input line. loopness read it as the text of a person. So `send` typed nothing, and the first run could not type `/loopness-init`. Now loopness reads the attributes of the screen (SC288, SC289, SC290).
+**The defect:** on a new account, Claude Code 2.1.346 shows a suggestion in dim text in its empty input line. Loopness read it as the text of a person. So `send` typed nothing, and the first run could not type `/loopness-init`. Now Loopness reads the attributes of the screen (SC288, SC289, SC290).
 
 **Not checked in this round:**
 - WSL (`docs/wsl-check.md`);
@@ -111,7 +111,7 @@ Do these steps only on the word of the maintainer, after the test round (S12b):
 2. **The repository:** make it public (`gh repo edit --visibility public`).
 3. **The tap:**
    - make the public repository `homebrew-tap` in the organization;
-   - make a token with write access to it, and save it as the secret `HOMEBREW_TAP_TOKEN` of loopness;
+   - make a token with write access to it, and save it as the secret `HOMEBREW_TAP_TOKEN` of Loopness;
    - write `tap = "<organization>/homebrew-tap"` and `publish-jobs = ["homebrew"]` in `dist-workspace.toml`, then run `dist generate`;
    - the leak scan then finds the name of the tap, the email address of the bot of `dist` and the path of linuxbrew in the workflow. The maintainer checks them, and adds them to `scripts/scan-allow.txt`;
    - the install page (`docs/guide/install.md`) gets the Homebrew command.

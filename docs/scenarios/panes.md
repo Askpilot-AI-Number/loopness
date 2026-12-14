@@ -36,7 +36,7 @@ And when the CLI of `api` ended, `loopness pane open api` starts it again in the
 Given the session, and the fake CLI of `api` that shows a trust question at its start
 When a person runs `loopness pane open api`
 Then the output tells that the CLI of `api` asks a question in its pane
-And loopness typed nothing into the pane
+And Loopness typed nothing into the pane
 
 ### SC275 — A question after the input line (S11a)
 
@@ -45,7 +45,7 @@ Evidence: Codex 0.172.0 showed its input line about 400 ms after its start, and 
 Given the session, and the fake CLI of `api` with `settle_ms = 2000` in `[clis.screen]` of its catalog entry, which shows its input line 1.5 seconds after its start, then a trust question 1 second later: the wait counts from the input line, not from the start
 When a person runs `loopness pane open api`
 Then the output tells that the CLI of `api` asks a question in its pane, not that it is ready
-And loopness typed nothing into the pane
+And Loopness typed nothing into the pane
 
 ### SC108 — Close a pane
 
@@ -106,7 +106,7 @@ And the board of the new session goes to the right of the Architect: the saved g
 Given a saved grid with the Architect and `api` only
 When a new session opens the panes of `web` and `api`
 Then the window has the layout of the rules, not of the saved grid
-And with a saved grid that loopness cannot read, `pane open` tells it, and the rules place the pane
+And with a saved grid that Loopness cannot read, `pane open` tells it, and the rules place the pane
 
 ### SC117 — Undo a save
 
@@ -124,7 +124,7 @@ And when only the grid from before exists, `grid undo` makes it the saved grid
 And when the panes of a column of the saved grid closed, `grid apply` gives the other panes their places
 And with the board and no Architect pane, `grid apply` has nothing to do
 And when a pane opens between the 2 tmux commands of `grid save`, the save gives an error: the pane has no agent
-And when loopness cannot make the folder of the grid, the save gives an error that names the folder
+And when Loopness cannot make the folder of the grid, the save gives an error that names the folder
 
 ### SC302 — The edges of the panes
 
@@ -132,9 +132,9 @@ Given a session with the panes of `api` and `web`
 When a person runs the pane commands at their limits
 Then `pane close`, `pane minimize` and `pane zoom` of an agent with no pane give an error that names the agent
 And `pane list` shows the state of a pane, and `ended` for a pane whose CLI ended
-And `pane close` with a saved grid that loopness cannot read closes the pane, and tells that it did not use the saved grid
+And `pane close` with a saved grid that Loopness cannot read closes the pane, and tells that it did not use the saved grid
 And `pane close` with a saved grid that applies gives the other panes their places from the grid
-And when a pane opens while loopness places a new pane, `pane open` tells that the new pane did not get its place, and `loopness position` can move it
+And when a pane opens while Loopness places a new pane, `pane open` tells that the new pane did not get its place, and `loopness position` can move it
 And when the new pane closes before its CLI is ready, `pane open` tells it
 And in a window with no space for 1 more pane, `pane open` gives an error: make the terminal window larger
 

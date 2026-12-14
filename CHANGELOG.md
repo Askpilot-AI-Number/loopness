@@ -10,7 +10,7 @@
 - The project config `.loopness/loopness.toml`, the lock file `.loopness/loopness.lock`, the render of a template and the sync with the lock rules (library only: `init` and `update` come in S2).
 - The `Mux` trait with the tmux backend, and a test harness with a private tmux server and a fake AI agent CLI.
 - `loopness init`. It asks for the project name, the git flow, the GitHub owner, the services, the exec mode of each service and the AI agent CLI. It can install a missing tool, and it can make a new service with `git init` and a GitHub repository. `--answers FILE` gives the answers, and `--dry-run` shows the plan only.
-- The new keys of `loopness.toml`: `[git]`, `[vcs]`, `[agents]`, and `exec` and `container` for each service. loopness keeps the comments of the person when it writes the file.
+- The new keys of `loopness.toml`: `[git]`, `[vcs]`, `[agents]`, and `exec` and `container` for each service. Loopness keeps the comments of the person when it writes the file.
 - The project registry, and `loopness projects`.
 - `loopness update` and `loopness diff`: the managed files of the project.
 - `loopness service add|list|remove`, `loopness info` and `loopness where AGENT`.
@@ -19,16 +19,16 @@
 - `loopness hook <cli>` and `loopness statusline <cli>`: they set the state, the number of prompts, the wait mark and the model of an agent pane, in about 5 ms.
 - The hook files of Grok Build, Mistral Vibe and Antigravity CLI. `update` and `init` write them, keep the hooks of the person, and add them to `.git/info/exclude`.
 - `loopness model AGENT`, and the model and effort questions of `init`. Each agent can have its own CLI, model and effort.
-- `loopness`: it starts the tmux session of the project with the Architect pane, or attaches to it. `--project NAME`, `--no-attach` and `--stop`. 2 projects have 2 sessions on the same loopness tmux server.
+- `loopness`: it starts the tmux session of the project with the Architect pane, or attaches to it. `--project NAME`, `--no-attach` and `--stop`. 2 projects have 2 sessions on the same Loopness tmux server.
 - The title line of each pane: the agent, its CLI and its model.
-- At the first run of a project, loopness types `/loopness-init` into the Architect pane after the input line of its CLI shows. It types nothing while the CLI asks a question. The skill comes in S7b.
+- At the first run of a project, Loopness types `/loopness-init` into the Architect pane after the input line of its CLI shows. It types nothing while the CLI asks a question. The skill comes in S7b.
 - `loopness pane open|close|list`. The pane of an agent runs its AI agent CLI. A new pane goes to a new column at the right, or to the bottom of the column with the fewest panes. The other panes keep the ratio of their sizes.
 - `loopness position` and `loopness grid save|show|apply|undo`.
-- loopness needs tmux 3.2 or newer. `doctor` shows a `fail` line for an older tmux.
+- Loopness needs tmux 3.2 or newer. `doctor` shows a `fail` line for an older tmux.
 - The buttons of the title line (tmux 3.7 or newer): close, minimize, zoom and move. The close button of the Architect closes the full session.
 - The popups: a question with Yes and No, a refusal with the reason, and the move map. A popup stays until the person selects a button.
 - `loopness pane minimize AGENT` and `loopness pane zoom AGENT`. With a tmux older than 3.7, these commands and `pane close`, `position` and `--stop` do the actions of the buttons.
-- `loopness send AGENT TEXT`: the message goes as a bracketed paste, and loopness makes sure that the CLI took it. It types nothing into a pane that waits for a person, and the exit code tells the result (0, 3, 4, 5, 6).
+- `loopness send AGENT TEXT`: the message goes as a bracketed paste, and Loopness makes sure that the CLI took it. It types nothing into a pane that waits for a person, and the exit code tells the result (0, 3, 4, 5, 6).
 - A first word `/<skill>` becomes the skill call of the CLI of the recipient, for example `$teamwork` for Codex.
 - `loopness broadcast`, `loopness capture` and `loopness focus`.
 - The loop log `.loopness/state/loop.log`: `loopness log` prints it, `loopness log TEXT` adds a line, and `loopness log --popup` shows it in a popup.
@@ -43,10 +43,10 @@
 - A saved grid with no board still applies: the board goes to the right of the Architect.
 - The CLI, model and effort popup: the blue cell of each agent in the board. Save writes the values into `loopness.toml`, as `loopness model` does.
 - The hover row and the tooltips of the board. A right-click on a title-line button shows its tooltip in the board.
-- The version check of the board: `git ls-remote --tags` of the loopness repository each 10 minutes. `LOOPNESS_VERSION_CHECK=0` stops it, and `LOOPNESS_RELEASES` gives a different repository.
+- The version check of the board: `git ls-remote --tags` of the Loopness repository each 10 minutes. `LOOPNESS_VERSION_CHECK=0` stops it, and `LOOPNESS_RELEASES` gives a different repository.
 - The close button of the Architect writes its loop log line before the session ends. Before, the end of the tmux server could stop the button command first.
 - `send` and the board commands share 1 kind of lock file: 2 board changes at the same time do not lose a task.
-- The instruction files of each agent folder (the Architect, `codereview` and each service): the loopness block of the role in `AGENTS.md`, a 1-line `CLAUDE.md` (`@AGENTS.md`), the skills in `.claude/skills`, and the link `.agents/skills` → `../.claude/skills` in `.git/info/exclude`. `init` and `update` install them with the lock rules. A `CLAUDE.md` with text and no `AGENTS.md` becomes `AGENTS.md`.
+- The instruction files of each agent folder (the Architect, `codereview` and each service): the Loopness block of the role in `AGENTS.md`, a 1-line `CLAUDE.md` (`@AGENTS.md`), the skills in `.claude/skills`, and the link `.agents/skills` → `../.claude/skills` in `.git/info/exclude`. `init` and `update` install them with the lock rules. A `CLAUDE.md` with text and no `AGENTS.md` becomes `AGENTS.md`.
 - The CLI table in each block: how each CLI starts a skill, clears its context, does the plan step, asks the person and starts a subagent. The data is `[[features]]` and `[clis.capabilities]` in `clis.toml`.
 - The writing rule (decision D17): `ste = true` in `[agents]`. init asks for it, and the default is on.
 - The skills of the Architect: `product`, `delegate`, `communicate`, `discussion`, `clearall`, `pane-position` and `pane-save-grid`.
@@ -107,10 +107,11 @@
 - `loopness self-update`: it runs the installer of the newest release. A program of Homebrew, of cargo or of a build of the source gets the command that updates it.
 - CI runs `cargo publish --dry-run --locked` on Linux.
 - On a new account, Claude Code shows a suggestion in dim text in its empty input line. `send` and the first run now read the screen with its attributes, and an input line with only dim text is empty (`dim_suggestions` in the catalog). The test round of S12b found it (`docs/release.md`).
-- The quality bar of the code of loopness (S13a, `docs/quality.md`). `sh scripts/quality.sh` checks that each function of `src/` has 100% line coverage and a CRAP of 10 or less, or is in the list `tests/quality.toml`. The CI job `quality` runs it, and the CI job `mutants` runs the mutants of the changed code of each pull request.
-- A coverage build of loopness keeps the coverage of a program that tmux stops, and of `loopness` before it attaches. The tests give the coverage variable to each run of loopness.
+- The quality bar of the code of Loopness (S13a, `docs/quality.md`). `sh scripts/quality.sh` checks that each function of `src/` has 100% line coverage and a CRAP of 10 or less, or is in the list `tests/quality.toml`. The CI job `quality` runs it, and the CI job `mutants` runs the mutants of the changed code of each pull request.
+- A coverage build of Loopness keeps the coverage of a program that tmux stops, and of `loopness` before it attaches. The tests give the coverage variable to each run of Loopness.
 - The repository pins Rust 1.100.1 (`rust-toolchain.toml`, decision D26). The quality check uses cargo-llvm-cov 0.9.4: version 0.9.1 gave wrong counts with Cargo 1.100. The CI job `quality` builds tmux 3.7c, as on macOS.
 - 100% line coverage of `session/` (S13b1): tests for its errors, its races with tmux and git, and its limits (SC298 to SC308). The dead branches of `session/` are gone.
 - The documents: the README is short, and it links to the user guide `docs/guide/`. The guide has 1 page for each area: install, the project, the loop, the code review, works, the session, the board, the AI agent CLIs, the skills, the packs and the commands.
 - The documents: the README and `docs/guide/skills.md` describe each skill of each role. They also tell how the skills test the code.
 - The README: each heading has a color mark. Each bold label of a section has a mark of the same color, and the text keeps the font of the page. The colors are the colors of the buttons of a title line.
+- The documents write the name of the tool with a capital L: Loopness. A command, a path and a file name keep `loopness`.

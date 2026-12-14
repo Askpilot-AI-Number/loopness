@@ -31,7 +31,7 @@ The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166,
 - The blue cell at the right end of the row of each agent opens the popup for its AI agent CLI, its model and its effort. A new value applies at the next start of the CLI of the pane.
 - The hover row: the row below the mouse pointer has a dark grey background. tmux sends no event when the pointer leaves the pane. So the hover row goes 0.4 seconds after a last movement on an edge cell of the pane, and 20 seconds after a movement on a different cell.
 - A tooltip takes the place of the last row while the pointer is on a button of the board. tmux runs no command for a pointer on a title line, so a right-click on a title-line button shows its tooltip in the board for 8 seconds.
-- The version check: the board pane runs `git ls-remote --tags` of the loopness repository at its start and each 10 minutes. `LOOPNESS_RELEASES` gives a different repository, and `LOOPNESS_VERSION_CHECK=0` stops the check.
+- The version check: the board pane runs `git ls-remote --tags` of the Loopness repository at its start and each 10 minutes. `LOOPNESS_RELEASES` gives a different repository, and `LOOPNESS_VERSION_CHECK=0` stops the check.
 - A SHIP task: the board records the HEAD of the service folder at the status `ship`. When the folder has no uncommitted file and its HEAD is a different commit, the person committed the work. The board pane checks each 30 seconds. `loopness board check` checks at once.
 
 ## Scenarios
@@ -99,7 +99,7 @@ Then the cell before `api` is red, before `web` green, and before `worker` dark 
 And below a dark grey line come `architect` and `codereview`, with no cell and no git columns
 And a wide pane shows the titles of the git columns, a narrower pane the short titles, and a very narrow pane no columns
 And a file count with no room shows the biggest number that has room and `+`, for example `99+`
-And the last row is the loopness version in grey, or a message of the pane in black on green
+And the last row is the Loopness version in grey, or a message of the pane in black on green
 
 ### SC152 — The git state of a service
 

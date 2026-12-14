@@ -14,7 +14,7 @@ A work is a second session for 1 task, with a git worktree for each repository, 
 - **The Architect and codereview** of a work use their main folders. A worktree needs no changed copy of a skill: a skill has no absolute path (decision D8).
 - **The state of a work** is `.loopness/works/<name>/state/`: its board, its loop log, its grid and its send lock. The events of the reviews stay in the main `state/`, with the key `work`.
 - **How a command finds its work:** each pane of the session of a work has `LOOPNESS_WORK=<name>`. A folder in the code root gives its work too. The session has the option `@loopness-work` for the buttons of the title lines. A pane and a job of the main session have an empty `LOOPNESS_WORK`: tmux 3.7c gives a `run-shell` job the environment of a session, and that can be the session of a work.
-- **A session of a project:** the session of a work has the name `<project>-<name>`, and a different project can have that name. loopness acts on a session only when its option `@loopness-root` is the root of the project.
+- **A session of a project:** the session of a work has the name `<project>-<name>`, and a different project can have that name. Loopness acts on a session only when its option `@loopness-root` is the root of the project.
 - **The sync base** is the integration branch of the git flow, else the release branch, on `origin`. git 2.54.0 resolves a relative URL of `origin` from the current folder, so a worktree needs a full URL.
 - **`work_copy`:** `[[services]] work_copy = [".env"]` names the files that git ignores and that a new worktree needs. The paths are relative to the service folder, with no `..`.
 
@@ -41,7 +41,7 @@ And `loopness work list` shows the 2 services of the work with the 1 worktree
 
 ### SC228 — The files of a new worktree
 
-Given the service `api` with `work_copy = [".env"]`, an ignored file `.env`, the skills of loopness in `.claude/skills`, and the managed file `api/AGENTS.md` in the lock file that the branch does not have
+Given the service `api` with `work_copy = [".env"]`, an ignored file `.env`, the skills of Loopness in `.claude/skills`, and the managed file `api/AGENTS.md` in the lock file that the branch does not have
 When a person runs `loopness work open fix api`
 Then the worktree has the file `.env` of the main folder
 And the worktree has the link `.agents/skills` to `../.claude/skills` (Linux and macOS)
@@ -181,7 +181,7 @@ Then the session `shop-fix` stops, and the line of the close button is in the lo
 ## The git state, the live view and the sync at the start (S9b)
 
 - **`loopness work sync NAME [SERVICE…] --events`** writes 1 JSON line for each event: `start` (the work and the worktree labels), `progress` (the label, the part from 0 to 1, and the step), `done` (the label, ok, the text, and the new commits), `end` (ok), and `error` (the text).
-- **The fetch of the sync popup and of the sync at the start** has the guards of the fetch of the board: no question of git or of ssh (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, and `ssh -o BatchMode=yes` when the person has no ssh command of their own), its own process group, and a time limit of 60 seconds (`LOOPNESS_FETCH_TIMEOUT`, in seconds). After the limit, loopness stops git and the processes of git. A plain `loopness work sync` in a terminal has no guards: git can ask the person for a password, as before.
+- **The fetch of the sync popup and of the sync at the start** has the guards of the fetch of the board: no question of git or of ssh (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, and `ssh -o BatchMode=yes` when the person has no ssh command of their own), its own process group, and a time limit of 60 seconds (`LOOPNESS_FETCH_TIMEOUT`, in seconds). After the limit, Loopness stops git and the processes of git. A plain `loopness work sync` in a terminal has no guards: git can ask the person for a password, as before.
 - **The fetch** is `git fetch --progress origin <base>`. git 2.54.0 writes the percent of each phase to its error output also in a pipe: `remote: Counting objects:  50% (5/10)`. A small fetch has only the phases of the remote (`Enumerating`, `Counting`, `Compressing`): git shows a local phase (`Receiving objects`, `Resolving deltas`) only after a delay. The fetch is the part 0.02 to 0.6 of the bar of a worktree.
 - **The live view** has 1 row for each worktree: a spinner, then a check mark, a warning sign (nothing changed, or nothing lost) or a cross; the label; a bar of `▇` cells with the part that is done; the percent; and the step or the result. Below the rows: a bar for all the worktrees with the count and the seconds, then the end line. With no color (a test), the rest of a bar is `░`.
 - **The sync at the start of a work:** `loopness --work NAME` in a terminal, when the session of the work does not run and the work has a worktree, lists the worktrees and asks whether to bring them forward to the base on origin. Yes shows the live view in the terminal. A sync that fails does not stop the start. `LOOPNESS_WORK_SYNC_AT_START=0` turns the question off.
@@ -250,9 +250,9 @@ And it copies a folder of `work_copy` with its files, and skips a file that the 
 
 Given a project with the service `api` on Codex
 When the branch of the work exists, the worktree continues it
-And when the main folder has the branch of the work, git cannot make the worktree, and loopness gives the error of git
+And when the main folder has the branch of the work, git cannot make the worktree, and Loopness gives the error of git
 And when the main folder has no branch, the new branch starts from its HEAD
-And a file in the place of the worktree, no folder for the worktree, and a file to copy that loopness cannot read each give an error
+And a file in the place of the worktree, no folder for the worktree, and a file to copy that Loopness cannot read each give an error
 And when the branch has files in the places of the rules file of Codex and of the skills link, `work open` tells that the hook files were not written and the skills links were not made
 And it names the first 3 managed files that the branch does not have, and the number of the others
 And a managed file in `.loopness/` is of no service
@@ -272,8 +272,8 @@ And when the branch of the work is gone, `work close` removes the worktree and t
 And when git cannot count the commits, the worktree stays
 And when git cannot remove a worktree, `work close` and `work remove` give the error of git
 And when git cannot count the commits, `work remove` keeps the branch
-And when loopness cannot remove the folder of the work, `work close` gives an error
-And at the start of a work with no worktree, loopness asks no question
+And when Loopness cannot remove the folder of the work, `work close` gives an error
+And at the start of a work with no worktree, Loopness asks no question
 And `loopness --work NAME` makes the work, and `loopness --work NAME --stop` makes no work
 And for 2 worktrees, the question names them, and a no gives no sync
 And a slow fetch with a phase of git that the view does not show ends, and the start continues

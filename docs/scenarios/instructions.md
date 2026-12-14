@@ -14,7 +14,7 @@ The tests are in `tests/instructions.rs`. SC178, SC179 and SC188 use no sandbox:
 | `.claude/skills/<skill>/local.md` | Not managed: the rules of the repository for that skill. The project owns it. |
 | `.agents/skills` | A link to `../.claude/skills`, for the CLIs that read `.agents/skills`. Git does not see it: it is in `.git/info/exclude`. |
 
-- Each agent folder gets the files of each CLI of the loopness catalog. The CLI of a pane can change with the popup of the board, and the pane then needs no `update`. A CLI of the local catalog of a person adds nothing: git keeps the files, and each person must get the same files.
+- Each agent folder gets the files of each CLI of the Loopness catalog. The CLI of a pane can change with the popup of the board, and the pane then needs no `update`. A CLI of the local catalog of a person adds nothing: git keeps the files, and each person must get the same files.
 - A service whose folder is missing gets nothing, and its entries stay in the lock.
 - The writing rule is the key `ste` of `[agents]` in `loopness.toml` (decision D17). The default is `true`.
 
@@ -75,7 +75,7 @@ And `.git/info/exclude` of `api` has the line `/.agents/skills`
 
 Given a local catalog of the person with the CLI `mine`
 When a person runs `loopness init`
-Then the CLI table of the block of `api` has 1 column for each CLI of the loopness catalog, and no column `mine`
+Then the CLI table of the block of `api` has 1 column for each CLI of the Loopness catalog, and no column `mine`
 And it has the row `Start a skill` with the skill call of each CLI, and 1 row for each feature of the catalog
 And a feature with no value of a CLI is `not available`
 
@@ -92,14 +92,14 @@ And when a person sets `ste = true` again and runs `loopness update`, each block
 Given the skills and the blocks of the binary
 When the test reads them
 Then each skill starts with front matter that has `name`, equal to its folder name, and `description`
-And each `loopness <command>` in a skill or a block is a command of loopness: `loopness <command> --help` exits with 0
+And each `loopness <command>` in a skill or a block is a command of Loopness: `loopness <command> --help` exits with 0
 And each skill that the block of the Architect names is a skill of the Architect
 And no text has an absolute path
 
 ### SC179 — Claude Code runs the commands of the loop with no question
 
 Given the start command of Claude Code
-When loopness makes the settings of the Architect
+When Loopness makes the settings of the Architect
 Then `permissions.allow` has a rule for `loopness send`, `loopness board`, `loopness capture`, `loopness reviewer`, `loopness pack show` and `loopness release status`
 And it has no rule for `loopness exec`, `loopness init`, `loopness update`, `loopness pack set` or `loopness pack on`
 And the settings of the service `api` have the rules for `loopness send`, `loopness capture`, `loopness gate`, `loopness review` and `loopness pack show`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open`, `loopness reviewer` or `loopness release`: only the Architect does these steps
@@ -109,7 +109,7 @@ And the settings of the service `api` have the rules for `loopness send`, `loopn
 Given a project with the service `api`, after `loopness init`
 When the folder of `api` is missing, a person runs `loopness update`, the folder comes back, the person sets `ste = false`, and the person runs `loopness update`
 Then the lock still has the entries of `api` after the first update
-And after the second update, the block of `api` has no section of Simplified Technical English: loopness replaced the block, because nobody changed it
+And after the second update, the block of `api` has no section of Simplified Technical English: Loopness replaced the block, because nobody changed it
 
 ### SC181 — A removed service keeps its CLAUDE.md
 
@@ -122,7 +122,7 @@ And the lock has no entry of `web`
 
 Given a project with the service `api`, a git repository, and the service `docs`, a folder with no git repository
 When a person runs `loopness init`
-Then the output tells the person to commit the new loopness files of `api`
+Then the output tells the person to commit the new Loopness files of `api`
 And it does not name `docs`
 
 ### SC183 — The skills of a service

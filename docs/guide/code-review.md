@@ -10,7 +10,7 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 
 | Name | Who | What it checks |
 |---|---|---|
-| The gate | loopness, with no AI | The tool checks of the service: lint, format, types and tests, for example `ruff`, `mypy` and `pytest` for Python. Also the CRAP score of each changed function. |
+| The gate | Loopness, with no AI | The tool checks of the service: lint, format, types and tests, for example `ruff`, `mypy` and `pytest` for Python. Also the CRAP score of each changed function. |
 | Correctness | AI | The change against the plan, then the logic, the errors, the data, the performance and the traps of the language. |
 | Scenarios | AI | Each scenario of the service against its test and the code. The test of a bug fix must fail on the old code. |
 | Tests | AI | The strength of the tests and the CRAP rules. A mutant is a small fault in a copy of the code, for example `<` in place of `<=`. The service agent makes 1 to 4 mutants for each changed function with logic, and the reviewer adds 1 or 2. A test must catch each mutant. |
@@ -20,7 +20,7 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 
 - Each review gets a new reviewer with a clean context: `loopness reviewer open api` opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
 - The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again.
-- The service agent reports `FIXED` to `codereview`, and loopness gives it to the reviewer of that service.
+- The service agent reports `FIXED` to `codereview`, and Loopness gives it to the reviewer of that service.
 - After `REVIEW COMPLETE`, the Architect closes the reviewer: `loopness reviewer close codereview-api`. If the reviewer still works, it closes when it is idle.
 
 ## The gate
@@ -40,5 +40,5 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 
 - Each finding has a location, a failure scenario, the evidence and a severity level.
 - The review ends with `SHIP` or `DO NOT SHIP`.
-- `loopness review numbers` shows the numbers of each review: the minutes to `REVIEW COMPLETE`, the fix rounds, the findings and the verdict. They come from the events that loopness records in `.loopness/state/reviews.jsonl`.
+- `loopness review numbers` shows the numbers of each review: the minutes to `REVIEW COMPLETE`, the fix rounds, the findings and the verdict. They come from the events that Loopness records in `.loopness/state/reviews.jsonl`.
 - `tasks/INDEX.md` of the codereview folder has 1 line for each past review. A reviewer reads it before it sets a severity. `loopness reviewer close` writes it again.

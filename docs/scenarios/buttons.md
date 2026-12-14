@@ -88,7 +88,7 @@ And when the panes change while the map is open, a click on a place gives a refu
 ### SC127 — The frames of the popups
 
 Given the question, the refusal and the move map
-When loopness draws each one for a size
+When Loopness draws each one for a size
 Then the rows fit the size, and each button has its area
 And a press of the left mouse button in an area gives the answer of the area
 And the keys give the answers: `y` and `n` for a question, Enter and `o` for a refusal

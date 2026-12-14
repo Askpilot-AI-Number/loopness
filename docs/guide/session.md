@@ -17,7 +17,7 @@ A session shows your agents in 1 tmux window, with a pane for each agent. The re
 
 ## The panes
 
-- loopness uses its own tmux server. Your other tmux sessions, your key bindings and your tmux options do not change.
+- Loopness uses its own tmux server. Your other tmux sessions, your key bindings and your tmux options do not change.
 - The Architect pane is at the left, with [the board](board.md) next to it. Each service pane opens when the work needs it: you click the service in the board, or the Architect opens it.
 - The review box of a reviewer is directly below the pane of its service: [The code review](code-review.md) tells more.
 - The title line of each pane shows the name of the agent, its CLI, its model and its effort level.
@@ -35,6 +35,6 @@ A session shows your agents in 1 tmux window, with a pane for each agent. The re
 
 ## More than 1 project
 
-- Each project has its own session. You can run the sessions of 2 or more projects at the same time, on the same loopness tmux server.
+- Each project has its own session. You can run the sessions of 2 or more projects at the same time, on the same Loopness tmux server.
 - You can run `loopness` from each folder of your computer. With more than 1 project, add `--project NAME`, or select the project from a list. `loopness projects` lists your projects.
 - A project can also run more sessions at the same time, 1 for each task: [Works](works.md) tells how.

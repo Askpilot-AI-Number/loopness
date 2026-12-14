@@ -100,7 +100,7 @@ And Escape does not close the popup, and Enter closes it
 ### SC140 — The frame of the log popup
 
 Given a log with lines that are longer than the popup
-When loopness draws the popup
+When Loopness draws the popup
 Then each line has its time and its text, a long text continues on the next rows, and a dotted line is between 2 lines
 And the view starts at the bottom, and the scroll bar shows only for a log that is longer than the view
 And the arrow keys, Page Up, Page Down, Home, End and the mouse wheel move the view, and Enter or a click on Close closes the popup

@@ -10,7 +10,7 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 - The service list: 1 row for each service. The cell before the name is green when the service has a pane, red when its pane waits for you, and dark gray with no pane.
 - The git columns of each service come from your git flow: the commits that are not on the remote, the commits that are not released, and the number of uncommitted files. The board fetches each repository each 2 minutes. The fetch changes only the `origin/...` refs, never your branches or your files.
 - The row below the mouse pointer is dark gray, and the last row tells what the button below the pointer does.
-- The last row shows the loopness version. It is red when the loopness repository has a newer release tag. The board checks each 10 minutes: `LOOPNESS_VERSION_CHECK=0` stops the check, and `LOOPNESS_RELEASES` gives a different repository, for example a mirror.
+- The last row shows the Loopness version. It is red when the Loopness repository has a newer release tag. The board checks each 10 minutes: `LOOPNESS_VERSION_CHECK=0` stops the check, and `LOOPNESS_RELEASES` gives a different repository, for example a mirror.
 
 ## The clicks
 
