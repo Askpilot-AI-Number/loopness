@@ -1782,6 +1782,11 @@ fn sc308_the_edges_of_close_remove_and_sync() {
     );
     let screen = wait_for(&server.tmux, &pane, "exit=0");
     assert!(!screen.contains("Bring"), "{screen}");
+    // `loopness --work NAME` makes the work, and `--stop` makes no work.
+    assert!(sandbox.path("work/shop/.loopness/works/empty").is_dir());
+    let output = success(&run(&sandbox, &server, &["--work", "gone", "--stop"]));
+    assert!(output.contains("does not run"), "{output}");
+    assert!(!sandbox.path("work/shop/.loopness/works/gone").exists());
     server.raw(&["kill-session", "-t", "=loopness"]);
     success(&run(
         &sandbox,

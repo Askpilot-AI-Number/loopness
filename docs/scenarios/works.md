@@ -274,6 +274,7 @@ And when git cannot remove a worktree, `work close` and `work remove` give the e
 And when git cannot count the commits, `work remove` keeps the branch
 And when loopness cannot remove the folder of the work, `work close` gives an error
 And at the start of a work with no worktree, loopness asks no question
+And `loopness --work NAME` makes the work, and `loopness --work NAME --stop` makes no work
 And for 2 worktrees, the question names them, and a no gives no sync
 And a slow fetch with a phase of git that the view does not show ends, and the start continues
 
