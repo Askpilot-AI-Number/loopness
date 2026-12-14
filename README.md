@@ -1,10 +1,10 @@
 # $\color{#ff5f57}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ loopness
 
-$\color{#0a84ff}{\textbf{An orchestrator for AI coding agents, in tmux.}}$
+**An orchestrator for AI coding agents, in tmux.**
 
 loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
 
-> $\color{#ff5f57}{\textbf{Status: early development.}}$ Version 0.0.1 runs the full loop: 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). Version 0.1.0 is the first release. It has no date yet: the tool gets more tests first ([the release](docs/release.md)). The documents describe the design of version 0.1.0. [The roadmap](docs/ROADMAP.md) shows what is done.
+> **Status: early development.** Version 0.0.1 runs the full loop: 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). Version 0.1.0 is the first release. It has no date yet: the tool gets more tests first ([the release](docs/release.md)). The documents describe the design of version 0.1.0. [The roadmap](docs/ROADMAP.md) shows what is done.
 
 ```
 ┌───────────────┬─────────┬────────────────┬────────────────┐
@@ -26,22 +26,22 @@ loopness gives each of these jobs to its own agent. Each agent has its own pane,
 ## $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ The main features
 
 - $\color{#0a84ff}{\textbf{5 AI agent CLIs.}}$ Claude Code (Anthropic), Codex (OpenAI), Grok Build (xAI), Mistral Vibe (Mistral AI) and Antigravity CLI (Google). Each agent can use a different CLI, model and effort level.
-- $\color{#ff00ff}{\textbf{Skills.}}$ Each agent follows the skills of its role: plan, send the work, build test-first, review, report. The skills are the backbone of the loop.
-- $\color{#28c840}{\textbf{1 tmux window.}}$ The Architect is the main pane. Each service of your project gets its own pane. The board shows the tasks and the state of each agent.
+- $\color{#0a84ff}{\textbf{Skills.}}$ Each agent follows the skills of its role: plan, send the work, build test-first, review, report. The skills are the backbone of the loop.
+- $\color{#0a84ff}{\textbf{1 tmux window.}}$ The Architect is the main pane. Each service of your project gets its own pane. The board shows the tasks and the state of each agent.
 - $\color{#0a84ff}{\textbf{Scenarios first.}}$ Each feature starts as Given / When / Then scenarios that you approve. Each scenario gets 1 test or more.
-- $\color{#ff5f57}{\textbf{A review loop.}}$ A reviewer agent checks each change with the gate (the tool checks, with no AI) and 4 parts: correctness, scenarios, tests and security. The findings go back to the service agent until each finding is fixed.
-- $\color{#28c840}{\textbf{Worktrees.}}$ Run more tasks in the same project at the same time. Each task gets its own loopness session, and its services work in git worktrees on their own branch.
-- $\color{#ff00ff}{\textbf{More projects.}}$ Run the sessions of more projects at the same time.
+- $\color{#0a84ff}{\textbf{A review loop.}}$ A reviewer agent checks each change with the gate (the tool checks, with no AI) and 4 parts: correctness, scenarios, tests and security. The findings go back to the service agent until each finding is fixed.
+- $\color{#0a84ff}{\textbf{Worktrees.}}$ Run more tasks in the same project at the same time. Each task gets its own loopness session, and its services work in git worktrees on their own branch.
+- $\color{#0a84ff}{\textbf{More projects.}}$ Run the sessions of more projects at the same time.
 - $\color{#0a84ff}{\textbf{Each language and each project.}}$ loopness finds the language of each service and installs its language pack: the check commands, the test names and the traps of the language. Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack.
-- $\color{#ff5f57}{\textbf{1 binary.}}$ loopness is 1 Rust program. You install no runtime.
+- $\color{#0a84ff}{\textbf{1 binary.}}$ loopness is 1 Rust program. You install no runtime.
 
 ## $\color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ How a loop goes
 
 Example: your shop has 3 services: `billing`, `api` and `web`. You want a shipping fee.
 
-$\color{#0a84ff}{\textbf{1. You talk with the Architect.}}$ You start `loopness`, and you tell the Architect what you want: "An order under 50.00 EUR pays 4.90 EUR of shipping." The Architect reads the code and finds the services that the change touches. It asks you about each doubt.
+$\color{#28c840}{\textbf{1. You talk with the Architect.}}$ You start `loopness`, and you tell the Architect what you want: "An order under 50.00 EUR pays 4.90 EUR of shipping." The Architect reads the code and finds the services that the change touches. It asks you about each doubt.
 
-$\color{#0a84ff}{\textbf{2. The Architect writes the scenarios.}}$ When you agree on what to do, the Architect writes the rules and the scenarios in Given / When / Then form. You read the plan, and you approve it.
+$\color{#28c840}{\textbf{2. The Architect writes the scenarios.}}$ When you agree on what to do, the Architect writes the rules and the scenarios in Given / When / Then form. You read the plan, and you approve it.
 
 ```
 ### SC1 — A small order pays the shipping fee
@@ -50,15 +50,15 @@ When the customer pays
 Then the total is 34.90 EUR
 ```
 
-$\color{#0a84ff}{\textbf{3. The Architect starts the team.}}$ The Architect opens a tmux pane for each service that the plan touches. It sends each service agent its task, and the loop starts.
+$\color{#28c840}{\textbf{3. The Architect starts the team.}}$ The Architect opens a tmux pane for each service that the plan touches. It sends each service agent its task, and the loop starts.
 
 $\color{#28c840}{\textbf{4. Each service agent builds its part.}}$ The agent writes the tests of its scenarios, and then the code. It runs the checks of its service, and it reports `DONE` to the Architect.
 
-$\color{#ff5f57}{\textbf{5. A reviewer checks the change.}}$ The Architect opens a reviewer for the service, for example `codereview-billing`. Its review box is below the pane of the service. The reviewer did not write the code, so it reads the change with a clean context.
+$\color{#28c840}{\textbf{5. A reviewer checks the change.}}$ The Architect opens a reviewer for the service, for example `codereview-billing`. Its review box is below the pane of the service. The reviewer did not write the code, so it reads the change with a clean context.
 
-$\color{#ff5f57}{\textbf{6. The findings go back and forth.}}$ The reviewer sends its findings to the service agent as a fix round. The agent corrects them and reports `FIXED` to the reviewer. This repeats until each finding is fixed. Then the reviewer tells the Architect its verdict: `SHIP` or `DO NOT SHIP`.
+$\color{#28c840}{\textbf{6. The findings go back and forth.}}$ The reviewer sends its findings to the service agent as a fix round. The agent corrects them and reports `FIXED` to the reviewer. This repeats until each finding is fixed. Then the reviewer tells the Architect its verdict: `SHIP` or `DO NOT SHIP`.
 
-$\color{#ff00ff}{\textbf{7. You commit.}}$ You look at the result, and you commit it. An agent never commits work that the Architect sent. The board sees your commit, and it marks the task as done.
+$\color{#28c840}{\textbf{7. You commit.}}$ You look at the result, and you commit it. An agent never commits work that the Architect sent. The board sees your commit, and it marks the task as done.
 
 ```
  you ── request ──▶ ARCHITECT ── task ──▶ SERVICE AGENTS
@@ -80,7 +80,7 @@ Each agent step of the loop above follows a skill. A skill is a folder of instru
 
 loopness installs the skills of each role into the folder of each agent. Their text is the same for each project and each language. Only `language-pack` changes with the language of the service. The rules of your project go into a `local.md` next to a skill, and `loopness update` never changes that file.
 
-$\color{#0a84ff}{\textbf{The Architect}}$ plans and coordinates. It changes no code.
+$\color{#ff00ff}{\textbf{The Architect}}$ plans and coordinates. It changes no code.
 
 | Skill | What it does |
 |---|---|
@@ -91,7 +91,7 @@ $\color{#0a84ff}{\textbf{The Architect}}$ plans and coordinates. It changes no c
 | `loopness-init` | The first-run setup: the language, the check commands and the `local.md` files of each service. |
 | `clearall`, `pane-position`, `pane-save-grid` | Clear the context of each agent, move the panes, and save their grid. |
 
-$\color{#28c840}{\textbf{A service agent}}$ builds its part of the work.
+$\color{#ff00ff}{\textbf{A service agent}}$ builds its part of the work.
 
 | Skill | What it does |
 |---|---|
@@ -102,7 +102,7 @@ $\color{#28c840}{\textbf{A service agent}}$ builds its part of the work.
 | `discussion` | Talks with you about the project, and changes no file. |
 | `gitpush`, `gitbranchpush`, `gitpr`, `gitbranchpr` | Commit, push, open a pull request and release. They work only when you ask, in a standalone session, for example after `/clear`. |
 
-$\color{#ff5f57}{\textbf{The reviewer}}$ checks the change of 1 service, or of services that depend on each other.
+$\color{#ff00ff}{\textbf{The reviewer}}$ checks the change of 1 service, or of services that depend on each other.
 
 | Skill | What it does |
 |---|---|
@@ -144,7 +144,7 @@ The same is true for more projects: each project has its own sessions, and they 
 
 Each change gets the gate and 4 parts.
 
-$\color{#28c840}{\textbf{The gate}}$ runs the tools of the service, with no AI: lint, format, types and tests, for example `ruff`, `mypy` and `pytest`. For lint, format and types, only the problems on the changed lines count. A test that fails always counts. The reviewer starts the gate first. A red gate goes back to the service agent before the rest of the review.
+$\color{#ff5f57}{\textbf{The gate}}$ runs the tools of the service, with no AI: lint, format, types and tests, for example `ruff`, `mypy` and `pytest`. For lint, format and types, only the problems on the changed lines count. A test that fails always counts. The reviewer starts the gate first. A red gate goes back to the service agent before the rest of the review.
 
 $\color{#ff5f57}{\textbf{The 4 parts}}$ are AI reviews, each with 1 focus:
 
@@ -190,7 +190,7 @@ $\color{#0a84ff}{\textbf{The user guide}}$
 | [Optional packs](docs/guide/packs.md) | Sentry fix, LangSmith fix, Linear tasks and release status. |
 | [Commands](docs/guide/commands.md) | Each `loopness` command. |
 
-$\color{#ff00ff}{\textbf{The development of loopness}}$
+$\color{#0a84ff}{\textbf{The development of loopness}}$
 
 | Page | What it tells |
 |---|---|

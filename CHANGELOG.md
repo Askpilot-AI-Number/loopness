@@ -113,4 +113,4 @@
 - 100% line coverage of `session/` (S13b1): tests for its errors, its races with tmux and git, and its limits (SC298 to SC308). The dead branches of `session/` are gone.
 - The documents: the README is short, and it links to the user guide `docs/guide/`. The guide has 1 page for each area: install, the project, the loop, the code review, works, the session, the board, the AI agent CLIs, the skills, the packs and the commands.
 - The documents: the README and `docs/guide/skills.md` describe each skill of each role. They also tell how the skills test the code.
-- The README: each heading has a color mark, and each bold text has a color. The colors are the colors of the buttons of a title line.
+- The README: each heading has a color mark, and the bold text of a section has the color of its mark. The colors are the colors of the buttons of a title line.
