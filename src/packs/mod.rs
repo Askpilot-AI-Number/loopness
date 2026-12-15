@@ -114,12 +114,14 @@ pub fn services_of(config: &Config, pack: &Pack) -> Vec<String> {
     };
     match value {
         toml::Value::Table(table) => table.keys().cloned().collect(),
-        toml::Value::Array(items) => items
+        // The check of the config (`check`) gives a table or a list of services here.
+        _ => value
+            .as_array()
+            .expect("a list of services")
             .iter()
             .filter_map(toml::Value::as_str)
             .map(str::to_string)
             .collect(),
-        _ => Vec::new(),
     }
 }
 

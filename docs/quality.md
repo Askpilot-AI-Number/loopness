@@ -99,6 +99,14 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | `ui/` | 0 lines with no coverage |
 | The debt list | 174 entries and 1 exception |
 
+**2026-12-15, the end of S13b3b,** on macOS:
+
+| Measure | Value |
+|---|---|
+| Line coverage | 98.6% (`cargo llvm-cov`), 216 lines with no coverage |
+| `init/`, `agentcli/` and `packs/` | 0 lines with no coverage |
+| The debt list | 113 entries and 1 exception |
+
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed each one, with a scenario and a test (SC334 to SC337):
 
 1. `work open` with a `work_copy` file that Loopness cannot read stops after `git worktree add`, and leaves half a work (S13b1).
@@ -122,6 +130,6 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 - The coverage is by line. The branch coverage of cargo-llvm-cov needs a nightly Rust.
 - The coverage comes from Linux in CI and from macOS on the computer of the maintainer. Code behind `cfg(windows)` has no coverage line, so it passes the check.
 - The CI job `quality` has tmux 3.7c, and the job `checks` has the tmux of Ubuntu (3.4): the tests of the job `checks` run the code for an older tmux with a real older tmux.
-- The tests with a folder or a file that Loopness cannot read or write (SC301, SC307, SC308, SC319, SC334) fail when the tests run as root: root can write each file.
+- The tests with a folder or a file that Loopness cannot read or write (SC301, SC307, SC308, SC319, SC334, SC345, SC350, SC352) fail when the tests run as root: root can write each file.
 - The signal handler of a coverage build writes a file. If the signal comes in a call of `malloc`, the write can wait for ever. Only a coverage build has this handler.
 - cargo-mutants does not change the files of `tests/`. So hand mutants prove the check itself (SC291 to SC294 and SC297).

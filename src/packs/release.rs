@@ -13,7 +13,7 @@ use crate::board::git::{fetch_timeout, quiet, stop};
 use crate::catalog::{self, Pack};
 use crate::config::{self, Config, Flow, Service};
 use crate::review::complexity::matches;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -33,9 +33,10 @@ pub fn status(cwd: &Path) -> Result<()> {
     let root = config::require_root(cwd)?;
     let config = config::load(&root)?;
     let packs = catalog::packs()?;
+    // The catalog of loopness has this pack (SC263).
     let pack = packs
         .get(PACK)
-        .with_context(|| format!("the catalog has no pack `{PACK}`"))?;
+        .expect("the catalog has the pack release-status");
     let chosen: Option<Vec<&str>> = config
         .packs
         .get(PACK)
@@ -81,10 +82,9 @@ pub fn status(cwd: &Path) -> Result<()> {
                 .collect();
             jobs.into_iter()
                 .map(|(top, job)| {
-                    let result = job
-                        .join()
-                        .unwrap_or_else(|_| Err("the fetch stopped".to_string()));
-                    (top, result)
+                    // A thread that panics stops the program: the release profile has
+                    // `panic = "abort"`.
+                    (top, job.join().expect("a fetch thread gives its result"))
                 })
                 .collect()
         });
@@ -108,11 +108,9 @@ pub fn status(cwd: &Path) -> Result<()> {
                 })
             })
             .collect();
+        // A thread that panics stops the program: the release profile has `panic = "abort"`.
         jobs.into_iter()
-            .map(|job| {
-                job.join()
-                    .unwrap_or_else(|_| "STATUS: the check stopped".into())
-            })
+            .map(|job| job.join().expect("a check thread gives its text"))
             .collect()
     });
     for (service, part) in services.iter().zip(parts) {
@@ -374,12 +372,10 @@ fn fetch(folder: &Path, args: &[String]) -> std::result::Result<(), String> {
     let mut child = command
         .spawn()
         .map_err(|error| format!("cannot start git: {error}"))?;
-    let mut stderr = child.stderr.take();
+    let mut stderr = child.stderr.take().expect("the error output is piped");
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
-        if let Some(stderr) = stderr.as_mut() {
-            let _ = stderr.read_to_string(&mut text);
-        }
+        let _ = stderr.read_to_string(&mut text);
         text
     });
     let limit = fetch_timeout();

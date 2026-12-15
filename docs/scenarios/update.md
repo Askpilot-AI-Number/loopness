@@ -48,3 +48,14 @@ Given a folder with no project in it or in a parent folder
 When a person runs `loopness update`
 Then the error output starts with `loopness: no project`
 And the exit code is 2
+
+### SC352 — The edges of the managed files
+
+Given a project with no lock file
+And a `CLAUDE.md` of the person in the Architect folder, with no `AGENTS.md`, and the folder is read-only
+When a person runs `loopness update`
+Then the plan adopts each managed file that is equal, for example `.loopness/.gitignore` and `.loopness/codereview/AGENTS.md`
+And the update fails with `cannot rename .loopness/the-architect/CLAUDE.md to .loopness/the-architect/AGENTS.md`
+And after the folder can change, `AGENTS.md` starts with the text of the person
+And a link of the skills in a read-only folder gives `cannot make the link`
+And the answer `2` to the question of a changed file replaces the file with the managed version

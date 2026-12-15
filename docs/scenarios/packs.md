@@ -123,3 +123,31 @@ And a commit after the tag that changes only `.loopness/loopness.toml`
 When the person runs `loopness release status`
 Then the part of `site` has `STATUS: up to date` and `RANGE: v1.0.0..origin/main`: the files of Loopness are not a change of the service
 
+### SC348 — The edges of the packs
+
+Given the project `shop` with the services `api` and `web`
+When the config has a pack value that is not valid
+Then `loopness pack list` fails with the key and the cause
+And an `on` that is not true or false, `services` that is not a list, and `projects` that is not a table are not valid
+And a project that is not a table of texts is not valid too
+And when the values are set, the lines of `sentry` and `langsmith` have no `Not set`
+And a list of services can name a service that the project does not have
+And the line of `linear` ends with `Not set: team.`
+And `pack show langsmith` shows `services = api, gone`, and `pack show release-status` shows no MCP server
+And `loopness update` installs the skills of each pack that is on
+And the service skills of a pack go only to the services of its list
+And `pack set langsmith services.api x` fails: `services` has no parts
+And `pack set langsmith services` with no value shows `services is not set`
+
+### SC349 — The edges of the release status
+
+Given the project `shop` with the integration flow and the services `api`, `web`, `jobs` and `lite`
+And `api` and `web` fetch only 1 branch, as a clone with `--single-branch`
+And `jobs` has no folder, and `lite` has no git repository
+When the person runs `loopness release status`
+Then the part of `api` has `STATUS: no origin/develop`, and the part of `web` has `STATUS: no origin/main`
+And the part of `jobs` has `STATUS: no folder`, and the part of `lite` has `STATUS: not a git repository`
+And with `LOOPNESS_FETCH_TIMEOUT=1`, a fetch that gives no answer in 1 second gives `STATUS: fetch failed: no answer in 1 seconds`
+And a lock of a ref that stays for 10 seconds gives `STATUS: fetch failed: error: cannot lock ref`
+And a git that goes away after its first call gives `STATUS: fetch failed: cannot start git`
+And a git that goes away after its call of `rev-list` gives `STATUS: git failed: cannot start git`

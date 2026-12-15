@@ -11,96 +11,8 @@ function = "src/review/complexity.rs parser_of.<anonymous>"
 reason = "The error text of a grammar that tree-sitter cannot load. Only a build with no Cargo.lock (cargo install with no --locked) can get a grammar of a version that the tree-sitter of the build does not read. SC255 parses a file with each grammar of Cargo.lock."
 
 [[debt]]
-function = "src/agentcli/files.rs install_all"
-cc = 4
-
-[[debt]]
-function = "src/agentcli/files.rs install"
-cc = 5
-
-[[debt]]
-function = "src/agentcli/files.rs install.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/agentcli/files.rs write"
-cc = 3
-
-[[debt]]
-function = "src/agentcli/files.rs write.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/agentcli/files.rs text"
-cc = 4
-
-[[debt]]
-function = "src/agentcli/files.rs vibe_toml"
-cc = 4
-
-[[debt]]
-function = "src/agentcli/files.rs antigravity_json"
-cc = 5
-
-[[debt]]
-function = "src/agentcli/files.rs exclude"
-cc = 6
-
-[[debt]]
-function = "src/agentcli/files.rs exclude.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/agentcli/hook.rs action"
-cc = 7
-
-[[debt]]
-function = "src/agentcli/hook.rs changes"
-cc = 6
-
-[[debt]]
-function = "src/agentcli/label.rs model_label"
-cc = 7
-
-[[debt]]
-function = "src/agentcli/label.rs pane_label"
-cc = 2
-
-[[debt]]
-function = "src/agentcli/label.rs capitalize"
-cc = 2
-
-[[debt]]
-function = "src/agentcli/model.rs run"
-cc = 7
-
-[[debt]]
-function = "src/agentcli/model.rs run.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/agentcli/model.rs run.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/agentcli/model.rs run.<anonymous> #3"
-cc = 1
-
-[[debt]]
 function = "src/agentcli/screen.rs plain"
 cc = 15
-
-[[debt]]
-function = "src/agentcli/screen.rs sgr_dim"
-cc = 8
-
-[[debt]]
-function = "src/agentcli/start.rs settings"
-cc = 7
-
-[[debt]]
-function = "src/agentcli/statusline.rs run"
-cc = 2
 
 [[debt]]
 function = "src/assets/render.rs render"
@@ -311,34 +223,6 @@ function = "src/exec/mod.rs compose_on_worktree.moved.<anonymous> #2"
 cc = 1
 
 [[debt]]
-function = "src/init/ask.rs Asker.read"
-cc = 2
-
-[[debt]]
-function = "src/init/ask.rs Asker.text"
-cc = 5
-
-[[debt]]
-function = "src/init/ask.rs Asker.yes_no"
-cc = 7
-
-[[debt]]
-function = "src/init/ask.rs Asker.choice"
-cc = 5
-
-[[debt]]
-function = "src/init/ask.rs Asker.numbers"
-cc = 6
-
-[[debt]]
-function = "src/init/ask.rs numbers_text"
-cc = 3
-
-[[debt]]
-function = "src/init/ask.rs numbers_text.<anonymous>"
-cc = 1
-
-[[debt]]
 function = "src/init/managed.rs package"
 cc = 13
 
@@ -347,48 +231,8 @@ function = "src/init/managed.rs add_folder"
 cc = 16
 
 [[debt]]
-function = "src/init/managed.rs make_link"
-cc = 2
-
-[[debt]]
-function = "src/init/managed.rs make_link.<anonymous> #2"
-cc = 1
-
-[[debt]]
 function = "src/init/mod.rs run"
 cc = 35
-
-[[debt]]
-function = "src/init/mod.rs run.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/init/mod.rs run.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/init/mod.rs run.<anonymous> #20"
-cc = 1
-
-[[debt]]
-function = "src/init/mod.rs done"
-cc = 2
-
-[[debt]]
-function = "src/init/mod.rs done.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/init/mod.rs make_service.<anonymous>"
-cc = 3
-
-[[debt]]
-function = "src/init/mod.rs ask_name"
-cc = 3
-
-[[debt]]
-function = "src/init/mod.rs owner"
-cc = 9
 
 [[debt]]
 function = "src/init/mod.rs services"
@@ -397,34 +241,6 @@ cc = 16
 [[debt]]
 function = "src/init/mod.rs choose_services"
 cc = 11
-
-[[debt]]
-function = "src/init/mod.rs discover.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/init/mod.rs folder_in"
-cc = 3
-
-[[debt]]
-function = "src/init/mod.rs with_exec"
-cc = 5
-
-[[debt]]
-function = "src/init/update.rs install"
-cc = 4
-
-[[debt]]
-function = "src/init/update.rs install.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/init/update.rs decide"
-cc = 5
-
-[[debt]]
-function = "src/init/update.rs word"
-cc = 7
 
 [[debt]]
 function = "src/lockfile.rs LockFile.take"
@@ -511,68 +327,8 @@ function = "src/packs/mod.rs check"
 cc = 12
 
 [[debt]]
-function = "src/packs/mod.rs services_of"
-cc = 3
-
-[[debt]]
-function = "src/packs/mod.rs value_lines"
-cc = 9
-
-[[debt]]
-function = "src/packs/mod.rs value_lines.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/packs/mod.rs missing.<anonymous>.<anonymous> #2"
-cc = 3
-
-[[debt]]
-function = "src/packs/mod.rs show"
-cc = 3
-
-[[debt]]
-function = "src/packs/mod.rs set"
-cc = 9
-
-[[debt]]
-function = "src/packs/release.rs status.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/packs/release.rs status.<anonymous>.<anonymous>.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/packs/release.rs status.<anonymous>.<anonymous>.<anonymous> #3"
-cc = 3
-
-[[debt]]
-function = "src/packs/release.rs status.<anonymous>.<anonymous>.<anonymous> #4"
-cc = 1
-
-[[debt]]
-function = "src/packs/release.rs fetch_again"
-cc = 4
-
-[[debt]]
 function = "src/packs/release.rs report"
 cc = 13
-
-[[debt]]
-function = "src/packs/release.rs run.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/packs/release.rs fetch"
-cc = 4
-
-[[debt]]
-function = "src/packs/release.rs fetch.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/packs/release.rs fetch.<anonymous> #2"
-cc = 2
 
 [[debt]]
 function = "src/project.rs projects"

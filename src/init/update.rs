@@ -60,9 +60,12 @@ pub fn print_plan(package: &Package, steps: &[Step]) {
         println!("  {:<9}{from}", "add");
         shown = true;
     }
-    for step in steps.iter().filter(|step| step.action != Action::Same) {
-        println!("  {:<9}{}", word(step.action), step.path);
-        shown = true;
+    for step in steps {
+        // A step with no change has no word: the plan does not show it.
+        if let Some(word) = word(step.action) {
+            println!("  {word:<9}{}", step.path);
+            shown = true;
+        }
     }
     for link in &package.links {
         let path = if link.folder.is_empty() {
@@ -115,9 +118,14 @@ pub fn install(
             .map(|step| step.path.clone()),
     );
     lock.save(root)?;
-    for note in managed::make_links(root, &package.links)? {
+    let notes = managed::make_links(root, &package.links)?;
+    // Only a system with no symbolic links gives a note (`managed::make_link`).
+    #[cfg(not(unix))]
+    for note in notes {
         line("note", &note);
     }
+    #[cfg(unix)]
+    let _ = notes;
     // A service with path `.` does not count the files of `.loopness/` (as `send` and the board).
     let services: Vec<&str> = package
         .services
@@ -209,14 +217,14 @@ fn unified(step: &Step) -> String {
         .to_string()
 }
 
-fn word(action: Action) -> &'static str {
-    match action {
+fn word(action: Action) -> Option<&'static str> {
+    Some(match action {
         Action::Add => "add",
-        Action::Same => "same",
+        Action::Same => return None,
         Action::Adopt => "adopt",
         Action::Update => "update",
         Action::Changed => "changed",
         Action::Delete => "delete",
         Action::Forget => "forget",
-    }
+    })
 }
