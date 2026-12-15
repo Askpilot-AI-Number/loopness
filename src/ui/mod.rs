@@ -26,13 +26,14 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// The data of the program in a popup: a dialog, the loop log of a file, or the CLI, model and
-/// effort popup.
+/// The data of the program in a popup: a dialog, the loop log of a file, a text file, or the CLI,
+/// model and effort popup.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum Data {
     Dialog(Popup),
     Log { log: PathBuf },
+    Text { file: PathBuf, title: String },
     Model { model: ModelChoice },
     Reviewers { reviewers: ReviewersChoice },
     Sync { sync: sync::SyncChoice },
@@ -48,6 +49,16 @@ pub fn ask(tmux: &Tmux, client: &str, popup: &Popup) -> Result<i32> {
 pub fn show_log(tmux: &Tmux, client: &str, file: &Path) -> Result<()> {
     let data = Data::Log {
         log: file.to_path_buf(),
+    };
+    open(tmux, client, &data, LogView::SIZE).map(drop)
+}
+
+/// Show the text file `file` with the title `title` in a popup, and wait until the person closes
+/// it.
+pub fn show_text(tmux: &Tmux, client: &str, file: &Path, title: &str) -> Result<()> {
+    let data = Data::Text {
+        file: file.to_path_buf(),
+        title: title.to_string(),
     };
     open(tmux, client, &data, LogView::SIZE).map(drop)
 }
@@ -184,7 +195,8 @@ pub fn run(data: &str) -> Result<u8> {
     let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h");
     let answer = match &data {
         Data::Dialog(popup) => serve(popup, &mut out),
-        Data::Log { log } => serve_log(log, &mut out),
+        Data::Log { log } => serve_log(log, None, &mut out),
+        Data::Text { file, title } => serve_log(file, Some(title), &mut out),
         Data::Model { model } => serve_model(model, &mut out),
         Data::Reviewers { reviewers } => serve_reviewers(reviewers, &mut out),
         Data::Sync { sync } => serve_sync(sync, &mut out),
@@ -462,9 +474,10 @@ fn serve_close(data: &worktree::CloseChoice, out: &mut impl Write) -> i32 {
     }
 }
 
-/// Show the loop log of the file, and wait until the person closes the popup. A thread reads the
-/// keys, so the popup can show a new line of the log each second.
-fn serve_log(file: &Path, out: &mut impl Write) -> i32 {
+/// Show the loop log of the file, or the text file with the title `title`, and wait until the
+/// person closes the popup. A thread reads the keys, so the popup can show a new line of the log
+/// each second.
+fn serve_log(file: &Path, title: Option<&str>, out: &mut impl Write) -> i32 {
     let offset = log::local_offset();
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
@@ -481,7 +494,7 @@ fn serve_log(file: &Path, out: &mut impl Write) -> i32 {
             }
         }
     });
-    let mut view = LogView::default();
+    let mut view = title.map_or_else(LogView::default, |title| LogView::text(title, Vec::new()));
     let mut stamp = None;
     let mut pending = Vec::new();
     let mut last = String::new();
@@ -491,11 +504,7 @@ fn serve_log(file: &Path, out: &mut impl Write) -> i32 {
             .map(|meta| (meta.len(), meta.modified().ok()));
         if now != stamp {
             stamp = now;
-            let entries = log::read(file, 2000)
-                .into_iter()
-                .map(|(time, text)| (log::local_time(time, offset), text))
-                .collect();
-            view.set_entries(entries);
+            view.set_entries(entries(file, title.is_some(), offset));
         }
         let (width, height) = terminal_size().unwrap_or((60, 12));
         let frame = view.frame(width, height);
@@ -515,6 +524,22 @@ fn serve_log(file: &Path, out: &mut impl Write) -> i32 {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
+}
+
+/// The rows of the popup of `file`: the lines of a text file, or the entries of a loop log in the
+/// local time.
+fn entries(file: &Path, text: bool, offset: i64) -> Vec<(String, String)> {
+    if text {
+        return std::fs::read_to_string(file)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| (String::new(), line.to_string()))
+            .collect();
+    }
+    log::read(file, 2000)
+        .into_iter()
+        .map(|(time, text)| (log::local_time(time, offset), text))
+        .collect()
 }
 
 /// Draw the rows when they changed. False when the terminal went away.

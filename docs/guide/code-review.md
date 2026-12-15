@@ -19,7 +19,7 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 ## The reviewer
 
 - Each review gets a new reviewer with a clean context: `loopness reviewer open api` opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
-- The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again.
+- The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again. A click on the gate row shows the report of the gate in a popup.
 - The service agent reports `FIXED` to `codereview`, and Loopness gives it to the reviewer of that service.
 - After `REVIEW COMPLETE`, the Architect closes the reviewer: `loopness reviewer close codereview-api`. If the reviewer still works, it closes when it is idle.
 

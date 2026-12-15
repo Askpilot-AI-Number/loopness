@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Sandbox, TmuxServer, read, wait_for, write};
+use common::{Mode, Sandbox, TmuxServer, read, set_mode, wait_for, write};
 use loopness::mux::PaneId;
 use std::path::PathBuf;
 use std::process::{Output, Stdio};
@@ -1456,11 +1456,6 @@ fn sc281_a_cli_change_in_a_work() {
     assert!(in_tree.is_file(), "update writes it again");
 }
 
-fn set_mode(path: &std::path::Path, mode: u32) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
-}
-
 #[test]
 fn sc306_the_edges_of_work_open() {
     let sandbox = fixture(
@@ -1531,12 +1526,44 @@ fn sc306_the_edges_of_work_open() {
 }
 
 #[test]
-fn sc307_the_git_edges_of_work_open() {
+fn sc334_a_file_to_copy_that_loopness_cannot_read() {
     let sandbox = fixture(
         &[Service {
             name: "api",
             path: "api",
             extra: "cli = \"codex\"\nwork_copy = [\"secret.txt\"]\n",
+        }],
+        &["api"],
+        &[],
+    );
+    let server = TmuxServer::new();
+    let secret = sandbox.path("work/shop/api/secret.txt");
+    write(&secret, "secret\n");
+    let mode = Mode::set(&secret, 0o000, 0o644);
+    let output = success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    drop(mode);
+    assert!(
+        output.contains("api: cannot copy secret.txt from the main folder: "),
+        "{output}"
+    );
+    // The work is complete: the files of the agents and the line of the loop log.
+    assert!(!sandbox.path(&tree("api/secret.txt")).exists());
+    assert!(
+        sandbox
+            .path(&tree("api/.codex/rules/loopness.rules"))
+            .is_file()
+    );
+    let log = read(&sandbox.path("work/shop/.loopness/works/fix/state/loop.log"));
+    assert!(log.contains("work fix: worktree of api"), "{log}");
+}
+
+#[test]
+fn sc307_the_git_edges_of_work_open() {
+    let sandbox = fixture(
+        &[Service {
+            name: "api",
+            path: "api",
+            extra: "cli = \"codex\"\n",
         }],
         &["api"],
         &[],
@@ -1570,10 +1597,12 @@ fn sc307_the_git_edges_of_work_open() {
     assert!(output.contains("new branch work/fix from HEAD"), "{output}");
     close();
     sandbox.git("work/shop/api", &["checkout", "--quiet", "main"]);
-    // A file in the place of the worktree: git cannot make it.
+    // A file in the place of the worktree: git cannot make it. git makes the branch first, and it
+    // stays: the next steps start with no branch of the work.
     write(&sandbox.path(&tree("api")), "a file\n");
     refused("api: git worktree add");
     std::fs::remove_dir_all(sandbox.path("work/shop/.loopness/works/fix")).unwrap();
+    sandbox.git("work/shop/api", &["branch", "--quiet", "-D", "work/fix"]);
     // No folder for the worktree.
     let work = sandbox.path("work/shop/.loopness/works/fix");
     std::fs::create_dir_all(work.join("state")).unwrap();
@@ -1584,18 +1613,6 @@ fn sc307_the_git_edges_of_work_open() {
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("cannot make"), "{text}");
     std::fs::remove_dir_all(&work).unwrap();
-    // A file to copy that loopness cannot read.
-    let secret = sandbox.path("work/shop/api/secret.txt");
-    write(&secret, "secret\n");
-    set_mode(&secret, 0o000);
-    let output = open();
-    set_mode(&secret, 0o644);
-    let (code, text) = failure(&output);
-    assert_eq!(code, 2, "{text}");
-    assert!(text.contains("cannot copy"), "{text}");
-    close();
-    std::fs::remove_file(&secret).unwrap();
-
     // The files of the agents: the branch has files in the places of the rules file and of the
     // skills link, and the lock file has 4 managed files that the branch does not have.
     write(&sandbox.path("work/shop/api/.codex/rules"), "a file\n");
@@ -1980,6 +1997,8 @@ fn sc320_the_popups_of_a_work_in_the_board() {
     // The rows from the capture of the board. A row of the terminal is 1 more, for the title line
     // of the pane, and `press` takes the row of the terminal. After a new size, the board clears
     // its screen and draws its frame again for some seconds: a capture can come between the 2.
+    // Under a high load, a read of the worktrees can fail: the git thread of the board reads them
+    // again in 30 seconds.
     let row_of = |text: &str| {
         let start = std::time::Instant::now();
         loop {
@@ -1987,7 +2006,7 @@ fn sc320_the_popups_of_a_work_in_the_board() {
             if let Some(index) = screen.lines().position(|line| line.contains(text)) {
                 return index + 2;
             }
-            assert!(start.elapsed().as_secs() < 10, "no `{text}`: {screen}");
+            assert!(start.elapsed().as_secs() < 35, "no `{text}`: {screen}");
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     };

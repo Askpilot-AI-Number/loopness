@@ -219,7 +219,7 @@ pub fn run(cwd: &Path, since: Option<&str>, json: bool) -> Result<()> {
     let mut all = reviews(&events);
     if let Some(since) = since {
         let Some(from) = log::parse_stamp(&format!("{since}T00:00:00Z")) else {
-            bail!("`{since}` is not a date in the form YYYY-MM-DD");
+            bail!("`{since}` is not a valid date in the form YYYY-MM-DD");
         };
         all.retain(|review| log::parse_stamp(&review.opened).is_some_and(|time| time >= from));
     }

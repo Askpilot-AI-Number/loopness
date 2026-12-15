@@ -79,7 +79,8 @@ pub struct Row {
     pub color: Color,
     pub moving: bool,
     pub target: Option<PaneId>,
-    pub report: Option<PathBuf>,
+    /// The report of the gate, and its service.
+    pub report: Option<(PathBuf, String)>,
 }
 
 impl Row {
@@ -203,7 +204,10 @@ pub fn rows(
     };
     let gate = step("gate");
     let report = state.review.services.first().map(|service| {
-        PathBuf::from(&state.review.folder).join(format!("gate-{}/gate.md", service.name))
+        (
+            PathBuf::from(&state.review.folder).join(format!("gate-{}/gate.md", service.name)),
+            service.name.clone(),
+        )
     });
     let mut gate_row = match gate.status.as_str() {
         "" => Row::new("gate", "waiting", Color::Gray),
@@ -470,7 +474,7 @@ fn click(tmux: &Tmux, session: &str, row: &Row) {
         let _ = tmux.focus(pane);
         return;
     }
-    let Some(report) = row.report.as_ref().filter(|report| report.is_file()) else {
+    let Some((report, service)) = row.report.as_ref().filter(|(report, _)| report.is_file()) else {
         return;
     };
     if let Some(client) = tmux
@@ -478,6 +482,7 @@ fn click(tmux: &Tmux, session: &str, row: &Row) {
         .ok()
         .and_then(|clients| clients.into_iter().next())
     {
-        let _ = crate::ui::show_log(tmux, &client, report);
+        let title = format!("GATE REPORT · {service}");
+        let _ = crate::ui::show_text(tmux, &client, report, &title);
     }
 }

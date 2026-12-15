@@ -162,7 +162,7 @@ fn sc326_the_edges_of_the_review_numbers() {
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("`12/12/2026` is not a date in the form YYYY-MM-DD"),
+        error.contains("`12/12/2026` is not a valid date in the form YYYY-MM-DD"),
         "{error}"
     );
 
@@ -252,4 +252,60 @@ fn sc327_the_edges_of_the_task_index() {
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("cannot make the folder"), "{error}");
+}
+
+#[test]
+fn sc337_a_date_out_of_range() {
+    let root = TempDir::new().unwrap();
+    write(
+        &root.path().join(".loopness/loopness.toml"),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n[agents]\ncli = \"claude\"\n",
+    );
+    for date in ["2026-13-45", "2026-02-30", "2026-00-10"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(root.path())
+            .args(["review", "numbers", "--since", date])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{date}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains(&format!(
+                "`{date}` is not a valid date in the form YYYY-MM-DD"
+            )),
+            "{error}"
+        );
+    }
+    // A time of an event with a value out of range is not a time. A dispatch at the minute 61 or
+    // the second 60: the minutes count from the open. A report at the hour 25: no minutes.
+    let events = [
+        r#"{"time":"2026-12-12T10:00:00Z","event":"opened","reviewer":"codereview-a","services":["api"]}"#,
+        r#"{"time":"2026-12-12T10:61:00Z","event":"dispatch","reviewer":"codereview-a"}"#,
+        r#"{"time":"2026-12-12T10:30:00Z","event":"report","reviewer":"codereview-a","findings":[0,0,0],"verdict":"SHIP"}"#,
+        r#"{"time":"2026-12-12T12:00:00Z","event":"opened","reviewer":"codereview-b","services":["web"]}"#,
+        r#"{"time":"2026-12-12T12:00:60Z","event":"dispatch","reviewer":"codereview-b"}"#,
+        r#"{"time":"2026-12-12T12:20:00Z","event":"report","reviewer":"codereview-b","findings":[0,0,0],"verdict":"SHIP"}"#,
+        r#"{"time":"2026-12-12T13:00:00Z","event":"opened","reviewer":"codereview-c","services":["db"]}"#,
+        r#"{"time":"2026-12-12T25:20:00Z","event":"report","reviewer":"codereview-c","findings":[0,0,0],"verdict":"SHIP"}"#,
+        // A review across an hour, with seconds: 19 minutes and 30 seconds.
+        r#"{"time":"2026-12-12T14:50:30Z","event":"opened","reviewer":"codereview-d","services":["api"]}"#,
+        r#"{"time":"2026-12-12T15:10:00Z","event":"report","reviewer":"codereview-d","findings":[0,0,0],"verdict":"SHIP"}"#,
+    ];
+    write(
+        &root.path().join(".loopness/state/reviews.jsonl"),
+        &(events.join("\n") + "\n"),
+    );
+    let table = numbers(root.path(), &["--since", "2026-02-28"]);
+    let minutes = |reviewer: &str| {
+        table
+            .lines()
+            .find(|line| line.contains(reviewer))
+            .and_then(|line| line.split_whitespace().nth(4))
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(minutes("codereview-a"), "30", "{table}");
+    assert_eq!(minutes("codereview-b"), "20", "{table}");
+    assert_eq!(minutes("codereview-c"), "open", "{table}");
+    assert_eq!(minutes("codereview-d"), "19", "{table}");
 }

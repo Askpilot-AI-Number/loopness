@@ -252,7 +252,7 @@ Given a project with the service `api` on Codex
 When the branch of the work exists, the worktree continues it
 And when the main folder has the branch of the work, git cannot make the worktree, and Loopness gives the error of git
 And when the main folder has no branch, the new branch starts from its HEAD
-And a file in the place of the worktree, no folder for the worktree, and a file to copy that Loopness cannot read each give an error
+And a file in the place of the worktree and no folder for the worktree each give an error
 And when the branch has files in the places of the rules file of Codex and of the skills link, `work open` tells that the hook files were not written and the skills links were not made
 And it names the first 3 managed files that the branch does not have, and the number of the others
 And a managed file in `.loopness/` is of no service
@@ -299,3 +299,9 @@ And after the new panes change the size of the board, the sync cell and the clos
 And when the client goes before the popup shows, the board tells the error of tmux
 And with no client, the board tells that it has no client
 
+### SC334 — A file to copy that Loopness cannot read
+
+Given the service `api` with `work_copy = ["secret.txt"]`, and a `secret.txt` that Loopness cannot read
+When the person runs `loopness work open fix api`
+Then the output has the line "api: cannot copy secret.txt from the main folder:" with the cause
+And the work is complete: the worktree has the files of the agents, and the loop log has the line of the worktree
