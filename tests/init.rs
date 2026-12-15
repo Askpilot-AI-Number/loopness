@@ -752,3 +752,71 @@ fn sc274_the_checks_of_the_services_of_an_answers_file() {
         read(&path)
     );
 }
+
+#[test]
+fn sc367_the_errors_of_git_and_gh() {
+    use loopness::vcs::{Account, VcsHost, Visibility, git, github::GitHub};
+    let sandbox = Sandbox::complete();
+    let folder = sandbox.path("work/billing");
+
+    // git cannot make the repository.
+    sandbox.fake("git", "echo 'fatal: no space' >&2; exit 128");
+    let error = git::init(&sandbox.path("bin/git"), &folder, "main").unwrap_err();
+    assert_eq!(
+        format!("{error:#}"),
+        format!("git init {} failed: fatal: no space", folder.display())
+    );
+    // gh cannot start.
+    let gone = GitHub {
+        gh: sandbox.path("bin/gone"),
+    };
+    assert!(matches!(gone.account(), Account::Error(text) if text == "cannot start gh"));
+    let error = gone
+        .create_repository("octo", "billing", Visibility::Private, &folder)
+        .unwrap_err();
+    assert_eq!(format!("{error:#}"), "cannot start gh");
+    // gh knows the account, and the call of the organizations fails.
+    sandbox.fake(
+        "gh",
+        "case \"$*\" in\n  \"api user --jq .login\") echo octo ;;\n  *) echo 'HTTP 502' >&2; exit 1 ;;\nesac",
+    );
+    let gh = GitHub {
+        gh: sandbox.path("bin/gh"),
+    };
+    assert!(matches!(gh.account(), Account::Error(text) if text.contains("HTTP 502")));
+}
+
+#[test]
+fn sc371_the_checks_of_an_answers_file_and_a_checks_table_in_1_line() {
+    let sandbox = Sandbox::complete();
+    sandbox.repository("work/api");
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    let config = "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+                  [agents]\ncli = \"claude\"\n\n\
+                  [[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\nchecks = { lint = \"old-lint\" }\n";
+    write(&path, config);
+
+    let output = init(
+        &sandbox,
+        "[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n[services.checks]\ntests = \"cargo test\"\n",
+    );
+
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains(
+            "the checks of `api` are an inline table. Write them as a `[services.checks]` table, then run the command again"
+        ),
+        "{error}"
+    );
+    assert_eq!(read(&path), config);
+    // An init that changes no check keeps the table in 1 line: with no answers, and with the same
+    // value.
+    success(&init(&sandbox, ""));
+    success(&init(
+        &sandbox,
+        "[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n[services.checks]\nlint = \"old-lint\"\n",
+    ));
+    let text = read(&path);
+    assert!(text.contains("checks = { lint = \"old-lint\" }"), "{text}");
+}

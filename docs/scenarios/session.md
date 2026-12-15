@@ -83,3 +83,10 @@ And with no Architect pane, a new pane gets its place, and with no agent pane, `
 And `pane open` for an agent whose folder is gone gives an error that names the folder
 And `loopness` in a folder with no project asks for the project in a terminal, and starts its session
 
+### SC364 — A session with no tmux config of loopness
+
+Given a project with no session
+When a person starts `loopness` in a terminal with no `LOOPNESS_TMUX_CONFIG`
+Then the terminal shows the session, and the session has no `LOOPNESS_TMUX_CONFIG`
+And `loopness` in a pane of its own server changes the session of the client, and it starts no nested client
+And that `loopness` ends with the exit code 0

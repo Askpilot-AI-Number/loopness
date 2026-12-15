@@ -164,3 +164,43 @@ fn sc284_a_program_of_homebrew_or_of_cargo() {
     );
     assert!(!sandbox.path("mark").exists());
 }
+
+#[test]
+fn sc368_the_errors_of_self_update() {
+    let sandbox = releases(&["v99.0.0"]);
+    let program = copy_program(&sandbox, "apps/bin/loopness");
+    let installer = sandbox.path("releases/releases/download/v99.0.0/loopness-installer.sh");
+
+    // An installer that fails.
+    write(&installer, "exit 3\n");
+    let output = self_update(&sandbox, &program, &[]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        text(&output).contains("the installer of v99.0.0 failed (exit status: 3)"),
+        "{}",
+        text(&output)
+    );
+    // No installer to download.
+    fs::remove_file(&installer).unwrap();
+    let output = self_update(&sandbox, &program, &[]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        text(&output).contains("curl cannot download "),
+        "{}",
+        text(&output)
+    );
+    // A repository with a URL.
+    write(&installer, "echo 'the installer ran'\n");
+    let url = format!("file://{}", sandbox.path("releases").display());
+    let output = self_update(
+        &sandbox,
+        &program,
+        &[("LOOPNESS_RELEASES", Path::new(&url))],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(
+        text(&output).contains("the installer ran"),
+        "{}",
+        text(&output)
+    );
+}

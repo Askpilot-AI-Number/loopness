@@ -410,3 +410,47 @@ fn sc304_the_edges_of_the_session() {
     wait_for(&terminal.tmux, &pane, "exit=0");
     assert!(server.tmux.has_session("shop").unwrap());
 }
+
+#[test]
+fn sc364_a_session_with_no_tmux_config_of_loopness() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    let server = TmuxServer::new();
+
+    // A person starts loopness with no LOOPNESS_TMUX_CONFIG: the server reads the tmux.conf of the
+    // person, and the panes get no such variable.
+    let env = [
+        format!("LOOPNESS_TMUX_SOCKET={}", server.name),
+        "LOOPNESS_VERSION_CHECK=0".to_string(),
+    ];
+    let terminal = TmuxServer::new();
+    let pane = sandbox.terminal_with(&terminal, "work/shop", &env, &[]);
+    wait_for(&terminal.tmux, &pane, "agent=architect");
+    let environment = server.raw(&["show-environment", "-t", "shop"]);
+    assert!(
+        environment.contains(&format!("LOOPNESS_TMUX_SOCKET={}", server.name)),
+        "{environment}"
+    );
+    assert!(
+        !environment.contains("LOOPNESS_TMUX_CONFIG"),
+        "{environment}"
+    );
+
+    // loopness in a pane of its own server changes the session of the client: no nested client.
+    let window = server.raw(&[
+        "new-window",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "shop",
+        "-c",
+        sandbox.path("work/shop").to_str().unwrap(),
+        &format!(
+            "{}; echo exit=$?; sleep 600",
+            env!("CARGO_BIN_EXE_loopness")
+        ),
+    ]);
+    wait_for(&server.tmux, &PaneId(window), "exit=0");
+}

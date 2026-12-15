@@ -758,3 +758,34 @@ fn sc117_undo_a_save() {
     success(&loopness(&sandbox, &server, &["grid", "undo"]));
     assert_eq!(common::read(&path), second);
 }
+
+#[test]
+fn sc365_answers_of_tmux_with_the_wrong_form() {
+    let (sandbox, server) = session(&["api"]);
+    let terminal = common::Terminal::attach(&server, "shop", 120, 40);
+    terminal.wait_for("agent=architect");
+    // A tmux that gives a layout and a size of a client with the wrong form.
+    let real = loopness::detect::program::find("tmux").unwrap();
+    sandbox.fake(
+        "tmux",
+        &format!(
+            "case \"$*\" in\n  *window_layout*|*client_width*) echo x; exit 0 ;;\nesac\nexec '{}' \"$@\"",
+            real.display()
+        ),
+    );
+
+    let output = loopness(&sandbox, &server, &["pane", "open", "api"]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        error.contains("tmux gave no layout for the window"),
+        "{error}"
+    );
+    let output = loopness(&sandbox, &server, &["log", "--popup"]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        error.contains("tmux gave no size for the client"),
+        "{error}"
+    );
+}

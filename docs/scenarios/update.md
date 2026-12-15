@@ -59,3 +59,10 @@ And the update fails with `cannot rename .loopness/the-architect/CLAUDE.md to .l
 And after the folder can change, `AGENTS.md` starts with the text of the person
 And a link of the skills in a read-only folder gives `cannot make the link`
 And the answer `2` to the question of a changed file replaces the file with the managed version
+
+### SC369 — Update with the decision keep
+
+Given a project with a managed file that a person changed
+When the person runs `loopness update --on-conflict keep` in a terminal
+Then update asks no question
+And the file keeps the text of the person

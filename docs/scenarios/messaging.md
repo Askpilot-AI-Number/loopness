@@ -128,3 +128,34 @@ Given the pane of `api`, whose CLI shows a suggestion in dim text in each empty 
 When the Architect sends a message to `api`
 Then the CLI gets the message 1 time, with 1 Enter, and the exit code of `send` is 0
 And the check after the Enter reads the new suggestion as an empty input line, so `send` presses no second Enter
+
+### SC356 — The lock of a command
+
+Given a lock file of a command that runs
+When a different command takes the lock with a wait of 200 milliseconds
+Then the command fails with `<what> takes too long: the lock <path> stays`
+And a lock file that is 2 hours old is from a command that stopped: it goes, and the new command takes the lock
+And a lock in a folder that Loopness cannot make gives `cannot make the folder`
+
+### SC357 — The edges of send and broadcast
+
+Given the session of `shop` with the panes of `api` and `web`
+When the Architect sends messages
+Then `broadcast` with no agent pane but the Architect fails with `no agent pane to send to`
+And a CLI that submits at its second Enter gets the message, and `send` tells `needed 2 Enter presses`
+And a broadcast whose text stays in the input line of `api` gives the exit code 3, and it names `api`
+And a broadcast to a pane that shows no input line after the submit names that pane
+And in the same broadcast, `api` gets nothing: its input line has text
+And a pane whose CLI the catalog does not have gives an error with the pane and the CLI
+And a pane of an agent that the project does not have gets the text
+And the prompt count of the hook of the CLI tells a submit, also when the text stays on the screen
+And a broadcast with no pane that can take the text types nothing, and its exit code is 4
+
+### SC358 — The edges of the loop log
+
+Given a project with no loop log
+When a person runs `loopness log`
+Then the output is empty
+And a log that Loopness cannot open loses the line, and the command works
+And the time of a line is in the local time zone of `date +%z`, and in UTC when `date` gives no offset
+And `loopness log --popup` fails when the session does not run, or when no terminal shows it

@@ -38,11 +38,11 @@ The work has 14 sessions, S0 to S13. Each session has its own plan, its own scen
 | S13b2b | Quality: coverage of `review/` | Tests for the parsers of the gate, the gate command, the review numbers, the task index, `review start`, the runner with its errors and its stops, and the review box. The first named exception | done |
 | S13b3a | Quality: coverage of `ui/` | Tests for the frames, the keys and the answers of the popups, the end of a popup whose terminal goes away, and the answers and tooltips of the title-line buttons | done |
 | S13b3b | Quality: coverage of `init/`, `agentcli/` and `packs/` | Tests for the edges of the labels, the screen, the hook files, the packs, the release status, and the errors and answers of `init` and `update` | done |
-| S13b4 | Quality: coverage of the other modules | Tests for the last debt functions with less than 100% coverage, the named exceptions, and the numbers | planned |
+| S13b4 | Quality: coverage of the other modules | Tests for the last debt functions with less than 100% coverage, and the fix of the checks of an answers file for a checks table in 1 line. Each function of `src/` has 100% line coverage, with 1 named exception | done |
 | S13c | Quality: CRAP | Split the functions with a CC above 10. The full coverage of S13b protects each split | planned |
 | S13d | Quality: mutants | All mutants of the code, and a test for each mutant that survives | planned |
 
-**Next:** S13b4. The 4 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
+**Next:** S13c. The 5 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

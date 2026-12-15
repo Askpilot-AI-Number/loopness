@@ -13,9 +13,6 @@ const INSTALLER: &str = "loopness-installer.sh";
 
 /// Run `loopness self-update`. The result is the exit code.
 pub fn run() -> Result<u8> {
-    if cfg!(windows) {
-        bail!("on Windows, loopness runs in WSL: run `loopness self-update` in WSL");
-    }
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     let program = std::fs::canonicalize(&program).unwrap_or(program);
     if let Some(text) = manager(&program) {
@@ -99,11 +96,12 @@ fn install(repository: &str, version: &str, folder: &Path) -> Result<()> {
         .stdin(Stdio::piped())
         .spawn()
         .context("cannot run sh")?;
-    if let Some(mut input) = child.stdin.take() {
-        input
-            .write_all(&download.stdout)
-            .context("cannot give the installer to sh")?;
-    }
+    child
+        .stdin
+        .take()
+        .expect("the input of sh is piped")
+        .write_all(&download.stdout)
+        .context("cannot give the installer to sh")?;
     let status = child.wait().context("cannot run sh")?;
     if !status.success() {
         bail!("the installer of v{version} failed ({status})");

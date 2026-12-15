@@ -206,10 +206,10 @@ fn write(root: &Path, step: &Step) -> Result<()> {
             block::put(&text, &String::from_utf8_lossy(new)).into_bytes()
         }
     };
-    if let Some(folder) = target.parent() {
-        fs::create_dir_all(folder)
-            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-    }
+    // The target is a file of the project: it has a parent folder.
+    let folder = target.parent().expect("a file is in a folder");
+    fs::create_dir_all(folder)
+        .with_context(|| format!("cannot make the folder {}", folder.display()))?;
     fs::write(&target, bytes).with_context(|| format!("cannot write {}", target.display()))
 }
 

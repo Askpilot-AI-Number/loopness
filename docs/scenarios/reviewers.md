@@ -130,6 +130,8 @@ Given the reviewer `codereview-api` of the service `api`, with a change of 3 lin
 When the lead runs `loopness review start api --folder r1`
 Then the output says `mode: solo`, with the cause `the mode of loopness.toml is solo`, and the lead pane has the mode and the cause
 And with `mode = "parts"`, the cause is `3 changed lines, below the small-diff limit of 80`
+And `--parts` with `mode = "solo"` gives the cause `3 changed lines, below the small-diff limit of 80`
+And so `--parts` replaces only the mode of `loopness.toml`
 And with `mode = "parts"` and `small_diff_lines = 1`, a service with no check command gives the cause `no check command for web`
 And `--solo` gives solo mode with the cause `--solo`
 
@@ -331,7 +333,7 @@ Given a lead and a review state at their limits
 When the box makes its rows
 Then a closed lead pane gives "the lead pane is closed"
 And solo mode with no cause gives no cause
-And each state of the gate gives its text: waiting, incomplete, error, and an unknown state
+And each state of the gate gives its text: waiting, red, incomplete, error, and an unknown state
 And a skipped part with no detail "does not apply"
 And a step with no start has no time, and a step that is not done shows its state
 And a done part with 1 finding shows "1 finding"

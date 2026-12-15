@@ -378,3 +378,36 @@ fn sc75_a_list_of_services_in_1_line() {
     assert!(error.contains("`[[services]]` table"), "{error}");
     assert_eq!(read(&sandbox.path("work/.loopness/loopness.toml")), before);
 }
+
+#[test]
+fn sc355_the_edges_of_the_service_commands() {
+    let sandbox = Sandbox::complete();
+    project(&sandbox, "work", "");
+    std::fs::create_dir_all(sandbox.path("work/api")).unwrap();
+    std::fs::create_dir_all(sandbox.path("outside")).unwrap();
+
+    // A project with no service.
+    let (output, _, code) = run(&sandbox, "work", &["service", "list"]);
+    assert_eq!(
+        (output.as_str(), code),
+        ("No service. `loopness service add PATH` adds one.\n", 0)
+    );
+    // An absolute path in the project, and a path out of the project.
+    let api = sandbox.real("work/api");
+    let (_, error, code) = run(&sandbox, "work", &["service", "add", api.to_str().unwrap()]);
+    assert_eq!(code, 0, "{error}");
+    let config = config::load(&sandbox.path("work")).unwrap();
+    assert_eq!(
+        config.service("api").map(|s| s.path.as_path()),
+        Some(std::path::Path::new("api"))
+    );
+    let (_, error, code) = run(&sandbox, "work", &["service", "add", "../outside"]);
+    assert_ne!(code, 0);
+    assert!(
+        error.contains(&format!(
+            "../outside is not a folder in the project {}",
+            sandbox.real("work").display()
+        )),
+        "{error}"
+    );
+}

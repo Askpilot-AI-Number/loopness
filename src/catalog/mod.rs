@@ -510,13 +510,12 @@ pub fn clis() -> Result<Clis> {
 pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
     let path = "catalog/clis.toml";
     let text = asset_text(path)?;
-    let mut base: toml::Table = text
-        .parse()
-        .with_context(|| format!("the asset {path} is not valid"))?;
+    // The catalog of the binary is valid: each test loads it (`docs/scenarios/catalog.md`).
+    let mut base: toml::Table = text.parse().expect("the CLI catalog is valid TOML");
     let Some(local) = local.filter(|local| local.is_file()) else {
-        return toml::Value::Table(base)
+        return Ok(toml::Value::Table(base)
             .try_into()
-            .with_context(|| format!("the asset {path} is not valid"));
+            .expect("the CLI catalog is valid"));
     };
     let context = || format!("the local CLI catalog {} is not valid", local.display());
     let text =
@@ -525,7 +524,7 @@ pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
     let entries = base
         .get_mut("clis")
         .and_then(toml::Value::as_array_mut)
-        .with_context(|| format!("the asset {path} has no clis"))?;
+        .expect("the CLI catalog has a list of clis");
     for (name, value) in mine {
         if name != "clis" {
             return Err(anyhow::anyhow!(

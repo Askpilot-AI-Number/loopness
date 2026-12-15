@@ -81,3 +81,11 @@ And the config does not change
 Given a project in the folder `a`
 When a person moves the folder `a` to `b`, and runs `loopness where api` in `b`
 Then the output is the path of `api` in `b`
+
+### SC355 — The edges of the service commands
+
+Given a project with no service
+When a person runs `loopness service list`
+Then the output is "No service. `loopness service add PATH` adds one."
+And `loopness service add` with the absolute path of a folder of the project adds the service with a relative path
+And `loopness service add ../outside` fails: the folder is not in the project

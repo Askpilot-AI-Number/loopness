@@ -63,10 +63,10 @@ impl Lock {
     pub fn save(&self, root: &Path) -> Result<()> {
         let path = root.join(LOCK_FILE);
         let text = toml::to_string(self).context("cannot write the lock file as TOML")?;
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)
-                .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-        }
+        // The lock is a file of the folder `.loopness`: it has a parent folder.
+        let folder = path.parent().expect("the lock is in a folder");
+        fs::create_dir_all(folder)
+            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
         fs::write(&path, format!("{HEADER}{text}"))
             .with_context(|| format!("cannot write {}", path.display()))
     }

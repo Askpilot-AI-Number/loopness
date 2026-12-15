@@ -167,3 +167,21 @@ And with no terminal, the default of the services is the services of the config,
 And the answer `none` gives a config with no service, and the default of the next init is `none`
 And the answer `all`, a new service with no GitHub repository, then `n` to `Apply this plan?` give `No change.`
 And the config and the folders do not change
+
+### SC367 — The errors of git and gh
+
+Given a git that cannot make a repository
+When Loopness makes the repository of a new service
+Then the error is `git init <folder> failed:` with the error of git
+And a gh that cannot start gives `cannot start gh` for the account and for a new GitHub repository
+And a gh that knows the account, and whose call of the organizations fails, gives the error of gh
+
+### SC371 — The checks of an answers file and a checks table in 1 line
+
+Evidence: the tests of S13b4 found it. `init` said `Done` with the exit code 0, and the checks of the answers file were not in the config.
+
+Given a config with the service `api` and its checks in 1 line: `checks = { lint = "old-lint" }`
+When a person runs `loopness init` with an answers file that gives `tests` for `api`
+Then init fails with "the checks of `api` are an inline table. Write them as a `[services.checks]` table, then run the command again"
+And the config does not change
+And an init that changes no check keeps the table in 1 line: with no answers file, and with the same value

@@ -10,4 +10,9 @@ exclude_globs = ["src/coverage.rs"]
 
 # Equivalent mutants: a measured time is never exactly its limit, so `<` and `<=` give the same
 # loop.
-exclude_re = ["replace < with <= in first_run"]
+exclude_re = [
+    "replace < with <= in first_run",
+    # Only a Windows build has `self_update` of `main.rs` (`cfg(windows)`), and no test runs on
+    # Windows. The other systems use `selfupdate::run`.
+    "replace self_update -> Result<u8>",
+]

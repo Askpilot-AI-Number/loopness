@@ -913,6 +913,12 @@ fn sc210_solo_mode() {
         option(&server, &lead, "@loopness-review-cause"),
         "the mode of loopness.toml is solo"
     );
+    // `--parts` replaces the mode of loopness.toml, and the small diff still gives solo mode.
+    let output = start(&["api", "--folder", "r1", "--parts"]);
+    assert!(
+        output.starts_with("mode: solo — 3 changed lines, below the small-diff limit of 80."),
+        "{output}"
+    );
     let config = sandbox.path("work/shop/.loopness/loopness.toml");
     let text = read(&config);
     write(&config, &format!("{text}\n[reviewers]\nmode = \"parts\"\n"));
@@ -2099,6 +2105,10 @@ fn sc332_the_edges_of_the_rows_of_the_review_box() {
     };
     let shown = |gate: &str| texts(&rows(&lead("parts"), Some(&state(gate)), &none, 100));
     assert_eq!(shown("")[1], "gate waiting");
+    assert_eq!(
+        shown("red")[1],
+        "gate red: the review goes back to the service"
+    );
     assert_eq!(shown("incomplete")[1], "gate incomplete: a check stopped");
     assert_eq!(shown("error")[1], "gate error: the gate cannot run");
     assert_eq!(shown("lost")[1], "gate lost");

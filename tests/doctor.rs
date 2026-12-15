@@ -294,3 +294,55 @@ fn sc33_no_project_or_a_config_or_a_lock_file_that_is_not_valid() {
     assert!(fail.contains("loopness.lock"), "no file in: {fail}");
     assert_eq!(code, 1);
 }
+
+#[test]
+fn sc359_the_edges_of_doctor() {
+    let sandbox = Sandbox::complete();
+    sandbox.fake(
+        "gh",
+        &GH_SIGNED_IN.replace("printf 'org-a\\norg-b\\n'", ":"),
+    );
+    write(
+        &sandbox.path("work/.loopness/loopness.toml"),
+        &format!(
+            "{SHOP}\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n\
+             [[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\n\n\
+             [[services]]\nname = \"jobs\"\npath = \"jobs\"\nexec = \"host\"\n\n\
+             [[services]]\nname = \"lite\"\npath = \"lite\"\nexec = \"host\"\n"
+        ),
+    );
+    write(
+        &sandbox.path("work/.loopness/loopness.lock"),
+        "loopness = \"0.0.1\"\n\n[files]\n\"a.md\" = \"0\"\n",
+    );
+    // `api` has no file of a language, `web` is not in a git repository, and `jobs` and `lite` have
+    // no folder.
+    write(&sandbox.path("work/api/README.md"), "\n");
+    sandbox.git("work/api", &["init", "--quiet"]);
+    sandbox.git("work/api", &["add", "."]);
+    std::fs::create_dir_all(sandbox.path("work/web")).unwrap();
+
+    let (output, code) = sandbox.doctor("work");
+    assert_line(&output, "  ok    GitHub account: octo (no organization)");
+    assert_line(&output, "  ok    lock file: 1 files and 0 blocks");
+    assert_line(&output, "  note  service api (api): no language found");
+    assert_line_start(&output, "  note  service web (web): no language: ");
+    assert_line(&output, "2 problems.");
+    assert_eq!(code, 1);
+
+    // With no git: the services with a folder have no language check.
+    std::fs::remove_file(sandbox.path("bin/git")).unwrap();
+    let (output, _) = sandbox.doctor("work");
+    assert_line(&output, "  ok    service api (api)");
+
+    // A git that cannot start, and a version with no number.
+    let catalog = catalog::languages().unwrap();
+    let error = git::languages(
+        &sandbox.path("bin/git"),
+        &sandbox.path("work/api"),
+        &catalog,
+    )
+    .unwrap_err();
+    assert_eq!(format!("{error:#}"), "cannot start git");
+    assert!(program::version_at_least("next", "3.2"));
+}

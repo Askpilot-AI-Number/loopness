@@ -145,3 +145,24 @@ fn sc143_no_service() {
     assert_eq!(code, 2);
     assert!(error.contains("api, worker, web"), "{error}");
 }
+
+#[test]
+fn sc360_a_program_that_cannot_start() {
+    let sandbox = project();
+
+    let (code, _, error) = text(&exec(
+        &sandbox,
+        "work/shop/api",
+        "api",
+        &["exec", "no-such-program"],
+    ));
+
+    assert_ne!(code, 0);
+    assert!(
+        error.contains(&format!(
+            "cannot start `no-such-program` in {}",
+            sandbox.real("work/shop/api").display()
+        )),
+        "{error}"
+    );
+}

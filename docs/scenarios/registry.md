@@ -26,3 +26,10 @@ And when the folder `a` has no project config any more, init in `b` takes the na
 Given a registry with the project `shop`, and a root folder with no project config
 When a person runs `loopness projects`
 Then the line of `shop` has the word `missing`
+
+### SC354 — The registry with no HOME
+
+Given the project `shop` in the registry of the folder `home`
+When a person runs `loopness projects` with no `HOME` and with `USERPROFILE` set to `home`
+Then the line of `shop` shows
+And with `USERPROFILE` set to a folder with no registry, the output is "No project. Run `loopness init` in the folder that holds your repositories."

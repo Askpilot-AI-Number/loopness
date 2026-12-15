@@ -83,15 +83,20 @@ pub fn run(cwd: &Path, agent: Option<&str>, print: bool, command: &[String]) -> 
 /// exec` and `loopness gate` use it.
 pub fn command(root: &Path, code: &Path, service: &Service, command: &[String]) -> Result<Command> {
     let folder = service_folder(code, service);
-    let mut args: Vec<String> = match (service.exec, service.container.as_deref()) {
-        (Exec::Host, _) => Vec::new(),
-        (Exec::DockerExec, Some(container)) if code != root => {
-            compose_on_worktree(&service_folder(root, service), &folder, container)?
+    // The config check refuses a Docker mode with no container (`docs/scenarios/config.md`).
+    let container = || {
+        service
+            .container
+            .as_deref()
+            .expect("a Docker mode has a container")
+    };
+    let mut args: Vec<String> = match service.exec {
+        Exec::Host => Vec::new(),
+        Exec::DockerExec if code != root => {
+            compose_on_worktree(&service_folder(root, service), &folder, container())?
         }
-        (Exec::DockerExec, Some(container)) => {
-            vec!["docker".into(), "exec".into(), container.into()]
-        }
-        (Exec::ComposeRun, Some(container)) => [
+        Exec::DockerExec => vec!["docker".into(), "exec".into(), container().into()],
+        Exec::ComposeRun => [
             "docker",
             "compose",
             "run",
@@ -100,12 +105,10 @@ pub fn command(root: &Path, code: &Path, service: &Service, command: &[String]) 
             "-T",
             "--entrypoint",
             "",
-            container,
+            container(),
         ]
         .map(String::from)
         .to_vec(),
-        // The config check refuses a Docker mode with no container (`docs/scenarios/config.md`).
-        (_, None) => bail!("the service `{}` has no container", service.name),
     };
     args.extend(command.iter().cloned());
     let mut built = Command::new(&args[0]);

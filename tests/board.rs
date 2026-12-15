@@ -2672,6 +2672,68 @@ mod sandbox {
     }
 
     #[test]
+    fn sc370_the_board_pane_whose_terminal_goes_away() {
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["api"]);
+        sandbox.link("stty");
+        // The terminal of a pane of a tmux server of the test.
+        let terminal = TmuxServer::new();
+        let tty = terminal.raw(&[
+            "new-session",
+            "-d",
+            "-s",
+            "t",
+            "-x",
+            "100",
+            "-y",
+            "40",
+            "-P",
+            "-F",
+            "#{pane_tty}",
+            "sleep 600",
+        ]);
+        let error = sandbox.path("watch-error.txt");
+        // An output with no reader: the first frame cannot go out.
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut child = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .args(["board", "watch"])
+            .stdin(std::fs::File::open(tty.trim()).unwrap())
+            .stdout(writer)
+            .stderr(std::fs::File::create(&error).unwrap())
+            .spawn()
+            .unwrap();
+
+        // The board pane ends with no error, and the terminal gets its settings back.
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the board pane did not end"
+            );
+            sleep(Duration::from_millis(50));
+        };
+        assert_eq!(read(&error), "");
+        assert!(status.success());
+        let settings = std::process::Command::new("stty")
+            .arg("-a")
+            .stdin(std::fs::File::open(tty.trim()).unwrap())
+            .output()
+            .unwrap();
+        let settings = String::from_utf8_lossy(&settings.stdout);
+        let words: Vec<&str> = settings.split_whitespace().collect();
+        assert!(
+            words.contains(&"icanon") && words.contains(&"echo"),
+            "{settings}"
+        );
+    }
+
+    #[test]
     fn sc335_a_click_right_after_a_change_of_the_size() {
         let (_sandbox, server) = session(&["api", "web"]);
         let board = board_pane(&server).unwrap();

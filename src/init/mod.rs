@@ -294,7 +294,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
             .iter()
             .map(|new| Service::new(new.name.clone(), PathBuf::from(&new.name), Exec::Host, None)),
     );
-    edit::set_services(&mut document, &all);
+    edit::set_services(&mut document, &all)?;
     let text = document.to_string();
     let config = config::parse(&text, Path::new("the new config"))?;
     let git_after = found.contains_key("git") || installs.iter().any(|i| i.program.key == "git");

@@ -21,6 +21,8 @@ pub mod output;
 pub mod packs;
 pub mod project;
 pub mod review;
+// On Windows, loopness runs in WSL: `self-update` runs there (`main.rs`).
+#[cfg(not(windows))]
 pub mod selfupdate;
 pub mod session;
 pub mod ui;

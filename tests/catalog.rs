@@ -169,3 +169,23 @@ fn vibe_like(key: &str) -> String {
          [clis.screen]\ninput = \"line\"\nprompt_mark = \">\"\n"
     )
 }
+
+#[test]
+fn sc363_the_form_of_a_local_catalog() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let local = folder.path().join("clis.toml");
+    let error = |text: &str| {
+        std::fs::write(&local, text).unwrap();
+        format!("{:#}", catalog::clis_with(Some(&local)).unwrap_err())
+    };
+    let context = format!("the local CLI catalog {} is not valid", local.display());
+
+    assert_eq!(
+        error("colour = \"red\"\n"),
+        format!("{context}: the key `colour` is not a key of a CLI catalog")
+    );
+    assert_eq!(
+        error("clis = [1]\n"),
+        format!("{context}: each entry of `clis` must be a table")
+    );
+}

@@ -497,3 +497,10 @@ And the close popup lists its first 8 files, then "… and N more"
 And when the agent of the service works, the close popup warns that the close stops it
 And a press on Close starts the close, and a press outside each area or a different key does nothing
 And while the close runs, each input does nothing, and the result shows its notes
+
+### SC370 — The board pane whose terminal goes away
+
+Given the board pane on a terminal, with an output that no program reads
+When the board pane draws its first frame
+Then the board pane ends with the exit code 0 and no error
+And the terminal gets its settings back: `icanon` and `echo`

@@ -55,3 +55,11 @@ When `sh` runs it
 Then the command downloads the installer with `curl` and runs it, with the exit code 0
 And with a `curl` that fails, the command does not run an installer, and its exit code is not 0
 And with no `curl`, the command downloads the installer with `wget`
+
+### SC368 — The errors of self-update
+
+Given a repository of the releases with the tag `v99.0.0`
+When a person runs `loopness self-update`, and the installer ends with the exit code 3
+Then the command fails with `the installer of v99.0.0 failed (exit status: 3)`
+And with no installer to download, the command fails with `curl cannot download`
+And a repository with a `file://` URL gives the installer, and the update works
