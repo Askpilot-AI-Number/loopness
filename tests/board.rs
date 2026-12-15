@@ -2081,8 +2081,7 @@ mod sandbox {
         success(&board(&sandbox, &["set", "B2", "ship"]));
         commit_at("2090-01-03T00:00:00Z", "third.txt");
         let copy = sandbox.path("copy/loopness");
-        std::fs::create_dir_all(sandbox.path("copy")).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+        common::copy_program(&copy);
         sandbox.fake(
             "git",
             &format!(
@@ -2483,8 +2482,7 @@ mod sandbox {
         write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
         let server = TmuxServer::new();
         let copy = sandbox.path("copy/loopness");
-        std::fs::create_dir_all(sandbox.path("copy")).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+        common::copy_program(&copy);
         let output = sandbox
             .command(&copy)
             .current_dir(sandbox.path("work/shop"))

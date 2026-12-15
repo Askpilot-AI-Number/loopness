@@ -1778,8 +1778,7 @@ fn sc329_the_gate_of_the_runner_gives_an_error() {
     // no program, the runner cannot tell the lead: its state keeps the cause. With no bundle and 2
     // skipped parts, no part starts before the end of the gate.
     let copy = sandbox.path("copy/loopness");
-    std::fs::create_dir_all(sandbox.path("copy")).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+    common::copy_program(&copy);
     let armed = sandbox.path("armed");
     let real = loopness::detect::program::find("tmux").expect("tmux");
     sandbox.fake(

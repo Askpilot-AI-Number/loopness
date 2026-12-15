@@ -5,7 +5,6 @@ mod common;
 
 use common::{Sandbox, read, write};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 
@@ -64,9 +63,7 @@ fn text(output: &Output) -> String {
 /// A copy of the loopness program at `path` of the sandbox.
 fn copy_program(sandbox: &Sandbox, path: &str) -> std::path::PathBuf {
     let target = sandbox.path(path);
-    fs::create_dir_all(target.parent().unwrap()).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_loopness"), &target).unwrap();
-    fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+    common::copy_program(&target);
     target
 }
 
