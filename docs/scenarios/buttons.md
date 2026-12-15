@@ -102,3 +102,42 @@ Given the program of a question in a pane
 When a person pushes C-s, then `y`
 Then the program ends with the answer Yes
 And the terminal has its settings from before: `icanon`, `echo`, `isig` and `ixon`
+
+### SC338 — The edges of the popups and of their keys
+
+Given the popups at their limits
+When Loopness draws them and reads their keys
+Then a refusal with no reason has no reason rows, and a refusal with no title has 1 empty row
+And when its terminal goes away, the move map answers Cancel, and the question and the refusal answer No
+And the half blocks above a button have the color of the button on the color of the footer
+And in the log popup, Page Up (`ESC [5~`) moves the view
+And the arrow down, Home and End also move it in the form `ESC O`
+And an unknown key or sequence does nothing, and the start of a sequence waits for its end
+
+### SC341 — A popup whose terminal goes away
+
+Given each kind of popup: the question, the log, the text file, the model, the reviewers, the sync and the close of a worktree
+When its output goes away, or its input ends
+Then the popup ends with the answer of a terminal that went away: No for the question, the log and the text file, else Cancel
+And a key with no answer first does nothing
+And a sync whose folder does not exist, or that is not a project, shows its error
+And a close of a worktree whose folder does not exist shows its error
+And a Save that cannot write the file of its answer gives Cancel
+
+### SC342 — The data of a popup that is not valid
+
+Given the hidden command `loopness popup`
+When its data has an odd number of hex digits, or its data file does not exist
+Then the command gives an error with the cause
+
+### SC343 — The other answers and tooltips of the buttons
+
+Given a session with the panes of `api` and `web`, and no board pane
+When a person uses the buttons of the title lines
+Then the message line of the client shows the tooltips of the move button, the clear button, the log button and the back button
+And the question of the close button of the Architect names 2 agents that work, and No keeps the session
+And No to the question of the clear button keeps the tasks
+And when tmux gives more facts for the pane than the button reads, the button gives a refusal with the cause
+And when the data of the refusal needs a temporary file that the folder cannot take, no popup shows, and the button ends
+And Back in the window of a lead whose box is gone shows the window of the agents
+And the close button of a review box asks a question: No keeps the reviewer, and Yes closes it

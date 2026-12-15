@@ -226,11 +226,11 @@ pub fn click(action: Action, pane: &str, client: &str) {
 }
 
 fn capital(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
+    text.chars()
+        .take(1)
+        .flat_map(char::to_uppercase)
+        .chain(text.chars().skip(1))
+        .collect()
 }
 
 fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {

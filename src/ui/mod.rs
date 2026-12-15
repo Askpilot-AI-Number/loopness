@@ -334,23 +334,25 @@ fn run_sync(data: &sync::SyncChoice) -> mpsc::Receiver<sync::SyncEvent> {
             }
         };
         let mut ended = false;
-        if let Some(stdout) = child.stdout.take() {
-            for line in
-                std::io::BufRead::lines(std::io::BufReader::new(stdout)).map_while(Result::ok)
-            {
-                if let Ok(event) = serde_json::from_str::<sync::SyncEvent>(&line) {
-                    ended |= matches!(
-                        event,
-                        sync::SyncEvent::End { .. } | sync::SyncEvent::Error { .. }
-                    );
-                    let _ = sender.send(event);
-                }
-            }
+        // `loopness_command` pipes the output and the error output.
+        let stdout = child.stdout.take().expect("the output is piped");
+        // The program ignores a line that is not an event.
+        let events = std::io::BufRead::lines(std::io::BufReader::new(stdout))
+            .map_while(Result::ok)
+            .filter_map(|line| serde_json::from_str::<sync::SyncEvent>(&line).ok());
+        for event in events {
+            ended |= matches!(
+                event,
+                sync::SyncEvent::End { .. } | sync::SyncEvent::Error { .. }
+            );
+            let _ = sender.send(event);
         }
         let mut error = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            let _ = stderr.read_to_string(&mut error);
-        }
+        let _ = child
+            .stderr
+            .take()
+            .expect("the error output is piped")
+            .read_to_string(&mut error);
         let code = child
             .wait()
             .ok()

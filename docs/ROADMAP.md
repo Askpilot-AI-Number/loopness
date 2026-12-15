@@ -2,7 +2,7 @@
 
 Loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. Loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 14 sessions, S0 to S13. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b has 4 parts of its own, and S13b2 has 2 (a and b). Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
+The work has 14 sessions, S0 to S13. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b has 4 parts of its own, and S13b2 and S13b3 have 2 each (a and b). Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
 
 ## Sessions
 
@@ -36,12 +36,13 @@ The work has 14 sessions, S0 to S13. Each session has its own plan, its own scen
 | S13b1 | Quality: coverage of `session/` | The pin of Rust 1.100.1 (D26), cargo-llvm-cov 0.9.4, tmux 3.7c in the CI job `quality`, the helpers for the tests of errors and races, and 100% line coverage of `session/` | done |
 | S13b2a | Quality: coverage of `board/` | Tests for the board file, the commit check, the frame, the git state, the board pane commands and the board loop: the clicks, the messages and the popups with their errors and races. The dead branches of the board loop | done |
 | S13b2b | Quality: coverage of `review/` | Tests for the parsers of the gate, the gate command, the review numbers, the task index, `review start`, the runner with its errors and its stops, and the review box. The first named exception | done |
-| S13b3 | Quality: coverage of `ui/`, `init/`, `agentcli/` and `packs/` | Tests for the debt functions of these modules, and the named exceptions | planned |
+| S13b3a | Quality: coverage of `ui/` | Tests for the frames, the keys and the answers of the popups, the end of a popup whose terminal goes away, and the answers and tooltips of the title-line buttons | done |
+| S13b3b | Quality: coverage of `init/`, `agentcli/` and `packs/` | Tests for the debt functions of these modules, and the named exceptions | planned |
 | S13b4 | Quality: coverage of the other modules | Tests for the last debt functions with less than 100% coverage, the named exceptions, and the numbers | planned |
 | S13c | Quality: CRAP | Split the functions with a CC above 10. The full coverage of S13b protects each split | planned |
 | S13d | Quality: mutants | All mutants of the code, and a test for each mutant that survives | planned |
 
-**Next:** S13b3. The 4 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
+**Next:** S13b3b. The 4 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

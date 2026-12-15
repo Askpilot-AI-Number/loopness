@@ -392,13 +392,12 @@ fn footer(
 
 /// The foreground color of the background color of a style: `48;2;R;G;B` gives `38;2;R;G;B`.
 fn foreground_of(style: &str) -> String {
-    match style.find("48;2;") {
-        Some(start) => {
-            let rgb: Vec<&str> = style[start + 5..].split(';').take(3).collect();
-            format!("38;2;{}", rgb.join(";"))
-        }
-        None => "38;2;0;0;0".to_string(),
-    }
+    // The 2 styles of a button, `POSITIVE` and `NEGATIVE`, each have a background.
+    let start = style
+        .find("48;2;")
+        .expect("the style of a button has a background");
+    let rgb: Vec<&str> = style[start + 5..].split(';').take(3).collect();
+    format!("38;2;{}", rgb.join(";"))
 }
 
 /// The hint of the move map.

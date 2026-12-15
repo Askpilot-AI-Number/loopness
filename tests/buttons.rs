@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Sandbox, Terminal, TmuxServer, write};
+use common::{Mode, Sandbox, Terminal, TmuxServer, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use std::process::{Command, Output};
@@ -540,4 +540,159 @@ fn sc128_the_program_of_a_popup() {
     };
     assert_eq!(settings("after"), settings("before"));
     assert!(settings("before").contains(&"icanon=true".to_string()));
+}
+
+#[test]
+fn sc343_the_other_answers_and_tooltips_of_the_buttons() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (sandbox, server, terminal) = session(&["api", "web"], 200, 50);
+    success(&loopness(
+        &sandbox,
+        &server,
+        &["pane", "open", "api", "web"],
+    ));
+    let client = server.raw(&["list-clients", "-F", "#{client_name}"]);
+    let client = client.trim().to_string();
+    let api = pane_id(&server, "api");
+    let hidden = |command: &str, action: &str, pane: &PaneId| {
+        success(&loopness(
+            &sandbox,
+            &server,
+            &[command, action, &pane.0, &client],
+        ));
+    };
+    // In a session, a job of the tmux server runs a button. Its popup waits for an answer, so the
+    // test starts it with no wait, answers, then waits for its end. `TMPDIR`: the folder of the
+    // temporary data file of a long popup.
+    let button_in = |action: &str, pane: &PaneId, temporary: &std::path::Path| {
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("TMPDIR", temporary)
+            .args(["button", action, &pane.0, &client])
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .expect("run loopness button")
+    };
+    let temporary = std::env::temp_dir();
+    let button = |action: &str, pane: &PaneId| button_in(action, pane, &temporary);
+    let ended = |mut child: std::process::Child| {
+        assert!(child.wait().unwrap().success());
+    };
+    // The tooltips of the move button, the clear button, the log button and the back button: with
+    // no board pane, the message line of the client shows them.
+    for (action, text) in [
+        ("move", "Move the pane of api: click a place on the map."),
+        ("clear-board", "Remove each task of the board."),
+        ("log", "Show the loop log of this session."),
+        ("back", "Show the window of the agents again."),
+    ] {
+        hidden("tooltip", action, &api);
+        terminal.wait_for(text);
+    }
+
+    // 2 agents work: the question of the close button of the Architect names both, and No keeps
+    // the session.
+    for agent in ["api", "web"] {
+        server
+            .tmux
+            .set_pane_option(&pane_id(&server, agent), "@loopness-state", "busy")
+            .unwrap();
+    }
+    click(&terminal, &server, "architect", "close");
+    terminal.wait_for("2 agents work now, and their work stops: api, web.");
+    terminal.click_text(" No ", "No");
+    terminal.wait_gone("Close the full session shop?");
+    assert!(server.tmux.has_session("shop").unwrap());
+    // No to the question of the clear button keeps the tasks.
+    success(&loopness(
+        &sandbox,
+        &server,
+        &["board", "add", "api", "A task"],
+    ));
+    let board = sandbox.path("work/shop/.loopness/state/board.json");
+    let tasks = std::fs::read_to_string(&board).unwrap();
+    let child = button("clear-board", &api);
+    terminal.wait_for("Remove each task of the board?");
+    terminal.click_text(" No ", "No");
+    terminal.wait_gone("Remove each task of the board?");
+    ended(child);
+    assert_eq!(std::fs::read_to_string(&board).unwrap(), tasks);
+    // A folder of the project with a tab: tmux gives more facts than the button reads.
+    let root = server.raw(&["show-options", "-v", "-t", "shop", "@loopness-root"]);
+    server.raw(&["set-option", "-t", "shop", "@loopness-root", "/a\tb"]);
+    let child = button("zoom", &api);
+    terminal.wait_for("Zoom is not permitted");
+    terminal.wait_for("Tmux gave no facts for the pane");
+    terminal.click_text(" OK ", "OK");
+    terminal.wait_gone("Zoom is not permitted");
+    ended(child);
+    // A refusal that is longer than 8,000 hex digits goes through a temporary file. When the
+    // folder cannot take the file, no popup shows, and the button ends.
+    let long = format!("/a\t{}", "x".repeat(5000));
+    server.raw(&["set-option", "-t", "shop", "@loopness-root", &long]);
+    let locked = sandbox.path("locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    let mode = Mode::set(&locked, 0o555, 0o755);
+    ended(button_in("zoom", &api, &locked));
+    drop(mode);
+    sleep(Duration::from_millis(500));
+    assert!(!terminal.screen().contains("Zoom is not permitted"));
+    server.raw(&["set-option", "-t", "shop", "@loopness-root", root.trim()]);
+
+    // Back in the window of a lead whose box is gone shows the window of the agents.
+    success(&loopness(&sandbox, &server, &["reviewer", "open", "api"]));
+    let review_box = || {
+        server
+            .tmux
+            .panes("shop", &["@loopness-agent", "@loopness-box"])
+            .unwrap()
+            .into_iter()
+            .find(|pane| pane.options[0] == "codereview-api" && pane.options[1] == "1")
+    };
+    until("the review box", || review_box().is_some());
+    let lead = server
+        .tmux
+        .panes("shop", &["@loopness-agent", "@loopness-box"])
+        .unwrap()
+        .into_iter()
+        .find(|pane| pane.options[0] == "codereview-api" && pane.options[1] != "1")
+        .expect("the pane of the lead")
+        .id;
+    server.raw(&["kill-pane", "-t", &review_box().unwrap().id.0]);
+    server.raw(&["select-window", "-t", "=shop:codereview-api"]);
+    hidden("button", "back", &lead);
+    until("the window of the agents", || {
+        server
+            .raw(&["display", "-p", "-t", "=shop:", "#{window_name}"])
+            .trim()
+            == "agents"
+    });
+    // The close button of a review box: a question, then the reviewer closes.
+    success(&loopness(&sandbox, &server, &["reviewer", "open", "web"]));
+    let web_box = || {
+        server
+            .tmux
+            .panes("shop", &["@loopness-agent", "@loopness-box"])
+            .unwrap()
+            .into_iter()
+            .find(|pane| pane.options[0] == "codereview-web" && pane.options[1] == "1")
+    };
+    until("the review box of web", || web_box().is_some());
+    // No keeps the reviewer, and Yes closes it.
+    let child = button("close", &web_box().unwrap().id);
+    terminal.wait_for("Close the reviewer codereview-web?");
+    terminal.click_text(" No ", "No");
+    terminal.wait_gone("Close the reviewer codereview-web?");
+    ended(child);
+    assert!(web_box().is_some());
+    let child = button("close", &web_box().unwrap().id);
+    terminal.wait_for("Close the reviewer codereview-web?");
+    terminal.click_text(" Yes ", "Yes");
+    until("the end of the reviewer of web", || web_box().is_none());
+    ended(child);
 }

@@ -170,9 +170,8 @@ impl ModelView {
     /// Select a CLI: its model and its effort now, or the defaults of the CLI.
     fn select_cli(&mut self, index: usize) {
         self.cli = index;
-        let Some(cli) = self.data.clis.get(index) else {
-            return;
-        };
+        // `new` gives the index of a CLI of the catalog, and `press` checks its index.
+        let cli = &self.data.clis[index];
         let now = cli.key == self.data.cli;
         let (model, effort) = if now {
             (self.data.model.clone(), self.data.effort.clone())
@@ -224,18 +223,16 @@ impl ModelView {
         }
     }
 
-    /// Select the CLI, the model and the effort of `selection`. A value that the catalog of the
-    /// popup does not have keeps the selection now.
+    /// Select the CLI, the model and the effort of `selection`. A model that the CLI does not have
+    /// selects the first model of the CLI.
     pub(crate) fn set_selection(&mut self, selection: &Selection) {
-        let Some(cli) = self
+        // Each reviewer has the CLIs of the same catalog (`reviewers::choice`).
+        self.cli = self
             .data
             .clis
             .iter()
             .position(|cli| cli.key == selection.cli)
-        else {
-            return;
-        };
-        self.cli = cli;
+            .expect("each reviewer has the CLIs of the same catalog");
         self.model = self
             .models()
             .iter()
@@ -359,7 +356,8 @@ impl ModelView {
             self.effort = (area - EFFORT_AREA) as usize;
         } else if (MODEL_AREA..EFFORT_AREA).contains(&area) {
             self.select_model((area - MODEL_AREA) as usize);
-        } else if (CLI_AREA..MODEL_AREA).contains(&area) {
+        } else {
+            // The other areas of the buttons are the CLIs: `CLI_AREA..MODEL_AREA`.
             let index = (area - CLI_AREA) as usize;
             let installed = self.data.clis.get(index).is_some_and(|cli| cli.installed);
             if installed && index != self.cli {

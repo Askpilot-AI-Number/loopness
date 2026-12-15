@@ -123,3 +123,4 @@
   - The board pane drops a click that comes after a change of its size, before it draws the new frame. Before, the click used a row of the old frame.
   - A click on the gate row of the review box shows `gate.md` in a popup with the title "GATE REPORT". Before, the popup read the report as a loop log, and it showed no line.
   - A time of the loop log or of a review event with a value out of range is not a time: `review numbers --since 2026-13-45` gives an error.
+- 100% line coverage of `ui/` (S13b3a): tests for the frames, the keys and the answers of the popups (SC338 to SC340, SC342). SC341 tests the end of a popup whose terminal goes away. SC343 tests the other answers and tooltips of the title-line buttons.

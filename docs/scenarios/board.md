@@ -480,3 +480,20 @@ When the window gets smaller, and a person clicks at once on the row of `api` of
 Then the board drops the click, and no pane opens
 And the board draws the frame of the new size at once
 And then a click on the new row of `api` opens its pane
+
+### SC339 — Input with no answer
+
+Given the model popup and the reviewers popup
+When a person presses outside each area, or types a key that is not `s` or `c`
+Then the popup gives no answer, and the selections do not change
+
+### SC340 — The edges of the sync view and of the close popup
+
+Given the sync view and the close popup of a worktree at their limits
+When Loopness draws them and reads their input
+Then a sync that does not start shows its error, also with no color
+And a worktree whose sync fails with no safe cause gets the red mark
+And the close popup lists its first 8 files, then "… and N more"
+And when the agent of the service works, the close popup warns that the close stops it
+And a press on Close starts the close, and a press outside each area or a different key does nothing
+And while the close runs, each input does nothing, and the result shows its notes

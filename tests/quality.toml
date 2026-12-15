@@ -659,40 +659,8 @@ function = "src/session/work.rs sync_one"
 cc = 13
 
 [[debt]]
-function = "src/ui/buttons.rs tooltip_text"
-cc = 8
-
-[[debt]]
-function = "src/ui/buttons.rs capital"
-cc = 2
-
-[[debt]]
 function = "src/ui/buttons.rs act"
 cc = 17
-
-[[debt]]
-function = "src/ui/buttons.rs close_session"
-cc = 4
-
-[[debt]]
-function = "src/ui/dialog.rs Popup.size"
-cc = 5
-
-[[debt]]
-function = "src/ui/dialog.rs Popup.frame"
-cc = 5
-
-[[debt]]
-function = "src/ui/dialog.rs Popup.gone"
-cc = 2
-
-[[debt]]
-function = "src/ui/dialog.rs text_lines"
-cc = 2
-
-[[debt]]
-function = "src/ui/dialog.rs foreground_of"
-cc = 2
 
 [[debt]]
 function = "src/ui/dialog.rs events"
@@ -703,96 +671,8 @@ function = "src/ui/dialog.rs LogView.frame"
 cc = 13
 
 [[debt]]
-function = "src/ui/dialog.rs LogView.scroll"
-cc = 6
-
-[[debt]]
-function = "src/ui/mod.rs open.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/ui/mod.rs run.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/ui/mod.rs serve"
-cc = 4
-
-[[debt]]
-function = "src/ui/mod.rs serve_model"
-cc = 6
-
-[[debt]]
-function = "src/ui/mod.rs serve_reviewers"
-cc = 6
-
-[[debt]]
-function = "src/ui/mod.rs run_sync.<anonymous>"
-cc = 7
-
-[[debt]]
-function = "src/ui/mod.rs run_sync.<anonymous>.fail"
-cc = 1
-
-[[debt]]
-function = "src/ui/mod.rs run_sync.<anonymous>.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/ui/mod.rs serve_sync"
-cc = 9
-
-[[debt]]
-function = "src/ui/mod.rs serve_close"
-cc = 7
-
-[[debt]]
-function = "src/ui/mod.rs serve_close.<anonymous>.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/ui/mod.rs serve_log"
-cc = 6
-
-[[debt]]
-function = "src/ui/mod.rs unhex"
-cc = 2
-
-[[debt]]
-function = "src/ui/model.rs ModelView.select_cli"
-cc = 2
-
-[[debt]]
-function = "src/ui/model.rs ModelView.set_selection"
-cc = 1
-
-[[debt]]
-function = "src/ui/model.rs ModelView.press"
-cc = 6
-
-[[debt]]
-function = "src/ui/reviewers.rs ReviewersView.press"
-cc = 5
-
-[[debt]]
-function = "src/ui/reviewers.rs ReviewersView.body"
-cc = 3
-
-[[debt]]
-function = "src/ui/reviewers.rs ReviewersView.answer"
-cc = 9
-
-[[debt]]
-function = "src/ui/sync.rs SyncView.apply"
-cc = 6
-
-[[debt]]
 function = "src/ui/sync.rs SyncView.lines"
 cc = 15
-
-[[debt]]
-function = "src/ui/sync.rs SyncView.lines.paint.<anonymous>"
-cc = 1
 
 [[debt]]
 function = "src/ui/sync.rs SyncPopup.answer"
@@ -803,16 +683,8 @@ function = "src/ui/worktree.rs ClosePopup.blocks"
 cc = 11
 
 [[debt]]
-function = "src/ui/worktree.rs ClosePopup.blocks.list"
-cc = 2
-
-[[debt]]
 function = "src/ui/worktree.rs ClosePopup.frame"
 cc = 12
-
-[[debt]]
-function = "src/ui/worktree.rs ClosePopup.frame.<anonymous> #2"
-cc = 1
 
 [[debt]]
 function = "src/ui/worktree.rs ClosePopup.answer"

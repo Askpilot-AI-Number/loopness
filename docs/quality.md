@@ -91,6 +91,14 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | `review/` | 1 line with no coverage: the error of a grammar that tree-sitter cannot load. It has the first named exception (`complexity.rs parser_of`) |
 | The debt list | 208 entries and 1 exception |
 
+**2026-12-15, the end of S13b3a,** on macOS:
+
+| Measure | Value |
+|---|---|
+| Line coverage | 98.0% (`cargo llvm-cov`) |
+| `ui/` | 0 lines with no coverage |
+| The debt list | 174 entries and 1 exception |
+
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed each one, with a scenario and a test (SC334 to SC337):
 
 1. `work open` with a `work_copy` file that Loopness cannot read stops after `git worktree add`, and leaves half a work (S13b1).
@@ -104,7 +112,7 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 2. **S13b:** 100% coverage, in 4 parts by module:
    - **S13b1:** the same tools on each system, the helpers for the tests of errors and races, and `session/`.
    - **S13b2a:** `board/`. **S13b2b:** `review/`.
-   - **S13b3:** `ui/`, `init/`, `agentcli/` and `packs/`.
+   - **S13b3a:** `ui/`. **S13b3b:** `init/`, `agentcli/` and `packs/`.
    - **S13b4:** the other modules, the named exceptions, and the numbers.
 3. **S13c:** CRAP 10. Split the 46 functions with a CC above 10. The full coverage of S13b protects each split.
 4. **S13d:** all 4,492 mutants, and a test for each mutant that survives.
