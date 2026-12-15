@@ -2584,12 +2584,18 @@ mod sandbox {
         let second = Terminal::attach(&server, "shop", 200, 50);
         second.wait_for("SERVICES");
         sandbox.tmux_before("*display-popup*", "detach-client -s =shop");
-        second.click(cx, cy);
-        wait_for(
-            &server.tmux,
-            &board.id,
-            "codereview: tmux display-popup failed",
-        );
+        // The attach after a detach can give the board a new size: the board drops a click until
+        // it draws the new frame (SC335), so click again.
+        let start = Instant::now();
+        loop {
+            second.click(cx, cy);
+            sleep(Duration::from_millis(1000));
+            let screen = server.raw(&["capture-pane", "-p", "-t", &board.id.0]);
+            if screen.contains("codereview: tmux display-popup failed") {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "{screen}");
+        }
         sandbox.link("tmux");
     }
 
@@ -2636,5 +2642,30 @@ mod sandbox {
         let board = board_pane(&server).expect("the board");
 
         wait_for(&server.tmux, &board.id, "new version v99.0.0");
+    }
+
+    #[test]
+    fn sc335_a_click_right_after_a_change_of_the_size() {
+        let (_sandbox, server) = session(&["api", "web"]);
+        let board = board_pane(&server).unwrap();
+        let api_panes = || {
+            panes(&server)
+                .iter()
+                .filter(|pane| pane.options[0] == "api")
+                .count()
+        };
+        // No new size for 4 seconds: the pass of the board waits 2 seconds again.
+        let api = board_row(&server, &board, "▇ api");
+        sleep(Duration::from_secs(4));
+        // A smaller window, then at once a click on the row of `api` of the old frame. The board
+        // does not know the new size yet: it drops the click.
+        server.raw(&["resize-window", "-t", "=shop:agents", "-y", "44"]);
+        board_input(&server, &board, &press(3, api));
+        sleep(Duration::from_millis(1500));
+        assert_eq!(api_panes(), 0);
+        // After the new frame, a click on the new row of `api` opens its pane.
+        let api = board_row(&server, &board, "▇ api");
+        board_input(&server, &board, &press(3, api));
+        until("the pane of api", || api_panes() == 1);
     }
 }

@@ -258,6 +258,24 @@ fn watch_git(project: Project, store: GitStore, wake: Receiver<()>) {
     }
 }
 
+/// A click at `(x, y)` on the frame `shown` of the size `size`. tmux fits the old frame to a new size
+/// at once (tmux 3.7c), and the board reads its size only at the start of a pass. So a click after
+/// a change of the size does nothing, and the next pass reads the size at once (SC335).
+fn press_on(
+    watch: &mut Watch,
+    (x, y): (usize, usize),
+    width: usize,
+    size: Option<(usize, usize)>,
+    size_at: &mut Option<Instant>,
+    shown: &frame::PaneFrame,
+) {
+    if ui::terminal_size() != size {
+        *size_at = None;
+        return;
+    }
+    watch.press(x, y, width, shown);
+}
+
 /// The folder of the work for a person: `~` in place of the home folder.
 fn work_folder(project: &Project, work: &str) -> String {
     let folder = session::work::folder(&project.root, work)
@@ -1143,7 +1161,9 @@ pub fn watch(cwd: &Path) -> Result<()> {
                 pending = rest;
                 for event in events {
                     match event {
-                        dialog::Event::Press(x, y) => watch.press(x, y, width, shown),
+                        dialog::Event::Press(x, y) => {
+                            press_on(&mut watch, (x, y), width, size, &mut size_at, shown);
+                        }
                         dialog::Event::Scroll(dialog::Scroll::Rows(rows)) => {
                             watch.scroll = watch.scroll.saturating_add_signed(rows as isize);
                         }

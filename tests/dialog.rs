@@ -147,6 +147,96 @@ fn sc127_the_frames_of_the_popups() {
     assert_eq!(question.answer(&joined, &frame.areas).0, Some(YES));
 }
 
+/// SC336 of `docs/scenarios/reviewers.md`: the frame of a text file in the log popup.
+#[test]
+fn sc336_the_frame_of_a_text_file() {
+    use loopness::ui::dialog::LogView;
+
+    let lines: Vec<String> = [
+        "# Gate: api — GREEN",
+        "",
+        "| check | status |",
+        "| lint | pass |",
+    ]
+    .iter()
+    .map(|line| line.to_string())
+    .collect();
+    let mut view = LogView::text("GATE REPORT · api", lines);
+    let rows: Vec<String> = view
+        .frame(80, 20)
+        .rows
+        .iter()
+        .map(|row| strip(row))
+        .collect();
+    assert!(
+        rows.iter().any(|row| row.contains("GATE REPORT · api")),
+        "{rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("LOOP LOG")),
+        "{rows:#?}"
+    );
+    // Each line of the file in its row, with no time and no line between 2 lines.
+    let first = rows
+        .iter()
+        .position(|row| row.contains("# Gate: api"))
+        .expect("the first line");
+    assert!(
+        rows[first].starts_with(" # Gate: api — GREEN"),
+        "{}",
+        rows[first]
+    );
+    assert!(rows[first + 2].contains("| check | status |"), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains('┈')), "{rows:#?}");
+    // A file with more lines than the view: the view starts at its first line.
+    let long: Vec<String> = (1..=60).map(|line| format!("line {line}")).collect();
+    let mut view = LogView::text("GATE REPORT · api", long);
+    let rows: Vec<String> = view
+        .frame(80, 20)
+        .rows
+        .iter()
+        .map(|row| strip(row))
+        .collect();
+    // A row ends with the bar of the view.
+    let shows = |line: &str| rows.iter().any(|row| row.starts_with(&format!(" {line} ")));
+    assert!(shows("line 1"), "{rows:#?}");
+    assert!(!shows("line 60"), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains("The file is empty.")));
+    // 80 cells give 77 cells of text: a word of 77 fits in 1 row, and a word of 78 takes 2.
+    let rows_of = |line: String| -> Vec<String> {
+        LogView::text("T", vec![line, "end".to_string()])
+            .frame(80, 20)
+            .rows
+            .iter()
+            .map(|row| strip(row))
+            .collect()
+    };
+    for (length, rows_of_word) in [(77, 1), (78, 2)] {
+        let rows = rows_of("x".repeat(length));
+        let at = rows.iter().position(|row| row.starts_with(" x")).unwrap();
+        assert!(
+            rows[at + rows_of_word].trim() == "end",
+            "{length}: {rows:#?}"
+        );
+    }
+    // An empty file: the text in 1 row, the middle row of the view.
+    let mut empty = LogView::text("GATE REPORT · api", Vec::new());
+    let rows: Vec<String> = empty
+        .frame(80, 20)
+        .rows
+        .iter()
+        .map(|row| strip(row))
+        .collect();
+    let at: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.contains("The file is empty."))
+        .map(|(index, _)| index)
+        .collect();
+    // The view has 11 rows from the row 5: its middle row is 5 + 11 / 2.
+    assert_eq!(at, [10], "{rows:#?}");
+}
+
 /// SC140 of `docs/scenarios/messaging.md`: the frame of the log popup.
 #[test]
 fn sc140_the_frame_of_the_log_popup() {
@@ -265,6 +355,22 @@ fn sc140_the_frame_of_the_log_popup() {
             .iter()
             .any(|row| row.contains("no lines yet"))
     );
+
+    // 80 cells give 56 cells of text after the time: a word of 56 fits in 1 row, and a word of 57
+    // takes 2. No dotted line comes before the first line of the log.
+    for (length, rows_of_word) in [(56, 1), (57, 2)] {
+        let mut view = LogView::new(vec![
+            ("2026-12-11 10:00:00".to_string(), "x".repeat(length)),
+            ("2026-12-11 10:01:00".to_string(), "end".to_string()),
+        ]);
+        let rows = plain(&view.frame(80, 20));
+        let at = rows
+            .iter()
+            .position(|row| row.contains("10:00:00"))
+            .unwrap();
+        assert!(!rows[at - 1].contains('┈'), "{rows:#?}");
+        assert!(rows[at + rows_of_word].contains('┈'), "{length}: {rows:#?}");
+    }
 }
 
 /// The text of a row with no escape sequences.

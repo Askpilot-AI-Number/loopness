@@ -471,3 +471,12 @@ Given a session whose tmux server has the version check on, and a repository of 
 When the board pane runs
 Then its last row names the new version
 
+### SC335 — A click right after a change of the size
+
+The board reads its size at the start of a pass, and an idle pass waits 2 seconds. tmux fits the old frame to a new size at once (tmux 3.7c). Before this fix, a click in that time used a row of the old frame: SC320 found it.
+
+Given a session with the board pane and the services `api` and `web`
+When the window gets smaller, and a person clicks at once on the row of `api` of the old frame
+Then the board drops the click, and no pane opens
+And the board draws the frame of the new size at once
+And then a click on the new row of `api` opens its pane

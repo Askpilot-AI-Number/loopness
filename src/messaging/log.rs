@@ -141,7 +141,8 @@ pub fn utc_stamp(seconds: u64) -> String {
     )
 }
 
-/// The seconds since 1970 of a time of a line. None when the text is not such a time.
+/// The seconds since 1970 of a time of a line. None when the text is not such a time, also when a
+/// value is out of its range: the month 13 or the day 2026-02-30.
 pub fn parse_stamp(stamp: &str) -> Option<i64> {
     let bytes = stamp.as_bytes();
     if bytes.len() != 20
@@ -153,8 +154,15 @@ pub fn parse_stamp(stamp: &str) -> Option<i64> {
         return None;
     }
     let number = |from: usize, to: usize| stamp.get(from..to)?.parse::<i64>().ok();
-    let days = days_from_civil(number(0, 4)?, number(5, 7)?, number(8, 10)?);
-    Some(days * 86_400 + number(11, 13)? * 3600 + number(14, 16)? * 60 + number(17, 19)?)
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    let days = days_from_civil(year, month, day);
+    // A date out of range gives a different date back: 2026-02-30 gives 2026-03-02.
+    let valid = civil_from_days(days) == (year, month, day)
+        && (0..24).contains(&hour)
+        && (0..60).contains(&minute)
+        && (0..60).contains(&second);
+    valid.then_some(days * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
 /// The date and the time of a line in the local time zone: `2026-12-11 23:15:03`.

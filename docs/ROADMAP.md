@@ -41,7 +41,7 @@ The work has 14 sessions, S0 to S13. Each session has its own plan, its own scen
 | S13c | Quality: CRAP | Split the functions with a CC above 10. The full coverage of S13b protects each split | planned |
 | S13d | Quality: mutants | All mutants of the code, and a test for each mutant that survives | planned |
 
-**Next:** a fix pull request for the 4 defects that S13b found (`docs/quality.md`), then S13b3. The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
+**Next:** S13b3. The 4 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

@@ -118,3 +118,8 @@
 - 100% line coverage of `board/` (S13b2a): tests for the board file, the commit check, the frame, the git state, the board pane commands, and the clicks, the messages and the popups of the board, with their errors and races (SC309 to SC321).
 - The README has a row of badges: CI, the quality bar, the license, the Rust version, the systems and the 5 AI agent CLIs. The CI job `quality` has its own workflow, so it has its own badge.
 - 100% line coverage of `review/` (S13b2b), with 1 named exception: tests for the parsers of the gate, the gate command, the review numbers, the task index, `review start`, the runner with its errors and its stops, and the review box (SC322 to SC333).
+- The fix of 4 defects that the tests of S13b found (SC334 to SC337):
+  - `work open` with a `work_copy` file that Loopness cannot read tells it and opens the work. Before, it stopped after `git worktree add` and left half a work.
+  - The board pane drops a click that comes after a change of its size, before it draws the new frame. Before, the click used a row of the old frame.
+  - A click on the gate row of the review box shows `gate.md` in a popup with the title "GATE REPORT". Before, the popup read the report as a loop log, and it showed no line.
+  - A time of the loop log or of a review event with a value out of range is not a time: `review numbers --since 2026-13-45` gives an error.

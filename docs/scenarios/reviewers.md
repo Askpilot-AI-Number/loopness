@@ -344,8 +344,30 @@ When the parts and the lead change, and a person clicks the box
 Then outside a pane, `review box` gives an error
 And a part that waits for a person shows it
 And a click below the rows does nothing
-And a click on the gate row opens the popup of the report of the gate
+And a click on the gate row shows the report of the gate in a popup
 And with no report or with no tmux client, a click on the gate row does nothing
 And the box keeps its size when its window is zoomed, and when it is alone in its window
 And when the CLI of the lead ends, the box tells it
 And when the pane of the lead closes, the box tells it, and then the box ends
+
+### SC336 — The report of the gate in a popup
+
+The scenarios of S8c say that a click on the gate row of the review box shows `gate.md` in a popup. Before this fix, the popup read the report as a loop log, and it showed "The loop log has no lines yet."
+
+Given the report `gate.md` of the gate of `api`
+When the popup shows it
+Then the title is "GATE REPORT · api"
+And each line of the file has its row, with no time and no line between 2 lines
+And a text of the width of the view fits in 1 row
+And an empty file gives the text "The file is empty." in the middle row of the view, and a file with lines does not
+
+### SC337 — A date out of range
+
+`loopness review numbers --since` and the times of the events use the form YYYY-MM-DDTHH:MM:SSZ. Before this fix, a value out of its range gave a different time: the month 13 was a month of the next year.
+
+Given a project with the event file of the reviews
+When `--since` or the time of an event has a value out of its range
+Then `--since 2026-13-45`, `--since 2026-02-30` and `--since 2026-00-10` give the error "is not a valid date in the form YYYY-MM-DD"
+And a dispatch at the minute 61 or at the second 60 is not a time: the minutes of the review count from its open
+And a report at the hour 25 is not a time: the review has no minutes
+And a review across an hour, with seconds, has the right minutes

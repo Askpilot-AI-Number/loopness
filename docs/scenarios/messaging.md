@@ -102,6 +102,7 @@ And Escape does not close the popup, and Enter closes it
 Given a log with lines that are longer than the popup
 When Loopness draws the popup
 Then each line has its time and its text, a long text continues on the next rows, and a dotted line is between 2 lines
+And a text of the width of the view fits in 1 row, and no dotted line comes before the first line
 And the view starts at the bottom, and the scroll bar shows only for a log that is longer than the view
 And the arrow keys, Page Up, Page Down, Home, End and the mouse wheel move the view, and Enter or a click on Close closes the popup
 

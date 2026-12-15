@@ -435,10 +435,6 @@ function = "src/lockfile.rs LockFile.take.<anonymous>"
 cc = 1
 
 [[debt]]
-function = "src/lockfile.rs LockFile.take.<anonymous> #5"
-cc = 1
-
-[[debt]]
 function = "src/main.rs run"
 cc = 62
 
@@ -589,11 +585,6 @@ cc = 3
 [[debt]]
 function = "src/project.rs service_add"
 cc = 6
-
-# The CI job `quality` (Linux x86_64) gave 87.5% in S13b1, and macOS gives 100%.
-[[debt]]
-function = "src/review/boxes.rs Color.code"
-cc = 5
 
 [[debt]]
 function = "src/review/boxes.rs rows"

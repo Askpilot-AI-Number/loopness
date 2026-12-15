@@ -2177,14 +2177,15 @@ fn sc333_the_review_box_in_the_session() {
     press(20);
     sleep(Duration::from_millis(500));
     assert!(!terminal.screen().contains('╭'), "{}", terminal.screen());
-    // With its report, a click on the gate row opens the popup of the report. Enter closes it.
+    // With its report, a click on the gate row shows the report in a popup. Enter closes it.
     write(&sandbox.path("work/shop/go"), "");
     let report = review_folder(&sandbox, "r1").join("gate-api/gate.md");
     wait_until(20, "the report of the gate", || report.is_file());
     press(2);
-    terminal.wait_for("╭");
+    terminal.wait_for("GATE REPORT · api");
+    terminal.wait_for("# Gate: api — GREEN");
     terminal.keys(&["Enter"]);
-    terminal.wait_gone("╭");
+    terminal.wait_gone("GATE REPORT · api");
     // With no tmux client, a click on the gate row opens no popup, and the box goes on: the next
     // step reads its rows.
     server.raw(&["detach-client", "-s", "=shop"]);

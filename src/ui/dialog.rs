@@ -613,19 +613,22 @@ const SEPARATOR_COLOR: &str = "38;5;240;48;2;0;0;0";
 const TRACK: &str = "38;5;238;48;2;0;0;0";
 const THUMB: &str = "38;5;250;48;2;0;0;0";
 const EMPTY_LOG: &str = "The loop log has no lines yet.";
+const EMPTY_TEXT: &str = "The file is empty.";
 /// The rows of the heading of the log popup, and the empty row above its footer.
 const LOG_HEAD_ROWS: usize = 3 + HEADING_GAP;
 const LOG_FOOT_ROWS: usize = 1 + FOOTER_ROWS;
 
 /// The popup of the loop log: its lines (the local time and the text) and the place of the view.
 /// `first` is the first row of the log that the view shows. None is the bottom: the view follows
-/// the new lines.
+/// the new lines. With a `title`, the popup shows a text file: its lines, with no time and no line
+/// between them.
 #[derive(Debug, Clone, Default)]
 pub struct LogView {
     entries: Vec<(String, String)>,
     first: Option<usize>,
     rows: usize,
     total: usize,
+    title: Option<String>,
 }
 
 impl LogView {
@@ -639,6 +642,35 @@ impl LogView {
         }
     }
 
+    /// The popup of a text file with the title `title`, for example a report of the gate. It starts
+    /// at the first line of the file.
+    pub fn text(title: &str, lines: Vec<String>) -> LogView {
+        LogView {
+            entries: lines
+                .into_iter()
+                .map(|line| (String::new(), line))
+                .collect(),
+            first: Some(0),
+            title: Some(title.to_string()),
+            ..LogView::default()
+        }
+    }
+
+    /// The rows of the entries for text `width` cells wide: None is the line between 2 entries of
+    /// the log. A long text continues on the next rows with no time.
+    fn lines(&self, width: usize) -> Vec<Option<(String, String)>> {
+        let mut lines = Vec::new();
+        for (index, (time, text)) in self.entries.iter().enumerate() {
+            if index > 0 && self.title.is_none() {
+                lines.push(None);
+            }
+            let mut parts = wrap(text, width).into_iter();
+            lines.push(Some((time.clone(), parts.next().unwrap_or_default())));
+            lines.extend(parts.map(|part| Some((String::new(), part))));
+        }
+        lines
+    }
+
     /// New lines of the log. The view stays where it is.
     pub fn set_entries(&mut self, entries: Vec<(String, String)>) {
         self.entries = entries;
@@ -647,17 +679,15 @@ impl LogView {
     /// The rows of the popup for `width` x `height` cells, and the area of Close.
     pub fn frame(&mut self, width: usize, height: usize) -> Frame {
         self.rows = height.saturating_sub(LOG_HEAD_ROWS + LOG_FOOT_ROWS).max(1);
+        // A text file has no time column.
+        let (time_width, gap) = if self.title.is_some() {
+            (0, 0)
+        } else {
+            (TIME_WIDTH, TIME_GAP)
+        };
         // 1 cell at the left, the time, the gap, the text, 1 cell, the bar.
-        let text_width = width.saturating_sub(1 + TIME_WIDTH + TIME_GAP + 2).max(10);
-        let mut lines: Vec<Option<(String, String)>> = Vec::new();
-        for (index, (time, text)) in self.entries.iter().enumerate() {
-            if index > 0 {
-                lines.push(None);
-            }
-            let mut parts = wrap(text, text_width).into_iter();
-            lines.push(Some((time.clone(), parts.next().unwrap_or_default())));
-            lines.extend(parts.map(|part| Some((String::new(), part))));
-        }
+        let text_width = width.saturating_sub(1 + time_width + gap + 2).max(10);
+        let lines = self.lines(text_width);
         self.total = lines.len();
         let last = self.total.saturating_sub(self.rows);
         let first = self.first.unwrap_or(last).min(last);
@@ -673,25 +703,29 @@ impl LogView {
                 };
             }
         }
-        let count = format!("LOOP LOG · {} lines", self.entries.len());
+        let count = self
+            .title
+            .clone()
+            .unwrap_or_else(|| format!("LOOP LOG · {} lines", self.entries.len()));
+        let empty = self.title.as_ref().map_or(EMPTY_LOG, |_| EMPTY_TEXT);
         let mut body = heading(&[count], width);
         for (index, cell) in bar.iter().enumerate() {
             let mut parts: Vec<(String, &str)> = match lines.get(first + index) {
                 Some(None) => vec![
                     (" ".to_string(), BASE),
                     (
-                        SEPARATOR.repeat(TIME_WIDTH + TIME_GAP + text_width),
+                        SEPARATOR.repeat(time_width + gap + text_width),
                         SEPARATOR_COLOR,
                     ),
                 ],
                 Some(Some((time, text))) => vec![
                     (" ".to_string(), BASE),
-                    (format!("{time:<TIME_WIDTH$}"), LOG_TIME),
-                    (" ".repeat(TIME_GAP), BASE),
+                    (format!("{time:<time_width$}"), LOG_TIME),
+                    (" ".repeat(gap), BASE),
                     (format!("{text:<text_width$}"), BASE),
                 ],
                 None if lines.is_empty() && index == self.rows / 2 => {
-                    vec![(center(EMPTY_LOG, width.saturating_sub(2)), TEXT)]
+                    vec![(center(empty, width.saturating_sub(2)), TEXT)]
                 }
                 None => Vec::new(),
             };

@@ -321,11 +321,23 @@ pub fn open(project: &Project, name: &str, services: &[String]) -> Result<Vec<St
                 let source = service_folder(root, other).join(copy);
                 let target = service_folder(&tree, other).join(copy);
                 if source.exists() && !target.exists() {
-                    copy_path(&source, &target)?;
-                    lines.push(format!(
-                        "{}: copied {} from the main folder",
-                        other.name,
-                        copy.display()
+                    // A copy that fails stops nothing: the person copies the file by hand.
+                    lines.push(copy_path(&source, &target).map_or_else(
+                        |error| {
+                            format!(
+                                "{}: cannot copy {} from the main folder: {}",
+                                other.name,
+                                copy.display(),
+                                error.root_cause()
+                            )
+                        },
+                        |()| {
+                            format!(
+                                "{}: copied {} from the main folder",
+                                other.name,
+                                copy.display()
+                            )
+                        },
                     ));
                 }
             }
