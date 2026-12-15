@@ -1,4 +1,7 @@
-//! SC127 of `docs/scenarios/buttons.md`: the frames of the popups. No tmux, so each system runs it.
+//! SC127 of `docs/scenarios/buttons.md` and more: the frames and the answers of the popups. They need
+//! no tmux, so each system runs them, but SC341 runs the popup program with a tmux server.
+
+mod common;
 
 use loopness::ui::dialog::{
     Area, CANCEL, CHOICE, Frame, MapColumn, MapItem, MoveMap, NO, OK, Popup, YES,
@@ -145,6 +148,67 @@ fn sc127_the_frames_of_the_popups() {
     let mut joined = rest;
     joined.extend_from_slice(&event[4..]);
     assert_eq!(question.answer(&joined, &frame.areas).0, Some(YES));
+}
+
+/// SC338 of `docs/scenarios/buttons.md`: the edges of the popups and of their keys.
+#[test]
+fn sc338_the_edges_of_the_popups_and_their_keys() {
+    use loopness::ui::dialog::LogView;
+
+    // A refusal with no reason has no reason rows, and a refusal with no title has 1 empty row.
+    let refusal = |title: &str, reason: &str| Popup::Refusal {
+        title: title.to_string(),
+        reason: reason.to_string(),
+    };
+    let (_, short) = refusal("Not here", "").size();
+    let (_, long) = refusal("Not here", "a reason").size();
+    assert_eq!(long, short + 2);
+    let empty = refusal("", "");
+    let (width, height) = empty.size();
+    assert_eq!(height, short);
+    let frame = empty.frame(width, height);
+    assert_eq!(frame.rows.len(), height);
+    assert!(frame.areas.iter().any(|(answer, _)| *answer == OK));
+    // The answer when the terminal of the popup goes away: cancel for the move map, else no.
+    assert_eq!(map().gone(), CANCEL);
+    assert_eq!(refusal("Not here", "").gone(), NO);
+    let question = Popup::Question {
+        question: "Go on?".to_string(),
+        detail: String::new(),
+    };
+    assert_eq!(question.gone(), NO);
+    // The half blocks above a button have the color of the button on the color of the footer.
+    let (width, height) = question.size();
+    let rows = question.frame(width, height).rows;
+    for color in ["255;136;0", "158;158;158"] {
+        let side = format!("\x1b[38;2;{color};48;2;28;28;28m▄");
+        assert!(
+            rows.iter().any(|row| row.contains(&side)),
+            "{color}: {rows:#?}"
+        );
+    }
+
+    // The keys of the log popup in their 2 forms: `ESC [` and `ESC O`.
+    let entries: Vec<(String, String)> = (1..=60)
+        .map(|line| (format!("10:{line:02}"), format!("line {line}")))
+        .collect();
+    let mut view = LogView::new(entries);
+    let frame = view.frame(80, 20);
+    let last = view.first_row();
+    let mut keys = |input: &[u8]| {
+        let (_, rest) = view.answer(input, &frame.areas);
+        (view.first_row(), rest)
+    };
+    // The view has 10 rows, and a page is 1 row less.
+    let page = 9;
+    assert_eq!(keys(b"\x1b[5~").0, last - page, "Page Up");
+    assert_eq!(keys(b"\x1bOB").0, last - page + 1, "the arrow down");
+    assert_eq!(keys(b"\x1bOx").0, last - page + 1, "an unknown key");
+    assert_eq!(keys(b"\x1b[9~").0, last - page + 1, "an unknown sequence");
+    assert_eq!(keys(b"\x1bOH").0, 0, "Home");
+    assert_eq!(keys(b"\x1bOF").0, last, "End");
+    // The start of a sequence waits for its end.
+    assert_eq!(keys(b"\x1bO"), (last, b"\x1bO".to_vec()));
 }
 
 /// SC336 of `docs/scenarios/reviewers.md`: the frame of a text file in the log popup.
@@ -695,6 +759,38 @@ fn sc220_the_frame_of_the_reviewers_popup() {
     }
 }
 
+/// SC339 of `docs/scenarios/board.md`: input with no answer in the model and reviewers popups.
+#[test]
+fn sc339_input_with_no_answer() {
+    use loopness::ui::model::ModelView;
+    use loopness::ui::reviewers::ReviewersView;
+
+    // The model popup: a key that is not `s` or `c` changes nothing.
+    let mut view = ModelView::new(model_choice("claude-opus-5-5", "high", false));
+    let before = view.selection();
+    let (width, height) = view.size();
+    let frame = view.frame(width, height);
+    assert_eq!(view.answer(b"x", &frame.areas).0, None);
+    assert_eq!(view.selection(), before);
+    // The reviewers popup: a press outside each area and a key that is not `s` or `c` change
+    // nothing.
+    let mut view = ReviewersView::new(reviewers_choice());
+    let (width, height) = view.size();
+    let frame = view.frame(width, height);
+    let before = view.selections();
+    let outside = (1..=height)
+        .find(|y| {
+            !frame
+                .areas
+                .iter()
+                .any(|(_, (_, _, top, bottom))| (top..=bottom).contains(&y))
+        })
+        .expect("a row with no area");
+    let input = format!("\x1b[<0;1;{outside}Mx");
+    assert_eq!(view.answer(input.as_bytes(), &frame.areas).0, None);
+    assert_eq!(view.selections(), before);
+}
+
 #[test]
 fn sc221_the_answers_of_the_reviewers_popup() {
     use loopness::ui::model::Selection;
@@ -875,6 +971,87 @@ fn close_choice() -> loopness::ui::worktree::CloseChoice {
     }
 }
 
+/// SC340 of `docs/scenarios/board.md`: the edges of the sync view and of the close popup.
+#[test]
+fn sc340_the_edges_of_the_sync_view_and_the_close_popup() {
+    use loopness::ui::sync::{SyncEvent, SyncView};
+    use loopness::ui::worktree::{CloseAnswer, ClosePopup};
+
+    // A sync that does not start: its error, also with no color.
+    let mut sync = SyncView::new("main");
+    sync.apply(&SyncEvent::Error {
+        text: "the work fix has no worktree".to_string(),
+    });
+    assert!(sync.finished() && !sync.good());
+    let lines = sync.lines(80, false, "");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == " ✖ the work fix has no worktree"),
+        "{lines:#?}"
+    );
+    // A worktree whose sync fails with no safe cause gets the red mark.
+    let mut sync = SyncView::new("main");
+    sync.apply(&SyncEvent::Start {
+        work: "fix".to_string(),
+        worktrees: vec!["api".to_string()],
+    });
+    sync.apply(&SyncEvent::Done {
+        worktree: "api".to_string(),
+        ok: false,
+        text: "git said no".to_string(),
+        moved: 0,
+    });
+    let lines = sync.lines(80, false, "");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains('✖') && line.contains("git said no")),
+        "{lines:#?}"
+    );
+
+    // The close popup: more files than the list shows, an agent that works, and no services.
+    let files: Vec<String> = (1..=30).map(|file| format!("file{file}.txt")).collect();
+    let busy = ClosePopup::new(loopness::ui::worktree::CloseChoice {
+        busy: true,
+        services: Vec::new(),
+        commits: vec!["1a2b3c4 own".to_string()],
+        commit_files: files,
+        ..close_choice()
+    });
+    let frame = busy.frame(100, 40);
+    let text = texts(&frame);
+    assert!(text.contains("… and 22 more"), "{text}");
+    assert!(
+        text.contains("⚠ An agent of api works now. The close stops it."),
+        "{text}"
+    );
+    // A press on Close starts it, a press out of each area and another key do nothing.
+    assert_eq!(
+        busy.answer(&press(&frame, 1), &frame.areas).0,
+        Some(CloseAnswer::Start)
+    );
+    assert_eq!(busy.answer(b"\x1b[<0;1;1Mx", &frame.areas).0, None);
+    // While the close runs, each input waits. The result with notes shows them.
+    let running = ClosePopup {
+        running: true,
+        ..busy.clone()
+    };
+    assert_eq!(running.answer(b"y", &frame.areas).0, None);
+    let done = ClosePopup {
+        result: Some((
+            0,
+            vec!["a note".to_string(), "the worktree is closed".to_string()],
+        )),
+        ..busy
+    };
+    let text = texts(&done.frame(100, 40));
+    assert!(
+        text.contains("the worktree is closed") && text.contains("a note"),
+        "{text}"
+    );
+}
+
 #[test]
 fn sc250_the_close_popup() {
     use loopness::ui::worktree::{CloseAnswer, ClosePopup};
@@ -953,5 +1130,243 @@ fn sc250_the_close_popup() {
     assert_eq!(
         clean.answer(b"\r", &frame.areas).0,
         Some(CloseAnswer::End(OK))
+    );
+}
+
+/// SC341 of `docs/scenarios/buttons.md`: the end of a popup when its terminal goes away. The popup
+/// reads the terminal of a pane of the test. It is not in the session of that terminal, so it gets
+/// no SIGHUP: when the pane closes, it reads the end of its input.
+#[cfg(unix)]
+#[test]
+fn sc341_a_popup_whose_terminal_goes_away() {
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let server = common::TmuxServer::new();
+    server.raw(&[
+        "new-session",
+        "-d",
+        "-s",
+        "p",
+        "-x",
+        "100",
+        "-y",
+        "40",
+        "sleep 600",
+    ]);
+    let folder = tempfile::TempDir::new().unwrap();
+    let log = folder.path().join("loop.log");
+    std::fs::write(&log, "").unwrap();
+    // A new pane: its terminal and its window.
+    let window = || -> (String, String) {
+        let out = server.raw(&[
+            "new-window",
+            "-d",
+            "-t",
+            "=p",
+            "-P",
+            "-F",
+            "#{pane_tty}\t#{window_id}",
+            "sleep 600",
+        ]);
+        let (tty, id) = out.trim().split_once('\t').expect("the facts of the pane");
+        (tty.to_string(), id.to_string())
+    };
+    // Each popup gets its own error file: a popup that fails at its start also ends with 2, the
+    // code of Cancel. The folder of the test is its home: it reads no file of the person.
+    let count = std::cell::Cell::new(0);
+    let errors = std::cell::RefCell::new(Vec::new());
+    let spawn = |json: &str, tty: &str, out: Stdio| -> Child {
+        count.set(count.get() + 1);
+        let data = folder.path().join(format!("data-{}.json", count.get()));
+        let error = folder.path().join(format!("error-{}.txt", count.get()));
+        std::fs::write(&data, json).unwrap();
+        errors.borrow_mut().push(error.clone());
+        Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .arg("popup")
+            .arg(format!("@{}", data.display()))
+            .env("HOME", folder.path())
+            .env("XDG_CONFIG_HOME", folder.path().join(".config"))
+            .stdin(std::fs::File::open(tty).unwrap())
+            .stdout(out)
+            .stderr(std::fs::File::create(&error).unwrap())
+            .spawn()
+            .unwrap()
+    };
+    let code = |mut child: Child| {
+        let start = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                let error = std::fs::read_to_string(errors.borrow().last().unwrap()).unwrap();
+                assert_eq!(error, "", "the popup failed");
+                return status.code();
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the popup did not end"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    // Wait until the popup draws its first frame into the file `out`.
+    let drawn = |out: &std::path::Path| {
+        let start = Instant::now();
+        while std::fs::metadata(out).map_or(0, |meta| meta.len()) == 0 {
+            assert!(start.elapsed() < Duration::from_secs(10), "no frame");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let json = |value: serde_json::Value| value.to_string();
+    let kinds = [
+        (
+            "question",
+            r#"{"kind":"question","question":"Go on?","detail":""}"#.to_string(),
+            NO,
+        ),
+        ("log", json(serde_json::json!({ "log": log })), NO),
+        (
+            "text",
+            json(serde_json::json!({ "file": log, "title": "GATE REPORT · api" })),
+            NO,
+        ),
+        (
+            "model",
+            json(serde_json::json!({ "model": model_choice("claude-opus-5-5", "high", false) })),
+            CANCEL,
+        ),
+        (
+            "reviewers",
+            json(serde_json::json!({ "reviewers": reviewers_choice() })),
+            CANCEL,
+        ),
+        (
+            "sync",
+            json(serde_json::json!({ "sync": sync_choice() })),
+            CANCEL,
+        ),
+        (
+            "close",
+            json(serde_json::json!({ "close": close_choice() })),
+            CANCEL,
+        ),
+    ];
+    for (kind, data, answer) in &kinds {
+        // The output goes away: the first draw fails.
+        let (tty, _) = window();
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        assert_eq!(
+            code(spawn(data, &tty, writer.into())),
+            Some(*answer),
+            "{kind}: no output"
+        );
+        // The input goes away: a key that gives no answer first, then the end of the pane.
+        let (tty, id) = window();
+        let out = folder.path().join(format!("{kind}.out"));
+        let child = spawn(data, &tty, std::fs::File::create(&out).unwrap().into());
+        drawn(&out);
+        // The popup reads the key at once. At the hangup, the terminal drops a key that no
+        // program read.
+        server.raw(&["send-keys", "-t", &id, "x"]);
+        std::thread::sleep(Duration::from_millis(1000));
+        server.raw(&["kill-window", "-t", &id]);
+        assert_eq!(code(child), Some(*answer), "{kind}: no input");
+    }
+    // A sync that cannot start: its folder does not exist, or it is not a project. The popup shows
+    // the error, and it ends with its terminal.
+    for root in [folder.path().join("missing"), folder.path().to_path_buf()] {
+        let data = json(serde_json::json!({
+            "sync": loopness::ui::sync::SyncChoice { root: root.clone(), ..sync_choice() }
+        }));
+        let (tty, id) = window();
+        let out = folder.path().join("sync.out");
+        let child = spawn(&data, &tty, std::fs::File::create(&out).unwrap().into());
+        std::thread::sleep(Duration::from_millis(500));
+        server.raw(&["send-keys", "-t", &id, "y"]);
+        let start = Instant::now();
+        while !std::fs::read_to_string(&out)
+            .unwrap_or_default()
+            .contains('✖')
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "{root:?}: no error"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        server.raw(&["kill-window", "-t", &id]);
+        assert_eq!(code(child), Some(CANCEL), "{root:?}");
+    }
+    // A close of a worktree whose command cannot start: its folder does not exist. The popup shows
+    // the error, and it ends with its terminal.
+    let data = json(serde_json::json!({
+        "close": loopness::ui::worktree::CloseChoice {
+            root: folder.path().join("missing"),
+            ..close_choice()
+        }
+    }));
+    let (tty, id) = window();
+    let out = folder.path().join("close.out");
+    let child = spawn(&data, &tty, std::fs::File::create(&out).unwrap().into());
+    std::thread::sleep(Duration::from_millis(500));
+    server.raw(&["send-keys", "-t", &id, "y"]);
+    let start = Instant::now();
+    while !std::fs::read_to_string(&out)
+        .unwrap_or_default()
+        .contains("os error")
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no error of the close"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    server.raw(&["kill-window", "-t", &id]);
+    assert_eq!(code(child), Some(CANCEL));
+    // A Save that cannot write the file of its answer gives Cancel.
+    let missing = folder.path().join("missing/result.json");
+    let saves = [
+        json(
+            serde_json::json!({ "model": loopness::ui::model::ModelChoice {
+            result: missing.clone(),
+            ..model_choice("claude-opus-5-5", "high", false)
+        } }),
+        ),
+        json(
+            serde_json::json!({ "reviewers": loopness::ui::reviewers::ReviewersChoice {
+            result: missing.clone(),
+            ..reviewers_choice()
+        } }),
+        ),
+    ];
+    for data in saves {
+        let (tty, id) = window();
+        let out = folder.path().join("save.out");
+        let child = spawn(&data, &tty, std::fs::File::create(&out).unwrap().into());
+        drawn(&out);
+        server.raw(&["send-keys", "-t", &id, "s"]);
+        assert_eq!(code(child), Some(CANCEL), "{data}");
+        assert!(!missing.exists());
+    }
+}
+
+/// SC342 of `docs/scenarios/buttons.md`: the data of a popup that is not valid.
+#[test]
+fn sc342_the_data_of_a_popup_that_is_not_valid() {
+    let popup = |data: &str| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .args(["popup", data])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{data}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let error = popup("abc");
+    assert!(error.contains("an odd number of hex digits"), "{error}");
+    let missing = std::env::temp_dir().join("loopness-no-such-popup/data.json");
+    let error = popup(&format!("@{}", missing.display()));
+    assert!(
+        error.contains("cannot read the data of the popup in"),
+        "{error}"
     );
 }

@@ -95,9 +95,8 @@ impl ReviewersView {
     /// the lead follows a change of the lead: in the config, a part with no values of its own
     /// takes the values of the lead.
     fn press(&mut self, area: i32) {
-        let Some((_, _, view)) = self.reviewers.get_mut(self.selected) else {
-            return;
-        };
+        // `selected` is a reviewer: the selector row has 1 area for each reviewer.
+        let (_, _, view) = &mut self.reviewers[self.selected];
         let before = view.selection();
         view.press(area);
         let after = view.selection();
@@ -170,9 +169,8 @@ impl ReviewersView {
         );
         rows.push(line);
         rows.push(row(&[]));
-        if let Some((_, _, view)) = self.reviewers.get(self.selected) {
-            areas.extend(view.button_rows(width, left, &mut rows));
-        }
+        let (_, _, view) = &self.reviewers[self.selected];
+        areas.extend(view.button_rows(width, left, &mut rows));
         rows.push(row(&[]));
         (rows, areas)
     }
@@ -199,11 +197,9 @@ impl ReviewersView {
             match event {
                 Event::Press(x, y) => match area_at(areas, x, y) {
                     Some(answer @ (OK | CANCEL)) => return (Some(answer), Vec::new()),
+                    // The selector row has 1 area for each reviewer.
                     Some(area) if area >= SELECTOR_AREA => {
-                        let index = (area - SELECTOR_AREA) as usize;
-                        if index < self.reviewers.len() {
-                            self.selected = index;
-                        }
+                        self.selected = (area - SELECTOR_AREA) as usize;
                     }
                     Some(area) => self.press(area),
                     None => {}
