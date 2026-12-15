@@ -2584,12 +2584,18 @@ mod sandbox {
         let second = Terminal::attach(&server, "shop", 200, 50);
         second.wait_for("SERVICES");
         sandbox.tmux_before("*display-popup*", "detach-client -s =shop");
-        second.click(cx, cy);
-        wait_for(
-            &server.tmux,
-            &board.id,
-            "codereview: tmux display-popup failed",
-        );
+        // The attach after a detach can give the board a new size: the board drops a click until
+        // it draws the new frame (SC335), so click again.
+        let start = Instant::now();
+        loop {
+            second.click(cx, cy);
+            sleep(Duration::from_millis(1000));
+            let screen = server.raw(&["capture-pane", "-p", "-t", &board.id.0]);
+            if screen.contains("codereview: tmux display-popup failed") {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "{screen}");
+        }
         sandbox.link("tmux");
     }
 

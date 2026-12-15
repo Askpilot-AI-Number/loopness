@@ -2039,20 +2039,23 @@ fn sc320_the_popups_of_a_work_in_the_board() {
         assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    // An attach or a detach can give the board a new size: the board drops a press until it draws
+    // the new frame (SC335), so press again until the message shows.
+    let press_until = |x: usize, y: usize, text: &str| {
+        let start = std::time::Instant::now();
+        loop {
+            press(x, y);
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            if board_screen().contains(text) {
+                return;
+            }
+            assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
+        }
+    };
     let second = common::Terminal::attach(&server, "shop-fix", 200, 50);
     second.wait_for("tree/api");
     sandbox.tmux_before("*display-popup*", "detach-client -s =shop-fix");
-    press(sync, row);
-    let start = std::time::Instant::now();
-    while !board_screen().contains("api: tmux display-popup failed") {
-        assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    press_until(sync, row, "api: tmux display-popup failed");
     sandbox.link("tmux");
-    press(sync, api);
-    let start = std::time::Instant::now();
-    while !board_screen().contains("api: no tmux client for the popup") {
-        assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    press_until(sync, api, "api: no tmux client for the popup");
 }
