@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Sandbox, TmuxServer, read, wait_for, write};
+use common::{Mode, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::mux::Mux;
 use std::fs;
 
@@ -124,4 +124,65 @@ fn sc71_update_in_a_terminal() {
     wait_for(&server.tmux, &pane, "exit=0");
 
     assert_eq!(read(&sandbox.path(MANAGED)), text);
+}
+
+#[test]
+fn sc352_the_edges_of_the_managed_files() {
+    let sandbox = project();
+    let architect = sandbox.path("work/.loopness/the-architect");
+
+    // No lock: each managed file that is equal is adopted. A CLAUDE.md of the person, with no
+    // AGENTS.md, gets the place of AGENTS.md, but the folder is read-only.
+    fs::remove_file(sandbox.path("work/.loopness/loopness.lock")).unwrap();
+    fs::remove_file(architect.join("AGENTS.md")).unwrap();
+    write(&architect.join("CLAUDE.md"), "# My notes\n");
+    let mode = Mode::set(&architect, 0o555, 0o755);
+    let output = sandbox.loopness("work", &["update"]);
+    drop(mode);
+    let text = String::from_utf8_lossy(&output.stdout);
+    for path in [".loopness/.gitignore", ".loopness/codereview/AGENTS.md"] {
+        assert!(has_step(&text, "adopt", path), "{text}");
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains(
+            "cannot rename .loopness/the-architect/CLAUDE.md to .loopness/the-architect/AGENTS.md"
+        ),
+        "{error}"
+    );
+    run(&sandbox, &["update"]);
+    assert_eq!(
+        read(&architect.join("AGENTS.md")).lines().next(),
+        Some("# My notes")
+    );
+
+    // A link of the skills that Loopness cannot make: its folder is read-only.
+    let link = architect.join(".agents/skills");
+    fs::remove_file(&link).unwrap();
+    let mode = Mode::set(&architect.join(".agents"), 0o555, 0o755);
+    let output = sandbox.loopness("work", &["update"]);
+    drop(mode);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains(&format!(
+            "cannot make the link {}",
+            sandbox
+                .real("work")
+                .join(".loopness/the-architect/.agents/skills")
+                .display()
+        )),
+        "{error}"
+    );
+
+    // A person replaces a changed file with the managed version.
+    run(&sandbox, &["update"]);
+    let managed = read(&sandbox.path(MANAGED));
+    write(&sandbox.path(MANAGED), &(managed.clone() + "build/\n"));
+    let server = TmuxServer::new();
+    let pane = sandbox.terminal(&server, "work", &["update"]);
+    wait_for(&server.tmux, &pane, "show the difference? [1]:");
+    server.tmux.send_text(&pane, "2").unwrap();
+    server.tmux.send_enter(&pane).unwrap();
+    wait_for(&server.tmux, &pane, "exit=0");
+    assert_eq!(read(&sandbox.path(MANAGED)), managed);
 }

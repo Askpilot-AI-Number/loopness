@@ -120,11 +120,12 @@ impl Asker {
             return default.to_vec();
         }
         loop {
-            let Some(answer) = self.read(&format!(
-                "{question} Numbers, all or none [{default_text}]:"
-            )) else {
-                return default.to_vec();
-            };
+            // The end of the input is an empty answer: the default.
+            let answer = self
+                .read(&format!(
+                    "{question} Numbers, all or none [{default_text}]:"
+                ))
+                .unwrap_or_default();
             match answer.as_str() {
                 "" => return default.to_vec(),
                 "all" => return (0..count).collect(),

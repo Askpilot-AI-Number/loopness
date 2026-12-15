@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{GH_SIGNED_IN, Sandbox, TmuxServer, read, wait_for, write};
+use common::{GH_SIGNED_IN, GH_SIGNED_OUT, Mode, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::config::{self, Exec, Flow, Host, Vcs};
 use loopness::mux::Mux;
 use std::process::Output;
@@ -28,6 +28,118 @@ fn success(output: &Output) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn sc350_the_errors_and_notes_of_init() {
+    let sandbox = Sandbox::complete();
+    sandbox.repository("work/api");
+    let fails = |answers: &str, text: &str| {
+        let output = init(&sandbox, answers);
+        assert!(!output.status.success(), "{answers}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(text), "{answers}: {error}");
+    };
+    // An answers file that does not exist, and one that is not valid.
+    let missing = sandbox.path("missing.toml");
+    let output = sandbox.loopness("work", &["init", "--answers", missing.to_str().unwrap()]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("cannot read"), "{error}");
+    fails("not = [valid", "is not a valid answers file");
+    // A CLI that the catalog does not have.
+    fails(
+        "[agents]\ncli = \"nothing\"\n",
+        "[agents] cli: `nothing` is not in the CLI catalog. The CLIs: ",
+    );
+    // A new service in a folder that exists, and a new service with no git.
+    fails(
+        "[init]\nnew_services = [\"api\"]\n",
+        "the folder api exists: give it as a service, not as a new service",
+    );
+    std::fs::remove_file(sandbox.path("bin/git")).unwrap();
+    fails(
+        "[init]\nnew_services = [\"billing\"]\n",
+        "a new service needs git, and git is not on the PATH",
+    );
+    sandbox.link("git");
+    // A new service with no GitHub repository, with gh signed in to `octo`.
+    sandbox.fake("gh", GH_SIGNED_IN);
+    let text = success(&init(&sandbox, "[init]\nnew_services = [\"billing\"]\n"));
+    assert!(
+        text.contains("billing: a new folder with git init"),
+        "{text}"
+    );
+    assert!(!text.contains("octo/billing"), "{text}");
+
+    // A release branch that is empty in the config: with no terminal, the answer is `(none)`.
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    let config = read(&path);
+    write(
+        &path,
+        &config.replace("release = \"main\"", "release = \"\""),
+    );
+    let text = success(&init(&sandbox, ""));
+    assert!(text.contains("  ? Release branch? (none)\n"), "{text}");
+    write(&path, &config);
+
+    // The notes of gh: not signed in, and an error.
+    sandbox.fake("gh", GH_SIGNED_OUT);
+    let text = success(&init(&sandbox, ""));
+    assert!(text.contains("GitHub: gh is not signed in"), "{text}");
+    sandbox.fake(
+        "gh",
+        "case \"$*\" in --version) printf 'gh version 2.100.0\\n' ;; *) printf 'network down\\n' >&2; exit 1 ;; esac",
+    );
+    let text = success(&init(&sandbox, ""));
+    assert!(text.contains("GitHub: gh failed: "), "{text}");
+    sandbox.remove("gh");
+
+    // The installs: 1 that works and puts its program on the PATH, 1 that fails, and 1 with no sh.
+    sandbox.remove("tmux");
+    let real = loopness::detect::program::find("tmux").expect("tmux");
+    sandbox.fake(
+        "brew",
+        &format!(
+            "/bin/ln -sf '{}' '{}'",
+            real.display(),
+            sandbox.path("bin/tmux").display()
+        ),
+    );
+    let text = success(&init(&sandbox, "[init]\ninstall = [\"tmux\"]\n"));
+    assert!(text.contains("  ok    tmux: brew install tmux\n"), "{text}");
+    sandbox.remove("tmux");
+    sandbox.fake("brew", "exit 3");
+    let text = success(&init(&sandbox, "[init]\ninstall = [\"tmux\"]\n"));
+    assert!(text.contains("`brew install tmux` failed"), "{text}");
+    std::fs::remove_file(sandbox.path("bin/sh")).unwrap();
+    let text = success(&init(&sandbox, "[init]\ninstall = [\"tmux\"]\n"));
+    sandbox.link("sh");
+    assert!(
+        text.contains("cannot start sh for `brew install tmux`"),
+        "{text}"
+    );
+    sandbox.link("tmux");
+
+    // A root that init cannot read, and `init --done` with no folder for its mark.
+    let root = sandbox.path("work");
+    let mode = Mode::set(&root, 0o300, 0o755);
+    let output = init(&sandbox, "");
+    drop(mode);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("cannot read"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    write(&sandbox.path("work/.loopness/state"), "a file\n");
+    let output = sandbox.loopness("work", &["init", "--done"]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("cannot make the folder"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -367,6 +479,139 @@ fn sc59_init_in_a_terminal() {
     );
     let calls = sandbox.calls("gh");
     assert!(calls.contains(&create), "no `{create}` in {calls:?}");
+}
+
+/// Run `loopness init` in a terminal. Each step waits for its text, then types its answer and
+/// Enter. The answer `^D` is the end of the input. The result is the screen at the end.
+fn init_in_terminal(sandbox: &Sandbox, steps: &[(&str, &str)]) -> String {
+    let server = TmuxServer::new();
+    let pane = sandbox.terminal(&server, "work", &["init"]);
+    for (text, answer) in steps {
+        wait_for(&server.tmux, &pane, text);
+        if *answer == "^D" {
+            server.raw(&["send-keys", "-t", &pane.0, "C-d"]);
+        } else {
+            server.tmux.send_text(&pane, answer).unwrap();
+            server.tmux.send_enter(&pane).unwrap();
+        }
+    }
+    wait_for(&server.tmux, &pane, "exit=0")
+}
+
+#[test]
+fn sc351_answers_that_are_not_valid() {
+    let sandbox = Sandbox::complete();
+    sandbox.repository("work/api");
+    sandbox.repository("work/web");
+    write(&sandbox.path("work/api/compose.yaml"), "services: {}\n");
+    write(&sandbox.path("work/notes.txt"), "a file\n");
+    sandbox.recorder("gh", &gh_with_repo_create(0));
+    const NUMBERS: &str = "Which folders are services? Numbers, all or none";
+    const ADD: &str = "Add a folder as a service? Its path, or empty for no:";
+    const NEW: &str = "Make a new service? Its name, or empty for no:";
+    const STE: &str = "Do the agents write in Simplified Technical English (ASD-STE100)? [Y/n]";
+    let start = [
+        ("Project name? [market]:", ""),
+        ("Git flow? [1]:", ""),
+        ("Release branch? [main]:", ""),
+        ("GitHub owner of a new repository? [1]:", ""),
+    ];
+    let end = [("Model? [", ""), ("Effort? [", ""), (STE, "")];
+
+    // Each question asks again after an answer that is not valid. The end of the input gives the
+    // default.
+    init_in_terminal(
+        &sandbox,
+        &[
+            ("Project name? [work]:", "Bad Name"),
+            ("A name has only lower case letters", "market"),
+            ("Git flow? [1]:", "9"),
+            ("Give a number from 1 to 2.", "^D"),
+            ("Release branch? [main]:", ""),
+            ("GitHub owner of a new repository? [1]:", ""),
+            (NUMBERS, "x"),
+            ("Give numbers from 1 to 2, `all` or `none`.", "^D"),
+            (ADD, "notes.txt"),
+            ("Give a folder in", ""),
+            ("Exec mode of api? [3]:", "1"),
+            (NEW, "api"),
+            (
+                "Give a valid name of a folder that does not exist.",
+                "billing",
+            ),
+            ("Make the GitHub repository octo/billing? [y/N]", "maybe"),
+            ("Answer y or n.", "y"),
+            ("Who can see it? [1]:", ""),
+            (NEW, ""),
+            ("Model? [", ""),
+            ("Effort? [", ""),
+            (STE, ""),
+            ("Apply this plan? [Y/n]", ""),
+        ],
+    );
+    let config = config::load(&sandbox.path("work")).unwrap();
+    assert_eq!(config.project.name, "market");
+    assert_eq!(config.git.flow, Flow::Trunk);
+    let services: Vec<_> = config
+        .services
+        .iter()
+        .map(|s| (s.name.as_str(), s.exec))
+        .collect();
+    assert_eq!(
+        services,
+        [
+            ("api", Exec::Host),
+            ("web", Exec::Host),
+            ("billing", Exec::Host)
+        ]
+    );
+    let create = format!(
+        "repo create octo/billing --private --source {} --remote origin",
+        sandbox.real("work").join("billing").display()
+    );
+    assert!(sandbox.calls("gh").contains(&create));
+
+    // The default of the services is the services of the config, not a new folder.
+    sandbox.repository("work/jobs");
+    let text = success(&init(&sandbox, ""));
+    assert!(
+        text.contains("  ? Which folders are services? 1 2 3\n"),
+        "{text}"
+    );
+
+    // `none`, then `all` from the default `none`, and no apply.
+    let none = [(NUMBERS, "none"), (ADD, ""), (NEW, "")];
+    init_in_terminal(
+        &sandbox,
+        &[&start[..], &none, &end, &[("Apply this plan? [Y/n]", "")]].concat(),
+    );
+    assert!(
+        config::load(&sandbox.path("work"))
+            .unwrap()
+            .services
+            .is_empty()
+    );
+    let all = [
+        (&*format!("{NUMBERS} [none]:"), "all"),
+        (ADD, ""),
+        ("Exec mode of api? [3]:", ""),
+        ("Container or compose service of api? [api]:", ""),
+        (NEW, "extra"),
+        ("Make the GitHub repository octo/extra? [y/N]", ""),
+        (NEW, ""),
+    ];
+    let screen = init_in_terminal(
+        &sandbox,
+        &[&start[..], &all, &end, &[("Apply this plan? [Y/n]", "n")]].concat(),
+    );
+    assert!(screen.contains("No change."), "{screen}");
+    assert!(
+        config::load(&sandbox.path("work"))
+            .unwrap()
+            .services
+            .is_empty()
+    );
+    assert!(!sandbox.path("work/extra").exists());
 }
 
 /// A fake gh, signed in to `octo`, that makes a repository with the exit code `code`.

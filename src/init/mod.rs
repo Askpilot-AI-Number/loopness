@@ -212,7 +212,6 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     let vcs = owner(
         &answers.vcs,
         current.as_ref().and_then(|c| c.vcs.as_ref()),
-        found.contains_key("gh"),
         account.as_ref(),
         &ask,
     );
@@ -389,9 +388,8 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         &ask,
     )?;
     line("ok", "the managed files");
+    // `update::install` wrote the managed files of the agents: each agent folder exists now.
     for folder in folders {
-        fs::create_dir_all(root.join(folder))
-            .with_context(|| format!("cannot make the folder {folder}"))?;
         line("ok", folder);
     }
     update::install_hook_files(&root, &config)?;
@@ -407,10 +405,10 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
 pub fn done(cwd: &Path) -> Result<()> {
     let root = config::require_root(cwd)?;
     let mark = root.join(crate::session::INITIALIZED);
-    if let Some(folder) = mark.parent() {
-        fs::create_dir_all(folder)
-            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-    }
+    // The mark is a file of the state folder: it has a parent folder.
+    let folder = mark.parent().expect("the mark is in a folder");
+    fs::create_dir_all(folder)
+        .with_context(|| format!("cannot make the folder {}", folder.display()))?;
     fs::write(&mark, "ok\n").with_context(|| format!("cannot write {}", mark.display()))?;
     println!("Done: /loopness-init ran. The next session does not type /loopness-init.");
     Ok(())
@@ -442,29 +440,27 @@ fn make_service(
             "ok",
             &format!("service {}: git init -b {}", new.name, config.git.release),
         );
-        match (new.github, &config.vcs, found.get("gh")) {
-            (Some(visibility), Some(vcs), Some(gh)) => {
-                GitHub {
-                    gh: gh.path.clone(),
-                }
-                .create_repository(&vcs.owner, &new.name, visibility, &folder)?;
-                line(
-                    "ok",
-                    &format!(
-                        "GitHub repository {}/{} ({})",
-                        vcs.owner,
-                        new.name,
-                        visibility.as_str()
-                    ),
-                );
-                Ok(())
-            }
-            (Some(_), _, _) => bail!(
-                "the GitHub repository of {} needs gh and a GitHub owner",
-                new.name
-            ),
-            _ => Ok(()),
+        let Some(visibility) = new.github else {
+            return Ok(());
+        };
+        // `run` gives a new service a GitHub repository only with gh, an account that is signed in,
+        // and an owner (`can_make_repository`).
+        let vcs = config.vcs.as_ref().expect("a GitHub owner");
+        let gh = found.get("gh").expect("gh on the PATH");
+        GitHub {
+            gh: gh.path.clone(),
         }
+        .create_repository(&vcs.owner, &new.name, visibility, &folder)?;
+        line(
+            "ok",
+            &format!(
+                "GitHub repository {}/{} ({})",
+                vcs.owner,
+                new.name,
+                visibility.as_str()
+            ),
+        );
+        Ok(())
     });
     if let Err(error) = result {
         let _ = fs::remove_dir_all(&folder);
@@ -577,7 +573,6 @@ fn git_flow(answers: &AnswerGit, current: Option<&Git>, ask: &Asker) -> Git {
 fn owner(
     answers: &AnswerVcs,
     current: Option<&Vcs>,
-    gh: bool,
     account: Option<&Account>,
     ask: &Asker,
 ) -> Option<Vcs> {
@@ -608,11 +603,11 @@ fn owner(
             "GitHub: gh is not signed in, so init cannot make a GitHub repository. Run `gh auth login`.",
         ),
         Some(Account::Error(error)) => line("note", &format!("GitHub: gh failed: {error}")),
-        None if !gh => line(
+        // No account: gh is not on the PATH (`run`).
+        None => line(
             "note",
             "GitHub: gh is not on the PATH, so init cannot make a GitHub repository.",
         ),
-        None => {}
     }
     if owners.is_empty() {
         return None;
@@ -852,18 +847,12 @@ pub fn docker_exec(folder: &Path, docker: &Docker) -> Exec {
 /// `service` with the exec mode that a person selects. With no Docker file, the mode is `host`
 /// and there is no question.
 fn with_exec(root: &Path, service: Service, docker: &Docker, ask: &Asker) -> Service {
-    let suggested = docker_exec(&root.join(&service.path), docker);
-    if suggested == Exec::Host && service.exec == Exec::Host {
-        return Service {
-            container: None,
-            ..service
-        };
+    // `choose_services` gives only a service that is not in the config: a found folder or a folder
+    // of the person. Its mode is `host`, and it has no container.
+    let default = docker_exec(&root.join(&service.path), docker);
+    if default == Exec::Host {
+        return service;
     }
-    let default = if service.exec == Exec::Host {
-        suggested
-    } else {
-        service.exec
-    };
     let options: Vec<String> = Exec::ALL
         .iter()
         .map(|exec| exec.as_str().to_string())
@@ -877,7 +866,7 @@ fn with_exec(root: &Path, service: Service, docker: &Docker, ask: &Asker) -> Ser
         Exec::Host => None,
         _ => Some(ask.text(
             &format!("Container or compose service of {}?", service.name),
-            service.container.as_deref().unwrap_or(&service.name),
+            &service.name,
         )),
     };
     Service {

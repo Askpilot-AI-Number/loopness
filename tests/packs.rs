@@ -155,6 +155,79 @@ mod unix {
     }
 
     #[test]
+    fn sc348_the_edges_of_the_packs() {
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["api", "web"]);
+        let path = sandbox.path("work/shop/.loopness/loopness.toml");
+        let base = config(&sandbox);
+        let with = |packs: &str| write(&path, &format!("{base}\n{packs}"));
+        // The check of the config: each kind of value that is not valid.
+        for (packs, error) in [
+            (
+                "[packs.linear]\non = \"yes\"\n",
+                "packs.linear.on: `on` is true or false",
+            ),
+            (
+                "[packs.langsmith]\nservices = \"api\"\n",
+                "packs.langsmith.services: the value is a list of services",
+            ),
+            (
+                "[packs.sentry]\nprojects = \"api\"\n",
+                "packs.sentry.projects: the value is a table",
+            ),
+            (
+                "[packs.sentry.projects.api]\nprod = 1\n",
+                "packs.sentry.projects.api: the value is a table of a text for each environment",
+            ),
+        ] {
+            with(packs);
+            let error_text = fails(&sandbox, &["pack", "list"]);
+            assert!(error_text.contains(error), "{error_text}");
+        }
+        // The values that are set: a list with a service that the project does not have, a table
+        // and a text. A pack with no MCP server.
+        with(
+            "[packs.sentry]\non = true\norganization = \"shop\"\n\n[packs.sentry.projects.api]\nprod = \"api-prod\"\n\n\
+             [packs.langsmith]\non = true\nproject = \"shop\"\nservices = [\"api\", \"gone\"]\n\n\
+             [packs.linear]\non = true\n",
+        );
+        let list = ok(&sandbox, &["pack", "list"]);
+        let line = |pack: &str| {
+            list.lines()
+                .find(|line| line.starts_with(&format!("{pack} (on)")))
+                .expect("a line of the pack")
+                .to_string()
+        };
+        assert!(!line("sentry").contains("Not set"), "{list}");
+        assert!(!line("langsmith").contains("Not set"), "{list}");
+        assert!(line("linear").ends_with("Not set: team."), "{list}");
+        let show = ok(&sandbox, &["pack", "show", "langsmith"]);
+        assert!(show.contains("services = api, gone"), "{show}");
+        let show = ok(&sandbox, &["pack", "show", "release-status"]);
+        assert!(!show.contains("mcp server"), "{show}");
+        // `update` installs the skills of each pack that is on: a pack with no services value, and a
+        // pack with no service set.
+        with("[packs.linear]\non = true\n\n[packs.langsmith]\non = true\n");
+        ok(&sandbox, &["update"]);
+        // A pack with a list of services: only these services get its service skills.
+        with("[packs.langsmith]\non = true\nservices = [\"api\"]\n");
+        ok(&sandbox, &["update"]);
+        let skill = ".claude/skills/langsmith-fix-error/SKILL.md";
+        assert!(sandbox.path("work/shop/api").join(skill).is_file());
+        assert!(!sandbox.path("work/shop/web").join(skill).exists());
+        // `pack set`: a list with parts, and a list with no value.
+        let error = fails(&sandbox, &["pack", "set", "langsmith", "services.api", "x"]);
+        assert!(
+            error.contains(
+                "the value `services` of the pack `langsmith` has no parts: give `services`"
+            ),
+            "{error}"
+        );
+        let out = ok(&sandbox, &["pack", "set", "langsmith", "services"]);
+        assert!(out.contains("pack langsmith: services is not set"), "{out}");
+    }
+
+    #[test]
     fn sc264_turn_a_pack_on_and_off() {
         let sandbox = Sandbox::complete();
         sandbox.project("shop", &["api", "web"]);
@@ -403,6 +476,132 @@ mod unix {
             .split(&format!("=== {service}\n"))
             .nth(1)
             .map_or("", |rest| rest.split("\n=== ").next().unwrap_or(""))
+    }
+
+    #[test]
+    fn sc349_the_edges_of_the_release_status() {
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["api", "web", "jobs", "lite"]);
+        integration_flow(&sandbox);
+        // `api` and `web` fetch only 1 branch, as a clone with `--single-branch`: the fetch of the 2
+        // branches works, and the ref of the other branch is not there. `jobs`: no folder. `lite`:
+        // no repository.
+        let api = repository(&sandbox, "api");
+        let web = repository(&sandbox, "web");
+        for (folder, keep, other) in [(&api, "main", "develop"), (&web, "develop", "main")] {
+            sandbox.git(folder, &["checkout", "--quiet", "-B", "develop"]);
+            sandbox.git(folder, &["push", "--quiet", "origin", "develop"]);
+            sandbox.git(
+                folder,
+                &[
+                    "config",
+                    "remote.origin.fetch",
+                    &format!("+refs/heads/{keep}:refs/remotes/origin/{keep}"),
+                ],
+            );
+            sandbox.git(
+                folder,
+                &["update-ref", "-d", &format!("refs/remotes/origin/{other}")],
+            );
+        }
+        std::fs::remove_dir_all(sandbox.path("work/shop/jobs")).unwrap();
+        let status = || ok(&sandbox, &["release", "status"]);
+        let output = status();
+        assert!(
+            part(&output, "api").contains("STATUS: no origin/develop"),
+            "{output}"
+        );
+        assert!(
+            part(&output, "web").contains("STATUS: no origin/main"),
+            "{output}"
+        );
+        assert!(
+            part(&output, "jobs").contains("STATUS: no folder"),
+            "{output}"
+        );
+        assert!(
+            part(&output, "lite").contains("STATUS: not a git repository"),
+            "{output}"
+        );
+
+        // Only `api` from now on.
+        let path = sandbox.path("work/shop/.loopness/loopness.toml");
+        write(
+            &path,
+            &format!(
+                "{}\n[packs.release-status]\nservices = [\"api\"]\n",
+                config(&sandbox)
+            ),
+        );
+        let real = loopness::detect::program::find("git").expect("git on the PATH");
+        let fetch_does = |action: &str| {
+            sandbox.fake(
+                "git",
+                &format!(
+                    "case \"$*\" in *fetch*) {action};; esac\nexec '{}' \"$@\"",
+                    real.display()
+                ),
+            );
+        };
+        // A fetch that gives no answer in its time limit.
+        fetch_does("exec /bin/sleep 30");
+        let (code, output, error) = text(
+            &sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_FETCH_TIMEOUT", "1")
+                .args(["release", "status"])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(code, 0, "{error}");
+        assert!(
+            part(&output, "api").contains("STATUS: fetch failed: no answer in 1 seconds"),
+            "{output}"
+        );
+        // A lock of a ref that stays: the fetch tries again for 10 seconds, then fails.
+        fetch_does("echo \"error: cannot lock ref 'refs/remotes/origin/main'\" >&2; exit 1");
+        let output = status();
+        assert!(
+            part(&output, "api").contains("STATUS: fetch failed: error: cannot lock ref"),
+            "{output}"
+        );
+        // git goes after its first call: the fetch cannot start.
+        sandbox.fake(
+            "git",
+            &format!(
+                "case \"$*\" in *--show-toplevel*) /bin/rm -f \"$0\";; esac\nexec '{}' \"$@\"",
+                real.display()
+            ),
+        );
+        let output = status();
+        sandbox.link("git");
+        assert!(
+            part(&output, "api").contains("STATUS: fetch failed: cannot start git"),
+            "{output}"
+        );
+        // git goes after its call of `rev-list`: the next call of the report cannot start.
+        sandbox.git(
+            &api,
+            &[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ],
+        );
+        sandbox.fake(
+            "git",
+            &format!(
+                "case \"$*\" in *rev-list*) /bin/rm -f \"$0\";; esac\nexec '{}' \"$@\"",
+                real.display()
+            ),
+        );
+        let output = status();
+        sandbox.link("git");
+        assert!(
+            part(&output, "api").contains("STATUS: git failed: cannot start git"),
+            "{output}"
+        );
     }
 
     #[test]

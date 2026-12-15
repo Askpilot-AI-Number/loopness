@@ -56,12 +56,9 @@ pub fn pane_label(model: &str, effort: &str) -> String {
 }
 
 fn capitalize(word: &str) -> String {
-    let mut chars = word.chars();
-    match chars.next() {
-        Some(first) => first
-            .to_uppercase()
-            .chain(chars.flat_map(char::to_lowercase))
-            .collect(),
-        None => String::new(),
-    }
+    word.chars()
+        .take(1)
+        .flat_map(char::to_uppercase)
+        .chain(word.chars().skip(1).flat_map(char::to_lowercase))
+        .collect()
 }

@@ -280,6 +280,93 @@ fn sc87_the_model_label() {
 }
 
 #[test]
+fn sc344_the_edges_of_the_labels_the_screen_and_the_hooks() {
+    use loopness::agentcli::files::text;
+    use loopness::agentcli::hook::changes;
+    use loopness::agentcli::screen::plain;
+    use serde_json::json;
+
+    // A model with no short number, a model with no word of a label, and no effort.
+    assert_eq!(model_label("gpt-luna"), "Gpt Luna");
+    assert_eq!(model_label("claude"), "claude");
+    assert_eq!(model_label("claude-5-5"), "5.5");
+    assert_eq!(pane_label("claude-opus-5-5", ""), "Opus 5.5");
+
+    // The screen: a link (OSC) up to BEL or up to ESC \, a sequence that ends with the text, an
+    // escape of an other kind, and a color with no 5 or 2 after 38.
+    assert_eq!(
+        plain("a\x1b]8;;http://x\x07link\x1b]8;;\x07b", false),
+        "alinkb"
+    );
+    assert_eq!(plain("a\x1b]0;title\x1b\\b", false), "ab");
+    assert_eq!(plain("a\x1b[1", false), "a");
+    assert_eq!(plain("a\x1b[2Jb", false), "ab");
+    assert_eq!(plain("a\x1bxb", false), "ab");
+    // A dim text keeps its columns as spaces.
+    assert_eq!(plain("\x1b[38;1;2mdim\x1b[0m ok", true), "    ok");
+
+    // The hook events of Claude Code: no object, no event, and a field that is not text or a
+    // number.
+    let clis = clis();
+    let claude = clis.get("claude").unwrap();
+    assert_eq!(action(&claude.hooks, &json!(null)), Action::None);
+    assert_eq!(action(&claude.hooks, &json!({})), Action::None);
+    for value in [json!(true), json!([1])] {
+        let input = json!({ "hook_event_name": "PreToolUse", "tool_name": value });
+        assert_eq!(action(&claude.hooks, &input), Action::Busy, "{input}");
+    }
+    // The changes of the pane options of each action.
+    let options = |action: Action| format!("{:?}", changes(action));
+    assert_eq!(
+        options(Action::Busy),
+        r#"[Set("@loopness-state", "busy"), Unset("@loopness-waiting")]"#
+    );
+    assert_eq!(options(Action::Clear), r#"[Unset("@loopness-waiting")]"#);
+    assert_eq!(options(Action::None), "[]");
+
+    // The text of a hook file: a CLI with its hooks in its start command has no file, `hooks` of
+    // Mistral Vibe that is not a list of tables, and a file of Antigravity CLI that is not a JSON
+    // object.
+    let error = |key: &str, old: Option<&str>| {
+        format!("{:#}", text(clis.get(key).unwrap(), old).unwrap_err())
+    };
+    assert_eq!(
+        error("claude", None),
+        "Claude Code gets its hooks in its start command"
+    );
+    assert_eq!(
+        error("vibe", Some("hooks = 1\n")),
+        "`hooks` is not a list of `[[hooks]]` tables"
+    );
+    assert_eq!(
+        error("antigravity", Some("[1]")),
+        "the file is not a JSON object"
+    );
+
+    // A CLI with settings and no status line, for example from a local catalog: its settings have
+    // no status line.
+    let mut local = claude.clone();
+    local.settings.as_mut().unwrap().status_line = false;
+    let runtime = Runtime {
+        cli: "claude".to_string(),
+        model: local.default_model.clone(),
+        effort: local.default_effort.clone(),
+        sources: Default::default(),
+    };
+    let command = start_command(
+        &local,
+        &runtime,
+        Path::new("/work/shop/api"),
+        Path::new(TASKS),
+        "api",
+        None,
+    );
+    let json = settings(&command);
+    assert!(json.get("statusLine").is_none(), "{json}");
+    assert!(json.get("hooks").is_some(), "{json}");
+}
+
+#[test]
 fn sc88_the_screen_of_a_pane() {
     let clis = clis();
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/screens");
@@ -373,7 +460,7 @@ fn sc92_the_trust_of_the_folder() {
 }
 
 #[cfg(unix)]
-use common::{Sandbox, TmuxServer, wait_for, write};
+use common::{Mode, Sandbox, TmuxServer, wait_for, write};
 #[cfg(unix)]
 use loopness::mux::{Mux, PaneId};
 
@@ -540,6 +627,126 @@ fn hook_project(sandbox: &Sandbox) {
         &sandbox.path("work/a/.agents/hooks.json"),
         "{\n  \"mine\": { \"enabled\": true }\n}\n",
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn sc346_the_edges_of_the_status_line() {
+    let server = TmuxServer::new();
+    let pane = hook_pane(&server, "claude", "statusline claude");
+    server
+        .tmux
+        .set_pane_option(&pane, "@loopness-model", "before")
+        .unwrap();
+    // An input that is not JSON, and an input with no model: the label stays.
+    send(&server, &pane, "not json", 1);
+    send(&server, &pane, r#"{"effort":{"level":"high"}}"#, 2);
+    assert_eq!(
+        option(&server, &pane, "@loopness-model").as_deref(),
+        Some("before")
+    );
+    // The pane of an other CLI: a model does not change the label.
+    let server = TmuxServer::new();
+    let pane = hook_pane(&server, "codex", "statusline claude");
+    server
+        .tmux
+        .set_pane_option(&pane, "@loopness-model", "before")
+        .unwrap();
+    send(&server, &pane, r#"{"model":{"id":"claude-opus-5-5"}}"#, 1);
+    assert_eq!(
+        option(&server, &pane, "@loopness-model").as_deref(),
+        Some("before")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sc347_the_model_of_an_agent_that_does_not_exist() {
+    let sandbox = Sandbox::complete();
+    hook_project(&sandbox);
+    let output = sandbox.loopness("work", &["model", "nothing"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("no agent `nothing`. The agents: architect, codereview, g, v, a, w, "),
+        "{error}"
+    );
+    assert!(error.contains("codereview.security"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sc345_the_edges_of_the_hook_files() {
+    let sandbox = Sandbox::complete();
+    hook_project(&sandbox);
+    let update = || sandbox.loopness("work", &["update"]);
+    let ok = |output: std::process::Output| {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let fails = |text: &str| {
+        let output = update();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(text), "{error}");
+    };
+    // A work with no worktree folder, and an exclude file with no newline at its end.
+    fs::create_dir_all(sandbox.path("work/.loopness/works/fix/state")).unwrap();
+    let exclude = sandbox.path("work/.git/info/exclude");
+    write(&exclude, "# a line of the person");
+    ok(update());
+    assert!(!sandbox.path("work/.loopness/works/fix/tree").exists());
+    let text = common::read(&exclude);
+    assert!(
+        text.starts_with("# a line of the person\n# loopness: "),
+        "{text}"
+    );
+    // No git on the PATH: the files come, and the exclude file gets no line.
+    fs::remove_file(sandbox.path("work/g/.grok/hooks/loopness.json")).unwrap();
+    write(&exclude, "# a line of the person\n");
+    fs::remove_file(sandbox.path("bin/git")).unwrap();
+    ok(update());
+    sandbox.link("git");
+    assert!(sandbox.path("work/g/.grok/hooks/loopness.json").is_file());
+    assert_eq!(common::read(&exclude), "# a line of the person\n");
+    // With git, the lines of the hook files come again.
+    ok(update());
+    let again = common::read(&exclude);
+    assert!(
+        again.contains("\n/g/.grok/hooks/loopness.json\n"),
+        "{again}"
+    );
+
+    // A hook file that is not valid, and a folder that Loopness cannot make for a hook file, for
+    // the rules file of Codex, or for the exclude file.
+    let hooks = sandbox.path("work/v/.vibe/hooks.toml");
+    let before = common::read(&hooks);
+    write(&hooks, "hooks = 1\n");
+    fails("cannot add the loopness hooks to");
+    write(&hooks, &before);
+    // The folder of the service cannot take a new folder: the read finds no file, then the folder
+    // of the file cannot come.
+    fs::remove_dir_all(sandbox.path("work/g/.grok")).unwrap();
+    let service = sandbox.path("work/g");
+    let mode = Mode::set(&service, 0o555, 0o755);
+    fails("cannot make the folder");
+    drop(mode);
+    let config = sandbox.path("work/.loopness/loopness.toml");
+    write(
+        &config,
+        &common::read(&config).replace("cli = \"grok\"", "cli = \"codex\""),
+    );
+    let mode = Mode::set(&service, 0o555, 0o755);
+    fails("cannot make the folder");
+    drop(mode);
+    ok(update());
+    fs::remove_dir_all(sandbox.path("work/.git/info")).unwrap();
+    write(&sandbox.path("work/.git/info"), "a file\n");
+    fs::remove_file(sandbox.path("work/g/.codex/rules/loopness.rules")).unwrap();
+    fails("cannot make the folder");
 }
 
 #[cfg(unix)]

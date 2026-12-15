@@ -154,3 +154,45 @@ And the line `❯ Try "fix typecheck errors"` in dim text is empty too
 And the line `❯ check billing progress` in normal text has text, and a typed `che` before a dim `ck billing progress` has text
 And a color code such as `38;5;244`, `38;2;1;2;3` or `38:2::1:2:2`, and the double underline `4:2` of tmux 3.7c, do not make text dim
 And for a CLI with no `dim_suggestions`, the dim line has text
+
+### SC344 — The edges of the labels, the screen and the hook events
+
+Given the labels, the screen parser and the hook events at their limits
+When Loopness reads them
+Then the label of the model `gpt-luna` is `Gpt Luna`, of `claude` is `claude`, and of `claude-5-5` is `5.5`
+And the label of a pane with no effort is only the label of the model
+And a link (OSC) that ends with BEL or with `ESC \` gives no text
+And a sequence that the screen cuts, a sequence that is not a color, and an escape of an other kind give no text
+And in `ESC[38;1;2m`, the `2` makes the text dim: a `38` with no `5` or `2` after it is not a color
+And a dim text keeps its columns as spaces
+And a hook event that is not an object, or that has no event name, gives no change
+And a `tool_name` that is not a text gives Busy
+And Busy sets the state `busy` and removes the waiting mark, Clear removes the waiting mark, and no action changes nothing
+And the hook file of Claude Code gives an error: Claude Code gets its hooks in its start command
+And a Mistral Vibe file whose `hooks` is not a list of tables gives an error with the cause
+And an Antigravity CLI file that is not a JSON object gives an error with the cause
+And a CLI with settings and no status line gets no `statusLine` in its start command
+
+### SC345 — The edges of the hook files
+
+Given a project with services for Grok, Mistral Vibe and Antigravity CLI
+When a person runs `loopness update`
+Then a work with no worktree folder gets no hook file
+And an exclude file of git with no newline at its end gets a newline before the new lines
+And with no git on the PATH, the hook files come, and the exclude file of git gets no line
+And a hook file of Mistral Vibe that is not valid gives `cannot add the loopness hooks to`
+And `cannot make the folder` comes when Loopness cannot make the folder of a hook file
+And it comes too for the folder of the rules file of Codex, and for the folder of the exclude file
+
+### SC346 — The edges of the status line
+
+Given a pane of Claude Code with a label
+When `loopness statusline claude` gets an input that is not JSON, or JSON with no model
+Then the label of the pane does not change
+And in the pane of an other CLI, an input with a model does not change the label
+
+### SC347 — The model of an agent that does not exist
+
+Given a project with the agents `architect`, `codereview` and its parts, and the services `g`, `v`, `a` and `w`
+When a person runs `loopness model nothing`
+Then the command fails, and its error names `nothing` and lists the agents, the parts of `codereview` included

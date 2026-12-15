@@ -255,22 +255,19 @@ fn add_folder(
     if !matches!(role, Role::Codereview) {
         prefixes.push("skills/shared/".to_string());
     }
-    let mut has_skills = false;
+    // Each role has skills in the assets (`skills/<role>/`), so each agent folder gets the folder
+    // of the skills, and the links to it.
     for (name, bytes) in assets::files() {
         if let Some(rest) = prefixes
             .iter()
             .find_map(|prefix| name.strip_prefix(prefix.as_str()))
         {
-            has_skills = true;
             package.managed.push(Managed {
                 kind: Kind::File,
                 path: at(&join(&clis.skills_home, rest)),
                 content: bytes.to_vec(),
             });
         }
-    }
-    if !has_skills && !root.join(at(&clis.skills_home)).is_dir() {
-        return Ok(());
     }
     let mut dirs: Vec<&str> = clis
         .clis
@@ -344,10 +341,10 @@ pub fn make_links(root: &Path, links: &[Link]) -> Result<Vec<String>> {
 #[cfg(unix)]
 fn make_link(folder: &Path, link: &Link) -> Result<Option<String>> {
     let path = folder.join(&link.path);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("cannot make the folder {}", parent.display()))?;
-    }
+    // The link is in the folder: it has a parent folder.
+    let parent = path.parent().expect("a link is in a folder");
+    fs::create_dir_all(parent)
+        .with_context(|| format!("cannot make the folder {}", parent.display()))?;
     std::os::unix::fs::symlink(&link.target, &path)
         .with_context(|| format!("cannot make the link {}", path.display()))?;
     crate::agentcli::files::exclude(folder, &link.path, EXCLUDE_COMMENT)?;

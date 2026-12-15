@@ -120,10 +120,10 @@ fn write(
     let path = folder.join(file);
     let mut changed = None;
     if old != Some(new) {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("cannot make the folder {}", parent.display()))?;
-        }
+        // `path` is a file of `folder`: it has a parent folder.
+        let parent = path.parent().expect("a file has a folder");
+        fs::create_dir_all(parent)
+            .with_context(|| format!("cannot make the folder {}", parent.display()))?;
         fs::write(&path, new).with_context(|| format!("cannot write {}", path.display()))?;
         let relative = path.strip_prefix(root).unwrap_or(&path);
         changed = Some(crate::config::path_text(relative));
@@ -266,9 +266,9 @@ pub fn exclude(folder: &Path, file: &str, comment: &str) -> Result<()> {
     }
     text.push_str(&pattern);
     text.push('\n');
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("cannot make the folder {}", parent.display()))?;
-    }
+    // `path` is `info/exclude` of the git folder: it has a parent folder.
+    let parent = path.parent().expect("the exclude file has a folder");
+    fs::create_dir_all(parent)
+        .with_context(|| format!("cannot make the folder {}", parent.display()))?;
     fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))
 }

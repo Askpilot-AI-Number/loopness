@@ -139,3 +139,31 @@ Then the config has the service `api` with `work_copy = [".env"]` and the 2 chec
 And a second `init` with an answers file that gives only `lint` for `api` adds `lint` and keeps the 2 checks
 And a `work_copy` with a comment of the person stays as it is after an `init` that does not change its values
 
+### SC350 — The errors and the notes of init
+
+Given a folder with the git repository `api`
+When a person runs `loopness init` with an answers file that does not exist or that is not valid
+Then init fails with the cause
+And a CLI that the catalog does not have makes init fail with the cause
+And a new service in a folder that exists, or a new service with no git on the PATH, makes init fail with the cause
+And a new service with no GitHub repository shows no GitHub line in the plan, also when gh is signed in
+And with no terminal, a release branch that is empty in the config has the answer `(none)`
+And gh that is not signed in, or gh that fails, gives a note
+And an install that works, an install that fails, and an install with no `sh` each give their line
+And a root that init cannot read makes init fail with `cannot read`
+And `loopness init --done` fails with `cannot make the folder` when a file has the place of the state folder
+
+### SC351 — Answers that are not valid
+
+Given a folder with the git repositories `api` (with `compose.yaml`) and `web`, a file `notes.txt`, and gh signed in to `octo`
+When a person runs `loopness init` in a terminal, and gives answers that are not valid
+Then init asks again after a project name that is not valid
+And it asks again after a number out of the range, and after numbers that are not valid
+And it asks again after a file in the place of a folder, and after the name of a folder that exists
+And it asks again after an answer that is not y or n
+And the end of the input (Ctrl-D) gives the default
+And the answer `1` to the exec mode of `api` gives `host`, and an empty answer to `Who can see it?` gives a private repository
+And with no terminal, the default of the services is the services of the config, not a new folder
+And the answer `none` gives a config with no service, and the default of the next init is `none`
+And the answer `all`, a new service with no GitHub repository, then `n` to `Apply this plan?` give `No change.`
+And the config and the folders do not change
