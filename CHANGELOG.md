@@ -125,3 +125,11 @@
   - A time of the loop log or of a review event with a value out of range is not a time: `review numbers --since 2026-13-45` gives an error.
 - 100% line coverage of `ui/` (S13b3a): tests for the frames, the keys and the answers of the popups (SC338 to SC340, SC342). SC341 tests the end of a popup whose terminal goes away. SC343 tests the other answers and tooltips of the title-line buttons.
 - 100% line coverage of `init/`, `agentcli/` and `packs/` (S13b3b): tests for the edges of the labels, the screen and the hook events (SC344), the hook files (SC345), the status line (SC346), the error of `loopness model` (SC347), the packs and the release status (SC348, SC349), the errors and the answers of `init` (SC350, SC351), and the managed files of `update` (SC352).
+- 100% line coverage of the other modules (S13b4). Each function of `src/` now has 100% line coverage, with 1 named exception. The tests:
+  - the config, the registry, the service commands and the lock of a command (SC353 to SC356);
+  - `send`, `broadcast` and the loop log (SC357, SC358), and `doctor` (SC359);
+  - `exec`, also with Docker on a worktree (SC360, SC361), the sync and the local catalog (SC362, SC363);
+  - a session with no tmux config of loopness, the answers of tmux with the wrong form, and a hook event with no change (SC364 to SC366);
+  - git and gh (SC367), `self-update` (SC368) and `update --on-conflict keep` (SC369);
+  - the end of the board pane when its terminal goes away, at each run (SC370).
+- The fix of a defect that the tests of S13b4 found (SC371). An answers file can give a check that changes the checks table of a service, and that table can be in 1 line. Then `init` fails with the error of `service set`. Before, it said "Done", and the config did not get the check.

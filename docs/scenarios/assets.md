@@ -108,3 +108,13 @@ Git keeps the lock file, so a clone can bring any path in it. The sync deletes t
 Given a lock file with the path `../outside.txt`
 When Loopness reads the lock file
 Then the read fails, and the error names the path
+
+### SC362 — The files that the sync cannot read
+
+Given an asset with a token that has no end
+When Loopness renders it
+Then the render fails, and the error names the asset and the start of the token
+And a target that is a folder makes the plan fail with `cannot read`
+And the plan can read a file, and Loopness cannot read it when it writes the block: the sync fails with `cannot read`
+And the file does not change
+And a new file in a folder that Loopness cannot make gives `cannot make the folder`

@@ -19,6 +19,26 @@ pub fn read(path: &Path) -> String {
     fs::read_to_string(path).expect("read the file")
 }
 
+/// Copy the loopness program to `to`, and wait until the copy runs. On Linux, a new copy can give
+/// "Text file busy" for a short time. The cause: a different test of this process can fork while
+/// the copy is open for write, and the child keeps the copy open until it starts its program.
+pub fn copy_program(to: &Path) {
+    fs::create_dir_all(to.parent().expect("a file has a parent folder")).expect("make the folder");
+    fs::copy(env!("CARGO_BIN_EXE_loopness"), to).expect("copy the program");
+    for _ in 0..100 {
+        match std::process::Command::new(to).arg("--version").output() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            result => {
+                result.expect("run the copy");
+                return;
+            }
+        }
+    }
+    panic!("the copy of loopness stays busy");
+}
+
 // The test files with no tmux and no sandbox do not use this part.
 #[cfg(unix)]
 #[allow(unused_imports)]

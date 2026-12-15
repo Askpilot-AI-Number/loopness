@@ -53,18 +53,15 @@ pub fn write(state: &Path, text: &str) {
     write_line(state, &clean(text, MAX_TEXT));
 }
 
+// Each caller gives a text that is not empty: a `format!` text with words in it.
 fn write_line(state: &Path, text: &str) {
-    if text.is_empty() {
-        return;
-    }
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|time| time.as_secs())
         .unwrap_or(0);
     let file = path(state);
-    if let Some(folder) = file.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
+    // The log is a file of the state folder: it has a parent folder.
+    let _ = std::fs::create_dir_all(file.parent().expect("the log is in a folder"));
     // 1 write in append mode: 2 commands at the same time do not mix their lines.
     if let Ok(mut handle) = OpenOptions::new().create(true).append(true).open(&file) {
         let _ = handle.write_all(format!("{}\t{text}\n", utc_stamp(seconds)).as_bytes());

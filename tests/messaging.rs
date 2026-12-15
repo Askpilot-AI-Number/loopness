@@ -510,3 +510,172 @@ fn sc289_send_to_a_pane_with_a_suggestion() {
     assert_eq!(code(&output).0, 0, "{}", code(&output).1);
     assert_eq!(input(&sandbox, "api"), format!("{START}hi{END}\r"));
 }
+
+#[test]
+fn sc356_the_lock_of_a_command() {
+    use loopness::lockfile::LockFile;
+    let folder = tempfile::TempDir::new().unwrap();
+    let path = folder.path().join("state/send.lock");
+    let take = |path: &std::path::Path| {
+        LockFile::take(
+            path,
+            Duration::from_millis(200),
+            Duration::from_secs(60),
+            "a different message",
+        )
+    };
+
+    // A lock that a different command has: the error after the wait.
+    let first = take(&path).unwrap();
+    let error = format!("{:#}", take(&path).err().unwrap());
+    assert_eq!(
+        error,
+        format!(
+            "a different message takes too long: the lock {} stays",
+            path.display()
+        )
+    );
+    drop(first);
+    assert!(!path.exists());
+    // A lock of a command that stopped 2 hours ago goes.
+    let old = std::time::SystemTime::now() - Duration::from_secs(7200);
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let again = take(&path).unwrap();
+    drop(again);
+    assert!(!path.exists());
+    // A lock in a folder that loopness cannot make.
+    write(&folder.path().join("file"), "");
+    let error = format!(
+        "{:#}",
+        take(&folder.path().join("file/send.lock")).err().unwrap()
+    );
+    assert!(error.starts_with("cannot make the folder "), "{error}");
+}
+
+#[test]
+fn sc357_the_edges_of_send_and_broadcast() {
+    let (sandbox, server) = session(&["api", "web"], &["api/.fake-slow"]);
+    // No agent pane but the Architect: broadcast has no pane to send to.
+    let output = architect(&sandbox, &server, &["broadcast", "hi"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 2, "{error}");
+    assert!(error.contains("no agent pane to send to"), "{error}");
+    open(&sandbox, &server, &["api", "web"]);
+
+    // A CLI that submits at the second Enter.
+    let output = architect(&sandbox, &server, &["send", "api", "one"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 0, "{error}");
+    assert!(error.contains("`api` needed 2 Enter presses."), "{error}");
+    wait_for(&server.tmux, &pane(&server, "api"), "got: one");
+    // A broadcast whose text stays in the input line of `api`.
+    write(&sandbox.path("work/shop/api/.fake-stuck"), "");
+    let output = architect(&sandbox, &server, &["broadcast", "two"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 3, "{error}");
+    assert!(
+        error.contains("did not submit in api: the text is still in the input line."),
+        "{error}"
+    );
+    wait_for(&server.tmux, &pane(&server, "web"), "got: two");
+    // A broadcast to `web`, whose screen shows no input line after the submit. `api` has text in
+    // its input line, so it gets nothing.
+    write(&sandbox.path("work/shop/web/.fake-clear"), "");
+    let output = architect(&sandbox, &server, &["broadcast", "three"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 4, "{error}");
+    assert!(
+        error.contains("no input line of the CLI to check it: web"),
+        "{error}"
+    );
+    assert!(error.contains("nothing typed in api"), "{error}");
+
+    // A pane whose CLI the catalog does not have.
+    let api = pane(&server, "api");
+    server
+        .tmux
+        .set_pane_option(&api, "@loopness-cli", "nothing")
+        .unwrap();
+    let output = architect(&sandbox, &server, &["send", "api", "four"]);
+    let (exit, error) = code(&output);
+    assert_ne!(exit, 0);
+    assert!(
+        error.contains(&format!(
+            "the pane {} has the CLI `nothing`, which the catalog does not have",
+            api.0
+        )),
+        "{error}"
+    );
+
+    // A pane of an agent that the project does not have gets the text as it is. The prompt count
+    // that the hook of the CLI writes tells the submit, also when the text stays on the screen.
+    let (sandbox, server) = session(&["api"], &["api/.fake-stuck"]);
+    open(&sandbox, &server, &["api"]);
+    let api = pane(&server, "api");
+    server
+        .tmux
+        .set_pane_option(&api, "@loopness-agent", "ghost")
+        .unwrap();
+    sandbox.tmux_before(
+        "*send-keys*Enter*",
+        &format!("set-option -p -t {} @loopness-prompts 1", api.0),
+    );
+    let output = architect(&sandbox, &server, &["broadcast", "five"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 0, "{error}");
+    assert!(input(&sandbox, "api").contains("five"));
+    // The text stays in the input line: a broadcast has no pane to type in.
+    let output = architect(&sandbox, &server, &["broadcast", "six"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 4, "{error}");
+    assert!(error.contains("nothing typed in ghost"), "{error}");
+    assert!(!input(&sandbox, "api").contains("six"));
+}
+
+#[test]
+fn sc358_the_edges_of_the_loop_log() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    let log = sandbox.path("work/shop/.loopness/state/loop.log");
+
+    // No log yet: nothing to show.
+    assert_eq!(success(&sandbox.loopness("work/shop", &["log"])), "");
+    // A log that loopness cannot open: the line goes, and the command works.
+    std::fs::create_dir_all(&log).unwrap();
+    success(&sandbox.loopness("work/shop", &["log", "plan"]));
+    assert!(log.is_dir());
+    std::fs::remove_dir(&log).unwrap();
+    // The offset of `date`, and a `date` that gives no offset: the time stays in UTC.
+    write(&log, "2026-12-11T22:15:03Z\ta person: plan\n");
+    sandbox.fake("date", "printf '+0100\\n'");
+    assert_eq!(
+        success(&sandbox.loopness("work/shop", &["log"])),
+        "2026-12-11 23:15:03  a person: plan\n"
+    );
+    sandbox.fake("date", "printf 'UTC\\n'");
+    assert_eq!(
+        success(&sandbox.loopness("work/shop", &["log"])),
+        "2026-12-11 22:15:03  a person: plan\n"
+    );
+
+    // The popup of the log: a session that does not run, and a session with no terminal.
+    let server = TmuxServer::new();
+    let output = sandbox.session(&server, "work/shop", &["log", "--popup"]);
+    let (exit, error) = code(&output);
+    assert_ne!(exit, 0);
+    assert!(
+        error.contains("the session shop does not run. `loopness` starts it."),
+        "{error}"
+    );
+    success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+    let output = sandbox.session(&server, "work/shop", &["log", "--popup"]);
+    let (exit, error) = code(&output);
+    assert_ne!(exit, 0);
+    assert!(
+        error.contains("no terminal shows the session shop. `loopness` in the project shows it."),
+        "{error}"
+    );
+}

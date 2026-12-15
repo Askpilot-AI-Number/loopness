@@ -29,3 +29,9 @@ Given a project
 When the Architect runs `loopness exec make test` with no `--agent`
 Then the command fails, and the error names `--agent`
 And `loopness exec --agent nothing make test` fails, and the error lists the services
+
+### SC360 — A program that cannot start
+
+Given the service `api` with the exec mode `host`
+When the agent `api` runs `loopness exec no-such-program`
+Then the command fails, and the error names the program and the folder

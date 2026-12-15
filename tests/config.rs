@@ -319,3 +319,161 @@ fn sc218_the_runtime_of_a_review_part() {
         "{error}"
     );
 }
+
+#[test]
+fn sc353_the_edges_of_the_config() {
+    use loopness::config::edit;
+    let doc = |text: &str| text.parse::<toml_edit::DocumentMut>().unwrap();
+    let error = |result: anyhow::Result<()>| format!("{:#}", result.unwrap_err());
+
+    // A name of a folder, an exec mode that is not valid, and an agent or a part that the config
+    // does not have.
+    assert_eq!(config::name_from("My Shop"), "my-shop");
+    assert_eq!(config::name_from("__"), "project");
+    assert_eq!(
+        format!("{:#}", "nothing".parse::<Exec>().unwrap_err()),
+        "the exec mode `nothing` is not 1 of host, docker-exec, compose-run"
+    );
+    let clis = loopness::catalog::clis().unwrap();
+    let shop = config::parse(SHOP, &PathBuf::from("loopness.toml")).unwrap();
+    assert_eq!(
+        format!("{:#}", shop.runtime("nothing", &clis).unwrap_err()),
+        "no agent `nothing`"
+    );
+    assert!(
+        format!(
+            "{:#}",
+            shop.runtime("codereview.nothing", &clis).unwrap_err()
+        )
+        .starts_with("no part `nothing`. The parts: "),
+    );
+
+    // A change of `ste` keeps the comment of the person.
+    let mut document = doc("[agents]\nste = true # mine\n");
+    edit::set_agents(&mut document, "claude", "claude-opus-5-5", "high", false);
+    assert!(
+        document.to_string().contains("ste = false # mine"),
+        "{document}"
+    );
+    // A language or a removal of a service that the config does not have, and the removal of the
+    // last service.
+    let mut document = doc(SHOP);
+    assert!(!edit::set_language(&mut document, "nothing", Some("rust")));
+    let mut empty = doc("[project]\nname = \"shop\"\n");
+    assert!(!edit::remove_service(&mut empty, "api"));
+    assert!(edit::remove_service(&mut document, "api"));
+    assert!(edit::remove_service(&mut document, "web"));
+    assert!(document.get("services").is_none(), "{document}");
+
+    // A pack table in 1 line, a value in a table in 1 line, and the removal of a value of a pack
+    // with no table.
+    assert_eq!(
+        error(edit::set_pack_on(
+            &mut doc("packs = { linear = { on = false } }\n"),
+            "linear",
+            true
+        )),
+        "`packs` is not a table. Write it as `[packs.<pack>]` tables, then run the command again"
+    );
+    assert_eq!(
+        error(edit::set_pack_on(
+            &mut doc("[packs]\nlinear = { on = false }\n"),
+            "linear",
+            true
+        )),
+        "`packs.linear` is an inline table. Write it as a `[packs.linear]` table, then run the command again"
+    );
+    let mut sentry = doc("[packs.sentry]\nprojects = { api = { prod = \"a\" } }\n");
+    assert_eq!(
+        error(edit::set_pack_value(
+            &mut sentry,
+            "sentry",
+            &["projects", "api", "prod"],
+            Some("b".into())
+        )),
+        "`packs.sentry.projects` is not a table. Write it as a table, then run the command again"
+    );
+    let mut none = doc("[project]\nname = \"shop\"\n");
+    edit::set_pack_value(&mut none, "linear", &["team"], None).unwrap();
+    assert_eq!(none.to_string(), "[project]\nname = \"shop\"\n");
+    // The removal of a value whose table on the path is not there.
+    let mut sentry = doc("[packs.sentry]\norganization = \"shop\"\n");
+    edit::set_pack_value(&mut sentry, "sentry", &["projects", "api", "prod"], None).unwrap();
+    assert_eq!(
+        sentry.to_string(),
+        "[packs.sentry]\norganization = \"shop\"\n"
+    );
+
+    // A model of a service that the config does not have now: a person changed the file while the
+    // board runs.
+    let change = edit::AgentChange {
+        cli: None,
+        model: Some("claude-haiku-5-5"),
+        effort: None,
+    };
+    let mut empty = doc("[project]\nname = \"shop\"\n");
+    assert!(!edit::set_agent(&mut empty, "api", &change, "claude"));
+    let mut shop = doc(SHOP);
+    assert!(!edit::set_agent(&mut shop, "nothing", &change, "claude"));
+    assert_eq!(shop.to_string(), SHOP);
+
+    // A second change of a part: the tables of the parts are there.
+    let root = TempDir::new().unwrap();
+    let path = root.path().join(".loopness/loopness.toml");
+    write(&path, &config_with(""));
+    for effort in ["low", "high"] {
+        let change = edit::AgentChange {
+            cli: None,
+            model: None,
+            effort: Some(effort),
+        };
+        loopness::agentcli::model::run(root.path(), "codereview.tests", &change).unwrap();
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches("[reviewers.parts.tests]").count(), 1, "{text}");
+    assert!(text.contains("effort = \"high\""), "{text}");
+
+    // A config that is not valid TOML: a person changed it while the board runs.
+    write(&path, "not = [valid");
+    let text = error(edit::open(root.path()).map(drop));
+    assert!(text.contains("loopness.toml is not valid TOML"), "{text}");
+
+    // The files that loopness cannot read, make or write.
+    #[cfg(unix)]
+    {
+        use common::Mode;
+        use loopness::config::{lock::Lock, registry::Registry};
+        let root = TempDir::new().unwrap();
+        let folder = root.path().join(".loopness");
+        // A lock file that is a folder.
+        std::fs::create_dir_all(folder.join("loopness.lock")).unwrap();
+        let text = error(Lock::load(root.path()).map(drop));
+        assert!(text.starts_with("cannot read "), "{text}");
+        std::fs::remove_dir(folder.join("loopness.lock")).unwrap();
+        // A lock file in a folder that loopness cannot write.
+        let mode = Mode::set(&folder, 0o555, 0o755);
+        let text = error(Lock::default().save(root.path()));
+        assert!(text.starts_with("cannot write "), "{text}");
+        drop(mode);
+        // A file in the place of the folder `.loopness`.
+        std::fs::remove_dir(&folder).unwrap();
+        write(&folder, "a file\n");
+        let text = error(edit::save(root.path(), &doc("")));
+        assert!(text.starts_with("cannot make the folder "), "{text}");
+        let text = error(Lock::default().save(root.path()));
+        assert!(text.starts_with("cannot make the folder "), "{text}");
+        // A registry that is a folder, a registry in a file, and a registry that is read-only.
+        let registry = root.path().join("projects.toml");
+        std::fs::create_dir_all(&registry).unwrap();
+        let text = error(Registry::load(&registry).map(drop));
+        assert!(text.starts_with("cannot read "), "{text}");
+        let text = error(Registry::default().save(&folder.join("projects.toml")));
+        assert!(text.starts_with("cannot make the folder "), "{text}");
+        std::fs::remove_dir(&registry).unwrap();
+        write(&registry, "");
+        let mode = Mode::set(&registry, 0o444, 0o644);
+        let text = error(Registry::default().save(&registry));
+        assert!(text.starts_with("cannot write "), "{text}");
+        drop(mode);
+    }
+}

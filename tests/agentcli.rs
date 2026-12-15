@@ -1065,3 +1065,40 @@ fn sc288_a_suggestion_in_the_empty_input_line_of_claude_code() {
     // After a color with `:`, the next parameter is an attribute again.
     assert_eq!(plain("\x1b[38:2::1:2:2;2mab", true), "  ");
 }
+
+#[cfg(unix)]
+#[test]
+fn sc366_a_hook_event_with_no_change() {
+    use std::io::Write as _;
+    let sandbox = Sandbox::complete();
+    sandbox.recorder("tmux", "exit 0");
+    // `loopness hook claude` with the variables of a pane of Claude Code.
+    let hook = |event: &str| {
+        let mut child = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .args(["hook", "claude"])
+            .env("LOOPNESS_CLI", "claude")
+            .env("TMUX_PANE", "%1")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+    };
+
+    // An event that changes nothing runs no tmux command.
+    hook(r#"{"hook_event_name":"Nothing"}"#);
+    assert_eq!(sandbox.calls("tmux"), Vec::<String>::new());
+    // An event with a change runs tmux: the log of the calls works.
+    hook(r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    let calls = sandbox.calls("tmux");
+    assert!(
+        calls.iter().any(|call| call.contains("set-option")),
+        "{calls:?}"
+    );
+}

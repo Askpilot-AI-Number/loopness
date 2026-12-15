@@ -65,10 +65,10 @@ pub fn open(root: &Path) -> Result<DocumentMut> {
 /// Write the config of the project at `root`.
 pub fn save(root: &Path, document: &DocumentMut) -> Result<()> {
     let path = root.join(CONFIG_FILE);
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)
-            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-    }
+    // The config is a file of the folder `.loopness`: it has a parent folder.
+    let folder = path.parent().expect("the config is in a folder");
+    fs::create_dir_all(folder)
+        .with_context(|| format!("cannot make the folder {}", folder.display()))?;
     fs::write(&path, document.to_string())
         .with_context(|| format!("cannot write {}", path.display()))
 }
@@ -238,7 +238,7 @@ pub fn set_agent(
 
 /// Make the services of the config equal to `services`. A table of a service that stays keeps its
 /// comments.
-pub fn set_services(document: &mut DocumentMut, services: &[Service]) {
+pub fn set_services(document: &mut DocumentMut, services: &[Service]) -> Result<()> {
     let old = document
         .get("services")
         .and_then(Item::as_array_of_tables)
@@ -251,10 +251,11 @@ pub fn set_services(document: &mut DocumentMut, services: &[Service]) {
             .find(|table| table.get("name").and_then(Item::as_str) == Some(service.name.as_str()))
             .cloned()
             .unwrap_or_default();
-        fill(&mut table, service);
+        fill(&mut table, service)?;
         new.push(table);
     }
     put_services(document, new);
+    Ok(())
 }
 
 /// Change the checks of the service `name` (`[services.checks]`). For each check: None keeps it,
@@ -333,7 +334,8 @@ pub fn add_service(document: &mut DocumentMut, service: &Service) {
         .cloned()
         .unwrap_or_default();
     let mut table = Table::new();
-    fill(&mut table, service);
+    // A new table has no checks table in 1 line.
+    fill(&mut table, service).expect("a new table takes the checks");
     services.push(table);
     put_services(document, services);
 }
@@ -368,7 +370,36 @@ fn put_services(document: &mut DocumentMut, services: ArrayOfTables) {
     }
 }
 
-fn fill(table: &mut Table, service: &Service) {
+/// Write the checks that `service` gives into the checks table of `table`.
+fn put_checks(table: &mut Table, service: &Service) -> Result<()> {
+    let checks = service.checks.set();
+    if checks.is_empty() {
+        return Ok(());
+    }
+    let item = table
+        .entry("checks")
+        .or_insert_with(|| Item::Table(Table::new()));
+    if let Some(checks_table) = item.as_table_mut() {
+        for (key, value) in checks {
+            set(checks_table, key, Some(value));
+        }
+        return Ok(());
+    }
+    // A table in 1 line stays when it has each value already: `init` gives the checks of the
+    // config again. A change of it can lose a value or a comment.
+    let same = checks
+        .iter()
+        .all(|(key, value)| item.get(key).and_then(Item::as_str) == Some(value));
+    if same {
+        return Ok(());
+    }
+    bail!(
+        "the checks of `{}` are an inline table. Write them as a `[services.checks]` table, then run the command again",
+        service.name
+    )
+}
+
+fn fill(table: &mut Table, service: &Service) -> Result<()> {
     set(table, "name", Some(&service.name));
     set(table, "path", Some(&service.path_text()));
     set(table, "exec", Some(service.exec.as_str()));
@@ -379,17 +410,7 @@ fn fill(table: &mut Table, service: &Service) {
     set(table, "effort", service.effort.as_deref());
     // The checks and the work copy that the service gives, for example in an answers file. A value
     // that it does not give stays.
-    let checks = service.checks.set();
-    if !checks.is_empty() {
-        let item = table
-            .entry("checks")
-            .or_insert_with(|| Item::Table(Table::new()));
-        if let Some(checks_table) = item.as_table_mut() {
-            for (key, value) in checks {
-                set(checks_table, key, Some(value));
-            }
-        }
-    }
+    put_checks(table, service)?;
     if !service.work_copy.is_empty() {
         let paths: Vec<String> = service
             .work_copy
@@ -412,6 +433,7 @@ fn fill(table: &mut Table, service: &Service) {
             );
         }
     }
+    Ok(())
 }
 
 /// The table `key` of the document. A new table gets `comment` on the line before it.
@@ -494,9 +516,8 @@ pub fn set_pack_value(
     path: &[&str],
     value: Option<Value>,
 ) -> Result<()> {
-    let Some((last, tables)) = path.split_last() else {
-        bail!("no key");
-    };
+    // `pack set` splits the key at each `.`: the path has 1 part or more.
+    let (last, tables) = path.split_last().expect("a key has 1 part or more");
     // A removal from a pack with no table changes nothing.
     if value.is_none()
         && document
@@ -535,11 +556,12 @@ pub fn set_pack_value(
     // Remove the tables of the path that are now empty, from the inner table out.
     for depth in (1..path.len()).rev() {
         let mut table = pack_table(document, pack)?;
+        // The change walked these tables, and the removals of this loop are deeper.
         for part in &path[..depth - 1] {
-            let Some(next) = table.get_mut(part).and_then(Item::as_table_mut) else {
-                return Ok(());
-            };
-            table = next;
+            table = table
+                .get_mut(part)
+                .and_then(Item::as_table_mut)
+                .expect("a table of the path");
         }
         let part = path[depth - 1];
         if table

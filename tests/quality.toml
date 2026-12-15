@@ -15,32 +15,8 @@ function = "src/agentcli/screen.rs plain"
 cc = 15
 
 [[debt]]
-function = "src/assets/render.rs render"
-cc = 3
-
-[[debt]]
-function = "src/assets/render.rs first_line"
-cc = 1
-
-[[debt]]
 function = "src/assets/sync.rs plan"
 cc = 11
-
-[[debt]]
-function = "src/assets/sync.rs local.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/assets/sync.rs write"
-cc = 5
-
-[[debt]]
-function = "src/assets/sync.rs write.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/assets/sync.rs write.<anonymous> #2"
-cc = 1
 
 [[debt]]
 function = "src/board/frame.rs tasks"
@@ -67,160 +43,16 @@ function = "src/board/pane.rs watch"
 cc = 18
 
 [[debt]]
-function = "src/catalog/mod.rs clis_with"
-cc = 5
-
-[[debt]]
-function = "src/catalog/mod.rs clis_with.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/catalog/mod.rs clis_with.<anonymous> #3"
-cc = 1
-
-[[debt]]
-function = "src/catalog/mod.rs clis_with.<anonymous> #5"
-cc = 1
-
-[[debt]]
-function = "src/config/edit.rs open.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/config/edit.rs save"
-cc = 2
-
-[[debt]]
-function = "src/config/edit.rs save.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/config/edit.rs set_agents"
-cc = 3
-
-[[debt]]
 function = "src/config/edit.rs set_agent"
 cc = 12
-
-[[debt]]
-function = "src/config/edit.rs set_language"
-cc = 3
-
-[[debt]]
-function = "src/config/edit.rs remove_service"
-cc = 2
-
-[[debt]]
-function = "src/config/edit.rs fill"
-cc = 6
-
-[[debt]]
-function = "src/config/edit.rs pack_table"
-cc = 2
-
-[[debt]]
-function = "src/config/edit.rs set_pack_value"
-cc = 10
-
-[[debt]]
-function = "src/config/lock.rs Lock.load.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/config/lock.rs Lock.save"
-cc = 2
-
-[[debt]]
-function = "src/config/lock.rs Lock.save.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/config/lock.rs Lock.save.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/config/mod.rs Exec.from_str"
-cc = 2
-
-[[debt]]
-function = "src/config/mod.rs name_from"
-cc = 2
-
-[[debt]]
-function = "src/config/mod.rs name_from.<anonymous>"
-cc = 2
 
 [[debt]]
 function = "src/config/mod.rs Config.check"
 cc = 16
 
 [[debt]]
-function = "src/config/mod.rs Config.runtime"
-cc = 4
-
-[[debt]]
-function = "src/config/mod.rs Config.part_runtime"
-cc = 7
-
-[[debt]]
-function = "src/config/registry.rs path"
-cc = 2
-
-[[debt]]
-function = "src/config/registry.rs path.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/config/registry.rs Registry.load.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/config/registry.rs Registry.save"
-cc = 2
-
-[[debt]]
-function = "src/config/registry.rs Registry.save.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/config/registry.rs Registry.save.<anonymous> #2"
-cc = 1
-
-[[debt]]
 function = "src/detect/doctor.rs run"
 cc = 21
-
-[[debt]]
-function = "src/detect/doctor.rs project"
-cc = 8
-
-[[debt]]
-function = "src/detect/git.rs languages"
-cc = 7
-
-[[debt]]
-function = "src/detect/program.rs version_at_least"
-cc = 1
-
-[[debt]]
-function = "src/exec/mod.rs run.<anonymous> #6"
-cc = 1
-
-[[debt]]
-function = "src/exec/mod.rs command"
-cc = 5
-
-[[debt]]
-function = "src/exec/mod.rs compose_on_worktree"
-cc = 6
-
-[[debt]]
-function = "src/exec/mod.rs compose_on_worktree.top.<anonymous> #2"
-cc = 1
-
-[[debt]]
-function = "src/exec/mod.rs compose_on_worktree.moved.<anonymous> #2"
-cc = 1
 
 [[debt]]
 function = "src/init/managed.rs package"
@@ -243,56 +75,12 @@ function = "src/init/mod.rs choose_services"
 cc = 11
 
 [[debt]]
-function = "src/lockfile.rs LockFile.take"
-cc = 6
-
-[[debt]]
-function = "src/lockfile.rs LockFile.take.<anonymous>"
-cc = 1
-
-[[debt]]
 function = "src/main.rs run"
 cc = 62
 
 [[debt]]
 function = "src/main.rs board"
 cc = 11
-
-[[debt]]
-function = "src/main.rs decision"
-cc = 2
-
-[[debt]]
-function = "src/messaging/log.rs write_line"
-cc = 4
-
-[[debt]]
-function = "src/messaging/log.rs read"
-cc = 1
-
-[[debt]]
-function = "src/messaging/log.rs run"
-cc = 5
-
-[[debt]]
-function = "src/messaging/log.rs local_offset"
-cc = 5
-
-[[debt]]
-function = "src/messaging/send.rs cli_of.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/messaging/send.rs prompts.<anonymous>"
-cc = 1
-
-[[debt]]
-function = "src/messaging/send.rs delivery"
-cc = 5
-
-[[debt]]
-function = "src/messaging/send.rs typed"
-cc = 3
 
 [[debt]]
 function = "src/messaging/send.rs send"
@@ -303,44 +91,12 @@ function = "src/messaging/send.rs broadcast"
 cc = 14
 
 [[debt]]
-function = "src/mux/tmux.rs Tmux.pane_environment"
-cc = 3
-
-[[debt]]
-function = "src/mux/tmux.rs Tmux.update_pane_options"
-cc = 6
-
-[[debt]]
-function = "src/mux/tmux.rs Tmux.layout"
-cc = 1
-
-[[debt]]
-function = "src/mux/tmux.rs Tmux.client_size"
-cc = 2
-
-[[debt]]
-function = "src/mux/tmux.rs Tmux.attach"
-cc = 6
-
-[[debt]]
 function = "src/packs/mod.rs check"
 cc = 12
 
 [[debt]]
 function = "src/packs/release.rs report"
 cc = 13
-
-[[debt]]
-function = "src/project.rs projects"
-cc = 4
-
-[[debt]]
-function = "src/project.rs service_list"
-cc = 3
-
-[[debt]]
-function = "src/project.rs service_add"
-cc = 6
 
 [[debt]]
 function = "src/review/boxes.rs rows"
@@ -377,18 +133,6 @@ cc = 16
 [[debt]]
 function = "src/review/parts.rs Runner.run"
 cc = 29
-
-[[debt]]
-function = "src/selfupdate.rs run"
-cc = 3
-
-[[debt]]
-function = "src/selfupdate.rs install"
-cc = 4
-
-[[debt]]
-function = "src/selfupdate.rs download_base"
-cc = 2
 
 [[debt]]
 function = "src/session/mod.rs start"
@@ -445,19 +189,3 @@ cc = 12
 [[debt]]
 function = "src/ui/worktree.rs ClosePopup.answer"
 cc = 16
-
-[[debt]]
-function = "src/vcs/git.rs init"
-cc = 2
-
-[[debt]]
-function = "src/vcs/github.rs GitHub.account"
-cc = 3
-
-[[debt]]
-function = "src/vcs/github.rs GitHub.create_repository"
-cc = 2
-
-[[debt]]
-function = "src/vcs/github.rs api"
-cc = 3

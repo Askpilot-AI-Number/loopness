@@ -5,6 +5,8 @@ use loopness::cli::{
     BoardAction, BoardPaneAction, Cli, Command, GridAction, OnConflict, PackAction, PaneAction,
     ReleaseAction, ReviewAction, ReviewerAction, ServiceAction, WorkAction,
 };
+#[cfg(not(windows))]
+use loopness::selfupdate::run as self_update;
 use loopness::{init, project};
 use std::path::Path;
 use std::process::ExitCode;
@@ -55,7 +57,7 @@ fn main() -> ExitCode {
 fn run(command: Command, cwd: &Path) -> Result<u8> {
     match command {
         Command::Doctor => return loopness::detect::doctor::run(cwd),
-        Command::SelfUpdate => return loopness::selfupdate::run(),
+        Command::SelfUpdate => return self_update(),
         Command::Init {
             answers,
             dry_run,
@@ -330,6 +332,12 @@ fn board(action: BoardAction, cwd: &Path) -> Result<()> {
         },
         BoardAction::Watch => pane::watch(cwd),
     }
+}
+
+/// On Windows, loopness runs in WSL: `self-update` runs there.
+#[cfg(windows)]
+fn self_update() -> Result<u8> {
+    anyhow::bail!("on Windows, loopness runs in WSL: run `loopness self-update` in WSL")
 }
 
 fn decision(choice: OnConflict) -> Decision {

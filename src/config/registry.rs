@@ -56,10 +56,10 @@ impl Registry {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         let text = toml::to_string(self).context("cannot write the registry as TOML")?;
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)
-                .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-        }
+        // The only caller, `init`, gives the path from `path()`: a file in the folder `loopness`.
+        let folder = path.parent().expect("the registry is in a folder");
+        fs::create_dir_all(folder)
+            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
         fs::write(path, format!("{HEADER}{text}"))
             .with_context(|| format!("cannot write {}", path.display()))
     }

@@ -95,3 +95,19 @@ And `loopness model codereview.tests` shows the model and the effort from `revie
 And `loopness model codereview.security` shows the model `claude-sonnet-5-5` from `agents.codereview.model`
 And a part with `cli = "claude"`, the CLI that the lead runs, also has the model `claude-sonnet-5-5` from `agents.codereview.model`
 And the read fails for `[reviewers.parts.style]`: `style` is not a part
+
+### SC353 — The edges of the config
+
+Given the config, the lock file and the registry at their limits
+When Loopness reads or changes them
+Then the name of the folder `My Shop` gives the project name `my-shop`, and a name with no letter or digit gives `project`
+And an exec mode that is not valid, an agent that the config does not have, and a part that does not exist give an error
+And a change of `ste` keeps the comment of the person
+And a model of a service that the config does not have now changes nothing: a person can change the file while the board runs
+And the language or the removal of a service that the config does not have gives no change
+And the removal of the last service removes `services`
+And a pack table in 1 line, or a table in 1 line on the path of a pack value, gives an error that names the table
+And the removal of a value of a pack with no table, or with no table on the path of the value, changes nothing
+And a second change of a review part writes into the tables of the parts from before
+And a config that is not valid TOML gives an error: a person can change it while the board runs
+And a lock file, a config and a registry that Loopness cannot read, make or write give an error with the path

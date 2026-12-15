@@ -5,7 +5,6 @@ mod common;
 
 use common::{Sandbox, read, write};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 
@@ -64,9 +63,7 @@ fn text(output: &Output) -> String {
 /// A copy of the loopness program at `path` of the sandbox.
 fn copy_program(sandbox: &Sandbox, path: &str) -> std::path::PathBuf {
     let target = sandbox.path(path);
-    fs::create_dir_all(target.parent().unwrap()).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_loopness"), &target).unwrap();
-    fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+    common::copy_program(&target);
     target
 }
 
@@ -163,4 +160,44 @@ fn sc284_a_program_of_homebrew_or_of_cargo() {
         text(&output)
     );
     assert!(!sandbox.path("mark").exists());
+}
+
+#[test]
+fn sc368_the_errors_of_self_update() {
+    let sandbox = releases(&["v99.0.0"]);
+    let program = copy_program(&sandbox, "apps/bin/loopness");
+    let installer = sandbox.path("releases/releases/download/v99.0.0/loopness-installer.sh");
+
+    // An installer that fails.
+    write(&installer, "exit 3\n");
+    let output = self_update(&sandbox, &program, &[]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        text(&output).contains("the installer of v99.0.0 failed (exit status: 3)"),
+        "{}",
+        text(&output)
+    );
+    // No installer to download.
+    fs::remove_file(&installer).unwrap();
+    let output = self_update(&sandbox, &program, &[]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        text(&output).contains("curl cannot download "),
+        "{}",
+        text(&output)
+    );
+    // A repository with a URL.
+    write(&installer, "echo 'the installer ran'\n");
+    let url = format!("file://{}", sandbox.path("releases").display());
+    let output = self_update(
+        &sandbox,
+        &program,
+        &[("LOOPNESS_RELEASES", Path::new(&url))],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(
+        text(&output).contains("the installer ran"),
+        "{}",
+        text(&output)
+    );
 }

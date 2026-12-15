@@ -335,3 +335,50 @@ fn sc39_a_lock_path_outside_the_project() {
 
     assert!(error.contains("../outside.txt"), "no path in: {error}");
 }
+
+#[test]
+fn sc362_the_files_that_the_sync_cannot_read() {
+    // A token with no end.
+    let error = render("a {{loopness:name\nmore", &BTreeMap::new(), "x.md").unwrap_err();
+    assert_eq!(
+        format!("{error:#}"),
+        "x.md: the token at `{{loopness:name` has no `}}`"
+    );
+
+    // A target that is a folder: the plan cannot read it.
+    let root = TempDir::new().unwrap();
+    fs::create_dir_all(root.path().join("notes.md")).unwrap();
+    let error = sync::plan(root.path(), &[file("notes.md", "x\n")], &Lock::default()).unwrap_err();
+    assert!(
+        format!("{error:#}").starts_with("cannot read "),
+        "{error:#}"
+    );
+
+    // A file that the plan read, and that loopness cannot read when it writes the block.
+    #[cfg(unix)]
+    {
+        let target = root.path().join("AGENTS.md");
+        write(&target, "# Mine\n");
+        let mut lock = Lock::default();
+        let steps = sync::plan(root.path(), &[agents_block("AGENTS.md", "x\n")], &lock).unwrap();
+        let mode = common::Mode::set(&target, 0o000, 0o644);
+        let error = sync::apply(root.path(), &steps, &mut lock, |_| Decision::Keep).unwrap_err();
+        drop(mode);
+        assert!(
+            format!("{error:#}").starts_with("cannot read "),
+            "{error:#}"
+        );
+        assert_eq!(read(&target), "# Mine\n");
+        // A new file in a folder that loopness cannot make.
+        let folder = root.path().join("docs");
+        fs::create_dir_all(&folder).unwrap();
+        let steps = sync::plan(root.path(), &[file("docs/new/a.md", "x\n")], &lock).unwrap();
+        let mode = common::Mode::set(&folder, 0o555, 0o755);
+        let error = sync::apply(root.path(), &steps, &mut lock, |_| Decision::Keep).unwrap_err();
+        drop(mode);
+        assert!(
+            format!("{error:#}").starts_with("cannot make the folder "),
+            "{error:#}"
+        );
+    }
+}

@@ -96,3 +96,30 @@ fn sc48_a_project_that_is_not_there() {
         .unwrap_or_else(|| panic!("no line of shop in:\n{text}"));
     assert!(line.ends_with("missing"), "{line}");
 }
+
+#[test]
+fn sc354_the_registry_with_no_home() {
+    let sandbox = Sandbox::complete();
+    assert!(init(&sandbox, "work/shop", "shop").status.success());
+    let projects = |profile: &str| {
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .env_remove("HOME")
+            .env("USERPROFILE", sandbox.path(profile))
+            .arg("projects")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+
+    // With no HOME, the registry is in the folder of USERPROFILE.
+    let text = projects("home");
+    assert!(text.starts_with("shop  "), "{text}");
+    fs::create_dir_all(sandbox.path("other")).unwrap();
+    let text = projects("other");
+    assert_eq!(
+        text,
+        "No project. Run `loopness init` in the folder that holds your repositories.\n"
+    );
+}

@@ -150,3 +150,10 @@ And a move of the last pane of a column to the bottom of that column, and of a p
 And a pane alone in its column can go to a new column at the right
 And with the board, a pane can go to a new column when the board keeps its 24 characters
 And when each column then gets fewer than 40 characters, the move gives an error
+
+### SC365 — Answers of tmux with the wrong form
+
+Given the session of `shop` with a client, and a tmux that gives a layout and a size of a client with the wrong form
+When a person runs `loopness pane open api`
+Then the command fails with `tmux gave no layout for the window`
+And `loopness log --popup` fails with `tmux gave no size for the client`

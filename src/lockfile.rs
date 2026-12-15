@@ -15,10 +15,10 @@ impl LockFile {
     /// older than `stale` is from a command that stopped: it goes. `what` names the work of the
     /// other command in the error.
     pub fn take(path: &Path, wait: Duration, stale: Duration, what: &str) -> Result<LockFile> {
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)
-                .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-        }
+        // Each caller gives a file of a state folder: it has a parent folder.
+        let folder = path.parent().expect("a lock is in a folder");
+        fs::create_dir_all(folder)
+            .with_context(|| format!("cannot make the folder {}", folder.display()))?;
         let start = Instant::now();
         loop {
             match OpenOptions::new().write(true).create_new(true).open(path) {

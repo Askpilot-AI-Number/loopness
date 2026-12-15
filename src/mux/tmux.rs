@@ -67,10 +67,13 @@ impl Tmux {
     /// The environment of a pane of this server: the 2 variables of [`Tmux::loopness`], so that a
     /// command in the pane uses the same server.
     pub fn pane_environment(&self) -> Vec<(String, String)> {
-        let mut env = Vec::new();
-        if let Some(socket) = &self.socket {
-            env.push(("LOOPNESS_TMUX_SOCKET".to_string(), socket.clone()));
-        }
+        // Only the server of loopness starts a pane (`session::Project::environment`): it has a
+        // socket.
+        let socket = self
+            .socket
+            .clone()
+            .expect("the loopness server has a socket");
+        let mut env = vec![("LOOPNESS_TMUX_SOCKET".to_string(), socket)];
         if let Some(config) = &self.config {
             env.push((
                 "LOOPNESS_TMUX_CONFIG".to_string(),
@@ -510,9 +513,12 @@ impl Mux for Tmux {
             return self.ok(&["switch-client", "-t", &target]).map(drop);
         }
         let mut command = Command::new("tmux");
-        if let Some(socket) = &self.socket {
-            command.arg("-L").arg(socket);
-        }
+        // `session::start` attaches to the server of loopness: it has a socket.
+        command.arg("-L").arg(
+            self.socket
+                .as_deref()
+                .expect("the loopness server has a socket"),
+        );
         if let Some(config) = &self.config {
             command.arg("-f").arg(config);
         }

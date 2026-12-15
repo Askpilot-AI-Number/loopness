@@ -2059,3 +2059,80 @@ fn sc320_the_popups_of_a_work_in_the_board() {
     sandbox.link("tmux");
     press_until(sync, api, "api: no tmux client for the popup");
 }
+
+#[test]
+fn sc361_the_errors_of_a_docker_command_on_a_worktree() {
+    let sandbox = fixture(
+        &[service("jobs", "jobs")],
+        &["jobs"],
+        &[("jobs/compose.yaml", "services: {}\n")],
+    );
+    let path = sandbox.path("work/shop/.loopness/loopness.toml");
+    let base = read(&path);
+    let with = |container: &str| {
+        write(
+            &path,
+            &base.replacen(
+                "name = \"jobs\"\npath = \"jobs\"\nexec = \"host\"",
+                &format!(
+                    "name = \"jobs\"\npath = \"jobs\"\nexec = \"docker-exec\"\ncontainer = \"{container}\""
+                ),
+                1,
+            ),
+        )
+    };
+    sandbox.fake(
+        "docker",
+        "case \"$*\" in\n  *gone*) printf 'Error: No such object: gone\\n' >&2; exit 1 ;;\n  \
+         *short*) printf 'shop\\tjobs\\n' ;;\n  *) printf 'shop\\tjobs\\t/elsewhere\\t/elsewhere/compose.yaml\\n' ;;\nesac",
+    );
+    with("far");
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "jobs"]));
+    let exec = |container: &str| {
+        with(container);
+        let output = run_in(
+            &sandbox,
+            &server,
+            "work/shop",
+            "fix",
+            "",
+            &["exec", "--agent", "jobs", "--print", "pytest"],
+        );
+        assert!(!output.status.success());
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+
+    // docker cannot read the container, and it gives too few labels.
+    let error = exec("gone");
+    assert!(
+        error.contains("cannot read the container `gone`: Error: No such object: gone"),
+        "{error}"
+    );
+    let error = exec("short");
+    assert!(
+        error.contains("docker inspect gave no labels for the container `short`: shop\tjobs"),
+        "{error}"
+    );
+    // The compose folder is not in the repository of the service.
+    let error = exec("far");
+    assert!(
+        error.contains(&format!(
+            "the compose path /elsewhere of the container `far` is not in the repository {}",
+            sandbox.real("work/shop/jobs").display()
+        )),
+        "{error}"
+    );
+    // The folder of the service is not in a git repository now.
+    let git = sandbox.path("work/shop/jobs/.git");
+    std::fs::rename(&git, sandbox.path("work/shop/jobs/.git-away")).unwrap();
+    let error = exec("far");
+    std::fs::rename(sandbox.path("work/shop/jobs/.git-away"), &git).unwrap();
+    assert!(
+        error.contains(&format!(
+            "{} is not in a git repository",
+            sandbox.path("work/shop/jobs").display()
+        )),
+        "{error}"
+    );
+}

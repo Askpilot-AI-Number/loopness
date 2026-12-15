@@ -98,3 +98,14 @@ When a person runs `loopness doctor` there
 Then the output has a `note` line that tells that there is no project, and the exit code is 0
 And when the config of the project is not valid, the output has a `fail` line with the error, and the exit code is 1
 And when the config is valid and the lock file is not valid, the output has a `fail` line with the error, and the exit code is 1
+
+### SC359 — The edges of doctor
+
+Given a project with a lock file and 4 services, and gh signed in with no organization
+And `api` has no file of a language, `web` is not in a git repository, and `jobs` and `lite` have no folder
+When a person runs `loopness doctor`
+Then the output has `GitHub account: octo (no organization)` and `lock file: 1 files and 0 blocks`
+And `api` has the note `no language found`, and `web` has a note with the error of git
+And the last line is `2 problems.`
+And with no git on the PATH, the line of `api` has no language
+And a git that cannot start gives `cannot start git`, and a version with no number passes the version check

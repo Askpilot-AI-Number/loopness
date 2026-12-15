@@ -196,3 +196,10 @@ And in the pane of an other CLI, an input with a model does not change the label
 Given a project with the agents `architect`, `codereview` and its parts, and the services `g`, `v`, `a` and `w`
 When a person runs `loopness model nothing`
 Then the command fails, and its error names `nothing` and lists the agents, the parts of `codereview` included
+
+### SC366 — A hook event with no change
+
+Given the variables of a pane of Claude Code, and a tmux that logs its calls
+When `loopness hook claude` gets an event that changes nothing
+Then Loopness runs no tmux command
+And an event with a change runs `tmux set-option`

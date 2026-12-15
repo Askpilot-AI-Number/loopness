@@ -186,3 +186,16 @@ fn sc352_the_edges_of_the_managed_files() {
     wait_for(&server.tmux, &pane, "exit=0");
     assert_eq!(read(&sandbox.path(MANAGED)), managed);
 }
+
+#[test]
+fn sc369_update_with_the_decision_keep() {
+    let sandbox = project();
+    write(&sandbox.path(MANAGED), "mine/\n");
+    let server = TmuxServer::new();
+
+    let pane = sandbox.terminal(&server, "work", &["update", "--on-conflict", "keep"]);
+
+    let screen = wait_for(&server.tmux, &pane, "exit=0");
+    assert!(!screen.contains("show the difference?"), "{screen}");
+    assert_eq!(read(&sandbox.path(MANAGED)), "mine/\n");
+}

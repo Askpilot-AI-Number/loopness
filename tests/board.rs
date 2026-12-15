@@ -2081,8 +2081,7 @@ mod sandbox {
         success(&board(&sandbox, &["set", "B2", "ship"]));
         commit_at("2090-01-03T00:00:00Z", "third.txt");
         let copy = sandbox.path("copy/loopness");
-        std::fs::create_dir_all(sandbox.path("copy")).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+        common::copy_program(&copy);
         sandbox.fake(
             "git",
             &format!(
@@ -2483,8 +2482,7 @@ mod sandbox {
         write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
         let server = TmuxServer::new();
         let copy = sandbox.path("copy/loopness");
-        std::fs::create_dir_all(sandbox.path("copy")).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_loopness"), &copy).unwrap();
+        common::copy_program(&copy);
         let output = sandbox
             .command(&copy)
             .current_dir(sandbox.path("work/shop"))
@@ -2669,6 +2667,68 @@ mod sandbox {
         let board = board_pane(&server).expect("the board");
 
         wait_for(&server.tmux, &board.id, "new version v99.0.0");
+    }
+
+    #[test]
+    fn sc370_the_board_pane_whose_terminal_goes_away() {
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["api"]);
+        sandbox.link("stty");
+        // The terminal of a pane of a tmux server of the test.
+        let terminal = TmuxServer::new();
+        let tty = terminal.raw(&[
+            "new-session",
+            "-d",
+            "-s",
+            "t",
+            "-x",
+            "100",
+            "-y",
+            "40",
+            "-P",
+            "-F",
+            "#{pane_tty}",
+            "sleep 600",
+        ]);
+        let error = sandbox.path("watch-error.txt");
+        // An output with no reader: the first frame cannot go out.
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut child = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .args(["board", "watch"])
+            .stdin(std::fs::File::open(tty.trim()).unwrap())
+            .stdout(writer)
+            .stderr(std::fs::File::create(&error).unwrap())
+            .spawn()
+            .unwrap();
+
+        // The board pane ends with no error, and the terminal gets its settings back.
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the board pane did not end"
+            );
+            sleep(Duration::from_millis(50));
+        };
+        assert_eq!(read(&error), "");
+        assert!(status.success());
+        let settings = std::process::Command::new("stty")
+            .arg("-a")
+            .stdin(std::fs::File::open(tty.trim()).unwrap())
+            .output()
+            .unwrap();
+        let settings = String::from_utf8_lossy(&settings.stdout);
+        let words: Vec<&str> = settings.split_whitespace().collect();
+        assert!(
+            words.contains(&"icanon") && words.contains(&"echo"),
+            "{settings}"
+        );
     }
 
     #[test]

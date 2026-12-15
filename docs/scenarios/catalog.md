@@ -53,3 +53,10 @@ Given a local catalog with a key that Loopness does not know
 When Loopness reads the CLI catalog
 Then the read fails, and the error names the path of the local catalog
 And a local catalog with `[clis]` in place of `[[clis]]` also gives an error with its path
+
+### SC363 — The form of a local catalog
+
+Given a local catalog with a key that is not `clis`
+When Loopness reads the CLI catalog
+Then the read fails with "the key `colour` is not a key of a CLI catalog"
+And a local catalog with `clis = [1]` gives "each entry of `clis` must be a table"

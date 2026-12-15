@@ -305,3 +305,12 @@ Given the service `api` with `work_copy = ["secret.txt"]`, and a `secret.txt` th
 When the person runs `loopness work open fix api`
 Then the output has the line "api: cannot copy secret.txt from the main folder:" with the cause
 And the work is complete: the worktree has the files of the agents, and the loop log has the line of the worktree
+
+### SC361 — The errors of a Docker command on a worktree
+
+Given the work `fix` with the service `jobs` in the exec mode `docker-exec`
+When a person runs `loopness exec --agent jobs --print pytest` in the work
+Then a container that docker cannot read gives `cannot read the container` with the error of docker
+And a container with too few labels gives `docker inspect gave no labels`
+And a compose folder that is not in the repository of the service gives an error with the 2 paths
+And a folder of the service that is not in a git repository gives `is not in a git repository`
