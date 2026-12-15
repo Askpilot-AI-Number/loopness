@@ -2266,6 +2266,29 @@ mod sandbox {
         format!("\x1b[<0;{x};{y}M")
     }
 
+    /// Send `input` to the board until `done`. A new size of the board pane drops a click until the
+    /// board draws its new frame (SC335), so the input goes again after 2 seconds.
+    fn input_until(
+        server: &TmuxServer,
+        board: &PaneInfo,
+        input: &str,
+        what: &str,
+        mut done: impl FnMut() -> bool,
+    ) {
+        let start = Instant::now();
+        loop {
+            board_input(server, board, input);
+            let sent = Instant::now();
+            while sent.elapsed() < Duration::from_secs(2) {
+                if done() {
+                    return;
+                }
+                sleep(Duration::from_millis(50));
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "no {what}");
+        }
+    }
+
     #[test]
     fn sc316_the_clicks_and_the_messages_of_the_board() {
         let (sandbox, server) = session(&["api", "web"]);
@@ -2289,14 +2312,17 @@ mod sandbox {
         sleep(Duration::from_millis(500));
         assert_eq!(panes(&server).len(), before, "no new pane");
         assert!(screen().contains("loopness v"), "no message: {}", screen());
-        // 2 clicks on `web` in 1 read: the second click opens no second pane.
+        // 2 clicks on `web` in 1 read: the second click opens no second pane. The new pane of
+        // `api` gave the board a new size, so the clicks can go again: a click on a pane that opens
+        // or that is open opens no pane.
         let web = board_row(&server, &board, "▇ web");
-        board_input(
+        input_until(
             &server,
             &board,
             &format!("{}{}", press(3, web), press(3, web)),
+            "the pane of web",
+            || web_panes() > 0,
         );
-        until("the pane of web", || web_panes() == 1);
         sleep(Duration::from_millis(1500));
         assert_eq!(web_panes(), 1);
         // The pane of `api` closes, and the board does not know it yet: the click tells the error.
@@ -2305,8 +2331,9 @@ mod sandbox {
             &format!("kill-pane -t {}", agent(&server, "api").id.0),
         );
         let api = board_row(&server, &board, "▇ api");
-        board_input(&server, &board, &press(3, api));
-        wait_for(&server.tmux, &board.id, "api: tmux select-window failed");
+        input_until(&server, &board, &press(3, api), "the error", || {
+            screen().contains("api: tmux select-window failed")
+        });
         sandbox.link("tmux");
         // The pane of `web` cannot open: its folder is gone. The board tells the cause, and the
         // message goes after its time.
