@@ -1287,6 +1287,7 @@ fn sc252_the_red_cell_in_the_board() {
     terminal.wait_for("worktree removed: api");
     terminal.keys(&["Enter"]);
     terminal.wait_gone("CLOSE WORKTREE  api");
+    terminal.wait_for("api: the worktree is removed.");
     assert!(!sandbox.path(&tree("api")).exists());
     terminal.wait_gone("tree/api");
 }

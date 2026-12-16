@@ -139,59 +139,11 @@ pub fn tasks(
             color,
         ));
     }
-    for (title, statuses) in SECTIONS {
-        if statuses == [Status::Done] && !options.done {
+    for section in SECTIONS {
+        if section.1 == [Status::Done] && !options.done {
             continue;
         }
-        let mut items: Vec<&Item> = board
-            .items
-            .iter()
-            .filter(|item| statuses.contains(&item.status))
-            .collect();
-        if items.is_empty() {
-            continue;
-        }
-        if statuses == [Status::Done] {
-            items.sort_by(|a, b| b.updated.cmp(&a.updated));
-        } else {
-            items.sort_by(|a, b| (a.status, &a.updated).cmp(&(b.status, &b.updated)));
-        }
-        lines.push(String::new());
-        lines.push(paint(&format!(" {title} ({})", items.len()), "1", color));
-        for item in items {
-            let code = tone(item.status.tone());
-            let id = format!(" {:<4}", item.id);
-            let service = format!("{:<13} ", item.service);
-            let mut room = inner.saturating_sub(width_of(&id) + width_of(&service));
-            if options.closes {
-                // 1 space, then the close cell in the last cell of the line.
-                room = room.saturating_sub(2);
-            }
-            let label = cut(item.status.label(), room);
-            let mut line = paint(&id, code, color)
-                + &paint(&service, WHITE, color)
-                + &paint(&label, GREY, color);
-            if options.closes {
-                closes.insert(lines.len(), item.id.clone());
-                line.push_str(&" ".repeat(room - width_of(&label) + 1));
-                line.push_str(&paint(" ", CLOSE_CELL, color));
-            }
-            lines.push(line);
-            let text_width = inner.saturating_sub(5).max(10);
-            for part in wrap(&item.title, text_width).into_iter().take(2) {
-                lines.push(paint(&format!("     {part}"), &format!("{code};1"), color));
-            }
-            let mut extra = item.desc.clone();
-            if !item.note.is_empty() {
-                if !extra.is_empty() {
-                    extra.push(' ');
-                }
-                extra.push_str(&format!("[{}]", item.note));
-            }
-            for part in wrap(&extra, text_width).into_iter().take(2) {
-                lines.push(paint(&format!("     {part}"), code, color));
-            }
-        }
+        add_section(&mut lines, &mut closes, board, section, options, inner);
     }
     let shown = board
         .items
@@ -201,14 +153,7 @@ pub fn tasks(
         lines.push(String::new());
         lines.push(" The board is empty.".to_string());
     }
-    if !git.is_empty() {
-        lines.push(String::new());
-        lines.push(paint(" GIT (not released)", "1", color));
-        for (service, text, dirty) in git {
-            let line = cut(&format!(" {service:<14}{text}"), inner);
-            lines.push(paint(&line, if *dirty { RED } else { YELLOW }, color));
-        }
-    }
+    lines.extend(git_lines(git, inner, color));
     // With no head row, the list starts with its first section, not with an empty row.
     if options.head.is_none() && lines.first().is_some_and(String::is_empty) {
         lines.remove(0);
@@ -218,6 +163,97 @@ pub fn tasks(
             .collect();
     }
     (lines, closes)
+}
+
+/// Add the section `title` with the tasks of `statuses` to `lines`, and the task of each line with
+/// a close cell to `closes`. A section with no task adds nothing. The newest done task comes
+/// first. The other tasks come in the order of their status, then the oldest first.
+fn add_section(
+    lines: &mut Vec<String>,
+    closes: &mut BTreeMap<usize, String>,
+    board: &Board,
+    (title, statuses): (&str, &[Status]),
+    options: &Tasks,
+    inner: usize,
+) {
+    let mut items: Vec<&Item> = board
+        .items
+        .iter()
+        .filter(|item| statuses.contains(&item.status))
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    if statuses == [Status::Done] {
+        items.sort_by(|a, b| b.updated.cmp(&a.updated));
+    } else {
+        items.sort_by(|a, b| (a.status, &a.updated).cmp(&(b.status, &b.updated)));
+    }
+    lines.push(String::new());
+    lines.push(paint(
+        &format!(" {title} ({})", items.len()),
+        "1",
+        options.color,
+    ));
+    for item in items {
+        if options.closes {
+            closes.insert(lines.len(), item.id.clone());
+        }
+        lines.extend(item_lines(item, inner, options));
+    }
+}
+
+/// The lines of the task `item`. The first line has its ID, its service and its status, and the
+/// close cell at the end when the list has close cells. Then come 2 lines of its title at most,
+/// and 2 lines of its description and its note at most.
+fn item_lines(item: &Item, inner: usize, options: &Tasks) -> Vec<String> {
+    let color = options.color;
+    let code = tone(item.status.tone());
+    let id = format!(" {:<4}", item.id);
+    let service = format!("{:<13} ", item.service);
+    let mut room = inner.saturating_sub(width_of(&id) + width_of(&service));
+    if options.closes {
+        // 1 space, then the close cell in the last cell of the line.
+        room = room.saturating_sub(2);
+    }
+    let label = cut(item.status.label(), room);
+    let mut line =
+        paint(&id, code, color) + &paint(&service, WHITE, color) + &paint(&label, GREY, color);
+    if options.closes {
+        line.push_str(&" ".repeat(room - width_of(&label) + 1));
+        line.push_str(&paint(" ", CLOSE_CELL, color));
+    }
+    let mut lines = vec![line];
+    let text_width = inner.saturating_sub(5).max(10);
+    for part in wrap(&item.title, text_width).into_iter().take(2) {
+        lines.push(paint(&format!("     {part}"), &format!("{code};1"), color));
+    }
+    let mut extra = item.desc.clone();
+    if !item.note.is_empty() {
+        if !extra.is_empty() {
+            extra.push(' ');
+        }
+        extra.push_str(&format!("[{}]", item.note));
+    }
+    for part in wrap(&extra, text_width).into_iter().take(2) {
+        lines.push(paint(&format!("     {part}"), code, color));
+    }
+    lines
+}
+
+/// The lines of the GIT section: 1 line for each service, red with uncommitted files. With no
+/// line in `git`, the section does not show.
+fn git_lines(git: &[GitLine], inner: usize, color: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !git.is_empty() {
+        lines.push(String::new());
+        lines.push(paint(" GIT (not released)", "1", color));
+        for (service, text, dirty) in git {
+            let line = cut(&format!(" {service:<14}{text}"), inner);
+            lines.push(paint(&line, if *dirty { RED } else { YELLOW }, color));
+        }
+    }
+    lines
 }
 
 /// The lines that the pane shows in `room` rows from the scroll position `scroll`, and the scroll
@@ -363,30 +399,36 @@ fn values(state: Option<&State>, columns: &[(String, usize)]) -> Vec<(String, &'
             cells.push(("-".to_string(), GREY));
             continue;
         };
-        let (text, code) = if ahead == 0 && behind == 0 {
-            ("✓".to_string(), GREEN)
-        } else {
-            let mut text = String::new();
-            if ahead > 0 {
-                text.push_str(&format!("↑{ahead}"));
-            }
-            if behind > 0 {
-                text.push_str(&format!("↓{behind}"));
-            }
-            if width_of(&text) > *size {
-                // No room for the numbers: the arrows only.
-                text = format!(
-                    "{}{}",
-                    if ahead > 0 { "↑" } else { "" },
-                    if behind > 0 { "↓" } else { "" }
-                );
-            }
-            (text, YELLOW)
-        };
+        let (text, code) = branch_cell(ahead, behind, *size);
         let fetched = state.is_some_and(|state| state.fetched);
         cells.push((text, if fetched { code } else { GREY }));
     }
     cells
+}
+
+/// The text and the color of the git column of 1 branch, `size` cells wide. When no side has a
+/// commit of its own, the text is a check. Else it is `↑` with the commits `ahead`, and `↓` with
+/// the commits `behind`. A text with no room keeps the arrows only.
+fn branch_cell(ahead: usize, behind: usize, size: usize) -> (String, &'static str) {
+    if ahead == 0 && behind == 0 {
+        return ("✓".to_string(), GREEN);
+    }
+    let mut text = String::new();
+    if ahead > 0 {
+        text.push_str(&format!("↑{ahead}"));
+    }
+    if behind > 0 {
+        text.push_str(&format!("↓{behind}"));
+    }
+    if width_of(&text) > size {
+        // No room for the numbers: the arrows only.
+        text = format!(
+            "{}{}",
+            if ahead > 0 { "↑" } else { "" },
+            if behind > 0 { "↓" } else { "" }
+        );
+    }
+    (text, YELLOW)
 }
 
 /// A thin line for the full width of the pane. It fills each cell of the row, so it has no ESC [ K:
@@ -423,23 +465,9 @@ pub fn services(list: &Services) -> Vec<String> {
         .map(|short| columns(list.titles, short))
         .find(|columns| !columns.is_empty() && room >= columns_width(columns))
         .unwrap_or_default();
-    let mut first = paint_row(&cut(title, inner), SERVICE_TITLE, color);
-    if !columns.is_empty() {
-        let head: Vec<String> = columns
-            .iter()
-            .map(|(name, size)| format!("{name:>size$}"))
-            .collect();
-        let head = head.join("  ");
-        let gap = " ".repeat(end - width_of(title) - width_of(&head));
-        first = if color {
-            format!("\x1b[{SERVICE_TITLE}m{title}{gap}\x1b[0;{GREY_ROW}m{head}\x1b[K\x1b[0m")
-        } else {
-            format!("{title}{gap}{head}")
-        };
-    }
     let mut lines = vec![
         paint_row("", SERVICE_ROW, color),
-        first,
+        service_head(title, &columns, end, inner, color),
         border_row(list.width, BORDER_ROW, color),
     ];
     // The background of a row: dark grey below the mouse pointer.
@@ -494,35 +522,10 @@ pub fn services(list: &Services) -> Vec<String> {
         right.push_str(&cells.join("  "));
         right
     };
-    for row in &list.rows {
-        let name = cut(row.name, end.saturating_sub(3).max(1));
-        let mut right = String::new();
-        let mut used = 3 + width_of(&name);
-        if !columns.is_empty() {
-            right = values_text(row.state, used, false);
-            used = end;
-        }
-        let worktree = worktrees.and_then(|worktrees| worktrees.get(row.name));
-        let (code, mark) = match row.cell {
-            Cell::Waiting => (WAITING_CELL, '!'),
-            Cell::Open => (OPEN_CELL, '+'),
-            Cell::Closed => (CLOSED_CELL, '-'),
-        };
-        let back = background(row.name);
-        let blue = blue(used, back, worktree.is_some());
-        lines.push(if color {
-            format!(
-                "\x1b[{back}m \x1b[{code}m{CELL_CHAR}\x1b[{back}m {name}{right}{blue}\x1b[K\x1b[0m"
-            )
-        } else {
-            format!(" {mark} {name}{right}{blue}")
-        });
-        let Some((label, state)) = worktree else {
-            continue;
-        };
-        // The worktree row: the folder and the values in grey, and the red cell in the column of
-        // the magenta cell.
-        let key = format!("{WORKTREE_KEY}{}", row.name);
+    // The worktree row of `service`: the folder `label` and the values in grey. Its red cell is
+    // in the column of the magenta cell.
+    let worktree_row = |service: &str, label: &str, state: Option<&State>| -> String {
+        let key = format!("{WORKTREE_KEY}{service}");
         let back = background(&key);
         let room = end.saturating_sub(
             WORKTREE_INDENT
@@ -537,7 +540,7 @@ pub fn services(list: &Services) -> Vec<String> {
         let right = if columns.is_empty() {
             String::new()
         } else {
-            let text = values_text(state.as_ref(), used, true);
+            let text = values_text(state, used, true);
             used = end;
             text
         };
@@ -548,13 +551,36 @@ pub fn services(list: &Services) -> Vec<String> {
             String::new()
         };
         let indent = " ".repeat(WORKTREE_INDENT);
-        lines.push(if color {
+        if color {
             format!(
                 "\x1b[{back}m{indent}\x1b[{GREY}m{label}{right}\x1b[0;{back}m{red}\x1b[K\x1b[0m"
             )
         } else {
             format!("{indent}{label}{right}{red}")
+        }
+    };
+    for row in &list.rows {
+        let name = cut(row.name, end.saturating_sub(3).max(1));
+        let mut right = String::new();
+        let mut used = 3 + width_of(&name);
+        if !columns.is_empty() {
+            right = values_text(row.state, used, false);
+            used = end;
+        }
+        let worktree = worktrees.and_then(|worktrees| worktrees.get(row.name));
+        let (code, mark) = cell_mark(row.cell);
+        let back = background(row.name);
+        let blue = blue(used, back, worktree.is_some());
+        lines.push(if color {
+            format!(
+                "\x1b[{back}m \x1b[{code}m{CELL_CHAR}\x1b[{back}m {name}{right}{blue}\x1b[K\x1b[0m"
+            )
+        } else {
+            format!(" {mark} {name}{right}{blue}")
         });
+        if let Some((label, state)) = worktree {
+            lines.push(worktree_row(row.name, label, state.as_ref()));
+        }
     }
     if !list.agents.is_empty() {
         lines.push(border_row(list.width, SEPARATOR_ROW, color));
@@ -565,7 +591,14 @@ pub fn services(list: &Services) -> Vec<String> {
             lines.push(paint_row(&format!(" {name}{blue}"), back, color));
         }
     }
-    // The rows below the services and the agents: a tooltip can use them.
+    add_foot(&mut lines, list, inner);
+    lines
+}
+
+/// Add the rows below the services and the agents to `lines`: the work, the message or the
+/// version, and the tooltip. The tooltip covers these rows from the last row up.
+fn add_foot(lines: &mut Vec<String>, list: &Services, inner: usize) {
+    let color = list.color;
     let foot = lines.len();
     if let Some(work) = &list.work {
         lines.push(border_row(list.width, BORDER_ROW, color));
@@ -624,7 +657,41 @@ pub fn services(list: &Services) -> Vec<String> {
             lines[at + index] = paint_row(&format!(" {text}"), GREY_ROW, color);
         }
     }
-    lines
+}
+
+/// The title row of the service list: the title, and the names of the git `columns` at the right,
+/// up to the cell `end`.
+fn service_head(
+    title: &str,
+    columns: &[(String, usize)],
+    end: usize,
+    inner: usize,
+    color: bool,
+) -> String {
+    if columns.is_empty() {
+        return paint_row(&cut(title, inner), SERVICE_TITLE, color);
+    }
+    let head: Vec<String> = columns
+        .iter()
+        .map(|(name, size)| format!("{name:>size$}"))
+        .collect();
+    let head = head.join("  ");
+    let gap = " ".repeat(end - width_of(title) - width_of(&head));
+    if color {
+        format!("\x1b[{SERVICE_TITLE}m{title}{gap}\x1b[0;{GREY_ROW}m{head}\x1b[K\x1b[0m")
+    } else {
+        format!("{title}{gap}{head}")
+    }
+}
+
+/// The color and the mark of the cell of a service: `!` waits for a person, `+` is open, and `-`
+/// has no pane.
+fn cell_mark(cell: Cell) -> (&'static str, char) {
+    match cell {
+        Cell::Waiting => (WAITING_CELL, '!'),
+        Cell::Open => (OPEN_CELL, '+'),
+        Cell::Closed => (CLOSED_CELL, '-'),
+    }
 }
 
 /// The text of a tooltip in rows of `inner` cells with 1 space at the left, `room` rows or fewer.

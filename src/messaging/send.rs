@@ -280,14 +280,35 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
         }
     }
     let _lock = lock(&project.state())?;
-    match precheck(&tmux, pane, cli)? {
-        Check::Ready => {}
+    if let Some(code) = not_ready(&project, &sender, agent, &text, precheck(&tmux, pane, cli)?) {
+        return Ok(code);
+    }
+    let typed = typed(&project, agent, &text, cli);
+    tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
+    let (results, rounds) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
+    if results[0] != Delivery::Pending {
+        if report {
+            reviewer::mark_report(&project, &tmux, &panes, &sender, &text)?;
+        }
+        reviewer::record_message(&project, &tmux, pane, &text);
+    }
+    Ok(delivery_code(
+        &project, &sender, agent, &text, results[0], rounds,
+    ))
+}
+
+/// The exit code when the pane of `agent` cannot get the text, after its error and its line in
+/// the loop log. The result is None when the pane is ready.
+fn not_ready(project: &Project, sender: &str, agent: &str, text: &str, check: Check) -> Option<u8> {
+    let not_sent = |note: &str| log::message(&project.state(), sender, agent, text, note);
+    match check {
+        Check::Ready => None,
         Check::Text => {
             not_sent("(NOT sent: the input line has text)");
             eprintln!(
                 "loopness: the input line of `{agent}` has text: a draft of a person, or a message that did not submit. Nothing was typed. See it with: loopness capture {agent} 30"
             );
-            return Ok(WAITS);
+            Some(WAITS)
         }
         Check::Ended => {
             not_sent("(NOT sent: the CLI of the pane ended)");
@@ -299,46 +320,48 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
                 format!("`loopness pane open {agent}` starts it again.")
             };
             eprintln!("loopness: the CLI of `{agent}` ended. Nothing was typed. {again}");
-            return Ok(NO_CLI);
+            Some(NO_CLI)
         }
         Check::Waits(what) => {
             not_sent("(NOT sent: the pane waits for a person)");
             eprintln!(
                 "loopness: `{agent}` waits for a person ({what}). Nothing was typed. See it with: loopness capture {agent} 30"
             );
-            return Ok(WAITS);
+            Some(WAITS)
         }
     }
-    let typed = typed(&project, agent, &text, cli);
-    tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
-    let (results, rounds) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
-    if results[0] != Delivery::Pending {
-        if report {
-            reviewer::mark_report(&project, &tmux, &panes, &sender, &text)?;
-        }
-        reviewer::record_message(&project, &tmux, pane, &text);
-    }
-    match results[0] {
+}
+
+/// The exit code of a message after its Enter presses (`rounds`), with its line in the loop log.
+fn delivery_code(
+    project: &Project,
+    sender: &str,
+    agent: &str,
+    text: &str,
+    result: Delivery,
+    rounds: usize,
+) -> u8 {
+    match result {
         Delivery::Submitted => {
-            log::message(&project.state(), &sender, agent, &text, "");
+            log::message(&project.state(), sender, agent, text, "");
             if rounds > 1 {
                 eprintln!("loopness: `{agent}` needed {rounds} Enter presses.");
             }
-            Ok(0)
+            0
         }
         Delivery::Pending => {
-            not_sent("(NOT submitted)");
+            log::message(&project.state(), sender, agent, text, "(NOT submitted)");
             eprintln!(
                 "loopness: `{agent}` did not submit the message: the text is still in its input line after {rounds} Enter presses.\n  See it with: loopness capture {agent} 30"
             );
-            Ok(PENDING)
+            PENDING
         }
         Delivery::Unknown => {
-            log::message(&project.state(), &sender, agent, &text, "");
+            log::message(&project.state(), sender, agent, text, "");
             eprintln!(
                 "loopness: sent to `{agent}`, but the screen shows no input line of its CLI to check it. See it with: loopness capture {agent} 30"
             );
-            Ok(0)
+            0
         }
     }
 }
@@ -379,27 +402,7 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
         println!("  {} ({})", pane.options[AGENT_AT], pane.id.0);
         tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
     }
-    let mut failed = Vec::new();
-    let mut unknown = Vec::new();
-    if !ready.is_empty() {
-        let length = ready
-            .iter()
-            .map(|(_, _, typed)| typed.chars().count())
-            .max()
-            .unwrap_or(0);
-        let targets: Vec<(PaneId, &Cli)> = ready
-            .iter()
-            .map(|(pane, cli, _)| (pane.id.clone(), *cli))
-            .collect();
-        let (results, _) = submit(&tmux, &targets, length)?;
-        for ((pane, _, _), result) in ready.iter().zip(results) {
-            match result {
-                Delivery::Submitted => {}
-                Delivery::Pending => failed.push(pane.options[AGENT_AT].as_str()),
-                Delivery::Unknown => unknown.push(pane.options[AGENT_AT].as_str()),
-            }
-        }
-    }
+    let (failed, unknown) = submit_ready(&tmux, &ready)?;
     if !unknown.is_empty() {
         eprintln!(
             "loopness: no input line of the CLI to check it: {}",
@@ -420,6 +423,36 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
         return Ok(PENDING);
     }
     Ok(if skipped.is_empty() { 0 } else { WAITS })
+}
+
+/// Push Enter in each pane of `ready`. The result is the agents whose text did not submit, then
+/// the agents with no input line to check.
+fn submit_ready<'a>(
+    tmux: &Tmux,
+    ready: &[(&'a PaneInfo, &Cli, String)],
+) -> Result<(Vec<&'a str>, Vec<&'a str>)> {
+    let mut failed = Vec::new();
+    let mut unknown = Vec::new();
+    if !ready.is_empty() {
+        let length = ready
+            .iter()
+            .map(|(_, _, typed)| typed.chars().count())
+            .max()
+            .unwrap_or(0);
+        let targets: Vec<(PaneId, &Cli)> = ready
+            .iter()
+            .map(|(pane, cli, _)| (pane.id.clone(), *cli))
+            .collect();
+        let (results, _) = submit(tmux, &targets, length)?;
+        for ((pane, _, _), result) in ready.iter().zip(results) {
+            match result {
+                Delivery::Submitted => {}
+                Delivery::Pending => failed.push(pane.options[AGENT_AT].as_str()),
+                Delivery::Unknown => unknown.push(pane.options[AGENT_AT].as_str()),
+            }
+        }
+    }
+    Ok((failed, unknown))
 }
 
 /// `loopness capture AGENT [LINES]`: the last lines of the pane. It types nothing.

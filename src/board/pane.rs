@@ -258,6 +258,31 @@ fn watch_git(project: Project, store: GitStore, wake: Receiver<()>) {
     }
 }
 
+/// Do 1 input `event` of the pane: a press, the wheel, a movement of the mouse, or a right-click
+/// on a title-line button. `(width, height)` is the size of the frame `shown`.
+fn on_event(
+    watch: &mut Watch,
+    event: dialog::Event,
+    (width, height): (usize, usize),
+    size: Option<(usize, usize)>,
+    size_at: &mut Option<Instant>,
+    shown: &frame::PaneFrame,
+) {
+    match event {
+        dialog::Event::Press(x, y) => press_on(watch, (x, y), width, size, size_at, shown),
+        dialog::Event::Scroll(dialog::Scroll::Rows(rows)) => {
+            watch.scroll = watch.scroll.saturating_add_signed(rows as isize);
+        }
+        dialog::Event::Motion(x, y) => watch.motion(x, y, width, height),
+        // A right-click on a title-line button: the pointer is not on the board now.
+        dialog::Event::Wake => {
+            watch.pointer = None;
+            watch.read_title_tip();
+        }
+        _ => {}
+    }
+}
+
 /// A click at `(x, y)` on the frame `shown` of the size `size`. tmux fits the old frame to a new size
 /// at once (tmux 3.7c), and the board reads its size only at the start of a pass. So a click after
 /// a change of the size does nothing, and the next pass reads the size at once (SC335).
@@ -410,6 +435,32 @@ fn seconds_now() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// The time until the next pass of the board pane, at the time `now`: `period`, or `FAST` until
+/// `resized_until`, after a new size. The pass comes in time to remove the hover row at
+/// `hover_until`, and the tooltip of a title-line button at `tip_until`. `tip_until` and `seconds`
+/// (the time now) count the seconds since 1970. With no mouse pointer, `hover_until` is `None`.
+/// The time is 50 ms or more.
+pub fn next_period(
+    period: Duration,
+    now: Instant,
+    resized_until: Option<Instant>,
+    hover_until: Option<Instant>,
+    (tip_until, seconds): (Option<f64>, f64),
+) -> Duration {
+    let mut period = if resized_until.is_some_and(|until| now < until) {
+        FAST
+    } else {
+        period
+    };
+    if let Some(until) = hover_until {
+        period = period.min(until.saturating_duration_since(now));
+    }
+    if let Some(until) = tip_until {
+        period = period.min(Duration::from_secs_f64((until - seconds).max(0.05)));
+    }
+    period.max(Duration::from_millis(50))
+}
+
 impl Watch {
     fn tell(&mut self, text: String) {
         self.message = Some((text, Instant::now()));
@@ -444,68 +495,7 @@ impl Watch {
         for text in ended {
             self.tell(text);
         }
-        match self.asking.take() {
-            Some(Asking::Remove(id, answer)) => match answer.try_recv() {
-                Ok(answer) => {
-                    if answer.ok() == Some(dialog::YES) {
-                        if let Err(error) = board::remove_item(&self.project.state(), &id) {
-                            self.tell(format!("{id}: {error:#}"));
-                        }
-                        self.state_at = None;
-                    }
-                }
-                // The thread of a popup always sends 1 answer: the release profile has `panic = "abort"`.
-                Err(_) => self.asking = Some(Asking::Remove(id, answer)),
-            },
-            Some(Asking::Model(agent, now, answer)) => match answer.try_recv() {
-                Ok(Ok(Some(chosen))) => self.save_model(&agent, &now, &chosen),
-                Ok(Ok(None)) => {}
-                Ok(Err(error)) => self.tell(format!("{agent}: {error:#}")),
-                Err(_) => self.asking = Some(Asking::Model(agent, now, answer)),
-            },
-            Some(Asking::Reviewers(now, answer)) => match answer.try_recv() {
-                Ok(Ok(Some(chosen))) => self.save_reviewers(&now, &chosen),
-                Ok(Ok(None)) => {}
-                Ok(Err(error)) => self.tell(format!("codereview: {error:#}")),
-                Err(_) => self.asking = Some(Asking::Reviewers(now, answer)),
-            },
-            Some(Asking::Sync(service, answer)) => match answer.try_recv() {
-                Ok(Ok(code)) => {
-                    let base = session::work::base(&self.project);
-                    match code {
-                        ui::sync::SYNCED => {
-                            self.tell(format!("{service}: the worktree is at origin/{base}."))
-                        }
-                        ui::sync::FAILED => self.tell(format!(
-                            "{service}: the sync did not complete. The popup showed the cause."
-                        )),
-                        _ => {}
-                    }
-                    // The worktree changed: the git thread reads its state at once.
-                    let _ = self.wake.send(());
-                }
-                Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
-                Err(_) => self.asking = Some(Asking::Sync(service, answer)),
-            },
-            Some(Asking::CloseTree(service, answer)) => match answer.try_recv() {
-                Ok(Ok(code)) => {
-                    match code {
-                        ui::worktree::REMOVED => {
-                            self.tell(format!("{service}: the worktree is removed."));
-                        }
-                        ui::worktree::FAILED => self.tell(format!(
-                            "{service}: the worktree stays. The popup gave the cause."
-                        )),
-                        _ => {}
-                    }
-                    let _ = self.wake.send(());
-                    self.state_at = None;
-                }
-                Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
-                Err(_) => self.asking = Some(Asking::CloseTree(service, answer)),
-            },
-            None => {}
-        }
+        self.collect_answer();
         if self
             .message
             .as_ref()
@@ -522,6 +512,108 @@ impl Watch {
             .is_some_and(|(_, until)| seconds_now() >= *until)
         {
             self.title_tip = None;
+        }
+    }
+
+    /// The answer of the popup that shows, when it came. With no answer yet, the popup stays the
+    /// popup that shows.
+    fn collect_answer(&mut self) {
+        match self.asking.take() {
+            Some(Asking::Remove(id, answer)) => self.collect_remove(id, answer),
+            Some(Asking::Model(agent, now, answer)) => self.collect_model(agent, now, answer),
+            Some(Asking::Reviewers(now, answer)) => self.collect_reviewers(now, answer),
+            Some(Asking::Sync(service, answer)) => self.collect_sync(service, answer),
+            Some(Asking::CloseTree(service, answer)) => self.collect_close_tree(service, answer),
+            None => {}
+        }
+    }
+
+    /// The answer of the question of the close cell of the task `id`: Yes removes the task.
+    fn collect_remove(&mut self, id: String, answer: Receiver<Result<i32>>) {
+        match answer.try_recv() {
+            Ok(answer) => {
+                if answer.ok() == Some(dialog::YES) {
+                    if let Err(error) = board::remove_item(&self.project.state(), &id) {
+                        self.tell(format!("{id}: {error:#}"));
+                    }
+                    self.state_at = None;
+                }
+            }
+            // The thread of a popup always sends 1 answer: the release profile has `panic = "abort"`.
+            Err(_) => self.asking = Some(Asking::Remove(id, answer)),
+        }
+    }
+
+    /// The answer of the popup of the CLI, the model and the effort of `agent`: a new selection
+    /// goes into the config.
+    fn collect_model(
+        &mut self,
+        agent: String,
+        now: Selection,
+        answer: Receiver<Result<Option<Selection>>>,
+    ) {
+        match answer.try_recv() {
+            Ok(Ok(Some(chosen))) => self.save_model(&agent, &now, &chosen),
+            Ok(Ok(None)) => {}
+            Ok(Err(error)) => self.tell(format!("{agent}: {error:#}")),
+            Err(_) => self.asking = Some(Asking::Model(agent, now, answer)),
+        }
+    }
+
+    /// The answer of the reviewers popup: the new selections go into the config.
+    fn collect_reviewers(
+        &mut self,
+        now: BTreeMap<String, Selection>,
+        answer: Receiver<Result<Option<BTreeMap<String, Selection>>>>,
+    ) {
+        match answer.try_recv() {
+            Ok(Ok(Some(chosen))) => self.save_reviewers(&now, &chosen),
+            Ok(Ok(None)) => {}
+            Ok(Err(error)) => self.tell(format!("codereview: {error:#}")),
+            Err(_) => self.asking = Some(Asking::Reviewers(now, answer)),
+        }
+    }
+
+    /// The answer of the sync popup of the worktree of `service`: its result in the message row.
+    fn collect_sync(&mut self, service: String, answer: Receiver<Result<i32>>) {
+        match answer.try_recv() {
+            Ok(Ok(code)) => {
+                let base = session::work::base(&self.project);
+                match code {
+                    ui::sync::SYNCED => {
+                        self.tell(format!("{service}: the worktree is at origin/{base}."))
+                    }
+                    ui::sync::FAILED => self.tell(format!(
+                        "{service}: the sync did not complete. The popup showed the cause."
+                    )),
+                    _ => {}
+                }
+                // The worktree changed: the git thread reads its state at once.
+                let _ = self.wake.send(());
+            }
+            Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
+            Err(_) => self.asking = Some(Asking::Sync(service, answer)),
+        }
+    }
+
+    /// The answer of the close popup of the worktree of `service`: its result in the message row.
+    fn collect_close_tree(&mut self, service: String, answer: Receiver<Result<i32>>) {
+        match answer.try_recv() {
+            Ok(Ok(code)) => {
+                match code {
+                    ui::worktree::REMOVED => {
+                        self.tell(format!("{service}: the worktree is removed."));
+                    }
+                    ui::worktree::FAILED => self.tell(format!(
+                        "{service}: the worktree stays. The popup gave the cause."
+                    )),
+                    _ => {}
+                }
+                let _ = self.wake.send(());
+                self.state_at = None;
+            }
+            Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
+            Err(_) => self.asking = Some(Asking::CloseTree(service, answer)),
         }
     }
 
@@ -622,6 +714,31 @@ impl Watch {
         Ok(label)
     }
 
+    /// The key of the hover row (a service, an agent or a worktree row) and the tooltip at the
+    /// pointer, from the rows of the last frame `shown`. With no button at the pointer, the
+    /// tooltip of a title-line button shows.
+    fn hover_and_tooltip(
+        &self,
+        shown: Option<&frame::PaneFrame>,
+        width: usize,
+        tips: &frame::Tips,
+    ) -> (Option<String>, String) {
+        let (hover, mut tooltip) = match (self.pointer, shown) {
+            (Some((x, y)), Some(shown)) => (
+                shown.rows.get(&y).cloned(),
+                frame::tooltip(x, y, width, shown, tips),
+            ),
+            _ => (None, String::new()),
+        };
+        // A button of this pane wins over a right-click on a title-line button.
+        if tooltip.is_empty()
+            && let Some((text, _)) = &self.title_tip
+        {
+            tooltip = text.clone();
+        }
+        (hover, tooltip)
+    }
+
     /// The time until the next read of the state.
     fn period(&self) -> Duration {
         let fast = self.fast_until.is_some_and(|until| Instant::now() < until)
@@ -717,6 +834,11 @@ impl Watch {
         if AGENTS.contains(&key.as_str()) {
             return;
         }
+        self.focus_or_open(key);
+    }
+
+    /// The pane of the service `key` gets the focus, or it opens when it is not open yet.
+    fn focus_or_open(&mut self, key: String) {
         if let Some((_, pane)) = self.cells.get(&key) {
             if let Err(error) = self.tmux.focus(pane) {
                 self.tell(format!("{key}: {error:#}"));
@@ -1102,19 +1224,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
             worktrees: watch.project.work.as_ref().map(|_| &worktrees),
             base: &base,
         };
-        let (hover, mut tooltip) = match (watch.pointer, &previous) {
-            (Some((x, y)), Some(shown)) => (
-                shown.rows.get(&y).cloned(),
-                frame::tooltip(x, y, width, shown, &tips),
-            ),
-            _ => (None, String::new()),
-        };
-        // A button of this pane wins over a right-click on a title-line button.
-        if tooltip.is_empty()
-            && let Some((text, _)) = &watch.title_tip
-        {
-            tooltip = text.clone();
-        }
+        let (hover, tooltip) = watch.hover_and_tooltip(previous.as_ref(), width, &tips);
         let list = Services {
             rows: rows(&watch.project.config, &watch.cells, &states),
             agents: &AGENTS,
@@ -1138,20 +1248,16 @@ pub fn watch(cwd: &Path) -> Result<()> {
         if !ui::draw(&mut out, &shown.lines, height, &mut last) {
             break;
         }
-        let mut period = if resized_until.is_some_and(|until| Instant::now() < until) {
-            FAST
-        } else {
-            watch.period()
-        };
-        // Come back in time to remove the hover row and the tooltips.
-        if watch.pointer.is_some() {
-            period = period.min(watch.hover_until.saturating_duration_since(Instant::now()));
-        }
-        if let Some((_, until)) = &watch.title_tip {
-            period = period.min(Duration::from_secs_f64((until - seconds_now()).max(0.05)));
-        }
-        let period = period.max(Duration::from_millis(50));
-        let received = input.recv_timeout(period);
+        let received = input.recv_timeout(next_period(
+            watch.period(),
+            Instant::now(),
+            resized_until,
+            watch.pointer.map(|_| watch.hover_until),
+            (
+                watch.title_tip.as_ref().map(|(_, until)| *until),
+                seconds_now(),
+            ),
+        ));
         previous = Some(shown);
         let shown = previous.as_ref().expect("the frame of this pass");
         match received {
@@ -1160,22 +1266,14 @@ pub fn watch(cwd: &Path) -> Result<()> {
                 let (events, rest) = dialog::events(&pending);
                 pending = rest;
                 for event in events {
-                    match event {
-                        dialog::Event::Press(x, y) => {
-                            press_on(&mut watch, (x, y), width, size, &mut size_at, shown);
-                        }
-                        dialog::Event::Scroll(dialog::Scroll::Rows(rows)) => {
-                            watch.scroll = watch.scroll.saturating_add_signed(rows as isize);
-                        }
-                        dialog::Event::Motion(x, y) => watch.motion(x, y, width, height),
-                        // A right-click on a title-line button: the pointer is not on the
-                        // board now.
-                        dialog::Event::Wake => {
-                            watch.pointer = None;
-                            watch.read_title_tip();
-                        }
-                        _ => {}
-                    }
+                    on_event(
+                        &mut watch,
+                        event,
+                        (width, height),
+                        size,
+                        &mut size_at,
+                        shown,
+                    );
                 }
             }
             Ok(None) | Err(RecvTimeoutError::Disconnected) => break,
