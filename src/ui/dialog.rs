@@ -536,50 +536,14 @@ pub(crate) fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
                 if end >= input.len() {
                     return (events, input[at..].to_vec());
                 }
-                let body = &input[at + 2..end];
-                let last = input[end];
-                if let Some(mouse) = body.strip_prefix(b"<") {
-                    let fields: Vec<usize> = String::from_utf8_lossy(mouse)
-                        .split(';')
-                        .filter_map(|field| field.parse().ok())
-                        .collect();
-                    match (last, fields.as_slice()) {
-                        (b'M', [0, x, y]) => events.push(Event::Press(*x, *y)),
-                        (b'M', [255, _, _]) => events.push(Event::Wake),
-                        // Bit 32: a movement. Bit 64 with it is not a movement but the wheel.
-                        (b'M', [button, x, y]) if button & 32 != 0 && button & 64 == 0 => {
-                            events.push(Event::Motion(*x, *y));
-                        }
-                        (b'M', [64, _, _]) => events.push(Event::Scroll(Scroll::Rows(-WHEEL_ROWS))),
-                        (b'M', [65, _, _]) => events.push(Event::Scroll(Scroll::Rows(WHEEL_ROWS))),
-                        _ => {}
-                    }
-                } else {
-                    let scroll = match (body, last) {
-                        (b"", b'A') => Some(Scroll::Rows(-1)),
-                        (b"", b'B') => Some(Scroll::Rows(1)),
-                        (b"5", b'~') => Some(Scroll::PageUp),
-                        (b"6", b'~') => Some(Scroll::PageDown),
-                        (b"", b'H') | (b"1", b'~') => Some(Scroll::Home),
-                        (b"", b'F') | (b"4", b'~') => Some(Scroll::End),
-                        _ => None,
-                    };
-                    events.extend(scroll.map(Event::Scroll));
-                }
+                events.extend(csi_event(&input[at + 2..end], input[end]));
                 at = end + 1;
             }
             Some(b'O') => {
                 let Some(key) = input.get(at + 2) else {
                     return (events, input[at..].to_vec());
                 };
-                let scroll = match key {
-                    b'A' => Some(Scroll::Rows(-1)),
-                    b'B' => Some(Scroll::Rows(1)),
-                    b'H' => Some(Scroll::Home),
-                    b'F' => Some(Scroll::End),
-                    _ => None,
-                };
-                events.extend(scroll.map(Event::Scroll));
+                events.extend(ss3_scroll(*key).map(Event::Scroll));
                 at += 3;
             }
             // Escape and a key: Escape does nothing.
@@ -587,6 +551,69 @@ pub(crate) fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
         }
     }
     (events, Vec::new())
+}
+
+/// The event of a sequence `ESC [` with the parameters `body` and the final byte `last`: a mouse
+/// report or a scroll key. Other sequences give no event.
+fn csi_event(body: &[u8], last: u8) -> Option<Event> {
+    if let Some(mouse) = body.strip_prefix(b"<") {
+        return mouse_event(mouse, last);
+    }
+    let scroll = match (body, last) {
+        (b"", b'A') => Some(Scroll::Rows(-1)),
+        (b"", b'B') => Some(Scroll::Rows(1)),
+        (b"5", b'~') => Some(Scroll::PageUp),
+        (b"6", b'~') => Some(Scroll::PageDown),
+        (b"", b'H') | (b"1", b'~') => Some(Scroll::Home),
+        (b"", b'F') | (b"4", b'~') => Some(Scroll::End),
+        _ => None,
+    };
+    scroll.map(Event::Scroll)
+}
+
+/// The event of a mouse report in SGR form, after `ESC [ <`: the button, the column, the row and
+/// `M`. Only a press of the left button, a movement, the wheel and the wake report (255) give an
+/// event. A release (`m`) and the other buttons give no event.
+fn mouse_event(mouse: &[u8], last: u8) -> Option<Event> {
+    let fields: Vec<usize> = String::from_utf8_lossy(mouse)
+        .split(';')
+        .filter_map(|field| field.parse().ok())
+        .collect();
+    match (last, fields.as_slice()) {
+        (b'M', [0, x, y]) => Some(Event::Press(*x, *y)),
+        (b'M', [255, _, _]) => Some(Event::Wake),
+        // Bit 32: a movement. Bit 64 with it is not a movement but the wheel.
+        (b'M', [button, x, y]) if button & 32 != 0 && button & 64 == 0 => {
+            Some(Event::Motion(*x, *y))
+        }
+        (b'M', [64, _, _]) => Some(Event::Scroll(Scroll::Rows(-WHEEL_ROWS))),
+        (b'M', [65, _, _]) => Some(Event::Scroll(Scroll::Rows(WHEEL_ROWS))),
+        _ => None,
+    }
+}
+
+/// The scroll of the sequence `ESC O` and `key`: Up, Down, Home or End. Other keys give no scroll.
+fn ss3_scroll(key: u8) -> Option<Scroll> {
+    match key {
+        b'A' => Some(Scroll::Rows(-1)),
+        b'B' => Some(Scroll::Rows(1)),
+        b'H' => Some(Scroll::Home),
+        b'F' => Some(Scroll::End),
+        _ => None,
+    }
+}
+
+/// The answer of the area that `event` presses, and the key of `event`.
+pub(crate) fn area_and_key(event: Event, areas: &[(i32, Area)]) -> (Option<i32>, Option<u8>) {
+    let area = match event {
+        Event::Press(x, y) => area_at(areas, x, y),
+        _ => None,
+    };
+    let key = match event {
+        Event::Key(key) => Some(key),
+        _ => None,
+    };
+    (area, key)
 }
 
 /// The answer of the area at the column `x` and the row `y`.
@@ -628,6 +655,24 @@ pub struct LogView {
     rows: usize,
     total: usize,
     title: Option<String>,
+}
+
+/// The cells of the scroll bar: the view shows `rows` of the `total` rows, from the row `first`.
+/// `last` is the first row of the view at the bottom. When all rows fit, the cells are empty.
+fn scroll_bar(rows: usize, total: usize, first: usize, last: usize) -> Vec<&'static str> {
+    let mut bar = vec![""; rows];
+    if total > rows {
+        let size = (rows * rows / total).max(1);
+        let top = ((rows - size) * first).checked_div(last).unwrap_or(0);
+        for (index, cell) in bar.iter_mut().enumerate() {
+            *cell = if (top..top + size).contains(&index) {
+                "█"
+            } else {
+                "│"
+            };
+        }
+    }
+    bar
 }
 
 impl LogView {
@@ -690,18 +735,7 @@ impl LogView {
         self.total = lines.len();
         let last = self.total.saturating_sub(self.rows);
         let first = self.first.unwrap_or(last).min(last);
-        let mut bar = vec![""; self.rows];
-        if self.total > self.rows {
-            let size = (self.rows * self.rows / self.total).max(1);
-            let top = ((self.rows - size) * first).checked_div(last).unwrap_or(0);
-            for (index, cell) in bar.iter_mut().enumerate() {
-                *cell = if (top..top + size).contains(&index) {
-                    "█"
-                } else {
-                    "│"
-                };
-            }
-        }
+        let bar = scroll_bar(self.rows, self.total, first, last);
         let count = self
             .title
             .clone()

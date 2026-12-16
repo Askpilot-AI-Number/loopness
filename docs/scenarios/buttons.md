@@ -112,6 +112,7 @@ And when its terminal goes away, the move map answers Cancel, and the question a
 And the half blocks above a button have the color of the button on the color of the footer
 And in the log popup, Page Up (`ESC [5~`) moves the view
 And the arrow down, Home and End also move it in the form `ESC O`
+And the arrow up moves the view 1 row up, in the form `ESC [A` and in the form `ESC OA`
 And an unknown key or sequence does nothing, and the start of a sequence waits for its end
 
 ### SC341 — A popup whose terminal goes away
@@ -137,6 +138,7 @@ When a person uses the buttons of the title lines
 Then the message line of the client shows the tooltips of the move button, the clear button, the log button and the back button
 And the question of the close button of the Architect names 2 agents that work, and No keeps the session
 And No to the question of the clear button keeps the tasks
+And Yes clears 1 task with the message "The board is clear: 1 task moved to the archive."
 And when tmux gives more facts for the pane than the button reads, the button gives a refusal with the cause
 And when the data of the refusal needs a temporary file that the folder cannot take, no popup shows, and the button ends
 And Back in the window of a lead whose box is gone shows the window of the agents

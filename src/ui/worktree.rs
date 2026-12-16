@@ -78,6 +78,67 @@ pub struct ClosePopup {
     pub result: Option<(i32, Vec<String>)>,
 }
 
+/// The blocks of the changes of the worktree. The files that are not committed get 1 block, and
+/// the commits that are not on origin get 1 block. With neither, 1 block says that nothing is lost.
+fn change_blocks(data: &CloseChoice) -> Vec<Vec<(String, &'static str)>> {
+    let list = |files: &[String]| -> Vec<(String, &'static str)> {
+        let mut lines: Vec<(String, &'static str)> = files
+            .iter()
+            .take(MAX_FILES)
+            .map(|file| (file.clone(), dialog::TEXT))
+            .collect();
+        if files.len() > MAX_FILES {
+            lines.push((format!("… and {} more", files.len() - MAX_FILES), GREY));
+        }
+        lines
+    };
+    let mut blocks = Vec::new();
+    if !data.files.is_empty() {
+        let mut block = vec![(
+            format!(
+                "✗ {} not committed. The close is not possible: it would delete them. Commit them, or remove them first.",
+                count(data.files.len(), "file")
+            ),
+            RED,
+        )];
+        block.extend(list(&data.files));
+        blocks.push(block);
+    }
+    if !data.commits.is_empty() {
+        let mut block = vec![(
+            format!(
+                "⚠ {} not on origin, with {}. The branch {} keeps them after the close.",
+                count(data.commits.len(), "commit"),
+                count(data.commit_files.len(), "file"),
+                data.branch
+            ),
+            AMBER,
+        )];
+        block.extend(list(&data.commits));
+        block.extend(list(&data.commit_files));
+        blocks.push(block);
+    }
+    if data.files.is_empty() && data.commits.is_empty() {
+        blocks.push(vec![(
+            "✓ No change: nothing of the worktree is lost.".to_string(),
+            GREEN,
+        )]);
+    }
+    blocks
+}
+
+/// The answer of an event before a close that is possible: Close or `y` starts the close, and
+/// Cancel or `n` ends the popup.
+fn start_or_cancel(area: Option<i32>, key: Option<u8>) -> Option<CloseAnswer> {
+    if area == Some(CLOSE_AREA) || matches!(key, Some(b'y' | b'Y')) {
+        return Some(CloseAnswer::Start);
+    }
+    if area == Some(dialog::CANCEL) || matches!(key, Some(b'n' | b'N')) {
+        return Some(CloseAnswer::End(dialog::CANCEL));
+    }
+    None
+}
+
 impl ClosePopup {
     pub fn new(data: CloseChoice) -> ClosePopup {
         ClosePopup {
@@ -97,48 +158,7 @@ impl ClosePopup {
             )],
             vec![(format!("{} · branch {}", data.folder, data.branch), GREY)],
         ];
-        let list = |files: &[String]| -> Vec<(String, &'static str)> {
-            let mut lines: Vec<(String, &'static str)> = files
-                .iter()
-                .take(MAX_FILES)
-                .map(|file| (file.clone(), dialog::TEXT))
-                .collect();
-            if files.len() > MAX_FILES {
-                lines.push((format!("… and {} more", files.len() - MAX_FILES), GREY));
-            }
-            lines
-        };
-        if !data.files.is_empty() {
-            let mut block = vec![(
-                format!(
-                    "✗ {} not committed. The close is not possible: it would delete them. Commit them, or remove them first.",
-                    count(data.files.len(), "file")
-                ),
-                RED,
-            )];
-            block.extend(list(&data.files));
-            blocks.push(block);
-        }
-        if !data.commits.is_empty() {
-            let mut block = vec![(
-                format!(
-                    "⚠ {} not on origin, with {}. The branch {} keeps them after the close.",
-                    count(data.commits.len(), "commit"),
-                    count(data.commit_files.len(), "file"),
-                    data.branch
-                ),
-                AMBER,
-            )];
-            block.extend(list(&data.commits));
-            block.extend(list(&data.commit_files));
-            blocks.push(block);
-        }
-        if data.files.is_empty() && data.commits.is_empty() {
-            blocks.push(vec![(
-                "✓ No change: nothing of the worktree is lost.".to_string(),
-                GREEN,
-            )]);
-        }
+        blocks.extend(change_blocks(data));
         if !data.reviews.is_empty() {
             blocks.push(vec![(
                 format!(
@@ -205,7 +225,14 @@ impl ClosePopup {
             }
         }
         body.push(row(&[]));
-        let (positive, negative): (Buttons, Buttons) = match (&self.result, self.running) {
+        let (positive, negative) = self.buttons();
+        fit(body, Vec::new(), &positive, &negative, width, height)
+    }
+
+    /// The positive and the negative buttons. After the close, OK. While it runs, none. For a
+    /// close that is not possible, OK. In other cases, Close and Cancel.
+    fn buttons(&self) -> (Buttons<'static>, Buttons<'static>) {
+        match (&self.result, self.running) {
             (Some(_), _) => (vec![(OK_AREA, "OK")], Vec::new()),
             (None, true) => (Vec::new(), Vec::new()),
             (None, false) if self.data.blocked() => (Vec::new(), vec![(OK_AREA, "OK")]),
@@ -213,8 +240,7 @@ impl ClosePopup {
                 vec![(CLOSE_AREA, "Close")],
                 vec![(dialog::CANCEL, "Cancel")],
             ),
-        };
-        fit(body, Vec::new(), &positive, &negative, width, height)
+        }
     }
 
     /// The answer of the input. Before the close: Close or `y` starts it, Cancel or `n` ends the
@@ -222,36 +248,31 @@ impl ClosePopup {
     pub fn answer(&self, input: &[u8], areas: &[(i32, Area)]) -> (Option<CloseAnswer>, Vec<u8>) {
         let (events, rest) = dialog::events(input);
         for event in events {
-            let area = match event {
-                dialog::Event::Press(x, y) => dialog::area_at(areas, x, y),
-                _ => None,
-            };
-            let key = match event {
-                dialog::Event::Key(key) => Some(key),
-                _ => None,
-            };
-            let enter = matches!(key, Some(b'\r' | b'\n'));
-            match (&self.result, self.running) {
-                (Some((code, _)), _) if area == Some(OK_AREA) || enter => {
-                    let answer = if *code == 0 { REMOVED } else { FAILED };
-                    return (Some(CloseAnswer::End(answer)), Vec::new());
-                }
-                (None, false) if self.data.blocked() => {
-                    if area == Some(OK_AREA) || enter || matches!(key, Some(b'n' | b'N')) {
-                        return (Some(CloseAnswer::End(dialog::CANCEL)), Vec::new());
-                    }
-                }
-                (None, false) => {
-                    if area == Some(CLOSE_AREA) || matches!(key, Some(b'y' | b'Y')) {
-                        return (Some(CloseAnswer::Start), Vec::new());
-                    }
-                    if area == Some(dialog::CANCEL) || matches!(key, Some(b'n' | b'N')) {
-                        return (Some(CloseAnswer::End(dialog::CANCEL)), Vec::new());
-                    }
-                }
-                _ => {}
+            let (area, key) = dialog::area_and_key(event, areas);
+            if let Some(answer) = self.answer_of(area, key) {
+                return (Some(answer), Vec::new());
             }
         }
         (None, rest)
+    }
+
+    /// The answer of 1 event. `area` is the code of the area that it presses, and `key` is its key.
+    /// The result is None when the event gives no answer.
+    fn answer_of(&self, area: Option<i32>, key: Option<u8>) -> Option<CloseAnswer> {
+        let enter = matches!(key, Some(b'\r' | b'\n'));
+        match (&self.result, self.running) {
+            (Some((code, _)), _) if area == Some(OK_AREA) || enter => {
+                let answer = if *code == 0 { REMOVED } else { FAILED };
+                Some(CloseAnswer::End(answer))
+            }
+            (None, false) if self.data.blocked() => {
+                if area == Some(OK_AREA) || enter || matches!(key, Some(b'n' | b'N')) {
+                    return Some(CloseAnswer::End(dialog::CANCEL));
+                }
+                None
+            }
+            (None, false) => start_or_cancel(area, key),
+            _ => None,
+        }
     }
 }

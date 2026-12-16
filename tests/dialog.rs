@@ -205,6 +205,12 @@ fn sc338_the_edges_of_the_popups_and_their_keys() {
     assert_eq!(keys(b"\x1bOB").0, last - page + 1, "the arrow down");
     assert_eq!(keys(b"\x1bOx").0, last - page + 1, "an unknown key");
     assert_eq!(keys(b"\x1b[9~").0, last - page + 1, "an unknown sequence");
+    assert_eq!(keys(b"\x1b[A").0, last - page, "the arrow up");
+    assert_eq!(
+        keys(b"\x1bOA").0,
+        last - page - 1,
+        "the arrow up with ESC O"
+    );
     assert_eq!(keys(b"\x1bOH").0, 0, "Home");
     assert_eq!(keys(b"\x1bOF").0, last, "End");
     // The start of a sequence waits for its end.
@@ -390,6 +396,22 @@ fn sc140_the_frame_of_the_log_popup() {
     for input in [&b"\x1b\x1b"[..], b"q", b"\x03"] {
         assert_eq!(view.answer(input, &frame.areas).0, None, "{input:?}");
     }
+
+    // The scroll bar of a text of 20 lines in a view of 10 rows: a thumb of 5 cells, at the top
+    // and, after End, at the bottom. A text of 10 lines fits, and it has no bar.
+    let bar = |view: &mut LogView| -> String {
+        plain(&view.frame(width, height))
+            .iter()
+            .filter_map(|row| row.chars().last().filter(|cell| matches!(cell, '█' | '│')))
+            .collect()
+    };
+    let text = |count: usize| (1..=count).map(|line| format!("line {line}")).collect();
+    let mut twenty = LogView::text("A FILE", text(20));
+    assert_eq!(bar(&mut twenty), "█████│││││");
+    let areas = twenty.frame(width, height).areas;
+    twenty.answer(b"\x1b[F", &areas);
+    assert_eq!(bar(&mut twenty), "│││││█████");
+    assert_eq!(bar(&mut LogView::text("A FILE", text(10))), "");
 
     // A word that is longer than the text column continues on the next row.
     let word = "x".repeat(120);
@@ -1010,6 +1032,54 @@ fn sc340_the_edges_of_the_sync_view_and_the_close_popup() {
         "{lines:#?}"
     );
 
+    // The summary bar shows the mean of the rows: 1 row at 50% and 1 row at 0% give 25%.
+    let mut sync = SyncView::new("main");
+    sync.apply(&SyncEvent::Start {
+        work: "fix".to_string(),
+        worktrees: vec!["api".to_string(), "web".to_string()],
+    });
+    sync.apply(&SyncEvent::Progress {
+        worktree: "api".to_string(),
+        part: 0.5,
+        step: "fetch".to_string(),
+    });
+    let lines = sync.lines(80, false, "");
+    let summary = lines
+        .iter()
+        .find(|line| line.contains("0/2 worktrees"))
+        .expect("the summary line");
+    let (full, empty) = (summary.matches('▇').count(), summary.matches('░').count());
+    assert_eq!(
+        full,
+        ((full + empty) as f64 * 0.25).round() as usize,
+        "{summary}"
+    );
+    // The mark of a row that runs is the frame of the spinner at its time: a new frame each
+    // 80 ms. A check needs a time that stays in 1 frame from the start to the end of the read.
+    const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    let spin = loopness::ui::sync::SPIN_MILLIS;
+    let before = std::time::Instant::now();
+    let mut sync = SyncView::new("main");
+    let made = before.elapsed();
+    sync.apply(&SyncEvent::Progress {
+        worktree: "api".to_string(),
+        part: 0.1,
+        step: "fetch".to_string(),
+    });
+    let mut checked = 0;
+    for _ in 0..6 {
+        std::thread::sleep(std::time::Duration::from_millis(170));
+        let low = before.elapsed().saturating_sub(made).as_millis() as u64 / spin;
+        let lines = sync.lines(80, false, "");
+        let high = before.elapsed().as_millis() as u64 / spin;
+        if low == high {
+            let mark = lines[0].chars().nth(1).unwrap();
+            assert_eq!(mark, SPINNER[low as usize % SPINNER.len()], "{}", lines[0]);
+            checked += 1;
+        }
+    }
+    assert!(checked >= 3, "{checked} reads in 1 frame");
+
     // The close popup: more files than the list shows, an agent that works, and no services.
     let files: Vec<String> = (1..=30).map(|file| format!("file{file}.txt")).collect();
     let busy = ClosePopup::new(loopness::ui::worktree::CloseChoice {
@@ -1022,6 +1092,17 @@ fn sc340_the_edges_of_the_sync_view_and_the_close_popup() {
     let frame = busy.frame(100, 40);
     let text = texts(&frame);
     assert!(text.contains("… and 22 more"), "{text}");
+    // A list of 8 files shows each file.
+    let eight = ClosePopup::new(loopness::ui::worktree::CloseChoice {
+        commits: vec!["1a2b3c4 own".to_string()],
+        commit_files: (1..=8).map(|file| format!("file{file}.txt")).collect(),
+        ..close_choice()
+    });
+    let listed = texts(&eight.frame(100, 40));
+    assert!(
+        listed.contains("file8.txt") && !listed.contains("more"),
+        "{listed}"
+    );
     assert!(
         text.contains("⚠ An agent of api works now. The close stops it."),
         "{text}"
@@ -1098,6 +1179,7 @@ fn sc250_the_close_popup() {
         text.contains("own.txt") && text.contains("Close") && text.contains("Cancel"),
         "{text}"
     );
+    assert!(!text.contains("No change"), "{text}");
     assert!(text.contains("1a2b3c4 own"), "the commit itself: {text}");
     let two = ClosePopup::new(loopness::ui::worktree::CloseChoice {
         services: vec!["api".to_string(), "worker".to_string()],
@@ -1127,6 +1209,13 @@ fn sc250_the_close_popup() {
     clean.result = Some((0, vec!["worktree removed: api (a note)".to_string()]));
     let frame = clean.frame(100, 30);
     assert!(texts(&frame).contains("worktree removed: api (a note)"));
+    // After the close, a different key does nothing, and a press on OK (the area 3) ends the
+    // popup, as Enter does.
+    assert_eq!(clean.answer(b"x", &frame.areas).0, None);
+    assert_eq!(
+        clean.answer(&press(&frame, 3), &frame.areas).0,
+        Some(CloseAnswer::End(OK))
+    );
     assert_eq!(
         clean.answer(b"\r", &frame.areas).0,
         Some(CloseAnswer::End(OK))

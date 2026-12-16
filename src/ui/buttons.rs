@@ -257,67 +257,89 @@ fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
     let busy = state == "busy" && dead != "1";
     match action {
         Action::Close if agent == "architect" => close_session(tmux, session, client, &files),
-        Action::Close if review_box == "1" => {
-            let popup = Popup::Question {
-                question: format!("Close the reviewer {agent}?"),
-                detail: "Its lead and its parts stop. The files of the review stay.".to_string(),
-            };
-            if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
-                return Ok(());
-            }
-            let message = reviewer::close_in(Path::new(root), agent, true)?;
-            tmux.message(client, &message)
-        }
-        Action::Back => {
-            // A part shows the box of its lead.
-            let name = if lead.is_empty() { agent } else { lead };
-            let (_, panes) = agent_window(tmux, session)?;
-            match panes::pane_of(&panes, name) {
-                Some(found) => tmux.focus(&found.id),
-                None => tmux.focus(&PaneId(format!("={session}:{}", session::WINDOW))),
-            }
-        }
-        Action::Close => {
-            let question = if busy {
-                format!("{agent} is busy. Stop its work and close the pane?")
-            } else {
-                format!("Close {agent}?")
-            };
-            let popup = Popup::Question {
-                question,
-                detail: String::new(),
-            };
-            if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
-                return Ok(());
-            }
-            let root = PathBuf::from(root);
-            let project = Project::new(root.clone(), config::load(&root)?, work);
-            let message = panes::close_pane(&project, tmux, agent, busy)?;
-            tmux.message(client, &message)
-        }
+        Action::Close if review_box == "1" => close_reviewer(tmux, client, root, agent),
+        Action::Back => back(tmux, session, agent, lead),
+        Action::Close => close_agent(tmux, client, root, agent, work, busy),
         Action::Minimize => {
             let message = panes::toggle_minimize(tmux, window, pane, agent)?;
             tmux.message(client, &message)
         }
         Action::Zoom => tmux.zoom(pane),
         Action::Move => move_pane(tmux, session, window, pane, client),
-        Action::ClearBoard => {
-            let popup = Popup::Question {
-                question: "Remove each task of the board?".to_string(),
-                detail: "The tasks go to the archive.".to_string(),
-            };
-            if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
-                return Ok(());
-            }
-            let count = crate::board::clear_root(&files)?;
-            let tasks = if count == 1 { "task" } else { "tasks" };
-            tmux.message(
-                client,
-                &format!("The board is clear: {count} {tasks} moved to the archive."),
-            )
-        }
+        Action::ClearBoard => clear_board(tmux, client, &files),
         Action::Log => ui::show_log(tmux, client, &log::path(&files)),
     }
+}
+
+/// The close button of a reviewer: a question, then the close of the reviewer in the project
+/// `root`.
+fn close_reviewer(tmux: &Tmux, client: &str, root: &str, agent: &str) -> Result<()> {
+    let popup = Popup::Question {
+        question: format!("Close the reviewer {agent}?"),
+        detail: "Its lead and its parts stop. The files of the review stay.".to_string(),
+    };
+    if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
+        return Ok(());
+    }
+    let message = reviewer::close_in(Path::new(root), agent, true)?;
+    tmux.message(client, &message)
+}
+
+/// The back button: the pane of `agent` gets the focus, or the window of the agents when the pane
+/// is not there. A part shows the box of its `lead`.
+fn back(tmux: &Tmux, session: &str, agent: &str, lead: &str) -> Result<()> {
+    let name = if lead.is_empty() { agent } else { lead };
+    let (_, panes) = agent_window(tmux, session)?;
+    match panes::pane_of(&panes, name) {
+        Some(found) => tmux.focus(&found.id),
+        None => tmux.focus(&PaneId(format!("={session}:{}", session::WINDOW))),
+    }
+}
+
+/// The close button of an agent: a question, then the close of its pane. A `busy` agent stops
+/// its work.
+fn close_agent(
+    tmux: &Tmux,
+    client: &str,
+    root: &str,
+    agent: &str,
+    work: Option<String>,
+    busy: bool,
+) -> Result<()> {
+    let question = if busy {
+        format!("{agent} is busy. Stop its work and close the pane?")
+    } else {
+        format!("Close {agent}?")
+    };
+    let popup = Popup::Question {
+        question,
+        detail: String::new(),
+    };
+    if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
+        return Ok(());
+    }
+    let root = PathBuf::from(root);
+    let project = Project::new(root.clone(), config::load(&root)?, work);
+    let message = panes::close_pane(&project, tmux, agent, busy)?;
+    tmux.message(client, &message)
+}
+
+/// The button that clears the board: a question, then each task of the board of the state
+/// folder `files` goes to the archive.
+fn clear_board(tmux: &Tmux, client: &str, files: &Path) -> Result<()> {
+    let popup = Popup::Question {
+        question: "Remove each task of the board?".to_string(),
+        detail: "The tasks go to the archive.".to_string(),
+    };
+    if ui::ask(tmux, client, &popup)? != ui::dialog::YES {
+        return Ok(());
+    }
+    let count = crate::board::clear_root(files)?;
+    let tasks = if count == 1 { "task" } else { "tasks" };
+    tmux.message(
+        client,
+        &format!("The board is clear: {count} {tasks} moved to the archive."),
+    )
 }
 
 /// The close button of the Architect: a question, then the end of the full session.
