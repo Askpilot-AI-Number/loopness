@@ -115,6 +115,16 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | Line coverage of `cargo llvm-cov` | 99.6%. It also counts a line with a part that does not run, for example the error path of a `?` |
 | The debt list | 45 entries and 1 exception. Each entry has 100% coverage and a CC above 10 (S13c) |
 
+**2026-12-16, the end of S13c1,** on macOS:
+
+| Measure | Value |
+|---|---|
+| `review/` | Each function has a CC of 10 or less |
+| The debt list | 36 entries and 1 exception |
+| The mutants of the moved code | 204. 19 survived: 17 on macOS, and 2 more in CI. Each has a test now, or a simpler line with no mutant |
+
+A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`.
+
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed the first 4, and S13b4 fixed the 5th, each with a scenario and a test (SC334 to SC337, SC371):
 
 1. `work open` with a `work_copy` file that Loopness cannot read stops after `git worktree add`, and leaves half a work (S13b1).
@@ -131,7 +141,10 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
    - **S13b2a:** `board/`. **S13b2b:** `review/`.
    - **S13b3a:** `ui/`. **S13b3b:** `init/`, `agentcli/` and `packs/`.
    - **S13b4:** the other modules, the named exceptions, and the numbers.
-3. **S13c:** CRAP 10. Split the 45 functions with a CC above 10. The full coverage of S13b protects each split.
+3. **S13c:** CRAP 10. Split the 45 functions with a CC above 10. The full coverage of S13b protects each split. A split moves code, so the CI job `mutants` runs the mutants of the moved code: each survivor gets a test, or a simpler line with no mutant. 4 parts by module:
+   - **S13c1:** `review/` (9 functions).
+   - **S13c2:** `ui/`, `agentcli/` and `assets/` (10). **S13c3:** `board/` and `messaging/` (8).
+   - **S13c4:** `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` (18).
 4. **S13d:** all 4,492 mutants, and a test for each mutant that survives.
 
 ## The limits

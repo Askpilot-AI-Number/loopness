@@ -99,42 +99,6 @@ function = "src/packs/release.rs report"
 cc = 13
 
 [[debt]]
-function = "src/review/boxes.rs rows"
-cc = 29
-
-[[debt]]
-function = "src/review/boxes.rs run"
-cc = 12
-
-[[debt]]
-function = "src/review/coverage.rs files_of"
-cc = 17
-
-[[debt]]
-function = "src/review/crap.rs rows"
-cc = 11
-
-[[debt]]
-function = "src/review/forms.rs locations"
-cc = 19
-
-[[debt]]
-function = "src/review/gate.rs check_one"
-cc = 21
-
-[[debt]]
-function = "src/review/index.rs lines"
-cc = 11
-
-[[debt]]
-function = "src/review/parts.rs start"
-cc = 16
-
-[[debt]]
-function = "src/review/parts.rs Runner.run"
-cc = 29
-
-[[debt]]
 function = "src/session/mod.rs start"
 cc = 12
 

@@ -362,30 +362,44 @@ pub fn files_of<'a>(
         }
         let name = path.rsplit('/').next().unwrap_or(&path);
         for file in by_name.get(name).into_iter().flatten() {
-            let base_of = |end: &str| {
-                path.strip_suffix(end)
-                    .filter(|base| base.is_empty() || base.ends_with('/'))
-                    .map(str::to_string)
-            };
-            if let Some(base) = base_of(file) {
-                candidates.push((original, Base::Plain(base), file.to_string()));
-            }
-            if !prefix.is_empty()
-                && let Some(base) = base_of(&format!("{prefix}{file}"))
-            {
-                candidates.push((original, Base::Prefix(base), file.to_string()));
-            }
-            if !absolute
-                && let Some(source) = file.strip_suffix(path.as_str())
-                && source.ends_with('/')
-            {
-                candidates.push((original, Base::Source(source.to_string()), file.to_string()));
+            for base in bases_of(&path, file, prefix, absolute) {
+                candidates.push((original, base, file.to_string()));
             }
         }
     }
     if !exact.is_empty() {
         return exact;
     }
+    pick(candidates)
+}
+
+/// The bases with which the path `path` of a report names the file `file` of the service.
+fn bases_of(path: &str, file: &str, prefix: &str, absolute: bool) -> Vec<Base> {
+    let base_of = |end: &str| {
+        path.strip_suffix(end)
+            .filter(|base| base.is_empty() || base.ends_with('/'))
+            .map(str::to_string)
+    };
+    let mut bases = Vec::new();
+    if let Some(base) = base_of(file) {
+        bases.push(Base::Plain(base));
+    }
+    if !prefix.is_empty()
+        && let Some(base) = base_of(&format!("{prefix}{file}"))
+    {
+        bases.push(Base::Prefix(base));
+    }
+    if !absolute
+        && let Some(source) = file.strip_suffix(path)
+        && source.ends_with('/')
+    {
+        bases.push(Base::Source(source.to_string()));
+    }
+    bases
+}
+
+/// The file of each path with the base that has the most votes (`files_of`).
+fn pick(candidates: Vec<(&String, Base, String)>) -> BTreeMap<String, String> {
     let mut votes: BTreeMap<&Base, usize> = BTreeMap::new();
     for (_, base, _) in &candidates {
         *votes.entry(base).or_default() += 1;

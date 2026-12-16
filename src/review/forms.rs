@@ -258,22 +258,20 @@ fn unified(lines: &[String], index: usize, place: &Place) -> Option<(String, Vec
 pub fn locations(output: &str, place: &Place) -> Vec<Location> {
     let lines: Vec<String> = plain(output).lines().map(str::to_string).collect();
     let mut found: Vec<Location> = Vec::new();
-    let mut add = |location: Location| {
-        if !found.contains(&location) {
-            found.push(location);
-        }
-    };
     let mut previous = String::new();
     let mut index = 0;
     while index < lines.len() {
         if let Some((file, changed, next)) = unified(&lines, index, place) {
             if !changed.is_empty() {
                 let text = format!("the diff of the tool changes line {}", changed[0]);
-                add(Location {
-                    file,
-                    lines: changed,
-                    text,
-                });
+                add(
+                    &mut found,
+                    Location {
+                        file,
+                        lines: changed,
+                        text,
+                    },
+                );
             }
             index = next;
             continue;
@@ -284,66 +282,12 @@ pub fn locations(output: &str, place: &Place) -> Vec<Location> {
             continue;
         }
         let words: Vec<&str> = trimmed.split_whitespace().collect();
-        let mut with_line = false;
-        for (at, word) in words.iter().enumerate() {
-            let Some((file, line)) = readings(word)
-                .into_iter()
-                .find_map(|(path, line)| Some((file_of(path, place)?, line)))
-            else {
-                continue;
-            };
-            with_line = true;
-            let leading = at == 0 || (at == 1 && words[0] == "-->");
-            let mut text = if leading {
-                words[at + 1..].join(" ")
-            } else {
-                trimmed.to_string()
-            };
-            if text.is_empty() {
-                text.clone_from(&previous);
-            }
-            let mut lines_of = vec![line];
-            if at + 1 == words.len() && word.ends_with(':') {
-                let (changed, next) = diff_lines(&lines, index, line);
-                if !changed.is_empty() {
-                    lines_of = changed;
-                    index = next;
-                }
-            }
-            add(Location {
-                file,
-                lines: lines_of,
-                text,
-            });
+        let found_lines = line_locations(&words, trimmed, &previous, &lines, &mut index, place);
+        if found_lines.is_empty() {
+            index += file_locations(&words, trimmed, &lines[index..], place, &mut found);
         }
-        if !with_line {
-            let last = words[words.len() - 1].trim_end_matches([':', ',']);
-            if let Some(file) = file_of(last, place) {
-                let rows: Vec<&String> = lines[index..]
-                    .iter()
-                    .take_while(|row| row_line(row).is_some())
-                    .collect();
-                if words.len() == 1 && !rows.is_empty() {
-                    // A path line with rows `line:col` below it.
-                    for row in &rows {
-                        let mut parts = row.split_whitespace();
-                        let line = row_line(row).unwrap_or_default();
-                        parts.next();
-                        add(Location {
-                            file: file.clone(),
-                            lines: vec![line],
-                            text: parts.collect::<Vec<_>>().join(" "),
-                        });
-                    }
-                    index += rows.len();
-                } else if words.len() <= FILE_LINE_WORDS {
-                    add(Location {
-                        file,
-                        lines: Vec::new(),
-                        text: trimmed.to_string(),
-                    });
-                }
-            }
+        for location in found_lines {
+            add(&mut found, location);
         }
         previous = trimmed.to_string();
     }
@@ -354,4 +298,103 @@ pub fn locations(output: &str, place: &Place) -> Vec<Location> {
         .collect();
     found.retain(|location| !location.lines.is_empty() || !with_lines.contains(&location.file));
     found
+}
+
+/// Add `location` to `found`, when it is not there yet.
+fn add(found: &mut Vec<Location>, location: Location) {
+    if !found.contains(&location) {
+        found.push(location);
+    }
+}
+
+/// The locations with a line in the words of the line `trimmed` of the output. `previous` is the
+/// line before it, and `index` is the next line: a diff after the line moves it.
+fn line_locations(
+    words: &[&str],
+    trimmed: &str,
+    previous: &str,
+    lines: &[String],
+    index: &mut usize,
+    place: &Place,
+) -> Vec<Location> {
+    let mut found = Vec::new();
+    for (at, word) in words.iter().enumerate() {
+        let Some((file, line)) = readings(word)
+            .into_iter()
+            .find_map(|(path, line)| Some((file_of(path, place)?, line)))
+        else {
+            continue;
+        };
+        let leading = at == 0 || (at == 1 && words[0] == "-->");
+        let mut text = if leading {
+            words[at + 1..].join(" ")
+        } else {
+            trimmed.to_string()
+        };
+        if text.is_empty() {
+            text = previous.to_string();
+        }
+        let mut lines_of = vec![line];
+        if at + 1 == words.len() && word.ends_with(':') {
+            let (changed, next) = diff_lines(lines, *index, line);
+            if !changed.is_empty() {
+                lines_of = changed;
+                *index = next;
+            }
+        }
+        found.push(Location {
+            file,
+            lines: lines_of,
+            text,
+        });
+    }
+    found
+}
+
+/// Add to `found` the locations of the file that the output line `trimmed` names with no line
+/// number. A path alone gets 1 location for each row `line:col` of `rest` below it. A short text
+/// gets 1 location with no line. The result is the number of rows of `rest` that it read.
+fn file_locations(
+    words: &[&str],
+    trimmed: &str,
+    rest: &[String],
+    place: &Place,
+    found: &mut Vec<Location>,
+) -> usize {
+    let last = words[words.len() - 1].trim_end_matches([':', ',']);
+    let Some(file) = file_of(last, place) else {
+        return 0;
+    };
+    let rows: Vec<&String> = rest
+        .iter()
+        .take_while(|row| row_line(row).is_some())
+        .collect();
+    if words.len() == 1 && !rows.is_empty() {
+        // A path line with rows `line:col` below it.
+        for row in &rows {
+            let mut parts = row.split_whitespace();
+            let line = row_line(row).unwrap_or_default();
+            parts.next();
+            add(
+                found,
+                Location {
+                    file: file.clone(),
+                    lines: vec![line],
+                    text: parts.collect::<Vec<_>>().join(" "),
+                },
+            );
+        }
+        return rows.len();
+    }
+    if words.len() <= FILE_LINE_WORDS {
+        add(
+            found,
+            Location {
+                file,
+                lines: Vec::new(),
+                text: trimmed.to_string(),
+            },
+        );
+    }
+    0
 }

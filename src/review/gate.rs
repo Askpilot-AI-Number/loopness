@@ -694,43 +694,93 @@ fn check_one(
     if !tests && work.changed.is_empty() && !work.deleted {
         return Ok(result("skip", "no changed file".into()));
     }
-    // The newline ends a comment at the end of the command. `2>&1` keeps the order of the output.
-    // With a report, the command runs in a subshell: a `cd` or an `exit` in it does not change the
-    // shell that prints the report.
-    let line = match report {
+    let shell = [
+        "sh".to_string(),
+        "-c".to_string(),
+        shell_line(command, report),
+    ];
+    let mut done = run_command(
+        exec::command(&work.root, &work.code, &work.service, &shell)?,
+        limit,
+    )?;
+    let printed = take_report(&mut done.output, report);
+    let mut found = result("pass", String::new());
+    found.seconds = done.seconds;
+    let code = done.code.unwrap_or(-1);
+    if ended_early(&mut found, &done, code, limit) {
+        return Ok(found);
+    }
+    if tests {
+        tests_result(&mut found, &done, code, printed);
+        return Ok(found);
+    }
+    let place = Place {
+        folder: &work.folder,
+        prefix: &work.prefix,
+        container: work.service.exec != Exec::Host,
+    };
+    let locations = forms::locations(&done.output, &place);
+    sort_locations(&mut found, &locations, work);
+    let (mine, near) = (found.findings.len(), found.near.len());
+    found.findings.truncate(MAX_ITEMS);
+    found.near.truncate(MAX_ITEMS);
+    found.others.truncate(MAX_ITEMS);
+    if mine > 0 {
+        found.status = "fail";
+    } else if code != 0 && locations.is_empty() {
+        found.status = "error";
+        found.summary = format!(
+            "the tool stopped with exit {code}, and its output names no file of the service"
+        );
+        found.tail = tail(&done.output);
+        return Ok(found);
+    }
+    found.summary = format!(
+        "{mine} on the changed lines, {near} on other lines of the changed files, {} in other files",
+        found.other
+    );
+    Ok(found)
+}
+
+/// The shell line of a check. The newline ends a comment at the end of the command. `2>&1` keeps
+/// the order of the output. With a report, the command runs in a subshell: a `cd` or an `exit` in
+/// it does not change the shell that prints the report.
+fn shell_line(command: &str, report: Option<&str>) -> String {
+    match report {
         None => format!("{{ {command}\n}} 2>&1"),
         Some(file) => format!(
             "( {command}\n) 2>&1 && {{ printf '\\n%s\\n' '{REPORT_MARK}'; cat -- {} 2>&1; true; }}",
             exec::quote(file)
         ),
-    };
-    let shell = ["sh".to_string(), "-c".to_string(), line];
-    let mut done = run_command(
-        exec::command(&work.root, &work.code, &work.service, &shell)?,
-        limit,
-    )?;
+    }
+}
+
+/// The report that the shell printed after the mark line, cut from `output`. None with no report.
+fn take_report(output: &mut String, report: Option<&str>) -> Option<String> {
     let mark = format!("\n{REPORT_MARK}\n");
-    let printed = match done.output.rfind(&mark) {
+    match output.rfind(&mark) {
         Some(index) if report.is_some() => {
-            let text = done.output[index + mark.len()..].to_string();
-            done.output.truncate(index + 1);
+            let text = output[index + mark.len()..].to_string();
+            output.truncate(index);
             Some(text)
         }
         _ => None,
-    };
-    let mut found = result("pass", String::new());
-    found.seconds = done.seconds;
-    let code = done.code.unwrap_or(-1);
+    }
+}
+
+/// The result of a check that ended before its findings: the review stopped, the time limit came,
+/// or the tool is not there. True when `found` is that result.
+fn ended_early(found: &mut CheckResult, done: &Run, code: i32, limit: f64) -> bool {
     if done.stopped {
         found.status = "error";
         found.summary = "the review stopped: the check stopped".into();
-        return Ok(found);
+        return true;
     }
     if done.timeout {
         found.status = "error";
         found.summary = format!("the time limit of {limit:.0} seconds: the check stopped");
         found.tail = tail(&done.output);
-        return Ok(found);
+        return true;
     }
     let output_lines = done
         .output
@@ -741,32 +791,35 @@ fn check_one(
         found.status = "missing";
         found.summary = "exit 127: the tool is not there".into();
         found.tail = tail(&done.output);
-        return Ok(found);
+        return true;
     }
-    if tests {
-        let last = forms::plain(&done.output)
-            .lines()
-            .rev()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .map(|line| line.chars().take(200).collect::<String>());
-        if code == 0 {
-            found.summary = last.unwrap_or_else(|| "the tests passed".into());
-            found.report = printed;
-        } else {
-            found.status = "fail";
-            found.summary = last.unwrap_or_else(|| format!("the tests stopped with exit {code}"));
-            found.tail = tail(&done.output);
-        }
-        return Ok(found);
+    false
+}
+
+/// The result of the tests check: its last line of output, and the coverage report it printed.
+fn tests_result(found: &mut CheckResult, done: &Run, code: i32, printed: Option<String>) {
+    let last = forms::plain(&done.output)
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(|line| line.chars().take(200).collect::<String>());
+    if code == 0 {
+        found.summary = last.unwrap_or_else(|| "the tests passed".into());
+        found.report = printed;
+    } else {
+        found.status = "fail";
+        found.summary = last.unwrap_or_else(|| format!("the tests stopped with exit {code}"));
+        found.tail = tail(&done.output);
     }
-    let place = Place {
-        folder: &work.folder,
-        prefix: &work.prefix,
-        container: work.service.exec != Exec::Host,
-    };
-    let locations = forms::locations(&done.output, &place);
-    for location in &locations {
+}
+
+/// Put the item of each location into a list of `found`, 1 time each:
+/// - a finding: a changed line, or a file that the change makes;
+/// - a near item: a different line of a changed file;
+/// - an other item: a file with no change. `other` counts each of these locations.
+fn sort_locations(found: &mut CheckResult, locations: &[Location], work: &Work) {
+    for location in locations {
         let item = item(location);
         let list = match work.changed.get(&location.file) {
             None => {
@@ -790,25 +843,6 @@ fn check_one(
             list.push(item);
         }
     }
-    let (mine, near) = (found.findings.len(), found.near.len());
-    found.findings.truncate(MAX_ITEMS);
-    found.near.truncate(MAX_ITEMS);
-    found.others.truncate(MAX_ITEMS);
-    if mine > 0 {
-        found.status = "fail";
-    } else if code != 0 && locations.is_empty() {
-        found.status = "error";
-        found.summary = format!(
-            "the tool stopped with exit {code}, and its output names no file of the service"
-        );
-        found.tail = tail(&done.output);
-        return Ok(found);
-    }
-    found.summary = format!(
-        "{mine} on the changed lines, {near} on other lines of the changed files, {} in other files",
-        found.other
-    );
-    Ok(found)
 }
 
 /// The text of a location in the report: the file, the first line, and the text.

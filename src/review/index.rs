@@ -109,6 +109,15 @@ fn verdict(files: &[PathBuf]) -> String {
     }
 }
 
+/// True when the name of a task folder starts with a date and a `-`: `2026-12-11-<slug>`.
+fn has_date(name: &str) -> bool {
+    name.len() > 11
+        && name.as_bytes()[4] == b'-'
+        && name.as_bytes()[7] == b'-'
+        && name.as_bytes()[10] == b'-'
+        && name[..10].chars().filter(char::is_ascii_digit).count() == 8
+}
+
 /// The lines of the index of the task folders in `tasks`, the newest first.
 pub fn lines(tasks: &Path, services: &[String]) -> Vec<Line> {
     let mut folders: Vec<String> = std::fs::read_dir(tasks)
@@ -124,12 +133,7 @@ pub fn lines(tasks: &Path, services: &[String]) -> Vec<Line> {
     folders.reverse();
     let mut out = Vec::new();
     for name in folders {
-        let date_shape = name.len() > 11
-            && name.as_bytes()[4] == b'-'
-            && name.as_bytes()[7] == b'-'
-            && name.as_bytes()[10] == b'-'
-            && name[..10].chars().filter(char::is_ascii_digit).count() == 8;
-        if !date_shape {
+        if !has_date(&name) {
             continue;
         }
         let (date, slug) = (name[..10].to_string(), name[11..].to_string());
