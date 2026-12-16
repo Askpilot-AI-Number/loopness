@@ -133,4 +133,4 @@
   - git and gh (SC367), `self-update` (SC368) and `update --on-conflict keep` (SC369);
   - the end of the board pane when its terminal goes away, at each run (SC370).
 - The fix of a defect that the tests of S13b4 found (SC371). An answers file can give a check that changes the checks table of a service, and that table can be in 1 line. Then `init` fails with the error of `service set`. Before, it said "Done", and the config did not get the check.
-- CRAP 10 for `review/` (S13c1): 9 functions with a CC above 10 move named steps into new functions, with no change of behavior. The debt list has 36 entries now. New cases of 6 scenarios catch the mutants of the moved code that survived (SC200, SC203, SC225, SC259, SC332, SC333). 1 line has no mutant now.
+- CRAP 10 for `review/` (S13c1): 9 functions with a CC above 10 move named steps into new functions, with no change of behavior. The debt list has 36 entries now. New cases of 8 scenarios catch the mutants of the moved code that survived (SC200, SC203, SC210, SC225, SC259, SC322, SC332, SC333). 2 lines have no mutant now.

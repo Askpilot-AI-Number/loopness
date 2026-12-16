@@ -242,6 +242,7 @@ And a path of a container whose end is no file of the service gives no location
 And below a path line, a row of a different form ends the rows `line:col`
 And `path:line:` with a diff below it gives the line of each `-` line and of a `+` line with no `-` line before it
 And `path:line:` with no diff below it gives its line
+And `-` lines below a location with text after it, or below a location with no `:` after it, are not a diff
 And a unified diff with a hunk with no count, or with a hunk that only adds, gives its line
 And a unified diff with no hunk, or with a hunk header that is not valid, gives no location
 And a line of more than 3 words that ends with a file and has no line gives no location

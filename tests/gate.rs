@@ -209,6 +209,16 @@ fn sc322_the_edges_of_the_forms() {
         read("src/calc.py:7:\nplain text\n", false),
         [at("src/calc.py", &[7])]
     );
+    // Only `path:line:` at the end of a line starts a diff: not a location with text after it,
+    // and not a location with no `:` after it.
+    assert_eq!(
+        read("src/calc.py:3: a list:\n-one\n-two\n", false),
+        [at("src/calc.py", &[3])]
+    );
+    assert_eq!(
+        read(" --> src/calc.py:3:1\n-one\n-two\n", false),
+        [at("src/calc.py", &[3])]
+    );
     // A unified diff: a hunk with no count, and a hunk that only adds.
     let diff = |hunk: &str| format!("--- a/src/calc.py\n+++ b/src/calc.py\n{hunk}");
     assert_eq!(

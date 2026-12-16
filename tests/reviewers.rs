@@ -939,6 +939,22 @@ fn sc210_solo_mode() {
     assert!(output.contains("no check command for web"), "{output}");
     let output = start(&["api", "--folder", "r1", "--solo"]);
     assert!(output.starts_with("mode: solo — --solo."), "{output}");
+    // A change with as many lines as `small_diff_lines` is not small.
+    write(
+        &config,
+        &format!("{text}\n[reviewers]\nmode = \"parts\"\nsmall_diff_lines = 3\n"),
+    );
+    let output = success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &["review", "start", "api", "--folder", "r2"],
+    ));
+    assert!(
+        output.starts_with("mode: parts — 3 changed lines."),
+        "{output}"
+    );
 }
 
 #[test]

@@ -121,7 +121,9 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 |---|---|
 | `review/` | Each function has a CC of 10 or less |
 | The debt list | 36 entries and 1 exception |
-| The mutants of the moved code | 204. The 17 that survived the first run have a test now, or a simpler line with no mutant |
+| The mutants of the moved code | 204. 19 survived: 17 on macOS, and 2 more in CI. Each has a test now, or a simpler line with no mutant |
+
+A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`.
 
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed the first 4, and S13b4 fixed the 5th, each with a scenario and a test (SC334 to SC337, SC371):
 

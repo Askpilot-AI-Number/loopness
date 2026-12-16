@@ -134,6 +134,7 @@ And `--parts` with `mode = "solo"` gives the cause `3 changed lines, below the s
 And so `--parts` replaces only the mode of `loopness.toml`
 And with `mode = "parts"` and `small_diff_lines = 1`, a service with no check command gives the cause `no check command for web`
 And `--solo` gives solo mode with the cause `--solo`
+And with `mode = "parts"` and `small_diff_lines = 3`, the change of 3 lines gives parts mode
 
 ### SC211 — Parts mode
 
