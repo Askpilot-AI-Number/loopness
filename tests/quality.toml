@@ -11,30 +11,6 @@ function = "src/review/complexity.rs parser_of.<anonymous>"
 reason = "The error text of a grammar that tree-sitter cannot load. Only a build with no Cargo.lock (cargo install with no --locked) can get a grammar of a version that the tree-sitter of the build does not read. SC255 parses a file with each grammar of Cargo.lock."
 
 [[debt]]
-function = "src/board/frame.rs tasks"
-cc = 20
-
-[[debt]]
-function = "src/board/frame.rs values"
-cc = 12
-
-[[debt]]
-function = "src/board/frame.rs services"
-cc = 23
-
-[[debt]]
-function = "src/board/pane.rs Watch.collect"
-cc = 32
-
-[[debt]]
-function = "src/board/pane.rs Watch.press"
-cc = 14
-
-[[debt]]
-function = "src/board/pane.rs watch"
-cc = 18
-
-[[debt]]
 function = "src/config/edit.rs set_agent"
 cc = 12
 
@@ -73,14 +49,6 @@ cc = 62
 [[debt]]
 function = "src/main.rs board"
 cc = 11
-
-[[debt]]
-function = "src/messaging/send.rs send"
-cc = 15
-
-[[debt]]
-function = "src/messaging/send.rs broadcast"
-cc = 14
 
 [[debt]]
 function = "src/packs/mod.rs check"

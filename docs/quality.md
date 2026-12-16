@@ -24,7 +24,7 @@ This bar is for the code of Loopness itself (decision D25). The gate of Loopness
   - Then it runs the check (the test of SC296). The check prints the base of the list, each note and each problem, and then the summary line.
   - A problem names the key of the function, for example `"src/main.rs run"`, with its line, its CC, its coverage and its CRAP.
   - To see the lines with no coverage, run `cargo llvm-cov report --html` after the script, and open `target/llvm-cov/html/index.html`.
-- **The mutants of your change:** `git add -N .`, then `cargo mutants --in-diff <(git diff main)` in bash or zsh. `git diff` shows a new file only after `git add -N`. It needs cargo-mutants 27.1.0. Each mutant runs all tests, so a mutant takes about 1.5 minutes. `-j 4` runs 4 mutants at a time.
+- **The mutants of your change:** `git add -N .`, then `cargo mutants --in-diff <(git diff main) -- --no-fail-fast` in bash or zsh. `git diff` shows a new file only after `git add -N`. It needs cargo-mutants 27.1.0. Each mutant runs all tests, so a mutant takes about 1.5 minutes. `-j 4` runs 4 mutants at a time.
   - `.cargo/mutants.toml` has the config: the copy of the `.git` folder, which SC286 needs, and the excluded files and mutants, each with its reason. A mutant of code that only Windows builds is excluded: no test runs on Windows.
 
 ## A line with no coverage
@@ -131,7 +131,15 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | The debt list | 26 entries and 1 exception |
 | The mutants of the moved code | 174. 23 survived: 22 missed, and 1 that only a test that failed under the load caught. Each has a test now |
 
-A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`.
+**2026-12-16, the end of S13c3,** on macOS:
+
+| Measure | Value |
+|---|---|
+| `board/` and `messaging/` | Each function has a CC of 10 or less |
+| The debt list | 18 entries and 1 exception |
+| The mutants of the moved code | 133. 13 survived: 11 missed, and 2 that only a test that failed under the load caught. The review removed `board_head`, with 2 of the missed mutants. Each other survivor has a test now |
+
+A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`. `cargo test` stops at the first test program that fails. So run the mutants with `-- --no-fail-fast`: then the log has each test that failed.
 
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed the first 4, and S13b4 fixed the 5th, each with a scenario and a test (SC334 to SC337, SC371):
 

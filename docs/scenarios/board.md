@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246 and SC247 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249 and SC250 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249 and SC250 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -86,6 +86,7 @@ And `loopness board show` gives the board with no DONE section, and the service 
 Given tasks in each section
 When the board pane draws the task list
 Then the list has no DONE section and no head row
+And in a section, the tasks come in the order of their status: an integrated task comes before a ship task
 And the ID and the title have the color of the status, the service is white, and the status label is grey
 And the first line of each task has the red close cell at its right end
 And a board with more lines than the pane shows the lines from the scroll position, and its last row is `lines: <n> above, <m> below`
@@ -98,6 +99,7 @@ When the board pane draws the service list
 Then the cell before `api` is red, before `web` green, and before `worker` dark grey
 And below a dark grey line come `architect` and `codereview`, with no cell and no git columns
 And a wide pane shows the titles of the git columns, a narrower pane the short titles, and a very narrow pane no columns
+And the titles and the values of the git columns end 1 character before the right edge
 And a file count with no room shows the biggest number that has room and `+`, for example `99+`
 And the last row is the Loopness version in grey, or a message of the pane in black on green
 
@@ -368,6 +370,7 @@ Given the session `shop-fix` of the work `fix` in a terminal, with the clean wor
 When the person clicks the red cell of the worktree row of `api`
 Then the popup `CLOSE WORKTREE  api` says that nothing is lost: the commit is on `main`
 And after `y`, it shows "worktree removed: api", and after Enter the popup goes, and the folder of the worktree is gone
+And the last row of the board says "api: the worktree is removed."
 And the board pane has no worktree row of `api`
 
 ### SC309 — The edges of the board file
@@ -401,6 +404,7 @@ When Loopness draws them
 Then a task with a note and no description shows the note alone
 And the tooltip of the sync cell of a worktree 12 commits behind tells "12 new commits"
 And a git cell with no room for its numbers shows the arrows only
+And a git cell with just room for its numbers shows them: `↑1↓1` in a cell of 4
 And in a pane of 10 characters, the folder of a worktree keeps 1 character
 And with no git column and no buttons, the row of a worktree has its folder only
 And with no agent, the service list has no row below the line
@@ -509,3 +513,14 @@ Given the board pane on a terminal, with an output that no program reads
 When the board pane draws its first frame
 Then the board pane ends with the exit code 0 and no error
 And the terminal gets its settings back: `icanon` and `echo`
+
+### SC372 — The time of the next pass
+
+The board pane waits for input between 2 passes. A test cannot control the clock. So the test gives the times to the function that calculates the wait.
+
+Given the board pane after a pass, with a period of 2 seconds
+When it waits for the next pass
+Then it waits 2 seconds
+And after a new size, it waits 0.5 seconds until the time of the full frames ends
+And it waits only until the hover row ends, or until the tooltip of a title-line button ends
+And it waits 50 ms or more

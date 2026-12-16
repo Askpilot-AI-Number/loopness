@@ -1,11 +1,13 @@
-//! The scenarios of `docs/scenarios/board.md`. SC150 and SC151 use no tmux and no sandbox, so they
-//! run on each system. The other scenarios need the sandbox and tmux 3.2 or newer.
+//! The scenarios of `docs/scenarios/board.md`. SC150, SC151, SC165, SC166, SC246, SC247 and SC372
+//! use no tmux and no sandbox, so they run on each system. The other scenarios need the sandbox and
+//! tmux 3.2 or newer.
 
 mod common;
 
 use loopness::board::frame::{self, Cell, ServiceRow, Services, Tasks};
 use loopness::board::git::State;
-use loopness::board::{Board, Item, Status};
+use loopness::board::{Board, Item, Status, pane};
+use std::time::{Duration, Instant};
 
 fn item(id: &str, service: &str, title: &str, status: Status) -> Item {
     Item {
@@ -98,6 +100,10 @@ fn sc150_the_frame_of_the_task_list() {
             " WAITS FOR YOU (1)"
         ]
     );
+    // In a section, the tasks come in the order of their status: an integrated task before a
+    // ship task.
+    let first = |id: &str| plain.iter().position(|line| line.starts_with(id)).unwrap();
+    assert!(first(" B3 ") < first(" B2 "), "{plain:#?}");
     // The ship task: its ID and title in yellow, its service white, its status label grey.
     let at = plain
         .iter()
@@ -213,6 +219,11 @@ fn sc151_the_frame_of_the_service_list() {
         plain[1]
     );
     assert!(lines[1].contains("\x1b[0;90;48;5;16m"), "grey titles");
+    assert_eq!(
+        plain[1].chars().count(),
+        59,
+        "the titles end above the values"
+    );
     assert_eq!(plain[2], "─".repeat(60));
     // The cells: red, green and dark grey.
     assert!(lines[3].contains("\x1b[38;5;196m▇") && plain[3].starts_with(" ▇ api"));
@@ -539,6 +550,26 @@ fn sc311_the_edges_of_the_frame() {
     );
     let lines = row_at(10);
     assert!(lines.iter().any(|line| line == "   .  x"), "{lines:#?}");
+    // A cell of 4 with just room for its numbers keeps them.
+    let even = State {
+        branches: vec![Some((1, 1))],
+        files: Some(0),
+        fetched: true,
+    };
+    let even_trees = [(
+        "api".to_string(),
+        (".loopness/works/fix/tree/api".to_string(), Some(even)),
+    )]
+    .into_iter()
+    .collect();
+    let lines = frame::services(&Services {
+        width: 26,
+        ..work_list(rows(), &titles, &even_trees, true)
+    });
+    assert!(
+        lines.iter().any(|line| line.contains("/api ↑1↓1 ")),
+        "{lines:#?}"
+    );
 
     // No git columns and no buttons: the worktree row has the folder only. No agents: no row
     // below the line. An empty tooltip has 1 empty row in the place of the version.
@@ -729,6 +760,28 @@ fn sc166_the_tooltip_of_each_button_of_the_board() {
         tip(frame::blue_column(width) + 1, row_of("architect")),
         "CLI, model and effort of architect: Claude Code · Opus 5.5 / high. Click to change them."
     );
+}
+
+#[test]
+fn sc372_the_time_of_the_next_pass() {
+    let now = Instant::now();
+    let idle = Duration::from_secs(2);
+    let ms = Duration::from_millis;
+    // The time now is 100 seconds after 1970.
+    let next = |resized_until, hover_until, tip_until| {
+        pane::next_period(idle, now, resized_until, hover_until, (tip_until, 100.0))
+    };
+
+    assert_eq!(next(None, None, None), idle);
+    // After a new size: 0.5 seconds, until the time after the new size ends.
+    assert_eq!(next(Some(now + ms(1000)), None, None), ms(500));
+    assert_eq!(next(Some(now), None, None), idle);
+    // The pass comes when the hover row ends, and when the tooltip of a title-line button ends.
+    assert_eq!(next(None, Some(now + ms(300)), None), ms(300));
+    assert_eq!(next(None, None, Some(100.25)), ms(250));
+    // 50 ms or more.
+    assert_eq!(next(None, Some(now), None), ms(50));
+    assert_eq!(next(None, None, Some(99.0)), ms(50));
 }
 
 #[cfg(unix)]
