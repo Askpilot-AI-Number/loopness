@@ -64,6 +64,8 @@ And a `(` in a path, as in `app/(auth)/page.tsx(2,5)` and `src/file(1).py:3:1`, 
 And on this computer, an absolute path out of the service folder is not a location; in a container, the end of the path names the file
 And a path from the root of the repository names the file of a service in a subfolder
 And a version, a URL, a folder and a path that is not a file of the service are not a location
+And the text of a location is the text after it, or the line before ` --> path`
+And a location after a first word that is not `-->` gets the full line as its text
 
 ### SC201 — A file with no line
 
@@ -85,6 +87,7 @@ Given the service `api` with a change, the types command that prints `internal e
 When the person runs `loopness gate api`
 Then the exit code is 4, and the report says `INCOMPLETE`
 And types is `error`, and lint is `missing`
+And a types command that a signal stops is `error`: "the tool stopped with exit -1"
 And with `LOOPNESS_GATE_TIMEOUT=1`, a tests command that runs 30 seconds is `error` after about 1 second, and its process stops in 5 seconds at most (a zombie that waits for its new parent is stopped)
 And a tests command that prints a test result, then runs a script that is not there (exit 127), is `fail`
 And a tests command that leaves a process with the output open, in its process group or in a group of its own, ends in less than 6 seconds
@@ -205,6 +208,7 @@ And with 55 more new functions in `app/many.py`, the table has 50 rows and the l
 Given the service `api` with a change of `calc.py`
 When the profile has no `coverage_report`
 Then `crap` is `skip`, and the tests check runs the `tests` command
+And with no `coverage_report`, a line of the output like the mark line of the report does not cut the output
 And when the tests fail, `crap` is `skip`
 And `loopness gate api --only crap` gives `crap` `skip`: the tests check did not run
 And a `coverage` command with `cd sub` and `coverage_report = "sub/coverage.xml"` gives `crap` `pass`

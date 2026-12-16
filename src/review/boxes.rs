@@ -26,7 +26,7 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 /// The loader of a row that runs: it fills up from the bottom and empties again, 1 frame each
@@ -157,19 +157,49 @@ pub fn rows(
     parts: &BTreeMap<String, (PaneId, String)>,
     now: u64,
 ) -> Vec<Row> {
-    let steps = state.map(|state| &state.steps);
-    let step = |name: &str| {
-        steps
-            .and_then(|steps| steps.get(name))
-            .cloned()
-            .unwrap_or_default()
+    let waits_for_parts = state.is_some_and(|state| parts_open(state, parts));
+    let mut out = vec![lead_row(lead, waits_for_parts).target(lead.pane.as_ref())];
+    if lead.mode == "solo" {
+        out.push(solo_note(&lead.cause));
+        return out;
+    }
+    let Some(state) = state else {
+        return out;
     };
-    let parts_open = PARTS
+    let mut gate = gate_row(&step_of(state, "gate"), now);
+    gate.report = state.review.services.first().map(|service| {
+        (
+            PathBuf::from(&state.review.folder).join(format!("gate-{}/gate.md", service.name)),
+            service.name.clone(),
+        )
+    });
+    out.push(gate);
+    for part in PARTS {
+        let (pane, pane_state) = parts
+            .get(part)
+            .map_or((None, ""), |(pane, state)| (Some(pane), state.as_str()));
+        out.push(part_row(part, &step_of(state, part), pane_state, now).target(pane));
+    }
+    out
+}
+
+/// The step `name` of `state`, or an empty step.
+fn step_of(state: &State, name: &str) -> Step {
+    state.steps.get(name).cloned().unwrap_or_default()
+}
+
+/// True while the gate runs, a part waits or runs, or a part pane is busy.
+fn parts_open(state: &State, parts: &BTreeMap<String, (PaneId, String)>) -> bool {
+    PARTS
         .iter()
-        .any(|part| matches!(step(part).status.as_str(), "waiting" | "running"))
+        .any(|part| matches!(step_of(state, part).status.as_str(), "waiting" | "running"))
         || parts.values().any(|(_, state)| state == "busy")
-        || step("gate").status == "running";
-    let lead_row = match &lead.pane {
+        || step_of(state, "gate").status == "running"
+}
+
+/// The row of the lead. `waits_for_parts`: parts mode, and the gate or a part works.
+fn lead_row(lead: &Lead, waits_for_parts: bool) -> Row {
+    match &lead.pane {
         None => Row::new("lead", "the lead pane is closed", Color::Red),
         Some(_) if lead.complete => Row::new("lead", "REVIEW COMPLETE sent", Color::Green),
         // The hidden window shows a question or a permission dialog: only a person can answer.
@@ -177,43 +207,34 @@ pub fn rows(
         Some(_) if lead.state == "ended" => Row::new("lead", "the CLI ended", Color::Red),
         Some(_) if lead.state == "busy" => Row::new("lead", "working", Color::Running).moving(),
         Some(_) if lead.state.is_empty() => Row::new("lead", "starting", Color::Gray),
-        Some(_) if state.is_some() && parts_open => {
-            Row::new("lead", "waits for the parts", Color::Gray)
-        }
+        Some(_) if waits_for_parts => Row::new("lead", "waits for the parts", Color::Gray),
         Some(_) => Row::new("lead", "waits", Color::Gray),
     }
-    .target(lead.pane.as_ref());
-    let mut out = vec![lead_row];
-    if lead.mode == "solo" {
-        let cause = if lead.cause.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", lead.cause)
-        };
-        let mut note = Row::new(
-            "note",
-            format!("the lead does the gate and the 4 parts{cause}"),
-            Color::Gray,
-        );
-        note.label = "solo".to_string();
-        out.push(note);
-        return out;
-    }
-    let Some(state) = state else {
-        return out;
+}
+
+/// The note of solo mode, with its cause.
+fn solo_note(cause: &str) -> Row {
+    let cause = if cause.is_empty() {
+        String::new()
+    } else {
+        format!(" ({cause})")
     };
-    let gate = step("gate");
-    let report = state.review.services.first().map(|service| {
-        (
-            PathBuf::from(&state.review.folder).join(format!("gate-{}/gate.md", service.name)),
-            service.name.clone(),
-        )
-    });
-    let mut gate_row = match gate.status.as_str() {
+    let mut note = Row::new(
+        "note",
+        format!("the lead does the gate and the 4 parts{cause}"),
+        Color::Gray,
+    );
+    note.label = "solo".to_string();
+    note
+}
+
+/// The row of the gate.
+fn gate_row(gate: &Step, now: u64) -> Row {
+    match gate.status.as_str() {
         "" => Row::new("gate", "waiting", Color::Gray),
         "running" => Row::new(
             "gate",
-            format!("running{}", elapsed(&gate, now)),
+            format!("running{}", elapsed(gate, now)),
             Color::Running,
         )
         .moving(),
@@ -226,54 +247,45 @@ pub fn rows(
         "incomplete" => Row::new("gate", "incomplete: a check stopped", Color::Yellow),
         "error" => Row::new("gate", "error: the gate cannot run", Color::Red),
         other => Row::new("gate", other, Color::Red),
-    };
-    gate_row.report = report;
-    out.push(gate_row);
-    for part in PARTS {
-        let step = step(part);
-        let (pane, pane_state) = parts
-            .get(part)
-            .map_or((None, ""), |(pane, state)| (Some(pane), state.as_str()));
-        let complete = matches!(step.status.as_str(), "done" | "error" | "timeout");
-        let row = match step.status.as_str() {
-            "running" | "done" if pane_state == "waiting" => Row::new(part, WAITS, Color::Yellow),
-            "running" => Row::new(
-                part,
-                format!("running{}", elapsed(&step, now)),
-                Color::Running,
-            )
-            .moving(),
-            // A re-check of the lead in a fix round: state.json still has the first result.
-            _ if complete && pane_state == "busy" => Row::new(
-                part,
-                format!("re-check ({})", result(&step)),
-                Color::Running,
-            )
-            .moving(),
-            "done" if step.findings.unwrap_or(0) > 0 => Row::new(
-                part,
-                format!("{}{}", result(&step), elapsed(&step, now)),
-                Color::Yellow,
-            ),
-            "done" => Row::new(
-                part,
-                format!("{}{}", result(&step), elapsed(&step, now)),
-                Color::Green,
-            ),
-            "error" | "timeout" => Row::new(part, result(&step), Color::Red),
-            "skipped" => {
-                let detail = if step.detail.is_empty() {
-                    "does not apply"
-                } else {
-                    step.detail.as_str()
-                };
-                Row::new(part, format!("skipped: {detail}"), Color::Gray)
-            }
-            _ => Row::new(part, "waiting", Color::Gray),
-        };
-        out.push(row.target(pane));
     }
-    out
+}
+
+/// The row of the part `part`. `pane_state`: the state of its pane, empty with no pane.
+fn part_row(part: &str, step: &Step, pane_state: &str, now: u64) -> Row {
+    let complete = matches!(step.status.as_str(), "done" | "error" | "timeout");
+    match step.status.as_str() {
+        "running" | "done" if pane_state == "waiting" => Row::new(part, WAITS, Color::Yellow),
+        "running" => Row::new(
+            part,
+            format!("running{}", elapsed(step, now)),
+            Color::Running,
+        )
+        .moving(),
+        // A re-check of the lead in a fix round: state.json still has the first result.
+        _ if complete && pane_state == "busy" => {
+            Row::new(part, format!("re-check ({})", result(step)), Color::Running).moving()
+        }
+        "done" if step.findings.unwrap_or(0) > 0 => Row::new(
+            part,
+            format!("{}{}", result(step), elapsed(step, now)),
+            Color::Yellow,
+        ),
+        "done" => Row::new(
+            part,
+            format!("{}{}", result(step), elapsed(step, now)),
+            Color::Green,
+        ),
+        "error" | "timeout" => Row::new(part, result(step), Color::Red),
+        "skipped" => {
+            let detail = if step.detail.is_empty() {
+                "does not apply"
+            } else {
+                step.detail.as_str()
+            };
+            Row::new(part, format!("skipped: {detail}"), Color::Gray)
+        }
+        _ => Row::new(part, "waiting", Color::Gray),
+    }
 }
 
 /// The lines of the box, `width` cells wide. A row that runs shows the loader frame `frame`. With
@@ -388,6 +400,35 @@ fn fit(tmux: &Tmux, pane: &PaneId, rows: usize) -> Result<()> {
     apply_tree(tmux, window, &mut tree, width, window_height)
 }
 
+/// Wait up to 1 frame for input, and run the action of each row that a person presses. The result:
+/// true after a press on a row, and None when the input ends.
+fn take_input(
+    input: &Receiver<Option<Vec<u8>>>,
+    pending: &mut Vec<u8>,
+    tmux: &Tmux,
+    session: &str,
+    shown: &[Row],
+) -> Option<bool> {
+    let bytes = match input.recv_timeout(FRAME) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) | Err(RecvTimeoutError::Disconnected) => return None,
+        Err(RecvTimeoutError::Timeout) => return Some(false),
+    };
+    pending.extend(bytes);
+    let (found, rest) = events(pending);
+    *pending = rest;
+    let mut clicked = false;
+    for event in found {
+        if let Event::Press(_, y) = event
+            && let Some(row) = shown.get(y.saturating_sub(1))
+        {
+            click(tmux, session, row);
+            clicked = true;
+        }
+    }
+    Some(clicked)
+}
+
 /// The hidden command `review box LEAD`: the program of the box pane.
 pub fn run(cwd: &Path, name: &str) -> Result<()> {
     let project = session::project(cwd, None)?;
@@ -444,22 +485,11 @@ pub fn run(cwd: &Path, name: &str) -> Result<()> {
             drawn = text;
         }
         frame += 1;
-        match input.recv_timeout(FRAME) {
-            Ok(Some(bytes)) => {
-                pending.extend(bytes);
-                let (found, rest) = events(&pending);
-                pending = rest;
-                for event in found {
-                    if let Event::Press(_, y) = event
-                        && let Some(row) = shown.get(y.saturating_sub(1))
-                    {
-                        click(&tmux, &session, row);
-                        read_at = Instant::now() - REFRESH;
-                    }
-                }
-            }
-            Ok(None) | Err(RecvTimeoutError::Disconnected) => break Ok(()),
-            Err(RecvTimeoutError::Timeout) => {}
+        let Some(clicked) = take_input(&input, &mut pending, &tmux, &session, &shown) else {
+            break Ok(());
+        };
+        if clicked {
+            read_at = Instant::now() - REFRESH;
         }
     };
     let _ = write!(out, "\x1b[?1000l\x1b[?1006l\x1b[?7h\x1b[?25h");

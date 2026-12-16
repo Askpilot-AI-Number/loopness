@@ -243,6 +243,7 @@ And `--since` with a later date gives no review, and `--json` gives the same dat
 Given the task folders `2026-12-10-api-filters` (a task file `api.md` with a High row and a Medium row, the same High row again in `review.md`, and `Verdict: SHIP`) and `2026-12-11-web-login` (no finding)
 When a person runs `loopness review index`
 Then `tasks/INDEX.md` has 2 lines, the newest first: `2026-12-11 | web | login | — | — |` and `2026-12-10 | api | filters | 1H 1M | SHIP |`
+And a folder with no name after the date, `2026-12-13-`, is not in the index
 And `loopness reviewer close` writes the index too
 
 ### SC305 — The edges of the reviewers
@@ -337,6 +338,10 @@ And each state of the gate gives its text: waiting, red, incomplete, error, and 
 And a skipped part with no detail "does not apply"
 And a step with no start has no time, and a step that is not done shows its state
 And a done part with 1 finding shows "1 finding"
+And a done part with no finding is green
+And the lead shows "waits for the parts" while the gate runs, a part waits or runs, or a part pane is busy. Else the lead shows "waits"
+And with no review state (`state.json`), a busy part pane does not give "waits for the parts"
+And a lead pane before the first hook of its CLI shows "starting"
 And the lines with no color have the mark and the text
 
 ### SC333 — The review box in the session
@@ -344,10 +349,12 @@ And the lines with no color have the mark and the text
 Given the review box of the reviewer of `api` in parts mode
 When the parts and the lead change, and a person clicks the box
 Then outside a pane, `review box` gives an error
+And the loader of a row that runs moves
 And a part that waits for a person shows it
+And after a click on a row, the box shows a new state in less than 2 seconds
 And a click below the rows does nothing
 And a click on the gate row shows the report of the gate in a popup
-And with no report or with no tmux client, a click on the gate row does nothing
+And with no report or with no tmux client, a click on the gate row opens no popup
 And the box keeps its size when its window is zoomed, and when it is alone in its window
 And when the CLI of the lead ends, the box tells it
 And when the pane of the lead closes, the box tells it, and then the box ends

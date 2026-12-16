@@ -111,13 +111,7 @@ pub fn rows(languages: &Languages, change: &Change, report: &str) -> Result<Vec<
             if !touched {
                 continue;
             }
-            let (cov, note) = match &covered {
-                None => (None, Some(NOT_IN_REPORT)),
-                Some(parts) => match parts[index] {
-                    (0, _) => (None, Some(NO_UNITS)),
-                    (total, done) => (Some(100.0 * done as f64 / total as f64), None),
-                },
-            };
+            let (cov, note) = coverage_of(covered.as_deref(), index);
             rows.push(Row {
                 file: file.clone(),
                 line: function.line,
@@ -152,6 +146,21 @@ pub fn score(cc: i64, cov: f64) -> f64 {
 fn folders(file: &str) -> Vec<String> {
     let parts: Vec<&str> = file.split('/').collect();
     (1..parts.len()).map(|end| parts[..end].join("/")).collect()
+}
+
+/// The coverage of the function `index` in percent, from the units of the functions of its file.
+/// With no coverage, the note of the cause.
+fn coverage_of(
+    covered: Option<&[(u64, u64)]>,
+    index: usize,
+) -> (Option<f64>, Option<&'static str>) {
+    match covered {
+        None => (None, Some(NOT_IN_REPORT)),
+        Some(parts) => match parts[index] {
+            (0, _) => (None, Some(NO_UNITS)),
+            (total, done) => (Some(100.0 * done as f64 / total as f64), None),
+        },
+    }
 }
 
 /// The units of each function: (all, covered). A unit belongs to the innermost function whose body

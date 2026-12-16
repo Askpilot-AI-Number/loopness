@@ -1612,6 +1612,8 @@ fn sc225_the_task_index() {
         "| 1 | `calc.py:3` | High | a bug |\n\nVerdict: SHIP\n",
     );
     write(&tasks.join("2026-12-11-web-login/web.md"), "No finding.\n");
+    // A folder with no name after the date is not a task folder.
+    write(&tasks.join("2026-12-13-/api.md"), "No finding.\n");
 
     let output = success(&run(&sandbox, &server, "architect", &["review", "index"]));
 
@@ -2050,7 +2052,7 @@ fn sc331_the_edges_of_status_stop_and_wait_gate() {
 
 #[test]
 fn sc332_the_edges_of_the_rows_of_the_review_box() {
-    use loopness::review::boxes::{Lead, Row, render, rows};
+    use loopness::review::boxes::{Color, Lead, Row, render, rows};
     use loopness::review::parts::{Review, ReviewService, State, Step};
     use std::collections::BTreeMap;
 
@@ -2120,6 +2122,46 @@ fn sc332_the_edges_of_the_rows_of_the_review_box() {
             "security error",
         ]
     );
+    // A done part with no finding is green.
+    assert_eq!(
+        rows(&lead("parts"), Some(&state("green")), &none, 100)[2].color,
+        Color::Green
+    );
+    // The lead waits, or it waits for the parts while the gate runs, a part waits or runs, or a
+    // part pane is busy. With no state, a busy part pane does not count.
+    let lead_text = |state: Option<&State>, parts: &BTreeMap<String, (PaneId, String)>| {
+        texts(&rows(&lead("parts"), state, parts, 100))[0].clone()
+    };
+    assert_eq!(lead_text(Some(&state("green")), &none), "lead waits");
+    assert_eq!(
+        lead_text(Some(&state("running")), &none),
+        "lead waits for the parts"
+    );
+    for status in ["waiting", "running"] {
+        let mut works = state("green");
+        works.steps.get_mut("tests").unwrap().status = status.to_string();
+        assert_eq!(
+            lead_text(Some(&works), &none),
+            "lead waits for the parts",
+            "{status}"
+        );
+    }
+    let mut busy = BTreeMap::new();
+    busy.insert(
+        "tests".to_string(),
+        (PaneId("%5".to_string()), "busy".to_string()),
+    );
+    assert_eq!(
+        lead_text(Some(&state("green")), &busy),
+        "lead waits for the parts"
+    );
+    assert_eq!(lead_text(None, &busy), "lead waits");
+    // A lead pane with no state yet starts.
+    let starting = Lead {
+        state: String::new(),
+        ..lead("parts")
+    };
+    assert_eq!(texts(&rows(&starting, None, &none, 0))[0], "lead starting");
     // The lines with no color.
     let lines = render(&rows(&lead("parts"), None, &none, 0), 40, 0, false);
     assert_eq!(lines, [" ▇ lead        waits"]);
@@ -2127,14 +2169,16 @@ fn sc332_the_edges_of_the_rows_of_the_review_box() {
 
 #[test]
 fn sc333_the_review_box_in_the_session() {
-    // The tests check of the gate waits for the file `go` of the test.
+    // The tests check of the gate waits for the file `go` of the test. When the test stops
+    // early, the sandbox folder goes, and its `sleep` goes too. Then `sleep` fails, and the loop
+    // ends: it does not use all the CPU.
     let (sandbox, server) = parts_session(
         "",
         &[
             ("lint", "echo ok"),
             (
                 "tests",
-                "while [ ! -e ../go ]; do sleep 0.1; done; echo '1 passed'",
+                "while [ ! -e ../go ]; do sleep 0.1 || exit 1; done; echo '1 passed'",
             ),
         ],
     );
@@ -2170,6 +2214,21 @@ fn sc333_the_review_box_in_the_session() {
         ],
     ));
     wait_for(&server.tmux, &review_box, "scenarios   running");
+    // The loader of a row that runs moves: its mark changes.
+    let mark = || {
+        server
+            .tmux
+            .capture(&review_box)
+            .unwrap()
+            .lines()
+            .find(|line| line.contains("scenarios   running"))
+            .and_then(|line| line.trim_start().chars().next())
+    };
+    let first = mark();
+    assert!(first.is_some());
+    wait_until(2, "a new mark of the loader", || {
+        mark().is_some_and(|next| Some(next) != first)
+    });
     // A press on the line `line` of the box: line 2 is the gate.
     let press = |line: usize| {
         server.raw(&[
@@ -2195,15 +2254,20 @@ fn sc333_the_review_box_in_the_session() {
     terminal.wait_for("# Gate: api — GREEN");
     terminal.keys(&["Enter"]);
     terminal.wait_gone("GATE REPORT · api");
-    // With no tmux client, a click on the gate row opens no popup, and the box goes on: the next
-    // step reads its rows.
+    // With no tmux client, a click on the gate row opens no popup, and the box goes on. The part
+    // waits for a person. The box reads each second, and the click does not make the next read
+    // come later: a later read comes 2 seconds or more after the click.
     server.raw(&["detach-client", "-s", "=shop"]);
-    press(2);
-
-    // The part waits for a person.
     let part = pane(&server, "codereview-api-scenarios");
     server.raw(&["set-option", "-p", "-t", &part.0, "@loopness-waiting", "1"]);
+    let pressed = Instant::now();
+    press(2);
     wait_for(&server.tmux, &review_box, "scenarios   waits for a person");
+    assert!(
+        pressed.elapsed() < Duration::from_millis(1900),
+        "{:?}",
+        pressed.elapsed()
+    );
 
     // In a zoomed window, the box keeps its size when its rows change.
     let height = || {

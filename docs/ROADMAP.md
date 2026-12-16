@@ -2,7 +2,7 @@
 
 Loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. Loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 14 sessions, S0 to S13. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b has 4 parts of its own, and S13b2 and S13b3 have 2 each (a and b). Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
+The work has 14 sessions, S0 to S13. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b and S13c have 4 parts of their own, and S13b2 and S13b3 have 2 each (a and b). Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
 
 ## Sessions
 
@@ -39,10 +39,13 @@ The work has 14 sessions, S0 to S13. Each session has its own plan, its own scen
 | S13b3a | Quality: coverage of `ui/` | Tests for the frames, the keys and the answers of the popups, the end of a popup whose terminal goes away, and the answers and tooltips of the title-line buttons | done |
 | S13b3b | Quality: coverage of `init/`, `agentcli/` and `packs/` | Tests for the edges of the labels, the screen, the hook files, the packs, the release status, and the errors and answers of `init` and `update` | done |
 | S13b4 | Quality: coverage of the other modules | Tests for the last debt functions with less than 100% coverage, and the fix of the checks of an answers file for a checks table in 1 line. Each function of `src/` has 100% line coverage, with 1 named exception | done |
-| S13c | Quality: CRAP | Split the functions with a CC above 10. The full coverage of S13b protects each split | planned |
+| S13c1 | Quality: CRAP of `review/` | Split the 9 functions of `review/` with a CC above 10. The full coverage of S13b protects each split | done |
+| S13c2 | Quality: CRAP of `ui/`, `agentcli/` and `assets/` | Split the 10 functions with a CC above 10 | planned |
+| S13c3 | Quality: CRAP of `board/` and `messaging/` | Split the 8 functions with a CC above 10 | planned |
+| S13c4 | Quality: CRAP of the other modules | Split the 18 functions of `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` with a CC above 10 | planned |
 | S13d | Quality: mutants | All mutants of the code, and a test for each mutant that survives | planned |
 
-**Next:** S13c. The 5 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
+**Next:** S13c2. The 5 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

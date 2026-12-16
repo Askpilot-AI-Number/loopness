@@ -20,7 +20,7 @@
 use crate::agentcli::start::start_command;
 use crate::agentcli::{AGENT, STATE, TITLE};
 use crate::catalog;
-use crate::config::ReviewMode;
+use crate::config::{ReviewMode, Reviewers};
 use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
@@ -200,83 +200,10 @@ pub fn start(
             "`{lead}` is not a reviewer. Run `loopness review start` in the pane of the lead reviewer (`loopness reviewer open`)."
         );
     };
-    let skip: Vec<String> = skip
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .map(str::to_string)
-        .collect();
-    if let Some(unknown) = skip.iter().find(|part| !PARTS.contains(&part.as_str())) {
-        bail!("`{unknown}` is not a part. The parts: {}", PARTS.join(", "));
-    }
-    let mut review_services = Vec::new();
-    let mut no_checks = Vec::new();
-    for name in services {
-        let Some(service) = project.config.service(name) else {
-            let names: Vec<&str> = project
-                .config
-                .services
-                .iter()
-                .map(|service| service.name.as_str())
-                .collect();
-            bail!(
-                "`{name}` is not a service of the project. The services: {}",
-                names.join(", ")
-            );
-        };
-        if review_services
-            .iter()
-            .any(|known: &ReviewService| known.name == *name)
-        {
-            continue;
-        }
-        let service_folder = project.service_folder(service)?;
-        let lines = gate::changed_line_count(
-            &service_folder,
-            base,
-            service.checks.coverage_report.as_deref(),
-        )?;
-        if !service
-            .checks
-            .set()
-            .iter()
-            .any(|(check, _)| gate::CHECKS.contains(check))
-        {
-            no_checks.push(name.clone());
-        }
-        review_services.push(ReviewService {
-            name: name.clone(),
-            folder: service_folder.to_string_lossy().into_owned(),
-            lines,
-        });
-    }
+    let skip = skip_list(skip)?;
+    let (review_services, no_checks) = changed_services(&project, services, base)?;
     let total: usize = review_services.iter().map(|service| service.lines).sum();
-    let settings = &project.config.reviewers;
-    let (parts, cause) = match force {
-        Some(ReviewMode::Solo) => (false, "--solo".to_string()),
-        None if settings.mode == ReviewMode::Solo => {
-            (false, "the mode of loopness.toml is solo".to_string())
-        }
-        _ if !no_checks.is_empty() => (
-            false,
-            format!("no check command for {}", no_checks.join(", ")),
-        ),
-        _ if total < settings.small_diff_lines => (
-            false,
-            format!(
-                "{total} changed lines, below the small-diff limit of {}",
-                settings.small_diff_lines
-            ),
-        ),
-        _ => (
-            true,
-            format!(
-                "{total} changed lines{}",
-                if force.is_some() { " (--parts)" } else { "" }
-            ),
-        ),
-    };
+    let (parts, cause) = mode_of(force, &project.config.reviewers, &no_checks, total);
     let mut event = Event::new("mode", &lead);
     event.mode = if parts { "parts" } else { "solo" }.to_string();
     event.cause.clone_from(&cause);
@@ -387,6 +314,105 @@ pub fn start(
     );
     println!("State: loopness review status {folder_text}");
     Ok(())
+}
+
+/// The parts of `--skip`, from a list with `,`. An error names a part that does not exist.
+fn skip_list(skip: Option<&str>) -> Result<Vec<String>> {
+    let skip: Vec<String> = skip
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect();
+    if let Some(unknown) = skip.iter().find(|part| !PARTS.contains(&part.as_str())) {
+        bail!("`{unknown}` is not a part. The parts: {}", PARTS.join(", "));
+    }
+    Ok(skip)
+}
+
+/// The services of the review, each 1 time with its changed lines, and the names of the services
+/// with no check command.
+fn changed_services(
+    project: &Project,
+    services: &[String],
+    base: &str,
+) -> Result<(Vec<ReviewService>, Vec<String>)> {
+    let mut review_services = Vec::new();
+    let mut no_checks = Vec::new();
+    for name in services {
+        let Some(service) = project.config.service(name) else {
+            let names: Vec<&str> = project
+                .config
+                .services
+                .iter()
+                .map(|service| service.name.as_str())
+                .collect();
+            bail!(
+                "`{name}` is not a service of the project. The services: {}",
+                names.join(", ")
+            );
+        };
+        if review_services
+            .iter()
+            .any(|known: &ReviewService| known.name == *name)
+        {
+            continue;
+        }
+        let service_folder = project.service_folder(service)?;
+        let lines = gate::changed_line_count(
+            &service_folder,
+            base,
+            service.checks.coverage_report.as_deref(),
+        )?;
+        if !service
+            .checks
+            .set()
+            .iter()
+            .any(|(check, _)| gate::CHECKS.contains(check))
+        {
+            no_checks.push(name.clone());
+        }
+        review_services.push(ReviewService {
+            name: name.clone(),
+            folder: service_folder.to_string_lossy().into_owned(),
+            lines,
+        });
+    }
+    Ok((review_services, no_checks))
+}
+
+/// The mode of the review and its cause.
+fn mode_of(
+    force: Option<ReviewMode>,
+    settings: &Reviewers,
+    no_checks: &[String],
+    total: usize,
+) -> (bool, String) {
+    match force {
+        Some(ReviewMode::Solo) => (false, "--solo".to_string()),
+        None if settings.mode == ReviewMode::Solo => {
+            (false, "the mode of loopness.toml is solo".to_string())
+        }
+        _ if !no_checks.is_empty() => (
+            false,
+            format!("no check command for {}", no_checks.join(", ")),
+        ),
+        _ if total < settings.small_diff_lines => (
+            false,
+            format!(
+                "{total} changed lines, below the small-diff limit of {}",
+                settings.small_diff_lines
+            ),
+        ),
+        _ => (
+            true,
+            format!(
+                "{total} changed lines{}",
+                if force.is_some() { " (--parts)" } else { "" }
+            ),
+        ),
+    }
 }
 
 /// `context.md`: the input of each part.
@@ -654,6 +680,9 @@ pub fn run(cwd: &Path, folder: &str) -> Result<()> {
     Ok(())
 }
 
+/// The parts that run: the time of their start, and their pane.
+type Running = BTreeMap<&'static str, (std::time::Instant, PaneId)>;
+
 struct Runner {
     project: Project,
     tmux: Tmux,
@@ -864,40 +893,10 @@ impl Runner {
             .iter()
             .map(|service| (service.name.clone(), self.gate(service)))
             .collect();
-        let mut waiting: Vec<&str> = Vec::new();
-        for part in PARTS {
-            let cause = if self.review.skip.iter().any(|skipped| skipped == part) {
-                "the lead skipped it"
-            } else if part == "scenarios" && self.review.scenarios.is_empty() {
-                "the bundle has no scenarios.md"
-            } else if part == "tests"
-                && !self.review.services.iter().all(|service| {
-                    self.project
-                        .config
-                        .service(&service.name)
-                        .is_some_and(|service| service.checks.tests.is_some())
-                })
-            {
-                "a service has no tests command"
-            } else {
-                ""
-            };
-            set_step(&self.folder, part, |step| {
-                step.status = if cause.is_empty() {
-                    "waiting"
-                } else {
-                    "skipped"
-                }
-                .to_string();
-                step.detail = cause.to_string();
-            })?;
-            if cause.is_empty() {
-                waiting.push(part);
-            }
-        }
+        let mut waiting = self.plan_parts()?;
         let limit = self.project.config.reviewers.part_limit.max(1);
         let timeout = self.project.config.reviewers.part_timeout_minutes * 60.0;
-        let mut running: BTreeMap<&str, (std::time::Instant, PaneId)> = BTreeMap::new();
+        let mut running: Running = BTreeMap::new();
         let mut gate_done = false;
         loop {
             if self.stopped() {
@@ -913,138 +912,12 @@ impl Runner {
             save_state(&self.folder, &state)?;
             if !gate_done && jobs.iter().all(|(_, job)| job.is_finished()) {
                 gate_done = true;
-                let verdicts: BTreeMap<String, GateOf> = jobs
-                    .drain(..)
-                    .map(|(name, job)| {
-                        // A gate thread that panics stops the program: the release profile has
-                        // `panic = "abort"`.
-                        (name, job.join().expect("a gate thread gives its verdict"))
-                    })
-                    .collect();
-                let overall = ["red", "error", "incomplete"]
-                    .into_iter()
-                    .find(|verdict| verdicts.values().any(|gate| gate.verdict == *verdict))
-                    .unwrap_or("green");
-                let ended = now();
-                set_step(&self.folder, "gate", |step| {
-                    step.status = overall.to_string();
-                    step.services = verdicts.clone();
-                    step.ended = ended;
-                })?;
-                self.log(&format!("gate: {overall}"));
-                if overall == "red" || overall == "error" {
-                    // The parts read a change that goes back to the service: close each part
-                    // window, also of a complete part: the review starts again after the fix
-                    // round. A part that is complete keeps its result.
-                    self.close_parts()?;
-                    for part in running.keys() {
-                        set_step(&self.folder, part, |step| {
-                            step.status = "skipped".to_string();
-                            step.detail = format!("the gate is {overall}");
-                        })?;
-                    }
-                    for part in &waiting {
-                        set_step(&self.folder, part, |step| {
-                            step.status = "skipped".to_string();
-                            step.detail = format!("the gate is {overall}");
-                        })?;
-                    }
-                    set_step(&self.folder, "runner", |step| {
-                        step.status = "done".to_string();
-                        step.ended = now();
-                    })?;
-                    self.tell_lead(&gate_message(&self.review, &verdicts, overall));
+                if self.gate_end(&mut jobs, &mut running, &mut waiting)? {
                     return Ok(());
                 }
-                if verdicts.values().any(|gate| gate.tests != "pass") {
-                    // A mutant needs a suite that passes.
-                    let was_running = running
-                        .remove("tests")
-                        .map(|(_, pane)| {
-                            let _ = self.tmux.kill_window(&pane);
-                        })
-                        .is_some();
-                    if was_running || waiting.contains(&"tests") {
-                        waiting.retain(|part| *part != "tests");
-                        set_step(&self.folder, "tests", |step| {
-                            step.status = "skipped".to_string();
-                            step.detail = TESTS_FAILED.to_string();
-                        })?;
-                        self.log("tests: stopped, the tests of the gate did not pass");
-                    }
-                }
             }
-            // Start the waiting parts while the limit of the session permits it. The correctness
-            // part waits for the end of the gate.
-            loop {
-                let names: Vec<String> = running.keys().map(|part| part.to_string()).collect();
-                if self.working(&names)? >= limit {
-                    break;
-                }
-                let Some(at) = waiting
-                    .iter()
-                    .position(|part| gate_done || *part != AFTER_GATE)
-                else {
-                    break;
-                };
-                // A stop during the start of the parts: start no more part.
-                if self.stopped() {
-                    break;
-                }
-                let part = waiting.remove(at);
-                let Some((pane, code)) = self.start_part(part)? else {
-                    break;
-                };
-                if self.stopped() {
-                    let _ = self.tmux.kill_window(&pane);
-                    break;
-                }
-                let started = now();
-                if code != 0 {
-                    // The part did not get its prompt, for example because its CLI asks a
-                    // question first: it does nothing, so do not wait for its time limit.
-                    set_step(&self.folder, part, |step| {
-                        step.status = "error".to_string();
-                        step.detail = format!("the prompt did not arrive (send exit {code})");
-                        step.started = started;
-                        step.ended = started;
-                    })?;
-                    continue;
-                }
-                set_step(&self.folder, part, |step| {
-                    step.status = "running".to_string();
-                    step.started = started;
-                })?;
-                running.insert(part, (std::time::Instant::now(), pane));
-            }
-            let mut complete = Vec::new();
-            for (part, (begin, pane)) in &running {
-                if let Some(findings) = part_findings(&self.folder.join(format!("part-{part}.md")))
-                {
-                    let ended = now();
-                    set_step(&self.folder, part, |step| {
-                        step.status = "done".to_string();
-                        step.findings = Some(findings);
-                        step.ended = ended;
-                    })?;
-                    self.log(&format!("{part}: done, {findings} findings"));
-                    complete.push(*part);
-                } else if begin.elapsed().as_secs_f64() >= timeout {
-                    let ended = now();
-                    set_step(&self.folder, part, |step| {
-                        step.status = "timeout".to_string();
-                        step.detail = "no result in its time".to_string();
-                        step.ended = ended;
-                    })?;
-                    // Close it: its CLI can still work, and a busy part counts in the limit.
-                    let _ = self.tmux.kill_window(pane);
-                    self.log(&format!("{part}: timeout ({})", pane.0));
-                    complete.push(*part);
-                }
-            }
-            for part in complete {
-                running.remove(part);
-            }
+            self.start_parts(&mut waiting, &mut running, gate_done, limit)?;
+            self.check_running(&mut running, timeout)?;
             if gate_done && waiting.is_empty() && running.is_empty() {
                 break;
             }
@@ -1056,6 +929,205 @@ impl Runner {
             step.ended = now();
         })?;
         self.tell_lead(&done_message(&self.review, &state));
+        Ok(())
+    }
+
+    /// Write the state of each part: waiting, or skipped with its cause. The result is the parts
+    /// that wait.
+    fn plan_parts(&self) -> Result<Vec<&'static str>> {
+        let mut waiting = Vec::new();
+        for part in PARTS {
+            let cause = self.skip_cause(part);
+            set_step(&self.folder, part, |step| {
+                step.status = if cause.is_empty() {
+                    "waiting"
+                } else {
+                    "skipped"
+                }
+                .to_string();
+                step.detail = cause.to_string();
+            })?;
+            if cause.is_empty() {
+                waiting.push(part);
+            }
+        }
+        Ok(waiting)
+    }
+
+    /// The cause that the part `part` does not run, or an empty text when it runs.
+    fn skip_cause(&self, part: &str) -> &'static str {
+        if self.review.skip.iter().any(|skipped| skipped == part) {
+            "the lead skipped it"
+        } else if part == "scenarios" && self.review.scenarios.is_empty() {
+            "the bundle has no scenarios.md"
+        } else if part == "tests"
+            && !self.review.services.iter().all(|service| {
+                self.project
+                    .config
+                    .service(&service.name)
+                    .is_some_and(|service| service.checks.tests.is_some())
+            })
+        {
+            "a service has no tests command"
+        } else {
+            ""
+        }
+    }
+
+    /// Write the verdict of the gate when its threads end. A red gate or an error skips each part
+    /// that runs or waits, and the runner ends: the result is true then. A gate whose tests did
+    /// not pass skips the tests part.
+    fn gate_end(
+        &self,
+        jobs: &mut Vec<(String, JoinHandle<GateOf>)>,
+        running: &mut Running,
+        waiting: &mut Vec<&'static str>,
+    ) -> Result<bool> {
+        let verdicts: BTreeMap<String, GateOf> = jobs
+            .drain(..)
+            .map(|(name, job)| {
+                // A gate thread that panics stops the program: the release profile has
+                // `panic = "abort"`.
+                (name, job.join().expect("a gate thread gives its verdict"))
+            })
+            .collect();
+        let overall = ["red", "error", "incomplete"]
+            .into_iter()
+            .find(|verdict| verdicts.values().any(|gate| gate.verdict == *verdict))
+            .unwrap_or("green");
+        let ended = now();
+        set_step(&self.folder, "gate", |step| {
+            step.status = overall.to_string();
+            step.services = verdicts.clone();
+            step.ended = ended;
+        })?;
+        self.log(&format!("gate: {overall}"));
+        if overall == "red" || overall == "error" {
+            // The parts read a change that goes back to the service: close each part window, also
+            // of a complete part: the review starts again after the fix round. A part that is
+            // complete keeps its result.
+            self.close_parts()?;
+            for part in running.keys() {
+                set_step(&self.folder, part, |step| {
+                    step.status = "skipped".to_string();
+                    step.detail = format!("the gate is {overall}");
+                })?;
+            }
+            for part in waiting.iter() {
+                set_step(&self.folder, part, |step| {
+                    step.status = "skipped".to_string();
+                    step.detail = format!("the gate is {overall}");
+                })?;
+            }
+            set_step(&self.folder, "runner", |step| {
+                step.status = "done".to_string();
+                step.ended = now();
+            })?;
+            self.tell_lead(&gate_message(&self.review, &verdicts, overall));
+            return Ok(true);
+        }
+        if verdicts.values().any(|gate| gate.tests != "pass") {
+            // A mutant needs a suite that passes.
+            let was_running = running
+                .remove("tests")
+                .map(|(_, pane)| {
+                    let _ = self.tmux.kill_window(&pane);
+                })
+                .is_some();
+            if was_running || waiting.contains(&"tests") {
+                waiting.retain(|part| *part != "tests");
+                set_step(&self.folder, "tests", |step| {
+                    step.status = "skipped".to_string();
+                    step.detail = TESTS_FAILED.to_string();
+                })?;
+                self.log("tests: stopped, the tests of the gate did not pass");
+            }
+        }
+        Ok(false)
+    }
+
+    /// Start the waiting parts while the limit of the session permits it. The correctness part
+    /// waits for the end of the gate.
+    fn start_parts(
+        &self,
+        waiting: &mut Vec<&'static str>,
+        running: &mut Running,
+        gate_done: bool,
+        limit: usize,
+    ) -> Result<()> {
+        loop {
+            let names: Vec<String> = running.keys().map(|part| part.to_string()).collect();
+            if self.working(&names)? >= limit {
+                break;
+            }
+            let Some(at) = waiting
+                .iter()
+                .position(|part| gate_done || *part != AFTER_GATE)
+            else {
+                break;
+            };
+            // A stop during the start of the parts: start no more part.
+            if self.stopped() {
+                break;
+            }
+            let part = waiting.remove(at);
+            let Some((pane, code)) = self.start_part(part)? else {
+                break;
+            };
+            if self.stopped() {
+                let _ = self.tmux.kill_window(&pane);
+                break;
+            }
+            let started = now();
+            if code != 0 {
+                // The part did not get its prompt, for example because its CLI asks a question
+                // first: it does nothing, so do not wait for its time limit.
+                set_step(&self.folder, part, |step| {
+                    step.status = "error".to_string();
+                    step.detail = format!("the prompt did not arrive (send exit {code})");
+                    step.started = started;
+                    step.ended = started;
+                })?;
+                continue;
+            }
+            set_step(&self.folder, part, |step| {
+                step.status = "running".to_string();
+                step.started = started;
+            })?;
+            running.insert(part, (std::time::Instant::now(), pane));
+        }
+        Ok(())
+    }
+
+    /// End each running part that wrote its result, or that has no result in its time limit.
+    fn check_running(&self, running: &mut Running, timeout: f64) -> Result<()> {
+        let mut complete = Vec::new();
+        for (part, (begin, pane)) in running.iter() {
+            if let Some(findings) = part_findings(&self.folder.join(format!("part-{part}.md"))) {
+                let ended = now();
+                set_step(&self.folder, part, |step| {
+                    step.status = "done".to_string();
+                    step.findings = Some(findings);
+                    step.ended = ended;
+                })?;
+                self.log(&format!("{part}: done, {findings} findings"));
+                complete.push(*part);
+            } else if begin.elapsed().as_secs_f64() >= timeout {
+                let ended = now();
+                set_step(&self.folder, part, |step| {
+                    step.status = "timeout".to_string();
+                    step.detail = "no result in its time".to_string();
+                    step.ended = ended;
+                })?;
+                // Close it: its CLI can still work, and a busy part counts in the limit.
+                let _ = self.tmux.kill_window(pane);
+                self.log(&format!("{part}: timeout ({})", pane.0));
+                complete.push(*part);
+            }
+        }
+        for part in complete {
+            running.remove(part);
+        }
         Ok(())
     }
 }

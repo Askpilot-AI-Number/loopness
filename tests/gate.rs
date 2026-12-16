@@ -151,9 +151,10 @@ fn sc200_the_forms_of_a_location() {
         [at("src/calc.py", &[2])]
     );
 
-    // The text of a finding: the line before ` --> path`, and the text after a location.
+    // The text of a finding: the line before ` --> path`, and the text after a location. A
+    // location after a different word gets the full line.
     let texts: Vec<String> = locations(
-        "F401 `os` imported but unused\n --> src/calc.py:1:8\nsrc/calc.py:3: error: bad type\n",
+        "F401 `os` imported but unused\n --> src/calc.py:1:8\nsrc/calc.py:3: error: bad type\nwarning src/calc.py:5 bad name\n",
         &Place {
             folder: folder.path(),
             prefix: "",
@@ -163,7 +164,14 @@ fn sc200_the_forms_of_a_location() {
     .into_iter()
     .map(|location| location.text)
     .collect();
-    assert_eq!(texts, ["F401 `os` imported but unused", "error: bad type"]);
+    assert_eq!(
+        texts,
+        [
+            "F401 `os` imported but unused",
+            "error: bad type",
+            "warning src/calc.py:5 bad name"
+        ]
+    );
     // A version, a URL, a folder and a path that is not a file of the service.
     let nothing = read_in(
         "cargo 1.99.1 (5f94df478 2026-08-27)\nsee https://example.org/src/calc.py:3\nsrc:3: a folder\nnope.py:3: not a file\n12:30:45 a time\n",
@@ -423,6 +431,14 @@ mod unix {
         assert!(report.starts_with("# Gate: api — INCOMPLETE"), "{report}");
         assert!(report.contains("| types | error |"), "{report}");
         assert!(report.contains("| lint | missing |"), "{report}");
+        // A signal stops the tool: it has no exit code.
+        set(&sandbox, "api", &[("types", "kill -9 $$")]);
+        let (code, report, _) = gate(&sandbox, &["api", "--only", "types"]);
+        assert_eq!(code, 4, "{report}");
+        assert!(
+            report.contains("| types | error | 0 | the tool stopped with exit -1, and its output names no file of the service |"),
+            "{report}"
+        );
         let start = Instant::now();
         let (code, report, _) = gate_with(
             &sandbox,
@@ -1013,6 +1029,21 @@ mod unix {
             report.contains(
                 "| crap | skip | 0 | no `coverage` command or no `coverage_report` in the service profile |"
             ),
+            "{report}"
+        );
+        // With no report, a line of the output like the mark line does not cut the output.
+        set(
+            &sandbox,
+            "api",
+            &[(
+                "tests",
+                "printf 'x\\nloopness-gate: the coverage report\\n3 passed\\n'",
+            )],
+        );
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 0, "{report}");
+        assert!(
+            report.contains("| tests | pass | 0 | 3 passed |"),
             "{report}"
         );
 
