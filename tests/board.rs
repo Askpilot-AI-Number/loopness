@@ -1828,6 +1828,13 @@ mod sandbox {
             start.elapsed()
         );
         terminal.wait_for("loopness v0.0.1");
+        // A press of the right button is not a movement: it shows no tooltip.
+        terminal.right_click(x, y);
+        sleep(Duration::from_millis(1500));
+        assert!(
+            !terminal.screen().contains("Open the pane of api"),
+            "a right-click on a cell"
+        );
     }
 
     #[test]

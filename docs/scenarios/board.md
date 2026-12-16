@@ -257,6 +257,7 @@ Given the board pane in a terminal
 When the pointer moves over the row of `api`
 Then the row of `api` has the dark grey background, and the last row shows its tooltip
 And after a movement on an edge cell of the pane, the hover row and the tooltip go in less than 2 seconds
+And a press of the right button on the row is not a movement: it shows no tooltip
 
 ### SC168 — The tooltips of the title-line buttons
 
@@ -348,9 +349,11 @@ Given the close popup of the worktree of `api`
 When the worktree has 1 uncommitted file `draft.txt`
 Then the popup has the heading `CLOSE WORKTREE  api`, the file, the line that the close is not possible, and only the button OK
 And when the worktree has no uncommitted file but 1 commit of its own, the popup has the amber line, the commit `1a2b3c4 own` and its file, "The branch keeps them after the close", and the buttons Close and Cancel
+And then the popup does not say "No change"
 And when the worktree has the services `api` and `worker`, the popup says that the panes of `api` and `worker` close
 And when a review of `api` runs, the close is not possible
 And `y` starts the close, and with the result lines of the close, the popup shows them and OK; Enter gives 100
+And after the close, a press on OK also gives 100, and a different key does nothing
 
 ### SC251 — The magenta cell in the board
 
@@ -493,7 +496,9 @@ Given the sync view and the close popup of a worktree at their limits
 When Loopness draws them and reads their input
 Then a sync that does not start shows its error, also with no color
 And a worktree whose sync fails with no safe cause gets the red mark
-And the close popup lists its first 8 files, then "… and N more"
+And the close popup lists its first 8 files, then "… and N more". A list of 8 files shows each file, with no "more" line
+And the summary bar of the sync view shows the mean of the rows: 1 row at 50% and 1 row at 0% give 25%
+And the mark of a row that runs is the frame of the spinner at its time, with a new frame each 80 ms
 And when the agent of the service works, the close popup warns that the close stops it
 And a press on Close starts the close, and a press outside each area or a different key does nothing
 And while the close runs, each input does nothing, and the result shows its notes

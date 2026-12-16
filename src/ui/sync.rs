@@ -93,6 +93,28 @@ struct Row {
     moved: usize,
 }
 
+/// The mark of `row` and its color. A row that runs shows the spinner at the time `millis`, and a
+/// row before its start shows a dot. At the end, the mark is a check, or a cross for a failure. A
+/// failure that lost nothing gets a warning sign.
+fn mark_of(row: &Row, millis: u64) -> (char, &'static str) {
+    if !row.done {
+        if row.started {
+            (
+                SPINNER[(millis / SPIN_MILLIS) as usize % SPINNER.len()],
+                CYAN,
+            )
+        } else {
+            ('·', DIM)
+        }
+    } else if row.ok {
+        ('✔', GREEN)
+    } else if SAFE.iter().any(|safe| row.text.contains(safe)) {
+        ('⚠', AMBER)
+    } else {
+        ('✖', RED)
+    }
+}
+
 /// The live view of a sync: it reads the events, and it draws the rows.
 #[derive(Debug, Clone)]
 pub struct SyncView {
@@ -178,6 +200,17 @@ impl SyncView {
         self.ok == Some(true)
     }
 
+    /// The part of the sync that is done, from 0 to 1: the mean of the rows. With no row, 1 at the
+    /// end and 0 before it.
+    fn part(&self) -> f64 {
+        let total = self.rows.len();
+        if total == 0 {
+            if self.finished() { 1.0 } else { 0.0 }
+        } else {
+            self.rows.iter().map(|(_, row)| row.part).sum::<f64>() / total as f64
+        }
+    }
+
     /// The rows of the view for `width` cells. `background`: the background code of each cell (the
     /// popup), or "" (the terminal). With no color: the text only.
     pub fn lines(&self, width: usize, color: bool, background: &str) -> Vec<String> {
@@ -218,22 +251,7 @@ impl SyncView {
         let bar_size = (width.saturating_sub(names + 14) / 3).clamp(8, MAX_BAR);
         let mut lines = Vec::new();
         for (name, row) in &self.rows {
-            let (mark, mark_color) = if !row.done {
-                if row.started {
-                    (
-                        SPINNER[(millis / SPIN_MILLIS) as usize % SPINNER.len()],
-                        CYAN,
-                    )
-                } else {
-                    ('·', DIM)
-                }
-            } else if row.ok {
-                ('✔', GREEN)
-            } else if SAFE.iter().any(|safe| row.text.contains(safe)) {
-                ('⚠', AMBER)
-            } else {
-                ('✖', RED)
-            };
+            let (mark, mark_color) = mark_of(row, millis);
             let (text, text_color) = if row.done {
                 (row.text.clone(), if row.ok { GREEN } else { mark_color })
             } else {
@@ -263,11 +281,7 @@ impl SyncView {
         lines.push(paint(&[]));
         let total = self.rows.len();
         let done = self.rows.iter().filter(|(_, row)| row.done).count();
-        let part = if total == 0 {
-            if self.finished() { 1.0 } else { 0.0 }
-        } else {
-            self.rows.iter().map(|(_, row)| row.part).sum::<f64>() / total as f64
-        };
+        let part = self.part();
         let seconds = self
             .ended
             .unwrap_or_else(Instant::now)
@@ -463,14 +477,7 @@ impl SyncPopup {
     pub fn answer(&self, input: &[u8], areas: &[(i32, Area)]) -> (Option<SyncAnswer>, Vec<u8>) {
         let (events, rest) = dialog::events(input);
         for event in events {
-            let area = match event {
-                dialog::Event::Press(x, y) => dialog::area_at(areas, x, y),
-                _ => None,
-            };
-            let key = match event {
-                dialog::Event::Key(key) => Some(key),
-                _ => None,
-            };
+            let (area, key) = dialog::area_and_key(event, areas);
             match &self.view {
                 None if area == Some(SYNC_AREA) || matches!(key, Some(b'y' | b'Y')) => {
                     return (Some(SyncAnswer::Start), Vec::new());

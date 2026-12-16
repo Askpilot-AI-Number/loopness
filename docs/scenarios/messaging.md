@@ -104,6 +104,8 @@ When Loopness draws the popup
 Then each line has its time and its text, a long text continues on the next rows, and a dotted line is between 2 lines
 And a text of the width of the view fits in 1 row, and no dotted line comes before the first line
 And the view starts at the bottom, and the scroll bar shows only for a log that is longer than the view
+And for a text of 20 lines in a view of 10 rows, the thumb has 5 cells. It is at the top at the start, and at the bottom after End
+And a text of 10 lines has no bar
 And the arrow keys, Page Up, Page Down, Home, End and the mouse wheel move the view, and Enter or a click on Close closes the popup
 
 ### SC144 — 2 senders at the same time

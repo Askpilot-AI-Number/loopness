@@ -3,6 +3,8 @@
 //! difference: a CLI changes the case of a footer between versions (`docs/cli-checks.md`).
 
 use crate::catalog::{Input, Screen};
+use std::iter::Peekable;
+use std::str::Chars;
 
 /// The number of rows with text at the bottom of the screen where a dialog shows.
 const DIALOG_ROWS: usize = 8;
@@ -138,31 +140,37 @@ pub fn plain(escaped: &str, drop_dim: bool) -> String {
             continue;
         }
         match chars.next() {
-            // CSI: parameters, then a final byte. Only `m` (SGR) changes the dim state.
-            Some('[') => {
-                let mut parameters = String::new();
-                for c in chars.by_ref() {
-                    if ('@'..='~').contains(&c) {
-                        if c == 'm' {
-                            dim = sgr_dim(&parameters, dim);
-                        }
-                        break;
-                    }
-                    parameters.push(c);
-                }
-            }
-            // OSC, for example a link: up to BEL or ESC \.
-            Some(']') => {
-                while let Some(c) = chars.next() {
-                    if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
-                        break;
-                    }
-                }
-            }
+            Some('[') => dim = skip_csi(&mut chars, dim),
+            Some(']') => skip_osc(&mut chars),
             _ => {}
         }
     }
     out
+}
+
+/// Read the rest of a CSI sequence from `chars`: parameters, then a final byte. The result is the
+/// dim state after the sequence: only `m` (SGR) changes it.
+fn skip_csi(chars: &mut Peekable<Chars<'_>>, dim: bool) -> bool {
+    let mut parameters = String::new();
+    for c in chars.by_ref() {
+        if ('@'..='~').contains(&c) {
+            if c == 'm' {
+                return sgr_dim(&parameters, dim);
+            }
+            break;
+        }
+        parameters.push(c);
+    }
+    dim
+}
+
+/// Read the rest of an OSC sequence from `chars`, for example a link: up to BEL or ESC \.
+fn skip_osc(chars: &mut Peekable<Chars<'_>>) {
+    while let Some(c) = chars.next() {
+        if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+            break;
+        }
+    }
 }
 
 /// The dim state after the SGR parameters `parameters`: 2 sets it, 0 (or none) and 22 clear it. The

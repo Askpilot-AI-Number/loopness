@@ -82,25 +82,7 @@ pub struct Step {
 pub fn plan(root: &Path, managed: &[Managed], lock: &Lock) -> Result<Vec<Step>> {
     let mut steps = Vec::new();
     for item in managed {
-        let new = content(item.kind, &item.content);
-        let local = local(root, item.kind, &item.path)?;
-        let entry = lock_entries(lock, item.kind).get(&item.path);
-        let action = match &local {
-            None => Action::Add,
-            Some(text) if *text == new => match entry {
-                Some(_) => Action::Same,
-                None => Action::Adopt,
-            },
-            Some(text) if entry == Some(&hash(text)) => Action::Update,
-            Some(_) => Action::Changed,
-        };
-        steps.push(Step {
-            action,
-            kind: item.kind,
-            path: item.path.clone(),
-            local,
-            new: Some(new),
-        });
+        steps.push(managed_step(root, item, lock)?);
     }
     for kind in [Kind::File, Kind::Block] {
         for (path, entry) in lock_entries(lock, kind) {
@@ -129,6 +111,30 @@ pub fn plan(root: &Path, managed: &[Managed], lock: &Lock) -> Result<Vec<Step>> 
         }
     }
     Ok(steps)
+}
+
+/// The step of the managed target `item`. It compares the target in the project, the new version
+/// and the lock entry to find the action.
+fn managed_step(root: &Path, item: &Managed, lock: &Lock) -> Result<Step> {
+    let new = content(item.kind, &item.content);
+    let local = local(root, item.kind, &item.path)?;
+    let entry = lock_entries(lock, item.kind).get(&item.path);
+    let action = match &local {
+        None => Action::Add,
+        Some(text) if *text == new => match entry {
+            Some(_) => Action::Same,
+            None => Action::Adopt,
+        },
+        Some(text) if entry == Some(&hash(text)) => Action::Update,
+        Some(_) => Action::Changed,
+    };
+    Ok(Step {
+        action,
+        kind: item.kind,
+        path: item.path.clone(),
+        local,
+        new: Some(new),
+    })
 }
 
 /// Do the steps, and record the result in `lock`. `decide` gives the decision for each changed

@@ -622,6 +622,12 @@ fn sc343_the_other_answers_and_tooltips_of_the_buttons() {
     terminal.wait_gone("Remove each task of the board?");
     ended(child);
     assert_eq!(std::fs::read_to_string(&board).unwrap(), tasks);
+    // Yes clears the board, and the message counts 1 task.
+    let child = button("clear-board", &api);
+    terminal.wait_for("Remove each task of the board?");
+    terminal.click_text(" Yes ", "Yes");
+    terminal.wait_for("The board is clear: 1 task moved to the archive.");
+    ended(child);
     // A folder of the project with a tab: tmux gives more facts than the button reads.
     let root = server.raw(&["show-options", "-v", "-t", "shop", "@loopness-root"]);
     server.raw(&["set-option", "-t", "shop", "@loopness-root", "/a\tb"]);
