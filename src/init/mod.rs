@@ -142,65 +142,16 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     println!("loopness {}: init in {}", crate::VERSION, root.display());
 
     section("Tools");
-    let managers: Vec<&Manager> = tools
-        .managers
-        .iter()
-        .filter(|m| program::find(&m.program).is_some())
-        .collect();
-    let install = answers.init.install.as_deref();
-    let mut found: BTreeMap<String, Found> = BTreeMap::new();
-    let mut installs: Vec<Install> = Vec::new();
-    for tool in &tools.tools {
-        match program::probe(tool) {
-            Some(item) => {
-                let version = item.version.as_deref().unwrap_or("(version unknown)");
-                line("ok", &format!("{} {version}", tool.label));
-                found.insert(tool.key.clone(), item);
-            }
-            None => installs.extend(offer(tool, &managers, install, &ask)),
-        }
-    }
-    let on_path: Vec<&Program> = clis
-        .iter()
-        .filter(|cli| program::find(&cli.program).is_some())
-        .collect();
-    for cli in &on_path {
-        line("ok", &cli.label);
-    }
-    // With no CLI on the PATH, init offers each CLI. Else only the CLIs of the answers file.
-    for cli in clis
-        .iter()
-        .filter(|cli| !on_path.iter().any(|p| p.key == cli.key))
-    {
-        if on_path.is_empty() || install.is_some_and(|keys| keys.contains(&cli.key)) {
-            installs.extend(offer(cli, &managers, install, &ask));
-        }
-    }
-    let usable: Vec<&Program> = clis
-        .iter()
-        .filter(|cli| {
-            on_path.iter().any(|p| p.key == cli.key)
-                || installs.iter().any(|i| i.program.key == cli.key)
-        })
-        .collect();
+    let (mut found, installs, usable) =
+        tools_section(&tools, &clis, answers.init.install.as_deref(), &ask);
 
     section("Project");
-    let default_name = match &current {
-        Some(config) => config.project.name.clone(),
-        None => config::name_from(
-            &root
-                .file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default(),
-        ),
-    };
-    let name = match &answers.project.name {
-        Some(name) => {
-            ask.answered("Project name?", name);
-            name.clone()
-        }
-        None => ask_name(&ask, "Project name?", &default_name),
-    };
+    let name = project_name(
+        &root,
+        answers.project.name.as_deref(),
+        current.as_ref(),
+        &ask,
+    );
     registry.check(&name, &root)?;
     let git = git_flow(&answers.git, current.as_ref().map(|c| &c.git), &ask);
     let account = found.get("gh").map(|gh| {
@@ -228,28 +179,14 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         &tools.docker,
         &ask,
     )?;
-    // The language of a service of the config stays as the config has it, also no language: it is
-    // a value of the person. An answers file can give a new value. A new service gets the main
-    // language of its files.
     let languages = catalog::languages()?;
-    for service in services
-        .iter_mut()
-        .filter(|service| service.language.is_none())
-    {
-        match current
-            .as_ref()
-            .and_then(|config| config.service(&service.name))
-        {
-            Some(old) => service.language = old.language.clone(),
-            None => {
-                service.language = detect_language(
-                    found.get("git").map(|git| git.path.as_path()),
-                    &root.join(&service.path),
-                    &languages,
-                );
-            }
-        }
-    }
+    add_languages(
+        &root,
+        &mut services,
+        current.as_ref(),
+        found.get("git").map(|git| git.path.as_path()),
+        &languages,
+    );
 
     section("Agents");
     let cli = agent_cli(
@@ -271,16 +208,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         entry,
         &ask,
     );
-    let ste = match answers.agents.ste {
-        Some(ste) => {
-            ask.answered(STE_QUESTION, if ste { "yes" } else { "no" });
-            ste
-        }
-        None => ask.yes_no(
-            STE_QUESTION,
-            current.as_ref().is_none_or(|config| config.agents.ste),
-        ),
-    };
+    let ste = writing_rule(answers.agents.ste, current.as_ref(), &ask);
 
     // The new config, checked before any change.
     let mut document = edit::open(&root)?;
@@ -297,24 +225,10 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     edit::set_services(&mut document, &all)?;
     let text = document.to_string();
     let config = config::parse(&text, Path::new("the new config"))?;
-    let git_after = found.contains_key("git") || installs.iter().any(|i| i.program.key == "git");
-    if !new_services.is_empty() && !git_after {
-        bail!("a new service needs git, and git is not on the PATH");
-    }
+    check_git(&new_services, &found, &installs)?;
 
     section("Plan");
-    for install in &installs {
-        println!(
-            "  {:<9}{}: {}",
-            "install", install.program.label, install.command
-        );
-    }
-    let state = match fs::read_to_string(root.join(CONFIG_FILE)) {
-        Ok(old) if old == text => "no change",
-        Ok(_) => "changed",
-        Err(_) => "new",
-    };
-    println!("  {:<9}{CONFIG_FILE} ({state})", "config");
+    plan_head(&root, &installs, &text);
     let mut lock = Lock::load(&root)?;
     // The managed files come from the CLI catalog of loopness only (`managed.rs`).
     let embedded = crate::catalog::clis_with(None)?;
@@ -326,25 +240,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         .into_iter()
         .filter(|folder| !root.join(folder).is_dir())
         .collect();
-    for folder in &folders {
-        println!("  {:<9}{folder}", "folder");
-    }
-    for new in &new_services {
-        println!(
-            "  {:<9}{}: a new folder with git init -b {}",
-            "service", new.name, config.git.release
-        );
-        if let (Some(visibility), Some(vcs)) = (new.github, &config.vcs) {
-            println!(
-                "  {:<9}{}/{} ({})",
-                "GitHub",
-                vcs.owner,
-                new.name,
-                visibility.as_str()
-            );
-        }
-    }
-    println!("  {:<9}{name}: {}", "registry", root.display());
+    plan_tail(&root, &name, &folders, &new_services, &config);
     if options.dry_run {
         println!("Dry run: no change.");
         return Ok(());
@@ -355,24 +251,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     }
 
     section("Apply");
-    for install in &installs {
-        match Command::new("sh").arg("-c").arg(&install.command).status() {
-            Ok(status) if status.success() => {
-                line(
-                    "ok",
-                    &format!("{}: {}", install.program.label, install.command),
-                );
-                if let Some(item) = program::probe(install.program) {
-                    found.insert(install.program.key.clone(), item);
-                }
-            }
-            Ok(status) => line("note", &format!("`{}` failed: {status}", install.command)),
-            Err(error) => line(
-                "note",
-                &format!("cannot start sh for `{}`: {error}", install.command),
-            ),
-        }
-    }
+    install_tools(&installs, &mut found);
     for new in &new_services {
         make_service(&root, new, &config, &found)?;
     }
@@ -398,6 +277,202 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     line("ok", &format!("registry: {}", registry_path.display()));
     println!("\nDone. `loopness doctor` checks the project.");
     Ok(())
+}
+
+/// The tools and the AI agent CLIs on the PATH, with an install offer for each missing tool. The
+/// result: the tools on the PATH, the installs of the plan, and the CLIs that init can use.
+fn tools_section<'a>(
+    tools: &'a catalog::Tools,
+    clis: &'a [Program],
+    install: Option<&[String]>,
+    ask: &Asker,
+) -> (BTreeMap<String, Found>, Vec<Install<'a>>, Vec<&'a Program>) {
+    let managers: Vec<&Manager> = tools
+        .managers
+        .iter()
+        .filter(|m| program::find(&m.program).is_some())
+        .collect();
+    let mut found: BTreeMap<String, Found> = BTreeMap::new();
+    let mut installs: Vec<Install> = Vec::new();
+    for tool in &tools.tools {
+        match program::probe(tool) {
+            Some(item) => {
+                let version = item.version.as_deref().unwrap_or("(version unknown)");
+                line("ok", &format!("{} {version}", tool.label));
+                found.insert(tool.key.clone(), item);
+            }
+            None => installs.extend(offer(tool, &managers, install, ask)),
+        }
+    }
+    let on_path: Vec<&Program> = clis
+        .iter()
+        .filter(|cli| program::find(&cli.program).is_some())
+        .collect();
+    for cli in &on_path {
+        line("ok", &cli.label);
+    }
+    // With no CLI on the PATH, init offers each CLI. Else only the CLIs of the answers file.
+    for cli in clis
+        .iter()
+        .filter(|cli| !on_path.iter().any(|p| p.key == cli.key))
+    {
+        if on_path.is_empty() || install.is_some_and(|keys| keys.contains(&cli.key)) {
+            installs.extend(offer(cli, &managers, install, ask));
+        }
+    }
+    let usable: Vec<&Program> = clis
+        .iter()
+        .filter(|cli| {
+            on_path.iter().any(|p| p.key == cli.key)
+                || installs.iter().any(|i| i.program.key == cli.key)
+        })
+        .collect();
+    (found, installs, usable)
+}
+
+/// The name of the project: from the answers file, or the answer to the question. The default is
+/// the name in the config, else a name from the folder of the root.
+fn project_name(
+    root: &Path,
+    answer: Option<&str>,
+    current: Option<&Config>,
+    ask: &Asker,
+) -> String {
+    let default_name = match current {
+        Some(config) => config.project.name.clone(),
+        None => config::name_from(
+            &root
+                .file_name()
+                .map(|n| n.to_string_lossy())
+                .unwrap_or_default(),
+        ),
+    };
+    match answer {
+        Some(name) => {
+            ask.answered("Project name?", name);
+            name.to_string()
+        }
+        None => ask_name(ask, "Project name?", &default_name),
+    }
+}
+
+/// The language of each service with no language. The language of a service of the config stays
+/// as the config has it, also no language: it is a value of the person. An answers file can give a
+/// new value. A new service gets the main language of its files.
+fn add_languages(
+    root: &Path,
+    services: &mut [Service],
+    current: Option<&Config>,
+    git: Option<&Path>,
+    languages: &catalog::Languages,
+) {
+    for service in services
+        .iter_mut()
+        .filter(|service| service.language.is_none())
+    {
+        match current.and_then(|config| config.service(&service.name)) {
+            Some(old) => service.language = old.language.clone(),
+            None => {
+                service.language = detect_language(git, &root.join(&service.path), languages);
+            }
+        }
+    }
+}
+
+/// The writing rule of the agents (decision D17): from the answers file, or the answer to the
+/// question. The default is the value of the config, else yes.
+fn writing_rule(answer: Option<bool>, current: Option<&Config>, ask: &Asker) -> bool {
+    match answer {
+        Some(ste) => {
+            ask.answered(STE_QUESTION, if ste { "yes" } else { "no" });
+            ste
+        }
+        None => ask.yes_no(STE_QUESTION, current.is_none_or(|config| config.agents.ste)),
+    }
+}
+
+/// An error when a new service needs git, and git is not on the PATH and not in the installs of
+/// the plan.
+fn check_git(
+    new_services: &[NewService],
+    found: &BTreeMap<String, Found>,
+    installs: &[Install],
+) -> Result<()> {
+    let git_after = found.contains_key("git") || installs.iter().any(|i| i.program.key == "git");
+    if !new_services.is_empty() && !git_after {
+        bail!("a new service needs git, and git is not on the PATH");
+    }
+    Ok(())
+}
+
+/// The first lines of the plan: the installs, and the state of the config file with the new text
+/// `text`.
+fn plan_head(root: &Path, installs: &[Install], text: &str) {
+    for install in installs {
+        println!(
+            "  {:<9}{}: {}",
+            "install", install.program.label, install.command
+        );
+    }
+    let state = match fs::read_to_string(root.join(CONFIG_FILE)) {
+        Ok(old) if old == text => "no change",
+        Ok(_) => "changed",
+        Err(_) => "new",
+    };
+    println!("  {:<9}{CONFIG_FILE} ({state})", "config");
+}
+
+/// The last lines of the plan: the new agent folders, the new services with their GitHub
+/// repositories, and the registry.
+fn plan_tail(
+    root: &Path,
+    name: &str,
+    folders: &[&str],
+    new_services: &[NewService],
+    config: &Config,
+) {
+    for folder in folders {
+        println!("  {:<9}{folder}", "folder");
+    }
+    for new in new_services {
+        println!(
+            "  {:<9}{}: a new folder with git init -b {}",
+            "service", new.name, config.git.release
+        );
+        if let (Some(visibility), Some(vcs)) = (new.github, &config.vcs) {
+            println!(
+                "  {:<9}{}/{} ({})",
+                "GitHub",
+                vcs.owner,
+                new.name,
+                visibility.as_str()
+            );
+        }
+    }
+    println!("  {:<9}{name}: {}", "registry", root.display());
+}
+
+/// Run the installs of the plan. A tool that an install brings goes into `found`. An install that
+/// fails gives a note, and init goes on.
+fn install_tools(installs: &[Install], found: &mut BTreeMap<String, Found>) {
+    for install in installs {
+        match Command::new("sh").arg("-c").arg(&install.command).status() {
+            Ok(status) if status.success() => {
+                line(
+                    "ok",
+                    &format!("{}: {}", install.program.label, install.command),
+                );
+                if let Some(item) = program::probe(install.program) {
+                    found.insert(install.program.key.clone(), item);
+                }
+            }
+            Ok(status) => line("note", &format!("`{}` failed: {status}", install.command)),
+            Err(error) => line(
+                "note",
+                &format!("cannot start sh for `{}`: {error}", install.command),
+            ),
+        }
+    }
 }
 
 /// `loopness init --done`: write the mark that `/loopness-init` ran. Then the first run of a session
@@ -661,33 +736,9 @@ fn services(
                 });
             }
         }
-        None if ask.interactive() => loop {
-            let name = ask.text("Make a new service? Its name, or empty for no", "");
-            if name.is_empty() {
-                break;
-            }
-            if !config::valid_name(&name) || root.join(&name).exists() {
-                println!("  Give a valid name of a folder that does not exist.");
-                continue;
-            }
-            let github = match vcs {
-                Some(vcs)
-                    if can_make_repository
-                        && ask.yes_no(
-                            &format!("Make the GitHub repository {}/{name}?", vcs.owner),
-                            false,
-                        ) =>
-                {
-                    let options = ["private".to_string(), "public".to_string()];
-                    Some(match ask.choice("Who can see it?", &options, 0) {
-                        0 => Visibility::Private,
-                        _ => Visibility::Public,
-                    })
-                }
-                _ => None,
-            };
-            new_services.push(NewService { name, github });
-        },
+        None if ask.interactive() => {
+            new_services = ask_new_services(root, vcs, can_make_repository, ask);
+        }
         None => {}
     }
     for new in &new_services {
@@ -741,6 +792,64 @@ fn choose_services(
         .into_iter()
         .map(|index| candidates[index].clone())
         .collect();
+    services.extend(ask_folders(root, project, ask));
+    let is_current = |service: &Service| {
+        current.is_some_and(|config| config.service(&service.name) == Some(service))
+    };
+    for service in services.iter_mut().filter(|service| !is_current(service)) {
+        *service = with_exec(root, service.clone(), docker, ask);
+    }
+    for service in services.iter().filter(|service| is_current(service)) {
+        ask.answered(
+            &format!("Exec mode of {}?", service.name),
+            service.exec.as_str(),
+        );
+    }
+    Ok(services)
+}
+
+/// The new services that a person names in a terminal, each with the question for its GitHub
+/// repository.
+fn ask_new_services(
+    root: &Path,
+    vcs: Option<&Vcs>,
+    can_make_repository: bool,
+    ask: &Asker,
+) -> Vec<NewService> {
+    let mut new_services = Vec::new();
+    loop {
+        let name = ask.text("Make a new service? Its name, or empty for no", "");
+        if name.is_empty() {
+            break;
+        }
+        if !config::valid_name(&name) || root.join(&name).exists() {
+            println!("  Give a valid name of a folder that does not exist.");
+            continue;
+        }
+        let github = match vcs {
+            Some(vcs)
+                if can_make_repository
+                    && ask.yes_no(
+                        &format!("Make the GitHub repository {}/{name}?", vcs.owner),
+                        false,
+                    ) =>
+            {
+                let options = ["private".to_string(), "public".to_string()];
+                Some(match ask.choice("Who can see it?", &options, 0) {
+                    0 => Visibility::Private,
+                    _ => Visibility::Public,
+                })
+            }
+            _ => None,
+        };
+        new_services.push(NewService { name, github });
+    }
+    new_services
+}
+
+/// The folders that a person adds as services in a terminal. An empty list with no terminal.
+fn ask_folders(root: &Path, project: &str, ask: &Asker) -> Vec<Service> {
+    let mut services = Vec::new();
     if ask.interactive() {
         loop {
             let path = ask.text("Add a folder as a service? Its path, or empty for no", "");
@@ -756,19 +865,7 @@ fn choose_services(
             }
         }
     }
-    let is_current = |service: &Service| {
-        current.is_some_and(|config| config.service(&service.name) == Some(service))
-    };
-    for service in services.iter_mut().filter(|service| !is_current(service)) {
-        *service = with_exec(root, service.clone(), docker, ask);
-    }
-    for service in services.iter().filter(|service| is_current(service)) {
-        ask.answered(
-            &format!("Exec mode of {}?", service.name),
-            service.exec.as_str(),
-        );
-    }
-    Ok(services)
+    services
 }
 
 /// The name of a service in the folder `path` (relative to the root): the folder name, or the

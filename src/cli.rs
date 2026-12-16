@@ -43,9 +43,26 @@ pub struct Cli {
     pub close: bool,
 }
 
-/// The commands of loopness.
+/// The commands of loopness, in 5 groups. The help shows the commands of each group as commands
+/// of loopness, in the order of the groups.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    #[command(flatten)]
+    Setup(SetupCommand),
+    #[command(flatten)]
+    Project(ProjectCommand),
+    #[command(flatten)]
+    Session(SessionCommand),
+    #[command(flatten)]
+    Message(MessageCommand),
+    #[command(flatten)]
+    Loop(LoopCommand),
+}
+
+/// The commands of the setup: check the system, make, change or update the project, list the
+/// projects, and update loopness.
+#[derive(Debug, Subcommand)]
+pub enum SetupCommand {
     /// Check the system, the tools, the AI agent CLIs and the project. It changes nothing.
     Doctor,
     /// Make or change the project in the current folder: the folder that holds your repositories.
@@ -76,6 +93,11 @@ pub enum Command {
     /// Install the newest release of loopness with its installer. A program of Homebrew or of
     /// cargo gets its update command.
     SelfUpdate,
+}
+
+/// The commands of the services, the packs, the facts and the agents of the project.
+#[derive(Debug, Subcommand)]
+pub enum ProjectCommand {
     /// Add, list or remove the services of the project.
     Service {
         #[command(subcommand)]
@@ -113,6 +135,11 @@ pub enum Command {
         /// The name of the agent.
         agent: String,
     },
+}
+
+/// The commands of the panes and the reviews in the session.
+#[derive(Debug, Subcommand)]
+pub enum SessionCommand {
     /// Open, close or list the panes of the agents in the session.
     Pane {
         #[command(subcommand)]
@@ -138,6 +165,11 @@ pub enum Command {
         #[command(subcommand)]
         action: GridAction,
     },
+}
+
+/// The commands of the messages, the board and the loop log.
+#[derive(Debug, Subcommand)]
+pub enum MessageCommand {
     /// Send a message to the pane of an agent, and make sure that its CLI took it.
     ///
     /// Exit codes: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed:
@@ -187,6 +219,12 @@ pub enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         text: Vec<String>,
     },
+}
+
+/// The commands of the gate, the works and exec. Also the hidden commands of the buttons of a title
+/// line, of the popups and of the first run.
+#[derive(Debug, Subcommand)]
+pub enum LoopCommand {
     /// Run the tool checks of a review, with no AI: lint, format, types and tests of the service
     /// profile. Only a problem on a changed line makes the gate red.
     Gate {

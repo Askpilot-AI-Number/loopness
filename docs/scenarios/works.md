@@ -213,7 +213,8 @@ And in a terminal of 80 columns, a sync that fails (the worktree has a commit of
 Given the worktree of `api` in the work `fix`, whose `origin` is an ssh URL, and an `ssh` program that waits
 When a person runs `loopness work sync fix --events` with `LOOPNESS_FETCH_TIMEOUT=2`
 Then the sync ends after the limit: the `done` event of `api` is not ok, and its text says that git gave no answer in 2 seconds and that nothing changed
-And `ssh` got the option `BatchMode=yes`, and the `ssh` process is stopped
+And `ssh` ran 1 time, with the option `BatchMode=yes`: the sync tries a fetch again only after a lock (SC262)
+And the `ssh` process is stopped
 
 ### SC262 — A sync during an other fetch
 

@@ -1417,6 +1417,8 @@ fn sc254_a_fetch_that_waits() {
         calls.iter().any(|call| call.contains("BatchMode=yes")),
         "{calls:?}"
     );
+    // A fetch with no lock gets no second try.
+    assert_eq!(calls.len(), 1, "{calls:?}");
     let pid = read(&pid);
     // The process goes after the signal: its new parent collects it a moment later.
     let alive = || {

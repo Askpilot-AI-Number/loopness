@@ -242,11 +242,60 @@ pub fn open(project: &Project, name: &str, services: &[String]) -> Result<Vec<St
         }
     }
     let tree = tree(root, name);
+    let plan = plan_worktrees(root, &config.services, services, &tree)?;
+    let state = state(root, Some(name));
+    std::fs::create_dir_all(&state).with_context(|| format!("cannot make {}", state.display()))?;
+    let branch = format!("{BRANCH}{name}");
+    let mut lines = Vec::new();
+    let mut made = Vec::new();
+    for planned in &plan {
+        let label = planned.services.join(", ");
+        if planned.exists {
+            lines.push(format!("worktree exists: {label}"));
+            continue;
+        }
+        lines.push(add_worktree(planned, &branch)?);
+        let dirty = git(&planned.main, &["status", "--porcelain"])
+            .map(|text| text.lines().count())
+            .unwrap_or(0);
+        if dirty > 0 {
+            lines.push(format!(
+                "{label}: the main folder has {} that the worktree does not have",
+                files(dirty, "uncommitted file")
+            ));
+        }
+        lines.extend(copy_work_files(root, &config.services, &tree, planned));
+        made.extend(planned.services.iter().cloned());
+    }
+    // Each open writes the files of the agents again: a link that a person removed comes back.
+    let all: Vec<String> = plan
+        .iter()
+        .flat_map(|planned| planned.services.clone())
+        .collect();
+    if !all.is_empty() {
+        lines.extend(agent_files(project, name, &all)?);
+    }
+    if !made.is_empty() {
+        log::write(
+            &state,
+            &format!("work {name}: worktree of {}", made.join(", ")),
+        );
+    }
+    Ok(lines)
+}
+
+/// The plan of the worktrees of the work in the folder `tree`: 1 for each repository of the
+/// services `services`. `config_services` are the services of the config. It changes nothing.
+fn plan_worktrees(
+    root: &Path,
+    config_services: &[Service],
+    services: &[String],
+    tree: &Path,
+) -> Result<Vec<Planned>> {
     let real_root =
         std::fs::canonicalize(root).with_context(|| format!("cannot read {}", root.display()))?;
     let mut plan: Vec<Planned> = Vec::new();
-    for service in config
-        .services
+    for service in config_services
         .iter()
         .filter(|s| services.contains(&s.name))
     {
@@ -269,8 +318,7 @@ pub fn open(project: &Project, name: &str, services: &[String]) -> Result<Vec<St
             )
         })?;
         let path = tree.join(inside);
-        let names: Vec<String> = config
-            .services
+        let names: Vec<String> = config_services
             .iter()
             .filter(|other| top(&service_folder(root, other)).as_ref() == Some(&main_top))
             .map(|other| other.name.clone())
@@ -291,74 +339,49 @@ pub fn open(project: &Project, name: &str, services: &[String]) -> Result<Vec<St
             exists,
         });
     }
-    let state = state(root, Some(name));
-    std::fs::create_dir_all(&state).with_context(|| format!("cannot make {}", state.display()))?;
-    let branch = format!("{BRANCH}{name}");
+    Ok(plan)
+}
+
+/// Copy the `work_copy` files of the services of the new worktree `planned` into the work in the
+/// folder `tree`. A file that the work has already stays. `config_services` are the services of
+/// the config. The result is a line for each copy.
+fn copy_work_files(
+    root: &Path,
+    config_services: &[Service],
+    tree: &Path,
+    planned: &Planned,
+) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut made = Vec::new();
-    for planned in &plan {
-        let label = planned.services.join(", ");
-        if planned.exists {
-            lines.push(format!("worktree exists: {label}"));
-            continue;
-        }
-        lines.push(add_worktree(planned, &branch)?);
-        let dirty = git(&planned.main, &["status", "--porcelain"])
-            .map(|text| text.lines().count())
-            .unwrap_or(0);
-        if dirty > 0 {
-            lines.push(format!(
-                "{label}: the main folder has {} that the worktree does not have",
-                files(dirty, "uncommitted file")
-            ));
-        }
-        for other in config
-            .services
-            .iter()
-            .filter(|s| planned.services.contains(&s.name))
-        {
-            for copy in &other.work_copy {
-                let source = service_folder(root, other).join(copy);
-                let target = service_folder(&tree, other).join(copy);
-                if source.exists() && !target.exists() {
-                    // A copy that fails stops nothing: the person copies the file by hand.
-                    lines.push(copy_path(&source, &target).map_or_else(
-                        |error| {
-                            format!(
-                                "{}: cannot copy {} from the main folder: {}",
-                                other.name,
-                                copy.display(),
-                                error.root_cause()
-                            )
-                        },
-                        |()| {
-                            format!(
-                                "{}: copied {} from the main folder",
-                                other.name,
-                                copy.display()
-                            )
-                        },
-                    ));
-                }
+    for other in config_services
+        .iter()
+        .filter(|s| planned.services.contains(&s.name))
+    {
+        for copy in &other.work_copy {
+            let source = service_folder(root, other).join(copy);
+            let target = service_folder(tree, other).join(copy);
+            if source.exists() && !target.exists() {
+                // A copy that fails stops nothing: the person copies the file by hand.
+                lines.push(copy_path(&source, &target).map_or_else(
+                    |error| {
+                        format!(
+                            "{}: cannot copy {} from the main folder: {}",
+                            other.name,
+                            copy.display(),
+                            error.root_cause()
+                        )
+                    },
+                    |()| {
+                        format!(
+                            "{}: copied {} from the main folder",
+                            other.name,
+                            copy.display()
+                        )
+                    },
+                ));
             }
         }
-        made.extend(planned.services.iter().cloned());
     }
-    // Each open writes the files of the agents again: a link that a person removed comes back.
-    let all: Vec<String> = plan
-        .iter()
-        .flat_map(|planned| planned.services.clone())
-        .collect();
-    if !all.is_empty() {
-        lines.extend(agent_files(project, name, &all)?);
-    }
-    if !made.is_empty() {
-        log::write(
-            &state,
-            &format!("work {name}: worktree of {}", made.join(", ")),
-        );
-    }
-    Ok(lines)
+    lines
 }
 
 /// Make the planned worktree: it continues the branch of the work, or a new branch starts from the
@@ -824,7 +847,7 @@ pub fn run_sync(
 /// the work has a worktree, a question, then the live view of the sync in the terminal. A sync that
 /// fails does not stop the start. `LOOPNESS_WORK_SYNC_AT_START=0` turns it off.
 pub fn sync_at_start(project: &Project, name: &str) {
-    use std::io::{IsTerminal, Write};
+    use std::io::IsTerminal;
     if std::env::var("LOOPNESS_WORK_SYNC_AT_START").as_deref() == Ok("0")
         || !std::io::stdin().is_terminal()
         || !std::io::stdout().is_terminal()
@@ -870,7 +893,16 @@ pub fn sync_at_start(project: &Project, name: &str) {
         // worktree that fails is an event.
         let _ = run_sync(&work, &name, &[], false, true, &mut emit);
     });
-    let mut view = crate::ui::sync::SyncView::new(&base);
+    show_sync(&base, &receiver);
+    let _ = job.join();
+    println!();
+}
+
+/// The live view of the sync in the terminal, until the sync ends. The rows of the view show again
+/// at each event of `receiver` and at each step of the spinner.
+fn show_sync(base: &str, receiver: &std::sync::mpsc::Receiver<SyncEvent>) {
+    use std::io::Write;
+    let mut view = crate::ui::sync::SyncView::new(base);
     let mut out = std::io::stdout();
     let mut shown = 0;
     let width = crate::ui::terminal_size().map_or(80, |(width, _)| width);
@@ -910,8 +942,6 @@ pub fn sync_at_start(project: &Project, name: &str) {
             break;
         }
     }
-    let _ = job.join();
-    println!();
 }
 
 /// The cells of a line with no escape sequence of color.
@@ -1034,6 +1064,28 @@ fn fetch(
     }
 }
 
+/// `fetch`, with more tries while a different fetch locks a ref. The board fetches each repository
+/// every 2 minutes, and a new session of a work fetches at its start. Git refuses the update of a
+/// ref that a different fetch locks. So try again for a short time from the first lock: a long
+/// fetch meets the fetch of the board the most. The result: true when the fetch worked, and the
+/// error.
+fn fetch_with_tries(
+    path: &Path,
+    base: &str,
+    quiet: bool,
+    step: &mut dyn FnMut(f64, String),
+) -> (bool, String) {
+    let mut first_lock: Option<std::time::Instant> = None;
+    loop {
+        let (fetched, error, locked) = fetch(path, base, quiet, step);
+        let since = first_lock.get_or_insert_with(std::time::Instant::now);
+        if fetched || !locked || since.elapsed() >= LOCK_WAIT {
+            return (fetched, error);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+}
+
 /// The sync of 1 worktree, with its steps: true when it has the base, the text of the result, and
 /// the new commits that it got.
 fn sync_one(
@@ -1054,18 +1106,7 @@ fn sync_one(
             0,
         );
     }
-    // The board fetches each repository every 2 minutes, and a new session of a work fetches at
-    // its start: git refuses the update of a ref that an other fetch locks. Try again for a short
-    // time from the first lock: a long fetch meets the fetch of the board the most.
-    let mut first_lock: Option<std::time::Instant> = None;
-    let (fetched, error) = loop {
-        let (fetched, error, locked) = fetch(path, base, quiet, step);
-        let since = first_lock.get_or_insert_with(std::time::Instant::now);
-        if fetched || !locked || since.elapsed() >= LOCK_WAIT {
-            break (fetched, error);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(300));
-    };
+    let (fetched, error) = fetch_with_tries(path, base, quiet, step);
     if !fetched {
         return (
             false,

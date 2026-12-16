@@ -320,14 +320,7 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
         bail!("the session {session} is the session of a different project");
     }
     if flags.stop {
-        if runs {
-            tmux.kill_session(&session)?;
-            log::write(&project.state(), &format!("the session {session} stopped"));
-            println!("The session {session} stopped.");
-        } else {
-            println!("The session {session} does not run.");
-        }
-        return Ok(0);
+        return stop(&tmux, &project, &session, runs);
     }
     if !runs {
         if let Some(work) = &project.work {
@@ -341,6 +334,19 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
         return Ok(0);
     }
     tmux.attach(&session).map(|()| 0)
+}
+
+/// `loopness --stop`: stop the session `session` of the project, if it runs. The result is the exit
+/// code.
+fn stop(tmux: &Tmux, project: &Project, session: &str, runs: bool) -> Result<u8> {
+    if runs {
+        tmux.kill_session(session)?;
+        log::write(&project.state(), &format!("the session {session} stopped"));
+        println!("The session {session} stopped.");
+    } else {
+        println!("The session {session} does not run.");
+    }
+    Ok(0)
 }
 
 /// Make the session of the project with the Architect pane.

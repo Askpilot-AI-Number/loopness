@@ -42,10 +42,10 @@ The work has 14 sessions, S0 to S13. Each session has its own plan, its own scen
 | S13c1 | Quality: CRAP of `review/` | Split the 9 functions of `review/` with a CC above 10. The full coverage of S13b protects each split | done |
 | S13c2 | Quality: CRAP of `ui/`, `agentcli/` and `assets/` | Split the 10 functions with a CC above 10 | done |
 | S13c3 | Quality: CRAP of `board/` and `messaging/` | Split the 8 functions with a CC above 10 | done |
-| S13c4 | Quality: CRAP of the other modules | Split the 18 functions of `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` with a CC above 10 | planned |
+| S13c4 | Quality: CRAP of the other modules | Split the 18 functions of `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` with a CC above 10 | done |
 | S13d | Quality: mutants | All mutants of the code, and a test for each mutant that survives | planned |
 
-**Next:** S13c4. The 5 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
+**Next:** S13d. The 5 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

@@ -38,6 +38,7 @@ Given a project root that is a git repository, with the subfolders `api` (a git 
 When a person runs `loopness init` with no answers and no terminal
 Then the services are the root (path `.`), `api` and `web`
 And `.cache` and `docs` are not services
+And init asks for no other folder and no new service: only a person in a terminal gives them
 
 ### SC52 — A new service
 
@@ -74,6 +75,7 @@ Given Codex and Mistral Vibe on the `PATH`, and no other AI agent CLI
 When a person runs `loopness init` with no answers and no terminal
 Then the config has `cli = "codex"`: the first of the 2 in the catalog order
 And with no AI agent CLI on the `PATH`, the config has `cli = "claude"` (the first of the catalog), and the output tells the person to install a CLI
+And with Codex on the `PATH` and an answers file with `install = ["claude"]`, init runs the install script of Claude Code, and the config has `cli = "claude"`
 
 ### SC57 — An install
 

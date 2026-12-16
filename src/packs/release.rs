@@ -281,9 +281,16 @@ fn report(folder: &Path, config: &Config, pack: &Pack) -> std::result::Result<St
                 .map(|line| format!("    {line}")),
         );
     }
-    lines.push("--- runtime files by their first 2 folders".to_string());
+    lines.extend(file_lines(&runtime, &files, pack));
+    Ok(lines.join("\n"))
+}
+
+/// The sections of the report from the changed files: the runtime files by their first 2 folders,
+/// and the signals of the deploy order.
+fn file_lines(runtime: &[&String], files: &[String], pack: &Pack) -> Vec<String> {
+    let mut lines = vec!["--- runtime files by their first 2 folders".to_string()];
     let mut groups: BTreeMap<String, usize> = BTreeMap::new();
-    for file in &runtime {
+    for file in runtime {
         let parts: Vec<&str> = file.split('/').collect();
         let group = if parts.len() > 2 {
             parts[..2].join("/")
@@ -302,13 +309,13 @@ fn report(folder: &Path, config: &Config, pack: &Pack) -> std::result::Result<St
     );
     lines.push("--- signals of the deploy order".to_string());
     for signal in &pack.signals {
-        for file in &files {
+        for file in files {
             if signal.patterns.iter().any(|pattern| on_path(pattern, file)) {
                 lines.push(format!("  {}: {file}", signal.label));
             }
         }
     }
-    Ok(lines.join("\n"))
+    lines
 }
 
 /// True when `pattern` names `path`: a name with `/` at its end is a folder of the path, and other

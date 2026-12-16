@@ -8,6 +8,7 @@ use crate::session::panes::{number, pane_of};
 use crate::session::{self, agent_window, apply_tree};
 use crate::ui::dialog::{MapColumn, MapItem, MoveMap};
 use anyhow::{Context, Result, bail};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 /// A new column only when each column keeps this width, in characters.
@@ -219,70 +220,17 @@ fn move_pane(
             let rest = without(tree, id)?;
             layout::stack_cell(rest, &session::cell_of(panes, target), id, false)?
         }
-        None if (1..=count).contains(&column) && row == columns[column - 1].len() + 1 => {
-            let last = *columns[column - 1].last().unwrap_or(&id);
-            if last == id {
-                return Ok(format!(
-                    "Nothing to do: `{agent}` is the last pane of column {column} already."
-                ));
-            }
-            let rest = without(tree, id)?;
-            layout::stack_cell(rest, &session::cell_of(panes, last), id, true)?
-        }
-        None if column == count + 1 && row == 1 => {
-            if own_column == count && columns[count - 1].len() == 1 {
-                return Ok(format!(
-                    "Nothing to do: `{agent}` is alone in the last column already."
-                ));
-            }
-            let new_count = if columns[own_column - 1].len() == 1 {
-                count
-            } else {
-                count + 1
-            };
-            let each = (width.saturating_sub(new_count - 1)) / new_count;
-            if each < MIN_COLUMN_WIDTH {
-                bail!(
-                    "no space for column {column}: each column gets {each} characters, and the minimum is {MIN_COLUMN_WIDTH}"
-                );
-            }
-            // The board keeps its part of the column of the Architect.
-            if let (Some(board), Some(architect)) =
-                (session::board_of(panes), pane_of(panes, "architect"))
-            {
-                let cell = architect.width + 1 + board.width;
-                let share = each * board.width / cell.max(1);
-                if share < BOARD_MIN_WIDTH {
-                    bail!(
-                        "no space for column {column}: the board needs {BOARD_MIN_WIDTH} characters, and it gets {share}"
-                    );
-                }
-            }
-            let rest = session::grouped(without(tree, id)?, panes);
-            let mut tree = layout::add_column(rest, id, new_count - 1);
-            layout::equal_columns(&mut tree);
-            tree
-        }
-        None => {
-            let sizes: Vec<String> = columns
-                .iter()
-                .enumerate()
-                .map(|(c, cells)| format!("column {} has {} rows", c + 1, cells.len()))
-                .collect();
-            let hint = if (1..=count).contains(&column) {
-                format!(
-                    "Use a position that exists, or row {} for the bottom of column {column}",
-                    columns[column - 1].len() + 1
-                )
-            } else {
-                format!("Use a column from 1 to {count}")
-            };
-            bail!(
-                "no position column {column}, row {row}. The window has: {}. {hint}, or column {}, row 1 for a new column.",
-                sizes.join(", "),
-                count + 1
-            );
-        }
+        None => match to_new_place(
+            panes,
+            &columns,
+            tree,
+            width,
+            (agent, id, own_column),
+            (column, row),
+        )? {
+            ControlFlow::Break(text) => return Ok(text),
+            ControlFlow::Continue(tree) => tree,
+        },
     };
     if layout_columns(&tree) != count {
         layout::equal_columns(&mut tree);
@@ -291,6 +239,98 @@ fn move_pane(
     Ok(format!(
         "Done: `{agent}` moved. No other pane changed its order."
     ))
+}
+
+/// The tree after the move of a pane to a place with no pane. The place is the bottom of a column,
+/// or a new column at the right. The pane has its agent, its number and its column. The place has
+/// a column and a row. `Break` has the text of a move with nothing to do.
+fn to_new_place(
+    panes: &[PaneInfo],
+    columns: &[Vec<u32>],
+    tree: Node,
+    width: usize,
+    (agent, id, own_column): (&str, u32, usize),
+    (column, row): (usize, usize),
+) -> Result<ControlFlow<String, Node>> {
+    let count = columns.len();
+    let tree = if (1..=count).contains(&column) && row == columns[column - 1].len() + 1 {
+        let last = *columns[column - 1].last().unwrap_or(&id);
+        if last == id {
+            return Ok(ControlFlow::Break(format!(
+                "Nothing to do: `{agent}` is the last pane of column {column} already."
+            )));
+        }
+        let rest = without(tree, id)?;
+        layout::stack_cell(rest, &session::cell_of(panes, last), id, true)?
+    } else if column == count + 1 && row == 1 {
+        if own_column == count && columns[count - 1].len() == 1 {
+            return Ok(ControlFlow::Break(format!(
+                "Nothing to do: `{agent}` is alone in the last column already."
+            )));
+        }
+        new_column(panes, columns, tree, width, id, own_column, column)?
+    } else {
+        let sizes: Vec<String> = columns
+            .iter()
+            .enumerate()
+            .map(|(c, cells)| format!("column {} has {} rows", c + 1, cells.len()))
+            .collect();
+        let hint = if (1..=count).contains(&column) {
+            format!(
+                "Use a position that exists, or row {} for the bottom of column {column}",
+                columns[column - 1].len() + 1
+            )
+        } else {
+            format!("Use a column from 1 to {count}")
+        };
+        bail!(
+            "no position column {column}, row {row}. The window has: {}. {hint}, or column {}, row 1 for a new column.",
+            sizes.join(", "),
+            count + 1
+        );
+    };
+    Ok(ControlFlow::Continue(tree))
+}
+
+/// The tree with the pane `id` in a new column at the right: the column `column`. The pane leaves
+/// its column `own_column`. An error when a column gets less than `MIN_COLUMN_WIDTH`, or the board
+/// gets less than `BOARD_MIN_WIDTH`.
+fn new_column(
+    panes: &[PaneInfo],
+    columns: &[Vec<u32>],
+    tree: Node,
+    width: usize,
+    id: u32,
+    own_column: usize,
+    column: usize,
+) -> Result<Node> {
+    let count = columns.len();
+    let new_count = if columns[own_column - 1].len() == 1 {
+        count
+    } else {
+        count + 1
+    };
+    let each = (width.saturating_sub(new_count - 1)) / new_count;
+    if each < MIN_COLUMN_WIDTH {
+        bail!(
+            "no space for column {column}: each column gets {each} characters, and the minimum is {MIN_COLUMN_WIDTH}"
+        );
+    }
+    // The board keeps its part of the column of the Architect.
+    if let (Some(board), Some(architect)) = (session::board_of(panes), pane_of(panes, "architect"))
+    {
+        let cell = architect.width + 1 + board.width;
+        let share = each * board.width / cell.max(1);
+        if share < BOARD_MIN_WIDTH {
+            bail!(
+                "no space for column {column}: the board needs {BOARD_MIN_WIDTH} characters, and it gets {share}"
+            );
+        }
+    }
+    let rest = session::grouped(without(tree, id)?, panes);
+    let mut tree = layout::add_column(rest, id, new_count - 1);
+    layout::equal_columns(&mut tree);
+    Ok(tree)
 }
 
 /// The tree with no pane `id`. The window has 2 panes or more, unless a pane closed during the

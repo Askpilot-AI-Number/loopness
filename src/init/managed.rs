@@ -138,8 +138,22 @@ pub fn package(root: &Path, config: &Config, clis: &Clis, lock: &Lock) -> Result
             package.missing.push(folder);
         }
     }
-    // The skills of each pack that is on (decision D22): its Architect skills in the folder of the
-    // Architect, and its service skills in each service of the pack.
+    add_pack_skills(config, clis, &mut package)?;
+    package.instruction_files = clis
+        .clis
+        .iter()
+        .filter_map(|cli| cli.instructions.as_ref())
+        .map(|file| file.file.clone())
+        .collect();
+    for (role, folder) in folders {
+        add_folder(root, clis, lock, &values, role, &folder, &mut package)?;
+    }
+    Ok(package)
+}
+
+/// The skills of each pack that is on (decision D22). Its Architect skills go into the folder of
+/// the Architect. Its service skills go into the folder of each of its services in `package`.
+fn add_pack_skills(config: &Config, clis: &Clis, package: &mut Package) -> Result<()> {
     for pack in crate::catalog::packs()?.packs {
         if !crate::packs::is_on(config, &pack.key) {
             continue;
@@ -180,16 +194,7 @@ pub fn package(root: &Path, config: &Config, clis: &Clis, lock: &Lock) -> Result
             }
         }
     }
-    package.instruction_files = clis
-        .clis
-        .iter()
-        .filter_map(|cli| cli.instructions.as_ref())
-        .map(|file| file.file.clone())
-        .collect();
-    for (role, folder) in folders {
-        add_folder(root, clis, lock, &values, role, &folder, &mut package)?;
-    }
-    Ok(package)
+    Ok(())
 }
 
 /// The files, the rename, the link and the notes of 1 agent folder.
@@ -210,46 +215,7 @@ fn add_folder(
         path: at(INSTRUCTIONS),
         content: block.into_bytes(),
     });
-    let agents_md = root.join(at(INSTRUCTIONS)).exists();
-    let mut instruction_files: Vec<(&str, &str)> = clis
-        .clis
-        .iter()
-        .filter_map(|cli| cli.instructions.as_ref())
-        .map(|file| (file.file.as_str(), file.text.as_str()))
-        .collect();
-    instruction_files.sort_unstable();
-    instruction_files.dedup_by_key(|(file, _)| *file);
-    for (file, line) in instruction_files {
-        let path = at(file);
-        let content = format!("{line}\n");
-        match fs::read_to_string(root.join(&path)) {
-            // The file loads AGENTS.md already: a text of the person with the import, or a link to
-            // AGENTS.md. It is the file of the person.
-            Ok(own)
-                if own != content
-                    && (own.contains(line) || links_to(root, &path, &at(INSTRUCTIONS))) =>
-            {
-                continue;
-            }
-            // The person's own text: it becomes AGENTS.md, or it stays with a note.
-            Ok(own) if own != content && !lock.files.contains_key(&path) => {
-                if agents_md {
-                    package.notes.push(format!(
-                        "{path} has text, so its CLI does not read {} here. Move its text into {}, then run `loopness update`.",
-                        at(INSTRUCTIONS),
-                        at(INSTRUCTIONS)
-                    ));
-                } else {
-                    package.renames.push((path, at(INSTRUCTIONS)));
-                }
-            }
-            _ => package.managed.push(Managed {
-                kind: Kind::File,
-                path,
-                content: content.into_bytes(),
-            }),
-        }
-    }
+    add_instruction_files(root, clis, lock, folder, package);
     // The skills of the role, and the shared skills of the Architect and the services.
     let mut prefixes = vec![format!("skills/{}/", role.name())];
     if !matches!(role, Role::Codereview) {
@@ -296,6 +262,59 @@ fn add_folder(
         }
     }
     Ok(())
+}
+
+/// The instruction files of the CLIs in 1 agent folder, next to its `AGENTS.md`. Each file is a
+/// managed file, a rename to `AGENTS.md`, or a note. A file of the person that loads `AGENTS.md`
+/// stays as it is.
+fn add_instruction_files(
+    root: &Path,
+    clis: &Clis,
+    lock: &Lock,
+    folder: &str,
+    package: &mut Package,
+) {
+    let at = |name: &str| join(folder, name);
+    let agents_md = root.join(at(INSTRUCTIONS)).exists();
+    let mut instruction_files: Vec<(&str, &str)> = clis
+        .clis
+        .iter()
+        .filter_map(|cli| cli.instructions.as_ref())
+        .map(|file| (file.file.as_str(), file.text.as_str()))
+        .collect();
+    instruction_files.sort_unstable();
+    instruction_files.dedup_by_key(|(file, _)| *file);
+    for (file, line) in instruction_files {
+        let path = at(file);
+        let content = format!("{line}\n");
+        match fs::read_to_string(root.join(&path)) {
+            // The file loads AGENTS.md already: a text of the person with the import, or a link to
+            // AGENTS.md. It is the file of the person.
+            Ok(own)
+                if own != content
+                    && (own.contains(line) || links_to(root, &path, &at(INSTRUCTIONS))) =>
+            {
+                continue;
+            }
+            // The person's own text: it becomes AGENTS.md, or it stays with a note.
+            Ok(own) if own != content && !lock.files.contains_key(&path) => {
+                if agents_md {
+                    package.notes.push(format!(
+                        "{path} has text, so its CLI does not read {} here. Move its text into {}, then run `loopness update`.",
+                        at(INSTRUCTIONS),
+                        at(INSTRUCTIONS)
+                    ));
+                } else {
+                    package.renames.push((path, at(INSTRUCTIONS)));
+                }
+            }
+            _ => package.managed.push(Managed {
+                kind: Kind::File,
+                path,
+                content: content.into_bytes(),
+            }),
+        }
+    }
 }
 
 /// True when `path` is a link to the file `target` (both relative to `root`).

@@ -176,45 +176,8 @@ pub fn set_agent(
     change: &AgentChange,
     cli_now: &str,
 ) -> bool {
-    let table = match agent {
-        _ if agent.starts_with(crate::config::PART_KEY) => {
-            let part = &agent[crate::config::PART_KEY.len()..];
-            let reviewers = table(document, "reviewers", None);
-            if !reviewers.contains_table("parts") {
-                let mut parts = Table::new();
-                parts.set_implicit(true);
-                reviewers.insert("parts", Item::Table(parts));
-            }
-            let parts = reviewers["parts"]
-                .as_table_mut()
-                .expect("the key is a table");
-            if !parts.contains_table(part) {
-                parts.insert(part, Item::Table(Table::new()));
-            }
-            parts[part].as_table_mut().expect("the key is a table")
-        }
-        "architect" | "codereview" => {
-            let agents = table(document, "agents", None);
-            if !agents.contains_table(agent) {
-                agents.insert(agent, Item::Table(Table::new()));
-            }
-            agents[agent].as_table_mut().expect("the key is a table")
-        }
-        _ => {
-            let Some(services) = document
-                .get_mut("services")
-                .and_then(Item::as_array_of_tables_mut)
-            else {
-                return false;
-            };
-            let Some(table) = services
-                .iter_mut()
-                .find(|table| table.get("name").and_then(Item::as_str) == Some(agent))
-            else {
-                return false;
-            };
-            table
-        }
+    let Some(table) = agent_table(document, agent) else {
+        return false;
     };
     if let Some(cli) = change.cli {
         set(table, "cli", Some(cli));
@@ -234,6 +197,41 @@ pub fn set_agent(
         set(table, "effort", change.effort);
     }
     true
+}
+
+/// The table of `agent` in the config: `[reviewers.parts.<part>]` or `[agents.<agent>]`, made when
+/// it is missing, or the table of the service. None if the config has no such service.
+fn agent_table<'a>(document: &'a mut DocumentMut, agent: &str) -> Option<&'a mut Table> {
+    match agent {
+        _ if agent.starts_with(crate::config::PART_KEY) => {
+            let part = &agent[crate::config::PART_KEY.len()..];
+            let reviewers = table(document, "reviewers", None);
+            if !reviewers.contains_table("parts") {
+                let mut parts = Table::new();
+                parts.set_implicit(true);
+                reviewers.insert("parts", Item::Table(parts));
+            }
+            let parts = reviewers["parts"]
+                .as_table_mut()
+                .expect("the key is a table");
+            if !parts.contains_table(part) {
+                parts.insert(part, Item::Table(Table::new()));
+            }
+            Some(parts[part].as_table_mut().expect("the key is a table"))
+        }
+        "architect" | "codereview" => {
+            let agents = table(document, "agents", None);
+            if !agents.contains_table(agent) {
+                agents.insert(agent, Item::Table(Table::new()));
+            }
+            Some(agents[agent].as_table_mut().expect("the key is a table"))
+        }
+        _ => document
+            .get_mut("services")
+            .and_then(Item::as_array_of_tables_mut)?
+            .iter_mut()
+            .find(|table| table.get("name").and_then(Item::as_str) == Some(agent)),
+    }
 }
 
 /// Make the services of the config equal to `services`. A table of a service that stays keeps its

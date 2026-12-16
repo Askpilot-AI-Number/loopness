@@ -240,11 +240,15 @@ fn sc51_the_services_that_init_finds() {
     }
     std::fs::create_dir_all(sandbox.path("work/docs")).unwrap();
 
-    success(&init(&sandbox, ""));
+    let text = success(&init(&sandbox, ""));
 
     let config = config::load(&sandbox.path("work")).unwrap();
     let paths: Vec<_> = config.services.iter().map(|s| s.path_text()).collect();
     assert_eq!(paths, [".", "api", "web"]);
+    assert!(
+        !text.contains("Add a folder as a service?") && !text.contains("Make a new service?"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -365,6 +369,26 @@ fn sc56_the_ai_agent_cli() {
         "claude"
     );
     assert!(text.contains("No AI agent CLI is on the PATH."), "{text}");
+
+    // Codex on the PATH, and the install of Claude Code in the answers file.
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    sandbox.fake("codex", "printf 'codex-cli 0.172.0\\n'");
+    sandbox.recorder("curl", "exit 0");
+    sandbox.fake("bash", "exit 0");
+    let text = success(&init(&sandbox, "[init]\ninstall = [\"claude\"]\n"));
+    assert_eq!(
+        sandbox.calls("curl"),
+        ["-fsSL https://claude.ai/install.sh"]
+    );
+    assert!(
+        text.contains("  ok    Claude Code: curl -fsSL https://claude.ai/install.sh | bash\n"),
+        "{text}"
+    );
+    assert_eq!(
+        config::load(&sandbox.path("work")).unwrap().agents.cli,
+        "claude"
+    );
 }
 
 #[test]
