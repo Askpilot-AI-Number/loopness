@@ -2361,29 +2361,35 @@ mod sandbox {
                 .count()
         };
 
-        // A click on a row with no service and on the row of the Architect, a key, and the release
-        // of a button change nothing.
+        // The pane of `api` made the board narrower. tmux shows the old frame in more rows until
+        // the board draws again: then the first service is 2 rows below `SERVICES`.
+        until("the new frame of the board", || {
+            let screen = screen();
+            let row = |text: &str| screen.lines().position(|line| line.contains(text));
+            matches!((row("SERVICES"), row("▇ ")), (Some(title), Some(first)) if first == title + 2)
+        });
+        // In 1 read: a click on a row with no service and on the row of the Architect, a key, the
+        // release of a button, and 2 clicks on `web`. Only the first click on `web` opens a pane.
+        // Before the board knows a new size, it drops each click of a read (SC335). So the input
+        // goes again until the pane of `web` shows: then the board took the clicks before it too.
+        // A click on a pane that opens or that is open opens no pane.
         let before = panes(&server).len();
-        board_input(&server, &board, &press(3, 1));
         let architect = board_row(&server, &board, " architect");
-        board_input(&server, &board, &press(3, architect));
-        board_input(&server, &board, "x\x1b[<0;3;1m");
-        sleep(Duration::from_millis(500));
-        assert_eq!(panes(&server).len(), before, "no new pane");
-        assert!(screen().contains("loopness v"), "no message: {}", screen());
-        // 2 clicks on `web` in 1 read: the second click opens no second pane. The new pane of
-        // `api` gave the board a new size, so the clicks can go again: a click on a pane that opens
-        // or that is open opens no pane.
         let web = board_row(&server, &board, "▇ web");
-        input_until(
-            &server,
-            &board,
-            &format!("{}{}", press(3, web), press(3, web)),
-            "the pane of web",
-            || web_panes() > 0,
+        let input = format!(
+            "{}{}x\x1b[<0;3;1m{}{}",
+            press(3, 1),
+            press(3, architect),
+            press(3, web),
+            press(3, web)
         );
+        input_until(&server, &board, &input, "the pane of web", || {
+            web_panes() > 0
+        });
         sleep(Duration::from_millis(1500));
         assert_eq!(web_panes(), 1);
+        assert_eq!(panes(&server).len(), before + 1, "only the pane of web");
+        assert!(screen().contains("loopness v"), "no message: {}", screen());
         // The pane of `api` closes, and the board does not know it yet: the click tells the error.
         sandbox.tmux_before(
             "*select-window*",
