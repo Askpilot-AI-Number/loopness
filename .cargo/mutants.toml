@@ -8,10 +8,16 @@ copy_vcs = true
 # mutants in a normal build.
 exclude_globs = ["src/coverage.rs"]
 
-# Equivalent mutants: a measured time is never exactly its limit, so `<` and `<=` give the same
-# loop.
+# The excluded mutants, each with its reason.
 exclude_re = [
+    # A measured time is never exactly its limit, so `<` and `<=` give the same loop.
     "replace < with <= in first_run",
+    # -1 is the code of a `send` that did not start, or that a signal stopped. -1 and 1 are both a
+    # failed send. A test cannot stop the start of `send`, or send it a signal, at that time.
+    'parts\.rs:.*: delete - in Runner::(tell_lead|start_part)$',
+    # On Linux and macOS, `Path::is_absolute` is the same test as `starts_with('/')`. Only on
+    # Windows do `||` and `&&` give a different result.
+    'forms\.rs:.*: replace \|\| with && in file_of$',
     # Only a Windows build has `self_update` of `main.rs` (`cfg(windows)`), and no test runs on
     # Windows. The other systems use `selfupdate::run`.
     "replace self_update -> Result<u8>",

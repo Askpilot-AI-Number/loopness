@@ -107,6 +107,10 @@ fn sc224_the_review_numbers() {
         table.contains("Findings: 3 raised, 2 fixed, 1 accepted as-is (1 of 3)."),
         "{table}"
     );
+    assert!(
+        table.contains("Verdicts: 1 SHIP, 0 DO NOT SHIP."),
+        "{table}"
+    );
     let later = numbers(root.path(), &["--since", "2026-12-13"]);
     assert!(
         later.contains("Reviews: 0 (0 complete, 0 ended with no report, 0 open)."),

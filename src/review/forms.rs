@@ -136,7 +136,7 @@ fn readings(word: &str) -> Vec<(&str, usize)> {
                 .map(|(line, _)| line),
             _ => None,
         };
-        if let Some(line) = reading.filter(|_| at > 0) {
+        if let Some(line) = reading {
             found.push((&word[..at], line));
         }
     }

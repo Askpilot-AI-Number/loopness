@@ -146,6 +146,10 @@ And the gate report is in `tasks/r1/gate-api/gate.md`
 And the scenarios, tests and security parts start in the hidden windows `codereview-api-scenarios`, `-tests` and `-security`, each with `/codereview part <name> <folder>`
 And the correctness part starts after the gate
 And when each part writes its file with the last line `Findings: <n>.`, the lead gets 1 message `PARTS DONE — <folder> — correctness 2 findings; scenarios 0 findings; …`
+And when the lead has a draft in its input line, `send` types nothing (exit 4)
+And then the runner sends `PARTS DONE` again later, and the lead gets it 1 time
+And `state.json` has the start time of the runner and of each part
+And `runner.log` has a line for the start of each part
 
 ### SC212 — A red gate
 
@@ -160,10 +164,15 @@ And for a service with no tests command, the tests part does not start: `skipped
 ### SC213 — The part limit and the timeout
 
 Given the reviewer `codereview-api` in parts mode, with `part_limit = 1` and `part_timeout_minutes` of a few seconds
-When the lead runs `loopness review start api --folder r1 --skip correctness,scenarios`
-Then the second part starts after the first part is complete
+And a part window of `codereview-web` whose CLI is busy
+When the lead runs `loopness review start api --folder r1 --skip correctness --bundle <bundle>`
+Then no part starts while the part of `codereview-web` is busy: it counts in the limit
+And the first part starts when that part is idle: an idle part does not count
+And the second part starts after the first part is complete: a complete part waits for a re-check, and it does not count
 And a part with no result after its time is `timeout`, and its window closes: its CLI does not work on and does not count in the limit
-And `PARTS DONE` gives `tests timeout; security timeout`
+And `PARTS DONE` gives `scenarios 0 findings; tests timeout; security timeout`
+And when the CLI of the lead does not submit `PARTS DONE` (exit 3), the runner sends it 1 time
+And the text then waits in the input line
 
 ### SC214 — wait-gate, status and stop
 
@@ -238,6 +247,7 @@ Then the table has 1 line for each review, with `30` minutes, 1 fix round, `3/2/
 And the first review of `codereview-web` and the review of `codereview-db` show `ended`, and the second review of `codereview-web` shows `open`
 And the review of the work is a different review: its line shows `fix/codereview-api` and `open`
 And the summary gives 5 reviews (1 complete, 2 ended with no report, 2 open), 1 review in parts mode, and 1 accepted of 3 raised
+And the summary gives the verdicts: 1 SHIP and 0 DO NOT SHIP
 And `--since` with a later date gives no review, and `--json` gives the same data as JSON
 
 ### SC225 — The task index
@@ -294,9 +304,12 @@ Given a session in parts mode with the reviewer of `api` and a change of 3 lines
 When the lead runs `loopness review start` at its limits
 Then a start from a pane that is not a reviewer gives an error
 And a part or a service that is not known gives an error with the list
-And `review start api api` reviews `api` 1 time, and the changed lines count a new file
+And `review start api api` reviews `api` 1 time, and the changed lines count each line of a new file
 And the context of the review names each plan
 And a second start of the same folder while its runner works gives an error
+And a runner does not work when its last sign of life is 30 seconds and 3 polls old
+And with a poll of 0.2 seconds, 30 seconds is old, and with a poll of 2 seconds, 33 seconds is not old
+And with a poll of 0, the runner uses the default poll: 40 seconds is not old
 And a start in a different folder while the parts of the lead are open gives an error
 And a review folder that Loopness cannot make gives an error
 And a context or a state that Loopness cannot write gives an error
@@ -306,7 +319,9 @@ And a context or a state that Loopness cannot write gives an error
 Given a session in parts mode with the reviewer of `api`
 When the gate of the runner does not start, or ends with no report
 Then the step of the gate has the cause, and the runner ends
-And when the gate ends with no report, the lead gets GATE ERROR with the cause
+And when the gate ends with no report, the lead gets GATE ERROR with `api error` and the cause
+And when a draft of a person stays in the input line of the lead, the runner tries GATE ERROR 20 times
+And `runner.log` has the exit code 4 of the last try
 And when the gate does not start because the program is gone, the runner cannot tell the lead
 And when the runner cannot write its state, the lead gets REVIEW RUNNER ERROR with the cause
 
@@ -345,14 +360,19 @@ And the lead shows "waits for the parts" while the gate runs, a part waits or ru
 And with no review state (`state.json`), a busy part pane does not give "waits for the parts"
 And a lead pane before the first hook of its CLI shows "starting"
 And the lines with no color have the mark and the text
+And with color, the mark has the color of its state, and a row that runs has the color of the loader
+And the loader starts again after its 10 frames: frame 13 shows the mark of frame 3
 
 ### SC333 — The review box in the session
 
 Given the review box of the reviewer of `api` in parts mode
 When the parts and the lead change, and a person clicks the box
 Then outside a pane, `review box` gives an error
+And a minimized box keeps its size when its rows change
 And the loader of a row that runs moves
+And a part window of a different reviewer, with the same part name, does not change the rows
 And a part that waits for a person shows it
+And a lead that waits for a person shows it
 And after a click on a row, the box shows a new state in less than 2 seconds
 And a click below the rows does nothing
 And a click on the gate row shows the report of the gate in a popup

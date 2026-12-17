@@ -29,7 +29,7 @@ pub fn read(text: &str) -> Result<Report> {
         return Ok(go(start));
     }
     if start.starts_with('<') {
-        if text.contains("<report") && text.contains("<sourcefile") {
+        if text.contains("<sourcefile") {
             return jacoco(text);
         }
         if text.contains("<coverage") {
@@ -272,7 +272,6 @@ fn jacoco(text: &str) -> Result<Report> {
                 package => format!("{package}/{name}"),
             });
         }
-        "class" => current = None,
         "line" => {
             let Some(file) = &current else { return };
             let line = number(element, "nr") as usize;

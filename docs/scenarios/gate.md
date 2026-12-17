@@ -46,6 +46,7 @@ When the person runs `loopness gate api`
 Then the exit code is 3, and the report says `RED`
 And the findings of lint have `calc.py:3: E1 new problem` and `notes.txt:5: E4 line five`: the file, the line, and the text of the output line without the location at its start
 And `calc.py:1` is in the list for the reviewer, not in the findings
+And the list for the reviewer has its note before the items: a problem there can be an effect of the change
 And `pkg/old.py:2` is not a finding: a moved file keeps its old lines
 
 ### SC200 — The forms of a location
@@ -91,6 +92,8 @@ And a types command that a signal stops is `error`: "the tool stopped with exit 
 And with `LOOPNESS_GATE_TIMEOUT=1`, a tests command that runs 30 seconds is `error` after about 1 second, and its process stops in 5 seconds at most (a zombie that waits for its new parent is stopped)
 And a tests command that prints a test result, then runs a script that is not there (exit 127), is `fail`
 And a tests command that leaves a process with the output open, in its process group or in a group of its own, ends in less than 6 seconds
+And the gate reads the output for 2 seconds after the end of the check
+And so `6 passed`, which the process of its own group prints 0.5 seconds after the end, is the result
 
 ### SC204 — Skip
 
@@ -103,10 +106,11 @@ And when the change only deletes a file, lint runs
 
 ### SC205 — The report files and the base
 
-Given the service `api` with 2 commits, and the lint command that reports a problem on a line that the last commit changed
+Given the service `api` with 2 commits, and a lint command of 0.3 seconds with a problem on a line that the last commit changed
 When the person runs `loopness gate api --base HEAD~1 --out DIR`
 Then the exit code is 3, and the output is 1 line with the verdict and the path of `DIR/gate.md`
 And `DIR/gate.md` has the report, and `DIR/gate.json` has the verdict, the changed files and each check
+And `DIR/gate.json` has the time of each check in seconds with 1 decimal: 0.3 or more for lint
 And `loopness gate api --json` prints the same data
 And with a base branch that changed `old.py` after the start of the work, `--base` that branch gives no finding in `old.py`
 
@@ -177,7 +181,8 @@ When Loopness reads each report for the files of the service
 Then each function has its coverage: for example `grade` 77.8% and `unused` 0% in Python, and in Go `Apply` 80% (4 of 5 statements) and `Apply.double` 0%, where the block `double := func...` that ran and the body of `double` that did not run are on 1 line
 And the container path `/srv/calc/src/calc.rs`, the Go path `example.com/calc/calc.go` and the JaCoCo path `com/example/Calc.java` name the files of the service
 And in an LCOV report of the root of a repository with `packages/api/src/index.ts` (100%) and `packages/web/src/index.ts` (0%), the file `src/index.ts` of the service `packages/api` gets 100%
-And in a report of this computer, the absolute path in the service folder names the file, and a path out of it does not count
+And in a report of this computer, the absolute path in the service folder names the file
+And the paths out of the service folder do not count, also when 2 of them have 1 base
 And in a report of a container with `/app/main.py` and `/app/app/main.py`, `/app/main.py` is `main.py` of the service, not `app/main.py`
 And a report of an unknown format is an error with its first line, and a report with no file is an error
 
@@ -191,6 +196,8 @@ And `crap` is `pass`, and the tests check ran the `coverage` command, not the `t
 And `DIR/gate.md` has the table in this order: `risky` with the mark `!` and `new`, `grade` with `+1`, then the `n/a` rows "no coverage lines" `keep` with `-1` and `same` with `0`, and the summary line
 And `DIR/gate.json` has the rows of `crap`
 And git does not ignore `coverage.xml`, but the next gate has only `calc.py` in its changed files
+And the getter and the setter of a property have the same name `Shape.size`
+And when the setter gets 1 more `if`, its ΔCC is `+1`: it compares with the setter at the merge base
 
 ### SC258 — The files of the table
 
@@ -202,6 +209,7 @@ And `app/extra.py` has an `n/a` row with "not in the coverage report"
 And `scripts/tool.py` has no row: no file of the report is in a folder above it
 And the migration `app/migrations/0002_data.py` has no row
 And with 55 more new functions in `app/many.py`, the table has 50 rows and the line `7 more rows are not in the table.`, and the summary counts 57 functions
+And a table of exactly 50 rows has no line of more rows
 
 ### SC259 — The skips and the error of crap
 
@@ -218,8 +226,11 @@ And when the `coverage` command writes no report file, `crap` is `error`, and th
 ### SC260 — The limit and the profile
 
 Given the service `api` with the function `risky` of CRAP 42
-When the project has `[crap] limit = 50`
-Then the function has no mark, and the summary says `Above 50: 0`
+When the project has `[crap] limit = 42`
+Then the function has no mark: its CRAP is not above the limit, and the summary says `Above 42: 0`
+And `CC above <limit> and new or increased` counts a function that is new or whose CC grew
+And with the limit 10, it counts a new CC 11 and a CC from 11 to 12
+And it does not count a new CC 10 or a CC from 12 to 12
 And `loopness service set api --coverage-report coverage.xml` writes `coverage_report` in `[services.checks]`
 And `loopness info` shows the coverage report of `api` and the CRAP limit
 
@@ -238,12 +249,16 @@ And with a `docker` that gives "Error: no such object: jobs", the error says tha
 Given a service with the file `src/calc.py`
 When the gate reads the output of a tool at the limits of its forms
 Then an escape sequence with no `[`, `(` or `)` goes from the text with its next character
+And the character set `ESC ( B` of `tput sgr0` goes from the text
+And a line 0 is not a line: `src/calc.py:0:1:` gives no location
 And a path of a container whose end is no file of the service gives no location
-And below a path line, a row of a different form ends the rows `line:col`
+And below a path line, a row of a different form ends the rows `line:col`: also `4:x`, with a column that is not a number
 And `path:line:` with a diff below it gives the line of each `-` line and of a `+` line with no `-` line before it
+And 2 `-` lines one after the other give 2 lines
 And `path:line:` with no diff below it gives its line
 And `-` lines below a location with text after it, or below a location with no `:` after it, are not a diff
 And a unified diff with a hunk with no count, or with a hunk that only adds, gives its line
+And a unified diff with 2 hunks gives the line of each hunk
 And a unified diff with no hunk, or with a hunk header that is not valid, gives no location
 And a line of more than 3 words that ends with a file and has no line gives no location
 
@@ -255,7 +270,9 @@ Then an XML text that is not Cobertura or JaCoCo is not a report
 And an LCOV `DA` line or `BRDA` line that is not valid counts nothing
 And a line of a Go profile that is not valid counts nothing
 And Cobertura with 2 sources keeps the paths of the report
+And in Cobertura with 1 source and a new line after `</source>`, a relative path starts at the source, and an absolute path stays
 And a JaCoCo class of the default package has no folder
+And the path of a JaCoCo class of a package is the package and the file name
 And a grammar that Loopness does not have gives an error
 And the skip pattern `*.test.*` skips `src/calc.test.ts`, not `src/calc.ts`
 And the skip pattern `conftest.py` skips only that name
