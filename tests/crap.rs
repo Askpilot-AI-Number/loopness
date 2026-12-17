@@ -332,12 +332,13 @@ fn sc256_the_coverage_of_each_function() {
         rows_in(monorepo.path(), "packages/api/", "src/index.ts", lcov),
         percents(&[("add", 100.0)])
     );
-    // A report of this computer: the absolute path in the service folder names the file, and a
-    // path out of it does not count.
+    // A report of this computer: the absolute path in the service folder names the file, and the
+    // paths out of it do not count, also when 2 of them have 1 base.
     let here = tempfile::tempdir().unwrap();
     fs::write(here.path().join("calc.py"), "def calc():\n    return 1\n").unwrap();
+    fs::write(here.path().join("util.py"), "def util():\n    return 2\n").unwrap();
     let lcov = format!(
-        "TN:\nSF:{}/calc.py\nDA:2,1\nend_of_record\nTN:\nSF:/other/place/calc.py\nDA:2,0\nend_of_record\n",
+        "TN:\nSF:{}/calc.py\nDA:2,1\nend_of_record\nTN:\nSF:/other/place/calc.py\nDA:2,0\nend_of_record\nTN:\nSF:/other/place/util.py\nDA:2,0\nend_of_record\n",
         here.path().display()
     );
     assert_eq!(
@@ -434,9 +435,26 @@ fn sc323_the_edges_of_the_reports_and_the_rules() {
     // Cobertura with 2 sources: the paths stay as the report gives them.
     let cobertura = "<?xml version=\"1.0\" ?>\n<coverage><sources><source>/a</source><source>/b</source></sources><packages><package><classes><class filename=\"calc.py\"><lines><line number=\"2\" hits=\"1\"/></lines></class></classes></package></packages></coverage>\n";
     assert_eq!(lines(cobertura), [("calc.py".to_string(), vec![(2, 1, 1)])]);
-    // JaCoCo: a class of the default package has no folder.
-    let jacoco = "<?xml version=\"1.0\" ?>\n<report name=\"calc\"><package name=\"\"><sourcefile name=\"Calc.java\"><line nr=\"3\" mi=\"0\" ci=\"2\" mb=\"0\" cb=\"0\"/></sourcefile></package></report>\n";
-    assert_eq!(lines(jacoco), [("Calc.java".to_string(), vec![(3, 1, 1)])]);
+    // Cobertura with 1 source and a new line after `</source>`, as coverage.py 7.18.0 writes it: a
+    // relative path starts at the source, and an absolute path stays.
+    let cobertura = "<?xml version=\"1.0\" ?>\n<coverage>\n\t<sources>\n\t\t<source>/srv/calc</source>\n\t</sources>\n\t<packages><package><classes><class filename=\"calc.py\"><lines><line number=\"2\" hits=\"1\"/></lines></class><class filename=\"/opt/lib/util.py\"><lines><line number=\"3\" hits=\"1\"/></lines></class></classes></package></packages>\n</coverage>\n";
+    assert_eq!(
+        lines(cobertura),
+        [
+            ("/opt/lib/util.py".to_string(), vec![(3, 1, 1)]),
+            ("/srv/calc/calc.py".to_string(), vec![(2, 1, 1)]),
+        ]
+    );
+    // JaCoCo: a class of the default package has no folder, and the path of a different class is
+    // its package and its file name.
+    let jacoco = "<?xml version=\"1.0\" ?>\n<report name=\"calc\"><package name=\"\"><sourcefile name=\"Calc.java\"><line nr=\"3\" mi=\"0\" ci=\"2\" mb=\"0\" cb=\"0\"/></sourcefile></package><package name=\"com/example\"><class name=\"com/example/Util\" sourcefilename=\"Util.java\"/><sourcefile name=\"Util.java\"><line nr=\"4\" mi=\"0\" ci=\"1\" mb=\"0\" cb=\"0\"/></sourcefile></package></report>\n";
+    assert_eq!(
+        lines(jacoco),
+        [
+            ("Calc.java".to_string(), vec![(3, 1, 1)]),
+            ("com/example/Util.java".to_string(), vec![(4, 1, 1)]),
+        ]
+    );
 
     // A grammar that Loopness does not have.
     let languages = catalog::languages().unwrap();

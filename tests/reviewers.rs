@@ -1020,6 +1020,13 @@ fn sc211_parts_mode() {
         windows(&server).contains(&"codereview-api-correctness".to_string())
     });
     assert!(read(&folder.join("gate-api/gate.md")).contains("GREEN"));
+    // The lead has a draft in its input line: `send` types nothing (exit 4), so the runner sends
+    // PARTS DONE again later.
+    let lead = pane(&server, "codereview-api");
+    server.raw(&["send-keys", "-t", &lead.0, "-l", "a draft"]);
+    wait_until(10, "the draft", || {
+        joined(&server, &lead).contains("❯ a draft")
+    });
     for (part, findings) in [
         ("correctness", 2),
         ("scenarios", 0),
@@ -1031,12 +1038,40 @@ fn sc211_parts_mode() {
             &format!("F1 a finding\n\nFindings: {findings}.\n"),
         );
     }
-    let lead = pane(&server, "codereview-api");
+    wait_until(20, "the end of each part", || {
+        ["correctness", "scenarios", "tests", "security"]
+            .iter()
+            .all(|part| step(&sandbox, "r1", part)["status"] == "done")
+    });
+    sleep(Duration::from_secs(2));
+    assert!(!joined(&server, &lead).contains("PARTS DONE"));
+    server.raw(&["send-keys", "-t", &lead.0, "Enter"]);
     let text = format!(
         "got: PARTS DONE — {} — correctness 2 findings; scenarios 0 findings; tests 1 findings; security 0 findings.",
         folder.display()
     );
-    wait_until(30, &text, || joined(&server, &lead).contains(&text));
+    wait_until(10, &text, || joined(&server, &lead).contains(&text));
+    // The runner writes the line of the message after its last try: the lead got it 1 time.
+    wait_until(10, "the log of the message", || {
+        read(&folder.join("runner.log")).contains("message to codereview-api (send exit 0)")
+    });
+    assert_eq!(joined(&server, &lead).matches("got: PARTS DONE").count(), 1);
+    // `state.json` has the time of the start of the runner and of each part, and `runner.log` has
+    // a line for the start of each part.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    for name in ["runner", "correctness", "scenarios", "tests", "security"] {
+        let started = step(&sandbox, "r1", name)["started"]
+            .as_u64()
+            .unwrap_or_default();
+        assert!(now.saturating_sub(started) < 300, "{name}: {started}");
+    }
+    let log = read(&folder.join("runner.log"));
+    for part in ["correctness", "scenarios", "tests", "security"] {
+        assert!(log.contains(&format!(" {part}: started in %")), "{log}");
+    }
 }
 
 #[test]
@@ -1135,9 +1170,32 @@ fn sc212_a_red_gate() {
 #[test]
 fn sc213_the_part_limit_and_the_timeout() {
     let (sandbox, server) = parts_session(
-        "part_limit = 1\npart_timeout_minutes = 0.05\n",
+        "part_limit = 1\npart_timeout_minutes = 0.1\n",
         &[("lint", "echo ok"), ("tests", "echo '1 passed'")],
     );
+    let bundle = sandbox.path("work/shop/.loopness/the-architect/tasks/b1");
+    write(&bundle.join("scenarios.md"), "# Scenarios\n");
+    // A part window of a different reviewer, whose CLI is busy.
+    let other = server.raw(&[
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "=shop",
+        "-n",
+        "codereview-web-tests",
+        "/bin/sleep 600",
+    ]);
+    let other = other.trim().to_string();
+    for (option, value) in [
+        ("@loopness-review-part", "tests"),
+        ("@loopness-review-lead", "codereview-web"),
+        ("@loopness-state", "busy"),
+    ] {
+        server.raw(&["set-option", "-p", "-t", &other, option, value]);
+    }
 
     success(&run_as(
         &sandbox,
@@ -1151,27 +1209,58 @@ fn sc213_the_part_limit_and_the_timeout() {
             "--folder",
             "r1",
             "--skip",
-            "correctness,scenarios",
+            "correctness",
+            "--bundle",
+            bundle.to_str().unwrap(),
         ],
     ));
 
-    wait_until(20, "the first part", || {
-        windows(&server).contains(&"codereview-api-tests".to_string())
+    let parts = || -> Vec<String> {
+        windows(&server)
+            .into_iter()
+            .filter(|name| name.starts_with("codereview-api-"))
+            .collect()
+    };
+    let has = |part: &str| parts().contains(&format!("codereview-api-{part}"));
+    // The busy part of the different reviewer counts in the limit: no part starts.
+    wait_until(20, "the end of the gate", || {
+        step(&sandbox, "r1", "gate")["status"] == "green"
     });
-    assert!(!windows(&server).contains(&"codereview-api-security".to_string()));
-    wait_until(20, "the second part after the first", || {
-        windows(&server).contains(&"codereview-api-security".to_string())
+    sleep(Duration::from_secs(1));
+    assert_eq!(parts(), Vec::<String>::new());
+    // When its CLI is idle, it does not count.
+    server.raw(&["set-option", "-p", "-t", &other, "@loopness-state", "idle"]);
+    wait_until(20, "the first part", || has("scenarios"));
+    assert_eq!(parts(), ["codereview-api-scenarios"]);
+    // A complete part waits for a re-check: its window stays, and it does not count.
+    let folder = review_folder(&sandbox, "r1");
+    write(&folder.join("part-scenarios.md"), "Findings: 0.\n");
+    wait_until(20, "the second part after the first", || has("tests"));
+    assert!(has("scenarios") && !has("security"));
+    wait_until(20, "the third part after the second", || has("security"));
+    assert!(!has("tests"), "a part at its time limit closes");
+    // The CLI of the lead does not submit PARTS DONE (exit 3): the runner sends it 1 time.
+    let prompt = format!("got: /codereview part security {}", folder.display());
+    wait_until(20, &prompt, || {
+        try_pane(&server, "codereview-api-security")
+            .is_some_and(|security| joined(&server, &security).contains(&prompt))
     });
-    assert!(
-        !windows(&server).contains(&"codereview-api-tests".to_string()),
-        "a part at its time limit closes"
-    );
+    let stuck = sandbox.path("work/shop/.loopness/codereview/.fake-stuck");
+    write(&stuck, "");
     let lead = pane(&server, "codereview-api");
     wait_until(30, "PARTS DONE with 2 timeouts", || {
-        joined(&server, &lead).contains("tests timeout; security timeout")
+        joined(&server, &lead).contains("scenarios 0 findings; tests timeout; security timeout")
     });
-    let folder = review_folder(&sandbox, "r1");
     assert!(read(&folder.join("state.json")).contains("\"timeout\""));
+    wait_until(20, "the log of the message", || {
+        read(&folder.join("runner.log")).contains("message to codereview-api (send exit")
+    });
+    let log = read(&folder.join("runner.log"));
+    assert!(
+        log.contains("message to codereview-api (send exit 3)"),
+        "{log}"
+    );
+    std::fs::remove_file(&stuck).unwrap();
 }
 
 #[test]
@@ -1680,7 +1769,7 @@ fn sc328_the_edges_of_review_start() {
     );
     sandbox.link("sleep");
     // A new file of 2 lines: git does not know it yet.
-    write(&sandbox.path("work/shop/api/new.py"), "a\nb\n");
+    write(&sandbox.path("work/shop/api/new.py"), "alpha\nbeta\n");
     let start = |agent: &str, args: &[&str]| {
         let mut all = vec!["review", "start"];
         all.extend(args);
@@ -1748,6 +1837,46 @@ fn sc328_the_edges_of_review_start() {
         &["api", "--folder", "r2"],
         "the parts of your review are open already",
     );
+    // A runner is old when its last sign of life is 30 seconds and 3 polls ago: then the start goes
+    // on to the open parts. A poll of 0 gives the default poll. The start reads the time in whole
+    // seconds, so the test starts again when the second changed during a start.
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    for (poll, age, text) in [
+        ("0.2", 30, "the parts of your review are open already"),
+        ("2", 33, "a runner works for"),
+        ("0", 40, "a runner works for"),
+    ] {
+        let name = format!("old-{age}");
+        let mut error = String::new();
+        for _ in 0..10 {
+            let before = now();
+            write(
+                &review_folder(&sandbox, &name).join("state.json"),
+                &format!(
+                    "{{\"review\":{{\"folder\":\"\",\"lead\":\"codereview-api\",\"base\":\"HEAD\",\"services\":[],\"bundle\":\"\",\"scenarios\":\"\",\"plans\":[],\"skip\":[],\"codereview\":\"\"}},\"mode\":\"parts\",\"cause\":\"\",\"steps\":{{\"runner\":{{\"status\":\"running\"}}}},\"alive\":{}}}",
+                    before - age
+                ),
+            );
+            let code;
+            (code, error) = failure(&run_as(
+                &sandbox,
+                &server,
+                "codereview-api",
+                &[("LOOPNESS_REVIEW_POLL", poll)],
+                &["review", "start", "api", "--folder", &name],
+            ));
+            assert_ne!(code, 0);
+            if now() == before {
+                break;
+            }
+        }
+        assert!(error.contains(text), "poll {poll}, {age} seconds: {error}");
+    }
     success(&run(
         &sandbox,
         &server,
@@ -1872,6 +2001,11 @@ fn sc329_the_gate_of_the_runner_gives_an_error() {
         text.contains("Remove the cause and run loopness review start again"),
         "{text}"
     );
+    assert!(text.contains("— api error. The parts stopped."), "{text}");
+    assert!(
+        text.contains("/gate-api/gate.md. api: loopness: cannot start `sh`"),
+        "{text}"
+    );
     let gate = step(&sandbox, "r2", "gate");
     assert!(
         gate["services"]["api"]["detail"]
@@ -1880,6 +2014,50 @@ fn sc329_the_gate_of_the_runner_gives_an_error() {
         "{gate}"
     );
     no_parts("the runner closes the parts");
+
+    // A draft of a person stays in the input line of the lead: the runner tries 20 times, and then
+    // it logs the exit code 4. With a poll of 0.05 seconds, the 20 tries take some seconds. The
+    // draft comes after the end of the send of the last message: after its Enter, that send can
+    // press Enter again when the input line has text.
+    wait_until(10, "the end of the last message", || {
+        std::fs::read_to_string(review_folder(&sandbox, "r2").join("runner.log"))
+            .unwrap_or_default()
+            .contains("message to codereview-api (send exit")
+    });
+    std::fs::remove_file(sandbox.path("bin/sh")).unwrap();
+    server.raw(&["send-keys", "-t", &lead.0, "-l", "a draft"]);
+    wait_until(10, "the draft", || {
+        joined(&server, &lead).contains("❯ a draft")
+    });
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &[("LOOPNESS_REVIEW_POLL", "0.05")],
+        &["review", "start", "api", "--folder", "r4"],
+    ));
+    let log = review_folder(&sandbox, "r4").join("runner.log");
+    wait_until(30, "the last try", || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("message to codereview-api (send exit")
+    });
+    sandbox.link("sh");
+    let text = read(&log);
+    assert!(
+        text.contains("message to codereview-api (send exit 4): GATE ERROR"),
+        "{text}"
+    );
+    let tries = read(&sandbox.path("work/shop/.loopness/state/loop.log"))
+        .lines()
+        .filter(|line| line.contains("(NOT sent: the input line has text)"))
+        .count();
+    assert_eq!(tries, 20);
+    no_parts("the runner closes the parts");
+    server.raw(&["send-keys", "-t", &lead.0, "Enter"]);
+    wait_until(10, "the draft goes", || {
+        joined(&server, &lead).contains("got: a draft")
+    });
 
     // The runner cannot write its state: it tells the lead.
     success(&run_as(
@@ -2192,6 +2370,20 @@ fn sc332_the_edges_of_the_rows_of_the_review_box() {
     // The lines with no color.
     let lines = render(&rows(&lead("parts"), None, &none, 0), 40, 0, false);
     assert_eq!(lines, [" ▇ lead        waits"]);
+    // With color, the mark has the color of its state, and a row that runs has the color of the
+    // loader. The loader starts again after its 10 frames: frame 13 is frame 3.
+    let running = rows(&lead("parts"), Some(&state("running")), &none, 100);
+    let lines = render(&running[1..2], 60, 13, true);
+    assert!(
+        lines[0].starts_with("\x1b[1;38;5;214m ▅ \x1b[0;97mgate"),
+        "{lines:?}"
+    );
+    let red = rows(&lead("parts"), Some(&state("red")), &none, 100);
+    let lines = render(&red[1..2], 60, 0, true);
+    assert!(
+        lines[0].starts_with("\x1b[1;38;5;196m ▇ \x1b[0;1;97mgate"),
+        "{lines:?}"
+    );
 }
 
 #[test]
@@ -2221,8 +2413,63 @@ fn sc333_the_review_box_in_the_session() {
     assert!(error.contains("the review box runs in its pane"), "{error}");
     let review_box = box_of(&server, "codereview-api").unwrap();
     let lead = pane(&server, "codereview-api");
+    let height = || {
+        server
+            .raw(&["display", "-p", "-t", &review_box.0, "#{pane_height}"])
+            .trim()
+            .to_string()
+    };
+    // A minimized box keeps its size when its rows change: it keeps 1 row in solo mode, which has
+    // 2 rows. The box reads each second.
+    wait_until(10, "the box of 1 row", || height() == "1");
+    server.raw(&[
+        "set-option",
+        "-p",
+        "-t",
+        &review_box.0,
+        "@loopness-height",
+        "5",
+    ]);
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "start", "api", "--folder", "r0", "--solo"],
+    ));
+    sleep(Duration::from_secs(2));
+    assert_eq!(height(), "1");
+    server.raw(&[
+        "set-option",
+        "-p",
+        "-u",
+        "-t",
+        &review_box.0,
+        "@loopness-height",
+    ]);
     let bundle = sandbox.path("work/shop/.loopness/the-architect/tasks/b1");
     write(&bundle.join("scenarios.md"), "# Scenarios\n");
+    // A part window of a different reviewer with a CLI that waits for a person, at a window index
+    // after the part windows of `api`: the box of `api` does not show it.
+    let other = server.raw(&[
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "=shop:99",
+        "-n",
+        "codereview-web-scenarios",
+        "/bin/sleep 600",
+    ]);
+    let other = other.trim().to_string();
+    for (option, value) in [
+        ("@loopness-review-part", "scenarios"),
+        ("@loopness-review-lead", "codereview-web"),
+        ("@loopness-waiting", "1"),
+    ] {
+        server.raw(&["set-option", "-p", "-t", &other, option, value]);
+    }
     success(&run_as(
         &sandbox,
         &server,
@@ -2256,6 +2503,7 @@ fn sc333_the_review_box_in_the_session() {
     wait_until(2, "a new mark of the loader", || {
         mark().is_some_and(|next| Some(next) != first)
     });
+    server.raw(&["kill-window", "-t", &other]);
     // A press on the line `line` of the box: line 2 is the gate.
     let press = |line: usize| {
         server.raw(&[
@@ -2295,14 +2543,14 @@ fn sc333_the_review_box_in_the_session() {
         "{:?}",
         pressed.elapsed()
     );
+    // The lead waits for a person: the box tells it.
+    let text = server.tmux.capture(&review_box).unwrap();
+    assert!(!text.contains("lead        waits for a person"), "{text}");
+    server.raw(&["set-option", "-p", "-t", &lead.0, "@loopness-waiting", "1"]);
+    wait_for(&server.tmux, &review_box, "lead        waits for a person");
+    server.raw(&["set-option", "-p", "-u", "-t", &lead.0, "@loopness-waiting"]);
 
     // In a zoomed window, the box keeps its size when its rows change.
-    let height = || {
-        server
-            .raw(&["display", "-p", "-t", &review_box.0, "#{pane_height}"])
-            .trim()
-            .to_string()
-    };
     let before = height();
     server.raw(&["resize-pane", "-Z", "-t", &pane(&server, "api").0]);
     success(&run(

@@ -188,11 +188,19 @@ fn sc322_the_edges_of_the_forms() {
     let read = |output: &str, container: bool| read_in(output, folder.path(), "", container);
     // An escape with no `[`, `(` or `)` after it goes with its next character.
     assert_eq!(plain("a\x1b7b\x1b"), "ab");
+    // A character set, `ESC ( B` of `tput sgr0` (ncurses 6.0), goes with its 3 characters.
+    assert_eq!(plain("a\x1b(Bb"), "ab");
+    // A line 0 is not a line.
+    assert_eq!(read("src/calc.py:0:1: E902 a file error\n", false), []);
     // A path of a container whose end is no file of the service.
     assert_eq!(read("/app/missing.py:3: an error", true), []);
     // A path line with rows `line:col` below it: a row of an other form ends the rows.
     assert_eq!(
         read("src/calc.py\n3:5 a bad name\nnote:here more text\n", false),
+        [at("src/calc.py", &[3])]
+    );
+    assert_eq!(
+        read("src/calc.py\n3:5 a bad name\n4:x more text\n", false),
         [at("src/calc.py", &[3])]
     );
     // `path:line:` with a diff below it: a `+` line with no `-` line before it, a `-` line, and a
@@ -202,6 +210,11 @@ fn sc322_the_edges_of_the_forms() {
             "src/calc.py:3:\n+added\n context\n-removed\nmore text\n",
             false
         ),
+        [at("src/calc.py", &[3, 4])]
+    );
+    // 2 `-` lines one after the other give 2 lines.
+    assert_eq!(
+        read("src/calc.py:3:\n-one\n-two\n", false),
         [at("src/calc.py", &[3, 4])]
     );
     // `path:line:` with no diff below it.
@@ -229,6 +242,14 @@ fn sc322_the_edges_of_the_forms() {
         read(&diff("@@ -3,0 +3,1 @@\n+added\n"), false),
         [at("src/calc.py", &[3])]
     );
+    // A unified diff with 2 hunks gives the line of each hunk.
+    assert_eq!(
+        read(
+            &diff("@@ -3 +3 @@\n-old\n+new\n@@ -9 +9 @@\n-old\n+new\n"),
+            false
+        ),
+        [at("src/calc.py", &[3, 9])]
+    );
     // A unified diff with no hunk, or with a hunk header that is not valid: no location.
     assert_eq!(read(&diff("not a hunk\n"), false), []);
     assert_eq!(read(&diff("@@ -x +y @@\n-old\n"), false), []);
@@ -239,6 +260,7 @@ fn sc322_the_edges_of_the_forms() {
 #[cfg(unix)]
 mod unix {
     use crate::common::{Sandbox, read, write};
+    use loopness::review::crap;
     use std::process::Output;
     use std::time::{Duration, Instant};
 
@@ -374,6 +396,11 @@ mod unix {
         assert!(!findings.contains("E3"), "{report}");
         let near = part(&report, "lint: other lines of the changed files");
         assert!(near.contains("- calc.py:1: E2 near problem"), "{report}");
+        // The list for the reviewer has its note before the items.
+        assert!(
+            near.contains("\n\nA problem here can be an effect of the change, for example an import that is now unused.\n\n- calc.py:1"),
+            "{report}"
+        );
     }
 
     #[test]
@@ -496,17 +523,22 @@ mod unix {
         assert_eq!(code, 3, "{report}");
         assert!(report.contains("| tests | fail |"), "{report}");
         // A process that keeps the output open after the end of the check: in the group of the
-        // check, and in a group of its own.
+        // check, and in a group of its own. The gate reads the output of the 2 seconds after the
+        // end: the process of its own group prints `6 passed` after 0.5 seconds.
         sandbox.link("perl");
-        for command in [
-            "(sleep 8 &); echo '5 passed'",
-            "perl -e 'setpgrp(0,0); exec @ARGV' sleep 8 & echo '5 passed'",
+        for (command, summary) in [
+            ("(sleep 8 &); echo '5 passed'", "5 passed"),
+            (
+                "perl -e 'setpgrp(0,0); exec @ARGV' sh -c 'sleep 0.5; echo 6 passed; sleep 8' & echo '5 passed'",
+                "6 passed",
+            ),
         ] {
             set(&sandbox, "api", &[("tests", command)]);
             let start = Instant::now();
             let (code, report, _) = gate(&sandbox, &["api", "--only", "tests"]);
             assert!(start.elapsed() < Duration::from_secs(6), "{command}");
             assert_eq!(code, 0, "{report}");
+            assert!(report.contains(&format!(" | {summary} |")), "{report}");
         }
     }
 
@@ -558,9 +590,10 @@ mod unix {
             &FILES,
             &[(
                 "lint",
-                "printf 'calc.py:2:1: E1 problem\\nold.py:1:1: E2 side problem\\n'; exit 1",
+                "sleep 0.3; printf 'calc.py:2:1: E1 problem\\nold.py:1:1: E2 side problem\\n'; exit 1",
             )],
         );
+        sandbox.link("sleep");
         commit(&sandbox, "api", &[("calc.py", "1\ntwo\n3\n")]);
         let out = sandbox.path("report");
 
@@ -582,6 +615,18 @@ mod unix {
         assert_eq!(data["verdict"], "red");
         assert_eq!(data["changed_files"], serde_json::json!(["calc.py"]));
         assert_eq!(data["checks"].as_array().unwrap().len(), 5);
+        // The time of each check in seconds, with 1 decimal: lint runs 0.3 seconds or more.
+        let lint = &data["checks"][0];
+        assert_eq!(lint["check"], "lint");
+        let seconds = lint["seconds"].to_string();
+        assert!(
+            lint["seconds"].as_f64().is_some_and(|time| time >= 0.3)
+                && seconds
+                    .split('.')
+                    .nth(1)
+                    .is_some_and(|digits| digits.len() == 1),
+            "{lint}"
+        );
         let (code, text, _) = gate(&sandbox, &["api", "--base", "HEAD~1", "--json"]);
         assert_eq!(code, 3);
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -866,6 +911,10 @@ mod unix {
     /// line of `same` and `keep`.
     const CHANGED: &str = "def grade(score):\n    if score >= 90:\n        return \"A\"\n    if score >= 80:\n        return \"B\"\n    return \"C\"\n\n\ndef risky(a, b, c):\n    if a:\n        return 1\n    if b:\n        return 2\n    if c and a:\n        return 3\n    while c:\n        c -= 1\n    return 0\n\n\ndef same(x):\n    return x + 1\n\n\ndef keep(x):\n    if x:\n        return 1\n    y = x + 1\n    return y\n";
 
+    /// The getter (CC 2) and the setter (CC 1) of a property: 2 functions with the name
+    /// `Shape.size`.
+    const SHAPE: &str = "class Shape:\n    @property\n    def size(self):\n        if self.full:\n            return 2\n        return 1\n\n    @size.setter\n    def size(self, value):\n        self.value = value\n";
+
     /// The service `api` with `calc.py`, a `coverage` command that copies `work/shop/report.xml`
     /// to `coverage.xml`, and a `tests` command that fails: so a pass shows that the gate ran the
     /// `coverage` command. git does not ignore `coverage.xml`.
@@ -932,6 +981,31 @@ mod unix {
         assert_eq!(code, 0, "{text}");
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(json["changed_files"], serde_json::json!(["calc.py"]));
+
+        // 2 functions with the same name: the getter and the setter of a property. The setter
+        // gets 1 more `if`, and its ΔCC comes from the setter at the base, not from the getter.
+        commit(&sandbox, "api", &[("shape.py", SHAPE)]);
+        change(
+            &sandbox,
+            "shape.py",
+            &SHAPE.replace(
+                "        self.value = value\n",
+                "        if value:\n            self.value = value\n",
+            ),
+        );
+        write(
+            &sandbox.path("work/shop/report.xml"),
+            &format!(
+                "<?xml version=\"1.0\" ?>\n<coverage>\n<sources><source>{}</source></sources>\n<packages><package name=\".\"><classes>\n<class name=\"shape.py\" filename=\"shape.py\"><lines>\n<line number=\"10\" hits=\"1\"/>\n<line number=\"11\" hits=\"1\"/>\n</lines></class>\n</classes></package></packages>\n</coverage>\n",
+                folder.display()
+            ),
+        );
+        let (code, report, _) = gate(&sandbox, &["api"]);
+        assert_eq!(code, 0, "{report}");
+        assert!(
+            report.contains("    2.0    2   +1   100.0  shape.py:9  Shape.size\n"),
+            "{report}"
+        );
     }
 
     #[test]
@@ -1019,6 +1093,21 @@ mod unix {
             table.contains("57 changed functions. Above 10: 0. No coverage data: 56."),
             "{report}"
         );
+        // A table of exactly 50 rows has no line of more rows.
+        let rows: Vec<crap::Row> = (0..50)
+            .map(|index| crap::Row {
+                file: "many.py".to_string(),
+                line: index + 1,
+                name: format!("f{index}"),
+                cc: 1,
+                cc_base: None,
+                cov: None,
+                crap: None,
+                note: None,
+            })
+            .collect();
+        let table = crap::table(&rows, 10.0);
+        assert!(!table.contains("more rows"), "{table}");
     }
 
     #[test]
@@ -1133,7 +1222,7 @@ mod unix {
         write(&sandbox.path("work/shop/report.xml"), &cobertura(&folder));
         change(&sandbox, "calc.py", CHANGED);
         let config = sandbox.path("work/shop/.loopness/loopness.toml");
-        write(&config, &format!("{}\n[crap]\nlimit = 50\n", read(&config)));
+        write(&config, &format!("{}\n[crap]\nlimit = 42\n", read(&config)));
 
         let (code, report, _) = gate(&sandbox, &["api"]);
 
@@ -1143,7 +1232,7 @@ mod unix {
             "{report}"
         );
         assert!(
-            report.contains("4 changed functions. Above 50: 0. No coverage data: 2. CC above 50 and new or increased: 0."),
+            report.contains("4 changed functions. Above 42: 0. No coverage data: 2. CC above 42 and new or increased: 0."),
             "{report}"
         );
         let text = read(&config);
@@ -1159,7 +1248,27 @@ mod unix {
             .output()
             .unwrap();
         let info = String::from_utf8_lossy(&output.stdout);
-        assert!(info.contains("CRAP limit: 50\n"), "{info}");
+        assert!(info.contains("CRAP limit: 42\n"), "{info}");
         assert!(info.contains("  coverage_report: coverage.xml\n"), "{info}");
+
+        // A CC above the limit counts when the function is new or its CC grew.
+        let grew = |cc: i64, cc_base: Option<i64>| {
+            let row = crap::Row {
+                file: "calc.py".to_string(),
+                line: 1,
+                name: "f".to_string(),
+                cc,
+                cc_base,
+                cov: Some(100.0),
+                crap: Some(cc as f64),
+                note: None,
+            };
+            let summary = crap::summary(&[row], 10.0);
+            summary.rsplit(": ").next().unwrap_or_default().to_string()
+        };
+        assert_eq!(grew(11, None), "1.");
+        assert_eq!(grew(10, None), "0.");
+        assert_eq!(grew(12, Some(11)), "1.");
+        assert_eq!(grew(12, Some(12)), "0.");
     }
 }

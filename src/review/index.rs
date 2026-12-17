@@ -31,13 +31,13 @@ pub struct Line {
 }
 
 /// The Markdown files of `folder`, also a hidden one such as `.communication.md`, in name order.
-/// A sub folder (the reports of the gate) is not read.
+/// A sub folder, such as the reports of the gate, gives no text.
 fn markdown_files(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
         .map(|entries| {
             entries
                 .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-                .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "md"))
+                .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
                 .collect()
         })
         .unwrap_or_default();

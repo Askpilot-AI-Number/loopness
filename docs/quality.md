@@ -27,6 +27,27 @@ This bar is for the code of Loopness itself (decision D25). The gate of Loopness
 - **The mutants of your change:** `git add -N .`, then `cargo mutants --in-diff <(git diff main) -- --no-fail-fast` in bash or zsh. `git diff` shows a new file only after `git add -N`. It needs cargo-mutants 27.1.0. Each mutant runs all tests, so a mutant takes about 1.5 minutes. `-j 4` runs 4 mutants at a time.
   - `.cargo/mutants.toml` has the config: the copy of the `.git` folder, which SC286 needs, and the excluded files and mutants, each with its reason. A mutant of code that only Windows builds is excluded: no test runs on Windows.
 
+## The mutants of all the code
+
+With all tests, 1 mutant takes about 161 seconds on macOS when 4 jobs share the CPU. So S13d runs each mutant with only the test files that run its lines. A test file that does not run a line cannot catch a mutant of that line.
+
+1. **The map.** Run each test file alone with coverage, and keep its report. For each file of `tests/`, and then for `--lib`:
+   - `cargo llvm-cov clean --profraw-only`
+   - `cargo llvm-cov --locked --no-report --test <file>`
+   - `cargo llvm-cov report --lcov --output-path <file>.info`
+2. **The groups.** `cargo mutants --list --json` gives the span of each mutant. The test files of a mutant are the test files that run a line of its span. If its span has no line record, use the lines of its function. The mutants with the same test files make 1 group.
+3. **Pass 1.** Run each group with its test files. The command: `cargo mutants -f <file> -F <name> -j 2 --timeout 300 -- --no-fail-fast --test <a> --test <b>`. Give `-f` and `-F` for each file and each mutant of the group. `-F` takes a regular expression, so escape the characters such as `+` and `(` in the name. The baseline runs first, so a test that always fails stops the run.
+   - cargo-mutants 27.1.0 does not apply `-F` or `-E` to a mutant that deletes a field of a struct expression. `-f` keeps such a mutant in the files of the group. It can run in more than 1 group: a catch in any group is a catch.
+4. **Pass 2.** Run each mutant that pass 1 missed again, with all tests.
+5. **The check of the catches.** Read the failed tests in the log of each caught mutant. A catch is real when a failed test runs the mutated code and its panic comes from the change.
+   - A catch only by a test that fails under the load is doubtful: run that mutant again alone, with 1 job. These tests are SC168, SC190, SC314, SC319, SC320 and SC329.
+   - A timeout is a catch when its log names a test of the mutated code that runs for minutes. With no mutant, each test file takes 45 seconds or less.
+6. **The survivors.** A mutant that both passes miss gets 1 of 3 results:
+   - a new case in the test of its scenario;
+   - a simpler line with no mutant, when a part of the line has no effect;
+   - an exclusion in `.cargo/mutants.toml`, with its reason.
+7. **The proof.** Run each survivor again with only the test file of its new case. Its log must name the new case.
+
 ## A line with no coverage
 
 Each line with no coverage gets 1 of 3 results:
@@ -147,6 +168,17 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | The debt list | 0 entries and 1 exception |
 | The mutants of the moved code | 215. 20 survived: 17 missed on macOS, 2 that only a test that failed under the load caught, and 1 more in CI. Each has a test now |
 
+**2026-12-17, the end of S13d1,** on macOS with 2 jobs:
+
+| Measure | Value |
+|---|---|
+| The mutants of `review/` | 906 |
+| Pass 1, with the test files of the map | 725 caught, 92 unviable, 25 timeouts and 64 missed, in 2.2 hours. Each timeout is a test of the mutated code that hangs |
+| The check of the catches | 4 catches only by a test that fails under the load. Alone, 2 of them were real catches, and 2 were missed |
+| Pass 2, with all tests | 61 of the 64 missed again, in 1.9 hours. 3 catches came only from a test of different code |
+| The survivors | 66. 59 have a new case, 4 have a simpler line with no mutant, and 3 have an exclusion with its reason |
+| The proof | Each new case catches its mutant, with only its test file |
+
 A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`. `cargo test` stops at the first test program that fails. So run the mutants with `-- --no-fail-fast`: then the log has each test that failed.
 
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed the first 4, and S13b4 fixed the 5th, each with a scenario and a test (SC334 to SC337, SC371):
@@ -169,7 +201,9 @@ A local run of the mutants with 4 jobs can count a mutant as caught when it is n
    - **S13c1:** `review/` (9 functions).
    - **S13c2:** `ui/`, `agentcli/` and `assets/` (10). **S13c3:** `board/` and `messaging/` (8).
    - **S13c4:** `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` (18).
-4. **S13d:** all 4,492 mutants, and a test for each mutant that survives.
+4. **S13d:** all mutants, and a test for each mutant that survives. On 2026-12-17, the code has 4,720 mutants (4,492 at S13a). 5 parts by module:
+   - **S13d1:** `review/` (906 mutants). **S13d2:** `ui/` (908). **S13d3:** `session/` (836).
+   - **S13d4:** `board/` and `messaging/` (928). **S13d5:** the other modules (1,142).
 
 ## The limits
 
