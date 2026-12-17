@@ -4,80 +4,8 @@
 # [[debt]]: a function that was under the bar on 2026-12-14, when S13a started, with its CC. Its
 # CC must not get higher. When it meets the bar, remove its entry. Do not add a debt entry: a new
 # function meets the bar. 5 runs on macOS, 3 runs on Linux arm64 and 1 run of the CI job `quality`
-# (Linux x86_64) made this list.
+# (Linux x86_64) made this list. S13c4 removed its last entry on 2026-12-16.
 
 [[exception]]
 function = "src/review/complexity.rs parser_of.<anonymous>"
 reason = "The error text of a grammar that tree-sitter cannot load. Only a build with no Cargo.lock (cargo install with no --locked) can get a grammar of a version that the tree-sitter of the build does not read. SC255 parses a file with each grammar of Cargo.lock."
-
-[[debt]]
-function = "src/config/edit.rs set_agent"
-cc = 12
-
-[[debt]]
-function = "src/config/mod.rs Config.check"
-cc = 16
-
-[[debt]]
-function = "src/detect/doctor.rs run"
-cc = 21
-
-[[debt]]
-function = "src/init/managed.rs package"
-cc = 13
-
-[[debt]]
-function = "src/init/managed.rs add_folder"
-cc = 16
-
-[[debt]]
-function = "src/init/mod.rs run"
-cc = 35
-
-[[debt]]
-function = "src/init/mod.rs services"
-cc = 16
-
-[[debt]]
-function = "src/init/mod.rs choose_services"
-cc = 11
-
-[[debt]]
-function = "src/main.rs run"
-cc = 62
-
-[[debt]]
-function = "src/main.rs board"
-cc = 11
-
-[[debt]]
-function = "src/packs/mod.rs check"
-cc = 12
-
-[[debt]]
-function = "src/packs/release.rs report"
-cc = 13
-
-[[debt]]
-function = "src/session/mod.rs start"
-cc = 12
-
-[[debt]]
-function = "src/session/position.rs move_pane"
-cc = 21
-
-[[debt]]
-function = "src/session/reviewer.rs open"
-cc = 14
-
-[[debt]]
-function = "src/session/work.rs open"
-cc = 16
-
-[[debt]]
-function = "src/session/work.rs sync_at_start"
-cc = 14
-
-[[debt]]
-function = "src/session/work.rs sync_one"
-cc = 13

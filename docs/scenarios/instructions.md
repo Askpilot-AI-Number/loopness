@@ -29,6 +29,7 @@ And each of the 3 folders has a `CLAUDE.md` with the 1 line `@AGENTS.md`
 And `.loopness/the-architect/.claude/skills/` has each skill of the Architect
 And `.loopness/the-architect/.agents/skills` is a link to `../.claude/skills`
 And the lock has each block and each file
+And after a second `loopness update`, each `CLAUDE.md` is still a managed file of the lock, and the output has no note
 
 ### SC171 — The text of the person stays
 
@@ -54,6 +55,7 @@ Then `api/CLAUDE.md` does not change
 And the output has a note that tells the person to move the text of `api/CLAUDE.md` into `api/AGENTS.md`
 And a service `web` whose `CLAUDE.md` has text and the line `@AGENTS.md` gets no change of `CLAUDE.md` and no note
 And a service `db` whose `CLAUDE.md` is a link to its `AGENTS.md` gets no change of `CLAUDE.md` and no note
+And a service `api3` whose `CLAUDE.md` has only the line `@AGENTS.md` gets no change of `CLAUDE.md` and no note, and the lock has that file
 And when a person adds text to the managed `CLAUDE.md` of `api2` and keeps its line `@AGENTS.md`, `loopness update` keeps the file and asks nothing
 
 ### SC174 — A real .agents/skills folder

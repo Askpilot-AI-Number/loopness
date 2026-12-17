@@ -459,6 +459,16 @@ mod sandbox {
             link(&sandbox.path("work/api/.agents/skills")),
             "../.claude/skills"
         );
+
+        // A second update: each CLAUDE.md stays a managed file, with no note.
+        let output = sandbox.loopness("work", &["update"]);
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{text}");
+        assert!(!text.contains("has text"), "{text}");
+        let lock = Lock::load(&sandbox.path("work")).unwrap();
+        for (folder, _) in FOLDERS {
+            assert!(lock.files.contains_key(&format!("{folder}/CLAUDE.md")));
+        }
     }
 
     #[test]
@@ -536,6 +546,9 @@ mod sandbox {
         write(&sandbox.path("work/db/AGENTS.md"), "# DB rules\n");
         std::os::unix::fs::symlink("AGENTS.md", sandbox.path("work/db/CLAUDE.md")).unwrap();
         sandbox.repository("work/api2");
+        sandbox.repository("work/api3");
+        write(&sandbox.path("work/api3/AGENTS.md"), "# API3 rules\n");
+        write(&sandbox.path("work/api3/CLAUDE.md"), "@AGENTS.md\n");
 
         let output = init(&sandbox, ANSWERS, &[]);
 
@@ -553,6 +566,10 @@ mod sandbox {
         assert!(read(&sandbox.path("work/web/AGENTS.md")).contains(BEGIN));
         assert_eq!(link(&sandbox.path("work/db/CLAUDE.md")), "AGENTS.md");
         assert!(!output.contains("db/CLAUDE.md"), "{output}");
+        assert_eq!(read(&sandbox.path("work/api3/CLAUDE.md")), "@AGENTS.md\n");
+        assert!(!output.contains("api3/CLAUDE.md has text"), "{output}");
+        let lock = Lock::load(&sandbox.path("work")).unwrap();
+        assert!(lock.files.contains_key("api3/CLAUDE.md"));
 
         let api2 = sandbox.path("work/api2/CLAUDE.md");
         let own = format!("{import}\n\n# More rules of the person\n");

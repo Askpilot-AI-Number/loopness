@@ -39,30 +39,36 @@ pub fn check(config: &Config) -> Result<()> {
                     value_keys(pack)
                 );
             };
-            match kind {
-                ValueKind::Text if value.is_str() => {}
-                ValueKind::Text => bail!("{at}: the value is a text"),
-                ValueKind::ServiceList => {
-                    if !value
-                        .as_array()
-                        .is_some_and(|items| items.iter().all(toml::Value::is_str))
-                    {
-                        bail!("{at}: the value is a list of services");
-                    }
-                }
-                ValueKind::ServiceTable => {
-                    let Some(services) = value.as_table() else {
-                        bail!("{at}: the value is a table: `{name}.<service>.<environment>`");
-                    };
-                    for (name, environments) in services {
-                        let at = format!("{at}.{name}");
-                        if !environments
-                            .as_table()
-                            .is_some_and(|table| table.values().all(toml::Value::is_str))
-                        {
-                            bail!("{at}: the value is a table of a text for each environment");
-                        }
-                    }
+            check_kind(&at, name, kind, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// Check that the value `value` of `name` at the key `at` has the kind `kind`.
+fn check_kind(at: &str, name: &str, kind: ValueKind, value: &toml::Value) -> Result<()> {
+    match kind {
+        ValueKind::Text if value.is_str() => {}
+        ValueKind::Text => bail!("{at}: the value is a text"),
+        ValueKind::ServiceList => {
+            if !value
+                .as_array()
+                .is_some_and(|items| items.iter().all(toml::Value::is_str))
+            {
+                bail!("{at}: the value is a list of services");
+            }
+        }
+        ValueKind::ServiceTable => {
+            let Some(services) = value.as_table() else {
+                bail!("{at}: the value is a table: `{name}.<service>.<environment>`");
+            };
+            for (name, environments) in services {
+                let at = format!("{at}.{name}");
+                if !environments
+                    .as_table()
+                    .is_some_and(|table| table.values().all(toml::Value::is_str))
+                {
+                    bail!("{at}: the value is a table of a text for each environment");
                 }
             }
         }

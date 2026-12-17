@@ -26,6 +26,7 @@ Given the project `shop` with the service `api`, a git repository on the branch 
 When a person runs `loopness work open fix api`
 Then `.loopness/works/fix/tree/api` is a worktree of `api` on the new branch `work/fix`, at the commit of `main`
 And the output says `worktree made: api (new branch work/fix from main)`
+And the main folder of `api` has no uncommitted file, so the output has no note of uncommitted files
 And the main folder of `api` is still on `main`, with no change
 And a second `loopness work open fix api` says `worktree exists: api`
 And `loopness work open Fix api` fails: `Fix` is not a work name
@@ -213,7 +214,8 @@ And in a terminal of 80 columns, a sync that fails (the worktree has a commit of
 Given the worktree of `api` in the work `fix`, whose `origin` is an ssh URL, and an `ssh` program that waits
 When a person runs `loopness work sync fix --events` with `LOOPNESS_FETCH_TIMEOUT=2`
 Then the sync ends after the limit: the `done` event of `api` is not ok, and its text says that git gave no answer in 2 seconds and that nothing changed
-And `ssh` got the option `BatchMode=yes`, and the `ssh` process is stopped
+And `ssh` ran 1 time, with the option `BatchMode=yes`: the sync tries a fetch again only after a lock (SC262)
+And the `ssh` process is stopped
 
 ### SC262 — A sync during an other fetch
 

@@ -179,6 +179,55 @@ fn now() -> u64 {
         .map_or(0, |time| time.as_secs())
 }
 
+/// An error when the reviewer `name` of the services `wanted` cannot open. The causes: a service
+/// has a reviewer, a pane has the name, or the reviewers are at their limit. `panes` are the panes
+/// of the agent window.
+fn check_room(
+    tmux: &Tmux,
+    project: &Project,
+    panes: &[PaneInfo],
+    wanted: &[&str],
+    name: &str,
+) -> Result<()> {
+    let named = named_panes(tmux, project.session())?;
+    let open_now = reviewers(tmux, &named);
+    for reviewer in &open_now {
+        let taken: Vec<&str> = wanted
+            .iter()
+            .copied()
+            .filter(|service| reviewer.services.iter().any(|name| name == service))
+            .collect();
+        if !taken.is_empty() {
+            bail!(
+                "{} has the reviewer `{}` already. 1 service has 1 review at a time.",
+                taken.join(", "),
+                name_of(reviewer.pane)
+            );
+        }
+    }
+    if pane_of(&named, name).is_some() || pane_of(panes, name).is_some() {
+        bail!("a pane with the name `{name}` exists. Give a different --name, or close it first.");
+    }
+    if open_now.len() >= limit(project) {
+        let listed: Vec<String> = open_now
+            .iter()
+            .map(|reviewer| {
+                format!(
+                    "{} ({})",
+                    name_of(reviewer.pane),
+                    reviewer.services.join(" ")
+                )
+            })
+            .collect();
+        bail!(
+            "the limit of {} reviewers is reached: {}. Wait for a REVIEW COMPLETE, close that reviewer, then try again.",
+            limit(project),
+            listed.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// `loopness reviewer open SERVICE… [--name NAME]`.
 pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
@@ -211,42 +260,7 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         );
     }
     let (window, panes) = agent_window(&tmux, project.session())?;
-    let named = named_panes(&tmux, project.session())?;
-    let open_now = reviewers(&tmux, &named);
-    for reviewer in &open_now {
-        let taken: Vec<&str> = wanted
-            .iter()
-            .copied()
-            .filter(|service| reviewer.services.iter().any(|name| name == service))
-            .collect();
-        if !taken.is_empty() {
-            bail!(
-                "{} has the reviewer `{}` already. 1 service has 1 review at a time.",
-                taken.join(", "),
-                name_of(reviewer.pane)
-            );
-        }
-    }
-    if pane_of(&named, &name).is_some() || pane_of(&panes, &name).is_some() {
-        bail!("a pane with the name `{name}` exists. Give a different --name, or close it first.");
-    }
-    if open_now.len() >= limit(&project) {
-        let listed: Vec<String> = open_now
-            .iter()
-            .map(|reviewer| {
-                format!(
-                    "{} ({})",
-                    name_of(reviewer.pane),
-                    reviewer.services.join(" ")
-                )
-            })
-            .collect();
-        bail!(
-            "the limit of {} reviewers is reached: {}. Wait for a REVIEW COMPLETE, close that reviewer, then try again.",
-            limit(&project),
-            listed.join(", ")
-        );
-    }
+    check_room(&tmux, &project, &panes, &wanted, &name)?;
     let clis = catalog::clis()?;
     let runtime = project.config.runtime("codereview", &clis)?;
     let cli = clis

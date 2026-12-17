@@ -63,6 +63,7 @@ And after the report, the command closes the box and the window of the lead, and
 And `loopness reviewer close codereview-web --force` closes a reviewer with no report
 And the loop log has the lines `reviewer closed: codereview-api` and `reviewer closed: codereview-web (forced)`
 And `loopness pane close codereview-api` fails, and names `loopness reviewer close codereview-api`
+And when the window of the lead is gone, `loopness reviewer open web --name api` fails: the box that stays has the name `codereview-api`
 And when the window of the lead is gone, `loopness reviewer close` closes the box that stays
 And a reviewer pane in the window of the agents, as before the box, closes as a pane: the window of the agents stays
 

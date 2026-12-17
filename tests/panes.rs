@@ -665,6 +665,10 @@ fn sc303_the_edges_of_position() {
         &["position", "api", "2", "9"],
         "Use a position that exists, or row 2 for the bottom of column 2",
     );
+    refuses(
+        &["position", "api", "5", "1"],
+        "Use a column from 1 to 3, or column 4, row 1 for a new column",
+    );
     says(
         &["position", "api", "api"],
         "Nothing to do: `api` and `api` are the same pane.",
@@ -691,6 +695,11 @@ fn sc303_the_edges_of_position() {
 
     // A new column: from a column of 2 panes, then for a pane alone in its column.
     success(&run(&["position", "api", "3", "1"]));
+    let widths: Vec<usize> = ["architect", "web", "api"]
+        .iter()
+        .map(|agent| server.size("shop", agent).0)
+        .collect();
+    assert_eq!(widths, [66, 66, 66], "the 3 columns get the same width");
     success(&run(&["position", "web", "4", "1"]));
     assert_eq!(
         server.columns("shop"),
@@ -714,8 +723,46 @@ fn sc303_the_edges_of_position() {
     success(&run(&["position", "web", "2", "2"]));
     says(&["position", "web", "3", "1"], "Done: `web` moved.");
     success(&run(&["board", "pane", "close"]));
+    // The limit of the board. Each case first makes 3 columns of the same width, so the board gets
+    // the same part of the Architect pane each time. In a window of 219 characters, the board gets
+    // 23 characters of the new column 1. In a window of 220, it keeps exactly 24.
+    let board_at = |width: &str| {
+        server.raw(&[
+            "resize-window",
+            "-t",
+            "=shop:agents",
+            "-x",
+            width,
+            "-y",
+            "50",
+        ]);
+        success(&run(&["position", "web", "2", "2"]));
+        success(&run(&["position", "web", "3", "1"]));
+        success(&run(&["board", "pane", "open"]));
+        success(&run(&["position", "web", "2", "2"]));
+    };
+    board_at("219");
+    refuses(
+        &["position", "web", "3", "1"],
+        "no space for column 3: the board needs 24 characters, and it gets 23",
+    );
+    success(&run(&["board", "pane", "close"]));
+    board_at("220");
+    says(&["position", "web", "3", "1"], "Done: `web` moved.");
+    success(&run(&["board", "pane", "close"]));
 
-    // A window with no space for 1 more column.
+    // A window with no space for 1 more column. At 122 characters, each column gets exactly 40.
+    success(&run(&["position", "web", "2", "2"]));
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop:agents",
+        "-x",
+        "122",
+        "-y",
+        "50",
+    ]);
+    says(&["position", "web", "3", "1"], "Done: `web` moved.");
     success(&run(&["position", "web", "2", "2"]));
     server.raw(&[
         "resize-window",

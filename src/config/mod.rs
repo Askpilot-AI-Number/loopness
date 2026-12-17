@@ -520,64 +520,12 @@ impl Config {
         let mut names = HashSet::new();
         let languages = crate::catalog::languages()?;
         for (index, service) in self.services.iter().enumerate() {
-            let key = format!("services[{index}]");
-            check_name(&format!("{key}.name"), &service.name)?;
-            if let Some(language) = &service.language
-                && languages.get(language).is_none()
-            {
-                let keys: Vec<&str> = languages
-                    .languages
-                    .iter()
-                    .map(|language| language.key.as_str())
-                    .collect();
-                bail!(
-                    "{key}.language: `{language}` is not a key of the language catalog. The languages: {}",
-                    keys.join(", ")
-                );
-            }
-            if AGENTS.contains(&service.name.as_str()) {
-                bail!(
-                    "{key}.name: `{}` is the name of an agent of each project",
-                    service.name
-                );
-            }
-            if service.name.starts_with(REVIEWER_PREFIX) {
-                bail!(
-                    "{key}.name: `{}` starts with `{REVIEWER_PREFIX}`, as the name of a reviewer pane",
-                    service.name
-                );
-            }
-            if !names.insert(service.name.as_str()) {
-                bail!("{key}.name: 2 services have the name `{}`", service.name);
-            }
-            if !inside_root(&service.path) {
-                bail!(
-                    "{key}.path: `{}` is not a valid path. Give `.` (the project root), or a relative path with no `.` or `..` part, for example `api`.",
-                    service.path.display()
-                );
-            }
-            if let Some(path) = service
-                .work_copy
-                .iter()
-                .find(|path| !inside_root(path) || *path == Path::new("."))
-            {
-                bail!(
-                    "{key}.work_copy: `{}` is not a valid path. Give a path in the service folder with no `.` or `..` part, for example `.env`.",
-                    path.display()
-                );
-            }
-            match (service.exec, &service.container) {
-                (Exec::Host, Some(_)) => {
-                    bail!("{key}.container: the exec mode `host` has no container")
-                }
-                (Exec::DockerExec | Exec::ComposeRun, None) => {
-                    bail!(
-                        "{key}.container: the exec mode `{}` needs a container",
-                        service.exec
-                    )
-                }
-                _ => {}
-            }
+            check_service(
+                &format!("services[{index}]"),
+                service,
+                &mut names,
+                &languages,
+            )?;
         }
         Ok(())
     }
@@ -717,6 +665,74 @@ impl Config {
     pub fn service(&self, name: &str) -> Option<&Service> {
         self.services.iter().find(|service| service.name == name)
     }
+}
+
+/// The checks of the service `service` with the key `key` (`services[<index>]`). `names` has the
+/// names of the services before it, and it gets the name of this service.
+fn check_service<'a>(
+    key: &str,
+    service: &'a Service,
+    names: &mut HashSet<&'a str>,
+    languages: &crate::catalog::Languages,
+) -> Result<()> {
+    check_name(&format!("{key}.name"), &service.name)?;
+    if let Some(language) = &service.language
+        && languages.get(language).is_none()
+    {
+        let keys: Vec<&str> = languages
+            .languages
+            .iter()
+            .map(|language| language.key.as_str())
+            .collect();
+        bail!(
+            "{key}.language: `{language}` is not a key of the language catalog. The languages: {}",
+            keys.join(", ")
+        );
+    }
+    if AGENTS.contains(&service.name.as_str()) {
+        bail!(
+            "{key}.name: `{}` is the name of an agent of each project",
+            service.name
+        );
+    }
+    if service.name.starts_with(REVIEWER_PREFIX) {
+        bail!(
+            "{key}.name: `{}` starts with `{REVIEWER_PREFIX}`, as the name of a reviewer pane",
+            service.name
+        );
+    }
+    if !names.insert(service.name.as_str()) {
+        bail!("{key}.name: 2 services have the name `{}`", service.name);
+    }
+    if !inside_root(&service.path) {
+        bail!(
+            "{key}.path: `{}` is not a valid path. Give `.` (the project root), or a relative path with no `.` or `..` part, for example `api`.",
+            service.path.display()
+        );
+    }
+    if let Some(path) = service
+        .work_copy
+        .iter()
+        .find(|path| !inside_root(path) || *path == Path::new("."))
+    {
+        bail!(
+            "{key}.work_copy: `{}` is not a valid path. Give a path in the service folder with no `.` or `..` part, for example `.env`.",
+            path.display()
+        );
+    }
+    match (service.exec, &service.container) {
+        (Exec::Host, Some(_)) => {
+            bail!("{key}.container: the exec mode `host` has no container")
+        }
+        (Exec::DockerExec | Exec::ComposeRun, None) => {
+            bail!(
+                "{key}.container: the exec mode `{}` needs a container",
+                service.exec
+            )
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn check_name(key: &str, name: &str) -> Result<()> {

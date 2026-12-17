@@ -78,13 +78,45 @@ pub fn run(cwd: &Path) -> Result<u8> {
     }
 
     report.section("Tools");
+    let found = tools_section(&mut report, &tools, &managers);
+
+    report.section("Git and GitHub");
+    git_section(&mut report, found.get("git"), account);
+
+    report.section("AI agent CLIs");
+    clis_section(&mut report, &clis, &managers);
+
+    report.section("Project");
+    match config::find_root(cwd) {
+        None => report.note(&format!(
+            "no project: no {} in this folder or a parent folder",
+            config::CONFIG_FILE
+        )),
+        Some(root) => project(&mut report, &root, found.get("git"), &languages),
+    }
+
+    println!();
+    match report.problems {
+        0 => println!("No problem."),
+        1 => println!("1 problem."),
+        count => println!("{count} problems."),
+    }
+    Ok(if report.problems == 0 { 0 } else { 1 })
+}
+
+/// The lines of the tools of the catalog. The result is the tools that the PATH has.
+fn tools_section<'a>(
+    report: &mut Report,
+    tools: &'a catalog::Tools,
+    managers: &[&catalog::Manager],
+) -> BTreeMap<&'a str, Found> {
     let mut found: BTreeMap<&str, Found> = BTreeMap::new();
     for tool in &tools.tools {
         let Some(item) = program::probe(tool) else {
             let text = format!(
                 "{}: not found. {}",
                 tool.label,
-                program::install_hint(tool, &managers)
+                program::install_hint(tool, managers)
             );
             match tool.need {
                 Need::Required => report.fail(&text),
@@ -105,7 +137,7 @@ pub fn run(cwd: &Path) -> Result<u8> {
             _ if old.is_some() => report.fail(&format!(
                 "{line}: loopness needs {} or newer. {}",
                 old.map(String::as_str).unwrap_or_default(),
-                program::install_hint(tool, &managers)
+                program::install_hint(tool, managers)
             )),
             Some(ready) if program::ready(&item.path, ready) => {
                 report.ok(&format!("{line}: {}", ready.ok))
@@ -115,9 +147,17 @@ pub fn run(cwd: &Path) -> Result<u8> {
         }
         found.insert(&tool.key, item);
     }
+    found
+}
 
-    report.section("Git and GitHub");
-    if let Some(git) = found.get("git") {
+/// The lines of the git user and of the GitHub account. `account` is the thread of the GitHub
+/// check: None when gh is not on the PATH.
+fn git_section(
+    report: &mut Report,
+    git: Option<&Found>,
+    account: Option<thread::JoinHandle<Account>>,
+) {
+    if let Some(git) = git {
         let user = git::user(&git.path);
         match (&user.name, &user.email) {
             (Some(name), Some(email)) => report.ok(&format!("git user: {name} <{email}>")),
@@ -155,8 +195,10 @@ pub fn run(cwd: &Path) -> Result<u8> {
             Account::Error(error) => report.note(&format!("GitHub: gh failed: {error}")),
         }
     }
+}
 
-    report.section("AI agent CLIs");
+/// The lines of the AI agent CLIs of the catalog. No CLI on the PATH is a problem.
+fn clis_section(report: &mut Report, clis: &catalog::Clis, managers: &[&catalog::Manager]) {
     let mut count = 0;
     for cli in clis.clis.iter().map(catalog::Cli::program) {
         match program::probe(&cli) {
@@ -172,30 +214,13 @@ pub fn run(cwd: &Path) -> Result<u8> {
                 "{} ({}): not found. {}",
                 cli.label,
                 cli.program,
-                program::install_hint(&cli, &managers)
+                program::install_hint(&cli, managers)
             )),
         }
     }
     if count == 0 {
         report.fail("no AI agent CLI found. loopness needs 1 or more.");
     }
-
-    report.section("Project");
-    match config::find_root(cwd) {
-        None => report.note(&format!(
-            "no project: no {} in this folder or a parent folder",
-            config::CONFIG_FILE
-        )),
-        Some(root) => project(&mut report, &root, found.get("git"), &languages),
-    }
-
-    println!();
-    match report.problems {
-        0 => println!("No problem."),
-        1 => println!("1 problem."),
-        count => println!("{count} problems."),
-    }
-    Ok(if report.problems == 0 { 0 } else { 1 })
 }
 
 fn project(report: &mut Report, root: &Path, git: Option<&Found>, languages: &catalog::Languages) {

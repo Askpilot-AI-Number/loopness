@@ -269,6 +269,8 @@ fn sc226_open_a_work() {
         output.contains("worktree made: api (new branch work/fix from main)"),
         "{output}"
     );
+    // The main folder of `api` has no uncommitted file: the output has no note of them.
+    assert!(!output.contains("uncommitted"), "{output}");
     assert_eq!(
         git(&sandbox, &tree("api"), &["branch", "--show-current"]),
         "work/fix"
@@ -1417,6 +1419,8 @@ fn sc254_a_fetch_that_waits() {
         calls.iter().any(|call| call.contains("BatchMode=yes")),
         "{calls:?}"
     );
+    // A fetch with no lock gets no second try.
+    assert_eq!(calls.len(), 1, "{calls:?}");
     let pid = read(&pid);
     // The process goes after the signal: its new parent collects it a moment later.
     let alive = || {

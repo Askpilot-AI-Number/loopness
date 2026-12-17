@@ -144,12 +144,16 @@ Given a session with the Architect, `api` and `web`, each in its own column
 When a person runs `loopness position` at its limits
 Then an agent with no pane gives an error with the agents that have a pane
 And a column or a row that is not a number, 4 arguments, and a row that does not exist each give an error with a hint
+And a column that does not exist gives an error with the columns that are possible
 And a swap of a pane with itself, and a move to the place where the pane is, have nothing to do
 And a move in its own column moves the pane 1 row at a time
 And a move of the last pane of a column to the bottom of that column, and of a pane alone in the last column to a new column, have nothing to do
+And after a move to a new column, the columns have the same width
 And a pane alone in its column can go to a new column at the right
 And with the board, a pane can go to a new column when the board keeps its 24 characters
+And in a window of 220 characters, the board keeps exactly 24. In a window of 219, it gets 23, and the move gives an error
 And when each column then gets fewer than 40 characters, the move gives an error
+And with exactly 40 characters for each column, in a window of 122 characters, the move works
 
 ### SC365 — Answers of tmux with the wrong form
 

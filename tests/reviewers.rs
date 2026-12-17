@@ -501,8 +501,19 @@ fn sc194_close_a_reviewer() {
         error.contains("loopness reviewer close codereview-api"),
         "{error}"
     );
-    // A box whose lead is gone: `reviewer close` closes the box.
+    // A box whose lead is gone: it keeps the name, and `reviewer close` closes the box.
     server.raw(&["kill-window", "-t", &pane(&server, "codereview-api").0]);
+    let (code, error) = failure(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["reviewer", "open", "web", "--name", "api"],
+    ));
+    assert_eq!(code, 2);
+    assert!(
+        error.contains("a pane with the name `codereview-api` exists"),
+        "{error}"
+    );
     success(&run(
         &sandbox,
         &server,

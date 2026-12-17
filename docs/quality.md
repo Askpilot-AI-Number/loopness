@@ -139,6 +139,14 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | The debt list | 18 entries and 1 exception |
 | The mutants of the moved code | 133. 13 survived: 11 missed, and 2 that only a test that failed under the load caught. The review removed `board_head`, with 2 of the missed mutants. Each other survivor has a test now |
 
+**2026-12-16, the end of S13c4 and of S13c,** on macOS:
+
+| Measure | Value |
+|---|---|
+| `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` | Each function has a CC of 10 or less |
+| The debt list | 0 entries and 1 exception |
+| The mutants of the moved code | 215. 20 survived: 17 missed on macOS, 2 that only a test that failed under the load caught, and 1 more in CI. Each has a test now |
+
 A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`. `cargo test` stops at the first test program that fails. So run the mutants with `-- --no-fail-fast`: then the log has each test that failed.
 
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed the first 4, and S13b4 fixed the 5th, each with a scenario and a test (SC334 to SC337, SC371):
@@ -157,7 +165,7 @@ A local run of the mutants with 4 jobs can count a mutant as caught when it is n
    - **S13b2a:** `board/`. **S13b2b:** `review/`.
    - **S13b3a:** `ui/`. **S13b3b:** `init/`, `agentcli/` and `packs/`.
    - **S13b4:** the other modules, the named exceptions, and the numbers.
-3. **S13c:** CRAP 10. Split the 45 functions with a CC above 10. The full coverage of S13b protects each split. A split moves code, so the CI job `mutants` runs the mutants of the moved code: each survivor gets a test, or a simpler line with no mutant. 4 parts by module:
+3. **S13c:** CRAP 10. Split the 45 functions with a CC above 10. It is done: the debt list is empty. The full coverage of S13b protects each split. A split moves code, so the CI job `mutants` runs the mutants of the moved code: each survivor gets a test, or a simpler line with no mutant. 4 parts by module:
    - **S13c1:** `review/` (9 functions).
    - **S13c2:** `ui/`, `agentcli/` and `assets/` (10). **S13c3:** `board/` and `messaging/` (8).
    - **S13c4:** `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` (18).
