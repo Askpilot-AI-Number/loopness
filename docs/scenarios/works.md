@@ -26,6 +26,7 @@ Given the project `shop` with the service `api`, a git repository on the branch 
 When a person runs `loopness work open fix api`
 Then `.loopness/works/fix/tree/api` is a worktree of `api` on the new branch `work/fix`, at the commit of `main`
 And the output says `worktree made: api (new branch work/fix from main)`
+And the main folder of `api` has no uncommitted file, so the output has no note of uncommitted files
 And the main folder of `api` is still on `main`, with no change
 And a second `loopness work open fix api` says `worktree exists: api`
 And `loopness work open Fix api` fails: `Fix` is not a work name

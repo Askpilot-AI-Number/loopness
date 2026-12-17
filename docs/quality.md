@@ -145,7 +145,7 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 |---|---|
 | `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` | Each function has a CC of 10 or less |
 | The debt list | 0 entries and 1 exception |
-| The mutants of the moved code | 215. 19 survived: 17 missed, and 2 that only a test that failed under the load caught. Each has a test now |
+| The mutants of the moved code | 215. 20 survived: 17 missed on macOS, 2 that only a test that failed under the load caught, and 1 more in CI. Each has a test now |
 
 A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`. `cargo test` stops at the first test program that fails. So run the mutants with `-- --no-fail-fast`: then the log has each test that failed.
 

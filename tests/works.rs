@@ -269,6 +269,8 @@ fn sc226_open_a_work() {
         output.contains("worktree made: api (new branch work/fix from main)"),
         "{output}"
     );
+    // The main folder of `api` has no uncommitted file: the output has no note of them.
+    assert!(!output.contains("uncommitted"), "{output}");
     assert_eq!(
         git(&sandbox, &tree("api"), &["branch", "--show-current"]),
         "work/fix"
