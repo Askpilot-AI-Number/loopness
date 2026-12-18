@@ -6,6 +6,7 @@
 - With a pipe and in the pane of an agent, the output of each command is the same plain text as before. `NO_COLOR` gives the look with no color, and `TERM=dumb` gives plain text.
 - `install.sh`: the new install command. It runs the installer of the newest release, and it shows the result and the next steps (SC384 to SC386). The installer of `dist` still works.
 - `uninstall.sh` has the same look (SC387). With a pipe, its lines have the form `Changed: ~/.zshrc`.
+- The documents: the README starts with "How to install" and "How to use". The new page `docs/guide/how-to-use.md` has the full procedure for each case.
 
 ## 0.1.0 — 2026-12-18
 

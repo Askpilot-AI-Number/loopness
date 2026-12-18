@@ -6,6 +6,8 @@ A project is the folder that holds your repositories. A service is a repository,
 
 ## Set up a project
 
+[How to use Loopness](how-to-use.md) has this procedure step by step, for a new project and for code that you have.
+
 ```sh
 cd ~/code/my-project        # the folder that holds your repositories
 loopness init               # answer the questions; loopness makes .loopness/ here

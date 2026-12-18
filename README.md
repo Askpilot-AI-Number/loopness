@@ -4,6 +4,35 @@
 
 **An orchestrator for AI coding agents, in tmux.**
 
+## $\color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ How to install
+
+On macOS, Linux or in WSL, run this command:
+
+```sh
+curl -LsSf https://github.com/Askpilot-AI-Number/loopness/raw/main/install.sh | bash
+```
+
+Then open a new terminal window, and check your computer. `doctor` shows the install command of each missing tool:
+
+```sh
+loopness doctor
+```
+
+You need git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs, for example Claude Code or Codex. [The install page](docs/guide/install.md) has Windows, the update, the uninstall command and the build from the source.
+
+## $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ How to use
+
+**[How to use Loopness](docs/guide/how-to-use.md)** has the full procedure for each case, step by step:
+
+- [Start a completely new project](docs/guide/how-to-use.md#start-a-completely-new-project)
+- [Add Loopness to code that you have](docs/guide/how-to-use.md#add-loopness-to-code-that-you-have)
+- [Continue your project](docs/guide/how-to-use.md#continue-your-project)
+- [Make a change](docs/guide/how-to-use.md#make-a-change)
+- [Work on more tasks at the same time](docs/guide/how-to-use.md#work-on-more-tasks-at-the-same-time)
+- [When something does not work](docs/guide/how-to-use.md#when-something-does-not-work)
+
+## $\color{#ff00ff}{\rule[-0.15em]{0.55em}{1.05em}}$ What Loopness is
+
 Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
 
 > **Status: early development.** Version 0.1.0 is the first release. 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). The check on Windows with WSL2 has not run yet. [The roadmap](docs/ROADMAP.md) shows what is done.
@@ -159,21 +188,6 @@ $\color{#ff5f57}{\rule[-0.15em]{0.55em}{1.05em}}$ **The 4 parts** are AI reviews
 
 The reviewer does the 4 parts 1 at a time, or 4 hidden part agents do them at the same time. [The code review](docs/guide/code-review.md) has the details.
 
-## $\color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}$ Quick start
-
-You need macOS or Linux (on Windows: WSL2), git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs.
-
-```sh
-# Install
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/raw/main/install.sh | sh
-
-cd ~/code/my-project        # the folder that holds your repositories
-loopness init               # answer the questions; loopness makes .loopness/ here
-loopness                    # start the session, and talk with the Architect
-```
-
-At the first run, the Architect reads your repositories and tells you what it found. [Install](docs/guide/install.md) has each install method, the uninstall command and the build from the source. [The project](docs/guide/project.md) has the setup and a sample project to try first.
-
 ## $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ Documentation
 
 $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The user guide**
@@ -181,6 +195,7 @@ $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The user guide**
 | Page | What it tells |
 |---|---|
 | [Install](docs/guide/install.md) | The requirements, each install method, the update, the uninstall command and the build from the source. |
+| [How to use Loopness](docs/guide/how-to-use.md) | The full procedure for each case: a new project, code that you have, the next day, a change, more tasks, a new service, a different computer, an update. |
 | [The project](docs/guide/project.md) | `init`, the first run, the sample project, the project folder, the git flow and Docker. |
 | [The loop](docs/guide/the-loop.md) | The 3 roles, the steps, the scenarios, the task bundle and the messages. |
 | [The code review](docs/guide/code-review.md) | The reviewer, the gate and its CRAP check, solo mode and parts mode, the findings and the verdict. |
