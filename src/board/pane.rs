@@ -14,6 +14,7 @@ use crate::catalog::{self, Clis};
 use crate::config::edit::{self, AgentChange};
 use crate::config::{self, Config};
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
+use crate::output::{self, result};
 use crate::session::{self, Project, agent_window, apply_tree, layout, panes};
 use crate::ui::model::Selection;
 use crate::ui::{self, dialog};
@@ -85,9 +86,15 @@ pub fn open(cwd: &Path) -> Result<()> {
     if let Some(board) = session::board_of(&panes) {
         if board.dead {
             tmux.respawn(&board.id, &spec(&tmux, &project)?)?;
-            println!("The board pane starts again ({}).", board.id.0);
+            result(
+                "ok",
+                &format!("The board pane starts again ({}).", board.id.0),
+            );
         } else {
-            println!("The board pane is open already ({}).", board.id.0);
+            result(
+                "ok",
+                &format!("The board pane is open already ({}).", board.id.0),
+            );
         }
         return Ok(());
     }
@@ -95,7 +102,7 @@ pub fn open(cwd: &Path) -> Result<()> {
         bail!("the session has no pane of the Architect");
     };
     let pane = place(&tmux, &project, &architect.id)?;
-    println!("The board pane is open ({}).", pane.0);
+    result("ok", &format!("The board pane is open ({}).", pane.0));
     Ok(())
 }
 
@@ -104,7 +111,7 @@ pub fn close(cwd: &Path) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
     let (window, panes) = agent_window(&tmux, project.session())?;
     let Some(board) = session::board_of(&panes) else {
-        println!("The board pane is not open.");
+        result("note", "The board pane is not open.");
         return Ok(());
     };
     let (text, width, height) = tmux.layout(&window)?;
@@ -114,7 +121,10 @@ pub fn close(cwd: &Path) -> Result<()> {
     tmux.kill_pane(&board.id)?;
     // tmux alone gives the space of the pane to 1 neighbor: the tree gives it to each one.
     let _ = apply_tree(&tmux, &window, &mut tree, width, height);
-    println!("The board pane is closed. `loopness board pane open` opens it again.");
+    result(
+        "ok",
+        "The board pane is closed. `loopness board pane open` opens it again.",
+    );
     Ok(())
 }
 
@@ -203,7 +213,7 @@ pub fn show(cwd: &Path) -> Result<()> {
         work: None,
     }));
     for line in lines {
-        println!("{line}");
+        output::put(&line);
     }
     Ok(())
 }

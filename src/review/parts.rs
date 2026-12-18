@@ -24,9 +24,11 @@ use crate::config::{ReviewMode, Reviewers};
 use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
+use crate::output::result;
 use crate::project::agent_folder;
 use crate::review::gate;
 use crate::review::numbers::{self, Event};
+use crate::say;
 use crate::session::panes::{self, pane_of};
 use crate::session::reviewer::{self, CAUSE, FOLDER, LEAD, MODE, PART};
 use crate::session::{self, Project, named_panes, set_agent_options};
@@ -213,7 +215,7 @@ pub fn start(
         tmux.set_pane_option(&lead_pane.id, MODE, "solo")?;
         tmux.set_pane_option(&lead_pane.id, CAUSE, &cause)?;
         tmux.set_pane_option(&lead_pane.id, FOLDER, "")?;
-        println!(
+        say!(
             "mode: solo — {cause}. Run the gate and do the 4 parts yourself (lead.md, \"Solo mode\")."
         );
         return Ok(());
@@ -308,11 +310,11 @@ pub fn start(
             services.join(", ")
         ),
     );
-    println!("mode: parts — {cause}. The runner runs the gate, then the 4 parts.");
-    println!(
+    say!("mode: parts — {cause}. The runner runs the gate, then the 4 parts.");
+    say!(
         "You get 1 message: GATE RED, GATE ERROR or PARTS DONE. End your turn now, and wait for it."
     );
-    println!("State: loopness review status {folder_text}");
+    say!("State: loopness review status {folder_text}");
     Ok(())
 }
 
@@ -537,14 +539,11 @@ pub fn stop_command(cwd: &Path, folder: &str) -> Result<()> {
     let state =
         load_state(&folder).with_context(|| format!("no state.json in {}", folder.display()))?;
     let did = stop(&project, &tmux, &state.review.lead, Some(&folder))?;
-    println!(
-        "{}",
-        if did.is_empty() {
-            "nothing to stop".to_string()
-        } else {
-            did.join("; ")
-        }
-    );
+    if did.is_empty() {
+        result("note", "nothing to stop");
+    } else {
+        result("ok", &did.join("; "));
+    }
     Ok(())
 }
 
@@ -554,7 +553,7 @@ pub fn status(cwd: &Path, folder: &str) -> Result<()> {
     let folder = folder_of(&project, folder)?;
     let state =
         load_state(&folder).with_context(|| format!("no state.json in {}", folder.display()))?;
-    println!(
+    say!(
         "{}: mode {} ({})",
         folder.display(),
         state.mode,
@@ -577,7 +576,7 @@ pub fn status(cwd: &Path, folder: &str) -> Result<()> {
             } else {
                 format!(" ({})", step.detail)
             };
-            println!("  {name:12} {}{findings}{detail}", step.status);
+            say!("  {name:12} {}{findings}{detail}", step.status);
         }
     }
     Ok(())
@@ -630,16 +629,19 @@ pub fn wait_gate(cwd: &Path, folder: &str, seconds: u64) -> Result<u8> {
         }
         std::thread::sleep(Duration::from_millis(500));
     };
-    println!("{text}");
+    say!("{text}");
     if status == "running" {
-        println!(
+        say!(
             "Run this command again: loopness review wait-gate {}",
             folder.display()
         );
         return Ok(GATE_RUNS);
     }
     if status == "red" || status == "error" {
-        println!("The gate is not green: the runner stops the parts. Stop your work.");
+        result(
+            "fail",
+            "The gate is not green: the runner stops the parts. Stop your work.",
+        );
         return Ok(GATE_STOPS);
     }
     Ok(0)

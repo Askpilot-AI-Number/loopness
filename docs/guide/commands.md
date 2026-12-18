@@ -2,7 +2,9 @@
 
 [← README](../../README.md)
 
-These are the commands of version 0.1.0. `loopness COMMAND --help` shows the options of a command.
+These are the commands of version 0.2.0. `loopness COMMAND --help` shows the options of a command.
+
+In a terminal, a command shows the Loopness banner and few colors: green `✓` is OK, yellow `•` is a note, and red `✗` is a problem. `NO_COLOR=1` gives the same output with no color. With a pipe, and in the pane of an agent, the output is plain text: use it in a script. `--json`, `exec` and `capture` give only their data, also in a terminal.
 
 | Command | What it does |
 |---|---|

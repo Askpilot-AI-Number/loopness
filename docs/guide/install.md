@@ -16,10 +16,10 @@
 **macOS, Linux and WSL:**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/releases/latest/download/loopness-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/raw/main/install.sh | sh
 ```
 
-The installer puts `loopness` into `~/.local/bin`. It adds that folder to the `PATH` in your shell profiles: `~/.profile`, the files of bash and zsh, and a file of fish.
+The script runs the installer of the newest release, and it shows the result and the next steps. The installer puts `loopness` into `~/.local/bin`. It adds that folder to the `PATH` in your shell profiles: `~/.profile`, the files of bash and zsh, and a file of fish.
 
 **Windows:** Loopness runs in WSL2. This command in PowerShell runs the installer in your WSL distribution:
 

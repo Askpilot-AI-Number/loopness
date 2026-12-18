@@ -444,7 +444,13 @@ esac"#;
             // A new file, not a write through a link: that write changes the real program.
             let new = self.path(&format!("bin/.{name}.new"));
             let _ = fs::remove_file(&new);
-            write(&new, &format!("#!/bin/sh\n{body}\n"));
+            // `cp` writes the program, not this process. A program that a different test starts at
+            // the same time gets a copy of each open file of this process until its `exec`. Linux
+            // does not run a program that is open for writing: "Text file busy".
+            let text = self.path(&format!("bin/.{name}.text"));
+            write(&text, &format!("#!/bin/sh\n{body}\n"));
+            let copied = Command::new("cp").arg(&text).arg(&new).status();
+            assert!(copied.expect("run cp").success(), "copy the program");
             fs::set_permissions(&new, fs::Permissions::from_mode(0o755))
                 .expect("make the program executable");
             self.replace(&new, name);
@@ -505,28 +511,30 @@ esac"#;
             extra: &[String],
             args: &[&str],
         ) -> PaneId {
-            let script = format!(
-                "{} {}; printf 'exit=%s\\n' \"$?\"; /bin/sleep 600",
-                env!("CARGO_BIN_EXE_loopness"),
-                args.join(" ")
-            );
+            let script = format!("{} {}", env!("CARGO_BIN_EXE_loopness"), args.join(" "));
+            self.terminal_script(server, folder, extra, &script)
+        }
+
+        /// Run the shell script `script` in a terminal, as `terminal_with`.
+        pub fn terminal_script(
+            &self,
+            server: &TmuxServer,
+            folder: &str,
+            extra: &[String],
+            script: &str,
+        ) -> PaneId {
+            let script = format!("{script}; printf 'exit=%s\\n' \"$?\"; /bin/sleep 600");
             let environment = [
                 format!("PATH={}", self.path("bin").display()),
                 format!("HOME={}", self.path("home").display()),
                 format!("GIT_CONFIG_GLOBAL={}", self.path("gitconfig").display()),
             ];
             let profile = profile_variable();
-            let mut command = vec!["/usr/bin/env", "-i"];
+            let mut command = vec!["/usr/bin/env", "-i", "TERM=xterm"];
             command.extend(environment.iter().map(String::as_str));
             command.extend(profile.as_deref());
             command.extend(extra.iter().map(String::as_str));
-            command.extend([
-                "GIT_CONFIG_NOSYSTEM=1",
-                "TERM=xterm",
-                "/bin/sh",
-                "-c",
-                &script,
-            ]);
+            command.extend(["GIT_CONFIG_NOSYSTEM=1", "/bin/sh", "-c", &script]);
             let folder = self.path(folder);
             let folder = folder.to_string_lossy();
             let mut start = vec!["new-session", "-d", "-s", "loopness", "-c", &folder];

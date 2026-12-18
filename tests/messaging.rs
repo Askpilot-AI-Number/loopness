@@ -571,6 +571,11 @@ fn sc357_the_edges_of_send_and_broadcast() {
     assert_eq!(exit, 0, "{error}");
     assert!(error.contains("`api` needed 2 Enter presses."), "{error}");
     wait_for(&server.tmux, &pane(&server, "api"), "got: one");
+    // A CLI that submits at the first Enter: no such line.
+    let output = architect(&sandbox, &server, &["send", "web", "one"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 0, "{error}");
+    assert!(!error.contains("needed 1 Enter"), "{error}");
     // A broadcast whose text stays in the input line of `api`.
     write(&sandbox.path("work/shop/api/.fake-stuck"), "");
     let output = architect(&sandbox, &server, &["broadcast", "two"]);

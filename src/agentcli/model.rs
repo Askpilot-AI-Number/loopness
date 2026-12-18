@@ -3,6 +3,7 @@
 use crate::agentcli::files;
 use crate::catalog::{self, Clis};
 use crate::config::{self, CONFIG_FILE, Config, edit};
+use crate::output::field;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
@@ -25,7 +26,7 @@ pub fn run(cwd: &Path, agent: &str, change: &edit::AgentChange) -> Result<()> {
     let config = if change.cli.is_some() || change.model.is_some() || change.effort.is_some() {
         let (config, hook_files) = set(&root, &config, &clis, agent, change)?;
         for path in hook_files {
-            println!("cli file: {path}");
+            field("cli file", &path);
         }
         config
     } else {
@@ -33,10 +34,10 @@ pub fn run(cwd: &Path, agent: &str, change: &edit::AgentChange) -> Result<()> {
     };
     let runtime = config.runtime(agent, &clis)?;
     let [cli, model, effort] = &runtime.sources;
-    println!("agent: {agent}");
-    println!("cli: {} ({cli})", runtime.cli);
-    println!("model: {} ({model})", runtime.model);
-    println!("effort: {} ({effort})", runtime.effort);
+    field("agent", agent);
+    field("cli", &format!("{} ({cli})", runtime.cli));
+    field("model", &format!("{} ({model})", runtime.model));
+    field("effort", &format!("{} ({effort})", runtime.effort));
     Ok(())
 }
 

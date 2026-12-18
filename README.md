@@ -165,7 +165,7 @@ You need macOS or Linux (on Windows: WSL2), git, tmux 3.2 or newer, and 1 of the
 
 ```sh
 # Install
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/releases/latest/download/loopness-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/raw/main/install.sh | sh
 
 cd ~/code/my-project        # the folder that holds your repositories
 loopness init               # answer the questions; loopness makes .loopness/ here

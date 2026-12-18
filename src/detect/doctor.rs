@@ -44,7 +44,7 @@ pub fn run(cwd: &Path) -> Result<u8> {
     let clis = catalog::clis()?;
     let languages = catalog::languages()?;
     let mut report = Report::default();
-    println!("loopness {}", crate::VERSION);
+    output::plain(&format!("loopness {}", crate::VERSION));
     // The GitHub check goes through the network, and it takes the most time. So it runs in a second
     // thread, at the same time as the other checks.
     let account = tools
@@ -95,11 +95,11 @@ pub fn run(cwd: &Path) -> Result<u8> {
         Some(root) => project(&mut report, &root, found.get("git"), &languages),
     }
 
-    println!();
+    output::gap();
     match report.problems {
-        0 => println!("No problem."),
-        1 => println!("1 problem."),
-        count => println!("{count} problems."),
+        0 => output::end("ok", "No problem."),
+        1 => output::end("fail", "1 problem."),
+        count => output::end("fail", &format!("{count} problems.")),
     }
     Ok(if report.problems == 0 { 0 } else { 1 })
 }

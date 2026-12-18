@@ -1388,6 +1388,12 @@ fn sc253_the_sync_at_the_start_of_a_work() {
     let screen = wait_for(&server.tmux, &pane, "exit=0");
     let rows = screen.lines().filter(|line| line.contains("100%")).count();
     assert_eq!(rows, 1, "each row of the view 1 time: {screen}");
+    // An attach has no banner, but the question before it has one (SC383).
+    success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
+    server.raw(&["kill-session", "-t", "=loopness"]);
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &["--work", "fix"]);
+    let screen = wait_for(&server.tmux, &pane, "[Y/n]");
+    assert!(screen.contains(" · work sync\n"), "{screen}");
 }
 
 #[test]

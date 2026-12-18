@@ -1,5 +1,6 @@
 use anyhow::Result;
-use clap::Parser;
+use clap::error::ErrorKind;
+use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use loopness::assets::sync::Decision;
 use loopness::cli::{
     BoardAction, BoardPaneAction, Cli, Command, GridAction, LoopCommand, MessageCommand,
@@ -8,7 +9,7 @@ use loopness::cli::{
 };
 #[cfg(not(windows))]
 use loopness::selfupdate::run as self_update;
-use loopness::{init, project};
+use loopness::{init, output, project};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -29,7 +30,15 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
-    let cli = Cli::parse();
+    let matches = match Cli::command().try_get_matches() {
+        Ok(matches) => matches,
+        Err(error) => return usage(&error),
+    };
+    if let Some(title) = title(&matches) {
+        output::start(&title);
+    }
+    let cli = Cli::from_arg_matches(&matches).expect("clap checked the arguments");
+    let session = cli.command.is_none();
     let result = std::env::current_dir()
         .map_err(anyhow::Error::from)
         .and_then(|cwd| match cli.command {
@@ -45,13 +54,49 @@ fn main() -> ExitCode {
                 },
             ),
         });
-    match result {
-        Ok(code) => ExitCode::from(code),
-        Err(error) => {
-            eprintln!("loopness: {error:#}");
-            ExitCode::from(2)
+    let code = result.unwrap_or_else(|error| {
+        // A start that attaches has no banner, but its error has one.
+        if session {
+            output::start("session");
         }
+        output::error("fail", &format!("{error:#}"));
+        2
+    });
+    output::finish();
+    ExitCode::from(code)
+}
+
+/// Print the help, the version, or an error of the arguments. The result is the exit code of clap:
+/// 0, or 2 for an error.
+fn usage(error: &clap::Error) -> ExitCode {
+    let title = match error.kind() {
+        ErrorKind::DisplayVersion => "version",
+        _ => "help",
+    };
+    output::start(title);
+    output::usage(error);
+    output::finish();
+    ExitCode::from(error.exit_code() as u8)
+}
+
+/// The name of the command in the banner, for example `board add`. None: the output is data, or a
+/// program of loopness runs the command, or the command attaches to the session.
+fn title(matches: &ArgMatches) -> Option<String> {
+    let mut command = Cli::command();
+    let mut names = Vec::new();
+    let mut last = matches;
+    while let Some((name, next)) = last.subcommand() {
+        command = command.find_subcommand(name)?.clone();
+        names.push(name);
+        last = next;
     }
+    let flag = |name: &str| matches!(last.try_get_one::<bool>(name), Ok(Some(true)));
+    if names.is_empty() {
+        let shows = ["no_attach", "stop", "close"].into_iter().any(flag);
+        return shows.then(|| "session".to_string());
+    }
+    let data = ["exec", "capture"].contains(&names[0]) || flag("json") || flag("events");
+    (!data && !command.is_hide_set()).then(|| names.join(" "))
 }
 
 /// Run the command in the folder `cwd`. The result is the exit code.
@@ -341,7 +386,7 @@ fn work(action: WorkAction, cwd: &Path) -> Result<u8> {
     match action {
         WorkAction::Open { name, services } => {
             for line in work::open(&project, &name, &services)? {
-                println!("{line}");
+                loopness::say!("{line}");
             }
             Ok(0)
         }

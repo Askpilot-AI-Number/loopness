@@ -3,6 +3,8 @@
 //! releases, as for the version check of the board.
 
 use crate::board::version;
+use crate::output::{end, result};
+use crate::say;
 use anyhow::{Context, Result, bail};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -16,7 +18,10 @@ pub fn run() -> Result<u8> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     let program = std::fs::canonicalize(&program).unwrap_or(program);
     if let Some(text) = manager(&program) {
-        println!("loopness {} came from {text}", version::INSTALLED);
+        result(
+            "note",
+            &format!("loopness {} came from {text}", version::INSTALLED),
+        );
         return Ok(0);
     }
     let repository = version::repository();
@@ -27,7 +32,10 @@ pub fn run() -> Result<u8> {
         );
     };
     let Some(newer) = version::newer(version::INSTALLED, &latest) else {
-        println!("loopness {} is the newest version.", version::INSTALLED);
+        result(
+            "ok",
+            &format!("loopness {} is the newest version.", version::INSTALLED),
+        );
         return Ok(0);
     };
     let folder = program
@@ -74,7 +82,7 @@ fn install(repository: &str, version: &str, folder: &Path) -> Result<()> {
         "{}/releases/download/v{version}/{INSTALLER}",
         download_base(repository)
     );
-    println!(
+    say!(
         "loopness {} → {version}: the installer of v{version} runs.",
         version::INSTALLED
     );
@@ -106,9 +114,12 @@ fn install(repository: &str, version: &str, folder: &Path) -> Result<()> {
     if !status.success() {
         bail!("the installer of v{version} failed ({status})");
     }
-    println!(
-        "The installer of v{version} is done: {}.",
-        folder.join("loopness").display()
+    end(
+        "ok",
+        &format!(
+            "The installer of v{version} is done: {}.",
+            folder.join("loopness").display()
+        ),
     );
     Ok(())
 }

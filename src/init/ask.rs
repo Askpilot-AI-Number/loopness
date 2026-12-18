@@ -3,7 +3,8 @@
 //! With no terminal, each question gets its default, and the output shows the question and the
 //! answer. So the output of `init` in a script tells each decision.
 
-use std::io::{self, BufRead, IsTerminal, Write};
+use crate::{output, say};
+use std::io::{self, BufRead, IsTerminal};
 
 pub struct Asker {
     interactive: bool,
@@ -25,13 +26,13 @@ impl Asker {
 
     /// Show that `question` has the answer `answer` from a file or from a default.
     pub fn answered(&self, question: &str, answer: &str) {
-        println!("  ? {question} {answer}");
+        output::question(question);
+        println!("{answer}");
     }
 
     /// A line of the person, with no space at the start or the end. None at the end of the input.
     fn read(&self, prompt: &str) -> Option<String> {
-        print!("  ? {prompt} ");
-        let _ = io::stdout().flush();
+        output::question(prompt);
         let mut line = String::new();
         match io::stdin().lock().read_line(&mut line) {
             Ok(0) | Err(_) => {
@@ -83,7 +84,7 @@ impl Asker {
                 None | Some("") => return default,
                 Some("y" | "yes") => return true,
                 Some("n" | "no") => return false,
-                Some(_) => println!("  Answer y or n."),
+                Some(_) => say!("  Answer y or n."),
             }
         }
     }
@@ -91,7 +92,7 @@ impl Asker {
     /// 1 of `options`. The result is the index of the option.
     pub fn choice(&self, question: &str, options: &[String], default: usize) -> usize {
         for (index, option) in options.iter().enumerate() {
-            println!("      {}. {option}", index + 1);
+            say!("      {}. {option}", index + 1);
         }
         if !self.interactive {
             self.answered(question, &options[default]);
@@ -106,7 +107,7 @@ impl Asker {
             }
             match answer.parse::<usize>() {
                 Ok(number) if (1..=options.len()).contains(&number) => return number - 1,
-                _ => println!("  Give a number from 1 to {}.", options.len()),
+                _ => say!("  Give a number from 1 to {}.", options.len()),
             }
         }
     }
@@ -148,7 +149,7 @@ impl Asker {
                     numbers.dedup();
                     return numbers;
                 }
-                None => println!("  Give numbers from 1 to {count}, `all` or `none`."),
+                None => say!("  Give numbers from 1 to {count}, `all` or `none`."),
             }
         }
     }

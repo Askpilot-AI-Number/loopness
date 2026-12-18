@@ -7,6 +7,8 @@ use crate::catalog;
 use crate::config::registry::{self, Registry};
 use crate::config::{self, AGENTS, CONFIG_FILE, Config, Exec, Flow, Service, edit};
 use crate::init;
+use crate::output::{dim, field, result};
+use crate::say;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -41,24 +43,28 @@ pub fn service_folder(root: &Path, service: &Service) -> PathBuf {
 pub fn info(cwd: &Path) -> Result<()> {
     let project = crate::session::project_here(cwd)?;
     let (root, config) = (&project.root, &project.config);
-    println!("project: {}", config.project.name);
-    println!("root: {}", root.display());
+    field("project", &config.project.name);
+    field("root", &root.display().to_string());
     if let Some(work) = &project.work {
-        println!("work: {work} (session {})", project.session());
+        field("work", &format!("{work} (session {})", project.session()));
     }
     match (config.git.flow, &config.git.integration) {
-        (Flow::Integration, Some(integration)) => println!(
-            "git flow: integration (integration branch: {integration}, release branch: {})",
-            config.git.release
+        (Flow::Integration, Some(integration)) => field(
+            "git flow",
+            &format!(
+                "integration (integration branch: {integration}, release branch: {})",
+                config.git.release
+            ),
         ),
-        _ => println!("git flow: trunk (branch: {})", config.git.release),
+        _ => field(
+            "git flow",
+            &format!("trunk (branch: {})", config.git.release),
+        ),
     }
-    match &config.vcs {
-        Some(vcs) => println!("GitHub owner: {}", vcs.owner),
-        None => println!("GitHub owner: none"),
-    }
-    println!("AI agent CLI: {}", config.agents.cli);
-    println!("CRAP limit: {}", config.crap.limit);
+    let owner = config.vcs.as_ref().map_or("none", |vcs| vcs.owner.as_str());
+    field("GitHub owner", owner);
+    field("AI agent CLI", &config.agents.cli);
+    field("CRAP limit", &config.crap.limit.to_string());
     let languages = catalog::languages()?;
     for service in &config.services {
         let folder = match project.has(service) {
@@ -67,19 +73,18 @@ pub fn info(cwd: &Path) -> Result<()> {
                 .to_string(),
             false => "no worktree in the work".to_string(),
         };
-        println!(
-            "service {}: {folder} ({})",
-            service.name,
-            exec_text(service)
+        field(
+            &format!("service {}", service.name),
+            &format!("{folder} ({})", exec_text(service)),
         );
         if let Some(language) = &service.language {
             let label = languages
                 .get(language)
                 .map_or(language.as_str(), |language| language.label.as_str());
-            println!("  language: {language} ({label})");
+            field("  language", &format!("{language} ({label})"));
         }
         for (check, command) in service.checks.set() {
-            println!("  {check}: {command}");
+            field(&format!("  {check}"), command);
         }
     }
     Ok(())
@@ -97,12 +102,12 @@ fn exec_text(service: &Service) -> String {
 pub fn where_agent(cwd: &Path, agent: &str) -> Result<()> {
     let project = crate::session::project_here(cwd)?;
     if let Some(service) = project.config.service(agent) {
-        println!("{}", project.service_folder(service)?.display());
+        say!("{}", project.service_folder(service)?.display());
         return Ok(());
     }
     match project.folder(agent) {
         Some(folder) => {
-            println!("{}", folder.display());
+            say!("{}", folder.display());
             Ok(())
         }
         None => {
@@ -123,7 +128,10 @@ pub fn where_agent(cwd: &Path, agent: &str) -> Result<()> {
 pub fn projects() -> Result<()> {
     let registry = Registry::load(&registry::path()?)?;
     if registry.projects.is_empty() {
-        println!("No project. Run `loopness init` in the folder that holds your repositories.");
+        result(
+            "note",
+            "No project. Run `loopness init` in the folder that holds your repositories.",
+        );
     }
     let width = registry
         .projects
@@ -137,7 +145,11 @@ pub fn projects() -> Result<()> {
         } else {
             "  missing"
         };
-        println!("{:<width$}  {}{missing}", entry.name, entry.root.display());
+        say!(
+            "{:<width$}  {}{missing}",
+            entry.name,
+            dim(&entry.root.display().to_string())
+        );
     }
     Ok(())
 }
@@ -147,7 +159,7 @@ pub fn service_list(cwd: &Path) -> Result<()> {
     let root = config::require_root(cwd)?;
     let config = config::load(&root)?;
     if config.services.is_empty() {
-        println!("No service. `loopness service add PATH` adds one.");
+        result("note", "No service. `loopness service add PATH` adds one.");
     }
     let width = config
         .services
@@ -162,11 +174,11 @@ pub fn service_list(cwd: &Path) -> Result<()> {
         .max()
         .unwrap_or(0);
     for service in &config.services {
-        println!(
+        say!(
             "{:<width$}  {:<paths$}  {}",
             service.name,
             service.path_text(),
-            exec_text(service)
+            dim(&exec_text(service))
         );
     }
     Ok(())
@@ -216,13 +228,16 @@ pub fn service_add(
     let mut document = edit::open(&root)?;
     edit::add_service(&mut document, &service);
     save_checked(&root, &document)?;
-    println!(
-        "service {}: {} ({})",
-        service.name,
-        service.path_text(),
-        exec_text(&service)
+    result(
+        "ok",
+        &format!(
+            "service {}: {} ({})",
+            service.name,
+            service.path_text(),
+            exec_text(&service)
+        ),
     );
-    println!(
+    say!(
         "Run `loopness update` to install the loopness files of {}: its AGENTS.md block and CLAUDE.md.",
         service.name
     );
@@ -266,16 +281,16 @@ pub fn service_set(
     let config = config::load(&root)?;
     let service = config.service(name);
     if let Some(language) = service.and_then(|service| service.language.as_deref()) {
-        println!("service {name}: language = {language}");
+        result("ok", &format!("service {name}: language = {language}"));
     }
     let checks = service
         .map(|service| service.checks.set())
         .unwrap_or_default();
     if checks.is_empty() {
-        println!("service {name}: no check has a command");
+        result("note", &format!("service {name}: no check has a command"));
     }
     for (check, command) in checks {
-        println!("service {name}: {check} = {command}");
+        result("ok", &format!("service {name}: {check} = {command}"));
     }
     Ok(())
 }
@@ -294,7 +309,10 @@ pub fn service_remove(cwd: &Path, name: &str) -> Result<()> {
         bail!("no service `{name}`. The services: {}", names.join(", "));
     }
     save_checked(&root, &document)?;
-    println!("service {name}: removed from {CONFIG_FILE}. Its folder stays.");
+    result(
+        "ok",
+        &format!("service {name}: removed from {CONFIG_FILE}. Its folder stays."),
+    );
     Ok(())
 }
 

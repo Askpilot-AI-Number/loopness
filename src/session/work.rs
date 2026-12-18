@@ -9,7 +9,9 @@
 use crate::config::{Service, WORKS};
 use crate::messaging::log;
 use crate::mux::Mux;
+use crate::output::{self, result};
 use crate::project::service_folder;
+use crate::say;
 use crate::session::Project;
 use crate::ui::sync::SyncEvent;
 use anyhow::{Context, Result, bail};
@@ -633,28 +635,37 @@ pub fn close(project: &Project, name: &str) -> Result<u8> {
     );
     if let Some(tmux) = session_server(work.session(), &project.root) {
         tmux.kill_session(work.session())?;
-        println!("The session {} stopped.", work.session());
+        result("ok", &format!("The session {} stopped.", work.session()));
     }
     let branch = format!("{BRANCH}{name}");
     let mut kept = 0;
     for worktree in worktrees(project, name) {
         let causes = work_of_person(&worktree, &branch);
         if !causes.is_empty() {
-            println!(
-                "worktree kept: {}: {} ({})",
-                worktree.label(),
-                causes.join(" and "),
-                worktree.path.display()
+            result(
+                "note",
+                &format!(
+                    "worktree kept: {}: {} ({})",
+                    worktree.label(),
+                    causes.join(" and "),
+                    worktree.path.display()
+                ),
             );
             kept += 1;
             continue;
         }
         let note = remove_worktree(&worktree, &branch)?;
-        println!("worktree removed: {} ({note})", worktree.label());
+        result(
+            "ok",
+            &format!("worktree removed: {} ({note})", worktree.label()),
+        );
     }
     if kept > 0 {
-        println!(
-            "The work {name} stays, because a worktree holds work. Commit and push it, or remove the changes, then close the work again."
+        result(
+            "note",
+            &format!(
+                "The work {name} stays, because a worktree holds work. Commit and push it, or remove the changes, then close the work again."
+            ),
         );
         return Ok(1);
     }
@@ -663,7 +674,7 @@ pub fn close(project: &Project, name: &str) -> Result<u8> {
         .with_context(|| format!("cannot remove {}", folder.display()))?;
     // The main loop log: the work has no folder now.
     log::write(&state(&project.root, None), &format!("work closed: {name}"));
-    println!("The work {name} is closed.");
+    result("ok", &format!("The work {name} is closed."));
     Ok(0)
 }
 
@@ -692,21 +703,27 @@ pub fn remove(project: &Project, name: &str, service: &str) -> Result<u8> {
             .flat_map(|s| crate::session::reviewer::reviewers_of(tmux, &panes, s))
             .collect();
         if !reviewers.is_empty() {
-            println!(
-                "worktree kept: {}: a review runs now ({}). Remove the worktree after its REVIEW COMPLETE.",
-                worktree.label(),
-                reviewers.join(", ")
+            result(
+                "note",
+                &format!(
+                    "worktree kept: {}: a review runs now ({}). Remove the worktree after its REVIEW COMPLETE.",
+                    worktree.label(),
+                    reviewers.join(", ")
+                ),
             );
             return Ok(1);
         }
     }
     let changed = uncommitted(&worktree.path);
     if !changed.is_empty() {
-        println!(
-            "worktree kept: {}: {} not committed ({}). Commit them or remove them, then remove the worktree again.",
-            worktree.label(),
-            files(changed.len(), "file"),
-            changed.join(", ")
+        result(
+            "note",
+            &format!(
+                "worktree kept: {}: {} not committed ({}). Commit them or remove them, then remove the worktree again.",
+                worktree.label(),
+                files(changed.len(), "file"),
+                changed.join(", ")
+            ),
         );
         return Ok(1);
     }
@@ -714,7 +731,7 @@ pub fn remove(project: &Project, name: &str, service: &str) -> Result<u8> {
         let (_, panes) = crate::session::agent_window(tmux, work.session())?;
         for agent in &worktree.services {
             if crate::session::panes::pane_of(&panes, agent).is_some() {
-                println!(
+                say!(
                     "{}",
                     crate::session::panes::close_pane(&work, tmux, agent, true)?
                 );
@@ -741,7 +758,10 @@ pub fn remove(project: &Project, name: &str, service: &str) -> Result<u8> {
             }
         }
     };
-    println!("worktree removed: {} ({note})", worktree.label());
+    result(
+        "ok",
+        &format!("worktree removed: {} ({note})", worktree.label()),
+    );
     log::write(
         &work.state(),
         &format!("work {name}: worktree of {} removed", worktree.label()),
@@ -776,7 +796,7 @@ pub fn sync(
             // An event is plain data: its JSON text has no error.
             println!("{}", serde_json::to_string(event).unwrap_or_default());
         } else if let SyncEvent::Done { worktree, text, .. } = event {
-            println!("{worktree}: {text}");
+            say!("{worktree}: {text}");
         }
     };
     // The events go to the sync popup: git can ask the person no question there.
@@ -869,12 +889,14 @@ pub fn sync_at_start(project: &Project, name: &str) {
     }
     let base = base(project);
     let root = std::fs::canonicalize(&project.root).unwrap_or_else(|_| project.root.clone());
-    println!("\n work sync  {name} → origin/{base}");
+    output::start("work sync");
+    output::gap();
+    say!(" work sync  {name} → origin/{base}");
     for worktree in &all {
         let folder = worktree.path.strip_prefix(&root).unwrap_or(&worktree.path);
-        println!("   ▇ {}  {}", worktree.label(), folder.display());
+        say!("   ▇ {}  {}", worktree.label(), folder.display());
     }
-    println!(
+    say!(
         "   Fast-forward only: a worktree with commits of its own, or with a change of a file that origin/{base} changed too, stays as it is."
     );
     let trees = if all.len() == 1 {
@@ -884,7 +906,10 @@ pub fn sync_at_start(project: &Project, name: &str) {
     };
     let question = format!("Bring {trees} forward to origin/{base} now?");
     if !crate::init::ask::Asker::new(true).yes_no(&question, true) {
-        println!("No sync. The magenta cell of a service in the board syncs its worktree later.");
+        result(
+            "note",
+            "No sync. The magenta cell of a service in the board syncs its worktree later.",
+        );
         return;
     }
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -904,7 +929,7 @@ pub fn sync_at_start(project: &Project, name: &str) {
     });
     show_sync(&base, &receiver);
     let _ = job.join();
-    println!();
+    output::gap();
 }
 
 /// The live view of the sync in the terminal, until the sync ends. The rows of the view show again
@@ -945,30 +970,15 @@ fn show_sync(base: &str, receiver: &std::sync::mpsc::Receiver<SyncEvent>) {
         let _ = out.flush();
         shown = lines
             .iter()
-            .map(|line| visible_width(line).div_ceil(width.max(1)).max(1))
+            .map(|line| {
+                let cells = output::visible(line).chars().count();
+                cells.div_ceil(width.max(1)).max(1)
+            })
             .sum();
         if ended {
             break;
         }
     }
-}
-
-/// The cells of a line with no escape sequence of color.
-fn visible_width(line: &str) -> usize {
-    let mut count = 0;
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            count += 1;
-        }
-    }
-    count
 }
 
 /// The most time to try a fetch again while an other fetch locks a ref of the repository.
@@ -1238,7 +1248,7 @@ pub struct CloseFacts {
 pub fn list(project: &Project) -> Result<()> {
     let names = names(&project.root);
     if names.is_empty() {
-        println!("No work. `loopness work open NAME` makes one.");
+        result("note", "No work. `loopness work open NAME` makes one.");
         return Ok(());
     }
     for name in names {
@@ -1252,10 +1262,10 @@ pub fn list(project: &Project) -> Result<()> {
         } else {
             "does not run"
         };
-        println!("{name}  (session {}: {runs})", work.session());
+        say!("{name}  (session {}: {runs})", work.session());
         let worktrees = worktrees(project, &name);
         if worktrees.is_empty() {
-            println!("  no worktree");
+            say!("  no worktree");
         }
         let branch = format!("{BRANCH}{name}");
         for worktree in worktrees {
@@ -1263,7 +1273,7 @@ pub fn list(project: &Project) -> Result<()> {
                 .map_or("an unknown number of commits".to_string(), |own| {
                     files(own, "commit")
                 });
-            println!(
+            say!(
                 "  {}  {}: {} not committed, {own} only on {branch}",
                 worktree.label(),
                 worktree.path.display(),

@@ -5,6 +5,7 @@
 //! the saved grid of the open panes when each agent with a pane is in the saved grid.
 
 use crate::mux::{Mux, Tmux};
+use crate::output::{self, result};
 use crate::session::layout::{self, Kind, Node};
 use crate::session::{self, Project, agent_window, apply_tree};
 use anyhow::{Context, Result, bail};
@@ -205,8 +206,11 @@ pub fn save(cwd: &Path) -> Result<()> {
         .iter()
         .filter(|agent| *agent != BOARD_NAME)
         .count();
-    println!("Saved: the grid of {count} panes in {text}.");
-    print!("{}", lines(&cell, 0));
+    result(
+        "ok",
+        &format!("Saved: the grid of {count} panes in {text}."),
+    );
+    output::text(&lines(&cell, 0));
     Ok(())
 }
 
@@ -217,7 +221,7 @@ pub fn show(cwd: &Path) -> Result<()> {
         let (_, text) = grid_file(&project);
         bail!("no saved grid: {text} does not exist. `loopness grid save` saves it.");
     };
-    print!("{}", lines(&cell, 0));
+    output::text(&lines(&cell, 0));
     Ok(())
 }
 
@@ -226,10 +230,11 @@ pub fn apply(cwd: &Path) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
     let (window, _) = agent_window(&tmux, project.session())?;
     if apply_saved(&tmux, &project, &window)? {
-        println!("Done: the window has the saved grid.");
+        result("ok", "Done: the window has the saved grid.");
     } else {
-        println!(
-            "Nothing to do: no saved grid, or a pane has an agent that the saved grid does not have."
+        result(
+            "note",
+            "Nothing to do: no saved grid, or a pane has an agent that the saved grid does not have.",
         );
     }
     Ok(())
@@ -256,7 +261,10 @@ pub fn undo(cwd: &Path) -> Result<()> {
     if swap.is_file() {
         fs::rename(&swap, &previous)?;
     }
-    println!("Done: the grid from before the last save is the saved grid again.");
+    result(
+        "ok",
+        "Done: the grid from before the last save is the saved grid again.",
+    );
     Ok(())
 }
 

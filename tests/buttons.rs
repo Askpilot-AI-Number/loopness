@@ -426,10 +426,15 @@ fn sc125_zoom() {
     click(&terminal, &server, "api", "zoom");
     until("end of the zoom", || !zoomed(&server));
 
-    success(&loopness(&sandbox, &server, &["pane", "zoom", "api"]));
+    let text = success(&loopness(&sandbox, &server, &["pane", "zoom", "api"]));
     assert!(zoomed(&server));
-    success(&loopness(&sandbox, &server, &["pane", "zoom", "api"]));
+    assert!(
+        text.starts_with("api: the pane fills the window."),
+        "{text}"
+    );
+    let text = success(&loopness(&sandbox, &server, &["pane", "zoom", "api"]));
     assert!(!zoomed(&server));
+    assert_eq!(text, "api: the zoom ended.\n");
 }
 
 #[test]

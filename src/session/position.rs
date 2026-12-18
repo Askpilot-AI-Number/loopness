@@ -3,6 +3,8 @@
 
 use crate::board::frame::MIN_WIDTH as BOARD_MIN_WIDTH;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
+use crate::output::{dim, result};
+use crate::say;
 use crate::session::layout::{self, Node};
 use crate::session::panes::{number, pane_of};
 use crate::session::{self, agent_window, apply_tree};
@@ -32,10 +34,10 @@ fn name_of(panes: &[PaneInfo], id: u32) -> String {
 }
 
 fn show(panes: &[PaneInfo]) {
-    println!("column row agent");
+    say!("{}", dim("column row agent"));
     for (c, column) in grid(panes).iter().enumerate() {
         for (r, id) in column.iter().enumerate() {
-            println!("{} {} {}", c + 1, r + 1, name_of(panes, *id));
+            say!("{} {} {}", c + 1, r + 1, name_of(panes, *id));
         }
     }
 }
@@ -45,7 +47,7 @@ pub fn run(cwd: &Path, args: &[String]) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
     let (window, panes) = agent_window(&tmux, project.session())?;
     if !args.is_empty() {
-        println!("{}", change(&tmux, &window, &panes, args)?);
+        result("ok", &change(&tmux, &window, &panes, args)?);
     }
     let (_, panes) = agent_window(&tmux, project.session())?;
     show(&panes);

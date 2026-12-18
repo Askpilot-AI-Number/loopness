@@ -18,7 +18,8 @@ use crate::config::lock::Lock;
 use crate::config::registry::{self, Registry};
 use crate::config::{self, CONFIG_FILE, Config, Exec, Flow, Git, Host, Service, Vcs, edit};
 use crate::detect::program::{self, Found};
-use crate::output::{line, section};
+use crate::output::{dim, end, gap, line, result, section, step};
+use crate::say;
 use crate::vcs::github::GitHub;
 use crate::vcs::{self, Account, VcsHost, Visibility};
 use anyhow::{Context, Result, bail};
@@ -139,7 +140,14 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     let clis: Vec<Program> = catalog.clis.iter().map(catalog::Cli::program).collect();
     let registry_path = registry::path()?;
     let mut registry = Registry::load(&registry_path)?;
-    println!("loopness {}: init in {}", crate::VERSION, root.display());
+    say!(
+        "{}",
+        dim(&format!(
+            "loopness {}: init in {}",
+            crate::VERSION,
+            root.display()
+        ))
+    );
 
     section("Tools");
     let (mut found, installs, usable) =
@@ -242,11 +250,11 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         .collect();
     plan_tail(&root, &name, &folders, &new_services, &config);
     if options.dry_run {
-        println!("Dry run: no change.");
+        end("note", "Dry run: no change.");
         return Ok(());
     }
     if ask.interactive() && !ask.yes_no("Apply this plan?", true) {
-        println!("No change.");
+        end("note", "No change.");
         return Ok(());
     }
 
@@ -275,7 +283,8 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     registry.register(&name, &root)?;
     registry.save(&registry_path)?;
     line("ok", &format!("registry: {}", registry_path.display()));
-    println!("\nDone. `loopness doctor` checks the project.");
+    gap();
+    end("ok", "Done. `loopness doctor` checks the project.");
     Ok(())
 }
 
@@ -409,9 +418,9 @@ fn check_git(
 /// `text`.
 fn plan_head(root: &Path, installs: &[Install], text: &str) {
     for install in installs {
-        println!(
-            "  {:<9}{}: {}",
-            "install", install.program.label, install.command
+        step(
+            "install",
+            &format!("{}: {}", install.program.label, install.command),
         );
     }
     let state = match fs::read_to_string(root.join(CONFIG_FILE)) {
@@ -419,7 +428,7 @@ fn plan_head(root: &Path, installs: &[Install], text: &str) {
         Ok(_) => "changed",
         Err(_) => "new",
     };
-    println!("  {:<9}{CONFIG_FILE} ({state})", "config");
+    step("config", &format!("{CONFIG_FILE} ({state})"));
 }
 
 /// The last lines of the plan: the new agent folders, the new services with their GitHub
@@ -432,24 +441,24 @@ fn plan_tail(
     config: &Config,
 ) {
     for folder in folders {
-        println!("  {:<9}{folder}", "folder");
+        step("folder", folder);
     }
     for new in new_services {
-        println!(
-            "  {:<9}{}: a new folder with git init -b {}",
-            "service", new.name, config.git.release
+        step(
+            "service",
+            &format!(
+                "{}: a new folder with git init -b {}",
+                new.name, config.git.release
+            ),
         );
         if let (Some(visibility), Some(vcs)) = (new.github, &config.vcs) {
-            println!(
-                "  {:<9}{}/{} ({})",
+            step(
                 "GitHub",
-                vcs.owner,
-                new.name,
-                visibility.as_str()
+                &format!("{}/{} ({})", vcs.owner, new.name, visibility.as_str()),
             );
         }
     }
-    println!("  {:<9}{name}: {}", "registry", root.display());
+    step("registry", &format!("{name}: {}", root.display()));
 }
 
 /// Run the installs of the plan. A tool that an install brings goes into `found`. An install that
@@ -485,7 +494,10 @@ pub fn done(cwd: &Path) -> Result<()> {
     fs::create_dir_all(folder)
         .with_context(|| format!("cannot make the folder {}", folder.display()))?;
     fs::write(&mark, "ok\n").with_context(|| format!("cannot write {}", mark.display()))?;
-    println!("Done: /loopness-init ran. The next session does not type /loopness-init.");
+    result(
+        "ok",
+        "Done: /loopness-init ran. The next session does not type /loopness-init.",
+    );
     Ok(())
 }
 
@@ -589,7 +601,7 @@ fn ask_name(ask: &Asker, question: &str, default: &str) -> String {
         if config::valid_name(&name) || !ask.interactive() {
             return name;
         }
-        println!(
+        say!(
             "  A name has only lower case letters, digits and `-`, and it starts with a letter or a digit."
         );
     }
@@ -776,7 +788,7 @@ fn choose_services(
         None => (0..candidates.len()).collect(),
     };
     for (index, service) in candidates.iter().enumerate() {
-        println!(
+        say!(
             "      {}. {} ({})",
             index + 1,
             service.name,
@@ -823,7 +835,7 @@ fn ask_new_services(
             break;
         }
         if !config::valid_name(&name) || root.join(&name).exists() {
-            println!("  Give a valid name of a folder that does not exist.");
+            say!("  Give a valid name of a folder that does not exist.");
             continue;
         }
         let github = match vcs {
@@ -861,7 +873,7 @@ fn ask_folders(root: &Path, project: &str, ask: &Asker) -> Vec<Service> {
                     let name = service_name(&path, project);
                     services.push(Service::new(name, path, Exec::Host, None));
                 }
-                None => println!("  Give a folder in {}.", root.display()),
+                None => say!("  Give a folder in {}.", root.display()),
             }
         }
     }

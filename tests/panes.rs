@@ -253,6 +253,11 @@ fn sc109_the_list_of_the_panes() {
     let (sandbox, server) = session(&["api", "web"]);
     success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
 
+    server
+        .tmux
+        .set_pane_option(&pane_of(&server, "api"), "@loopness-waiting", "1")
+        .unwrap();
+
     let text = success(&loopness(&sandbox, &server, &["pane", "list"]));
 
     let row = |agent: &str| -> Vec<String> {
@@ -265,6 +270,9 @@ fn sc109_the_list_of_the_panes() {
     assert_eq!(row("architect")[1], pane_of(&server, "architect").0);
     assert_eq!(row("api")[2], "claude");
     assert_eq!(row("web")[1], "-");
+    // The last column: the pane of `api` waits for a person.
+    assert_eq!(row("api")[4], "yes");
+    assert_eq!(row("architect")[4], "-");
 }
 
 #[test]

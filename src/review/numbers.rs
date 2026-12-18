@@ -6,6 +6,7 @@
 //! numbers come only from these events: no cost and no tokens (the answer of the maintainer, S8).
 
 use crate::messaging::log;
+use crate::output;
 use crate::session::{self, Project};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -227,7 +228,7 @@ pub fn run(cwd: &Path, since: Option<&str>, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&all)?);
         return Ok(());
     }
-    print!("{}", table(&all));
+    output::text(&table(&all));
     Ok(())
 }
 

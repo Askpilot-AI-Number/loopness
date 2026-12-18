@@ -1,16 +1,383 @@
-//! The lines that the commands show to a person.
+//! The output of the commands (`docs/scenarios/output.md`).
+//!
+//! With a pipe, and in the pane of an agent, each function prints plain text: the agents and the
+//! scripts read it. In the terminal of a person, `start` prints the banner, and the functions print
+//! marks and few colors. Each color has 1 meaning: green is OK or new, yellow is a note or a
+//! change, and red is a problem.
+
+use crate::agentcli::ENV_AGENT;
+use std::io::{IsTerminal, Write};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The word of the banner. Each character has 2 x 2 pixels. `install.sh` and `uninstall.sh` have
+/// the same rows.
+const WORD: [&str; 5] = [
+    "▄▖",
+    "█▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄",
+    "█▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖",
+    "█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛",
+    "                 █▌",
+];
+/// The banner has 3 bars of this form at the left of the word.
+const BAR: &str = "█████";
+/// A terminal with fewer columns gets the banner of 1 row.
+const BANNER_WIDTH: usize = 71;
+/// The empty columns before each line in the terminal of a person.
+const INDENT: usize = 2;
+
+/// The colors that the terminal shows.
+#[derive(Clone, Copy)]
+enum Colors {
+    /// `NO_COLOR`: only bold and grey text.
+    None,
+    /// The 256 colors.
+    Indexed,
+    /// The colors of the logo.
+    True,
+}
+
+#[derive(Clone, Copy)]
+enum Style {
+    Bold,
+    Dim,
+    Red,
+    Yellow,
+    Green,
+}
+
+/// The colors and the columns of the terminal of a person, after `start`. Empty: the output is plain
+/// text.
+static TERMINAL: OnceLock<(Colors, usize)> = OnceLock::new();
+/// The last line is empty: `gap` prints no second empty line.
+static EMPTY: AtomicBool = AtomicBool::new(false);
+
+/// Print the banner with the name of the command `command`, 1 time. With no terminal, with
+/// `TERM=dumb` and in the pane of an agent, it prints nothing, and the output is plain text.
+pub fn start(command: &str) {
+    let Some(colors) = terminal_colors() else {
+        return;
+    };
+    if pretty() {
+        return;
+    }
+    // A terminal with no size, for example a serial console, gives 0 columns.
+    let width = crate::ui::terminal_size()
+        .map(|(width, _)| width)
+        .filter(|width| *width > 0)
+        .unwrap_or(usize::MAX);
+    let _ = TERMINAL.set((colors, width));
+    put("");
+    for row in banner(width) {
+        put(&row);
+    }
+    put("");
+    let name = format!("{} · {command}", crate::VERSION);
+    put(&format!("  {}", dim(&name)));
+    put("");
+}
+
+/// The colors of the terminal of a person, or None for plain text.
+fn terminal_colors() -> Option<Colors> {
+    let value = |name: &str| std::env::var(name).unwrap_or_default();
+    let person =
+        std::io::stdout().is_terminal() && value("TERM") != "dumb" && value(ENV_AGENT).is_empty();
+    person.then(|| {
+        if !value("NO_COLOR").is_empty() {
+            Colors::None
+        } else if ["truecolor", "24bit"].contains(&value("COLORTERM").as_str()) {
+            Colors::True
+        } else {
+            Colors::Indexed
+        }
+    })
+}
+
+/// The rows of the banner in a terminal of `width` columns.
+fn banner(width: usize) -> Vec<String> {
+    let bars = |bar: &str, gap: &str| {
+        [Style::Red, Style::Yellow, Style::Green]
+            .map(|style| paint(style, bar))
+            .join(gap)
+    };
+    if width < BANNER_WIDTH {
+        return vec![format!("  {} {}", bars("█", " "), bold("Loopness"))];
+    }
+    WORD.iter()
+        .map(|row| format!("  {}  {}", bars(BAR, "  "), bold(row)))
+        .collect()
+}
+
+fn pretty() -> bool {
+    TERMINAL.get().is_some()
+}
+
+/// The SGR code of a style. The colors of the logo, or the nearest yellow, red and green of the 256
+/// colors.
+fn code(style: Style, colors: Colors) -> &'static str {
+    match (style, colors) {
+        (Style::Bold, _) => "1",
+        (Style::Dim, _) => "2",
+        (_, Colors::None) => "",
+        (Style::Red, Colors::True) => "38;2;237;106;94",
+        (Style::Yellow, Colors::True) => "38;2;244;191;79",
+        (Style::Green, Colors::True) => "38;2;97;197;84",
+        (Style::Red, Colors::Indexed) => "38;5;203",
+        (Style::Yellow, Colors::Indexed) => "38;5;221",
+        (Style::Green, Colors::Indexed) => "38;5;77",
+    }
+}
+
+/// `text` in a style. With plain text or with no color, `text` as it is.
+fn paint(style: Style, text: &str) -> String {
+    match TERMINAL.get().map(|(colors, _)| code(style, *colors)) {
+        None | Some("") => text.to_string(),
+        Some(code) => format!("\x1b[{code}m{text}\x1b[0m"),
+    }
+}
+
+/// Grey text in the terminal of a person: a detail, or the heads of a table.
+pub fn dim(text: &str) -> String {
+    paint(Style::Dim, text)
+}
+
+/// Bold text in the terminal of a person.
+pub fn bold(text: &str) -> String {
+    paint(Style::Bold, text)
+}
+
+/// Print 1 line as it is.
+pub fn put(line: &str) {
+    println!("{line}");
+    EMPTY.store(line.is_empty(), Ordering::Relaxed);
+}
+
+/// An empty line. In the terminal of a person, not after an empty line.
+pub fn gap() {
+    if !pretty() || !EMPTY.load(Ordering::Relaxed) {
+        put("");
+    }
+}
+
+/// Print a line of a command, with an indent in the terminal of a person.
+#[macro_export]
+macro_rules! say {
+    ($($part:tt)*) => {
+        $crate::output::say(&format!($($part)*))
+    };
+}
+
+/// The function of the macro `say!`.
+pub fn say(text: &str) {
+    let Some((_, width)) = TERMINAL.get() else {
+        return put(text);
+    };
+    for row in rows(text, *width) {
+        put(&row);
+    }
+}
+
+/// The columns for a text that a command draws for `columns` columns: fewer in a terminal with less
+/// space.
+pub fn columns(columns: usize) -> usize {
+    TERMINAL.get().map_or(columns, |(_, width)| {
+        columns.min(width.saturating_sub(INDENT))
+    })
+}
+
+/// The rows of `text` with an indent, in a terminal of `width` columns. An empty line stays empty.
+pub fn rows(text: &str, width: usize) -> Vec<String> {
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    text.split('\n')
+        .flat_map(|line| match line {
+            "" => vec![String::new()],
+            line => wrap(&format!("{}{line}", " ".repeat(INDENT)), width),
+        })
+        .collect()
+}
+
+/// The rows of a line that can be wider than the terminal. A row ends between 2 words, and the next
+/// row starts below the last column of the line, or below its text.
+fn wrap(line: &str, width: usize) -> Vec<String> {
+    let text = visible(line);
+    let start = |text: &str| text.chars().take_while(|c| *c == ' ').count();
+    let mut indent = start(&text);
+    if text.trim_start().starts_with(['✓', '•', '✗']) {
+        indent += 2;
+    }
+    let column = text
+        .trim_end()
+        .rfind("  ")
+        .map_or(0, |at| text[..at + 2].chars().count());
+    if column <= width / 2 {
+        indent = indent.max(column);
+    }
+    let mut rows = vec![String::new()];
+    let mut used = 0;
+    for (index, word) in line.split(' ').enumerate() {
+        let size = visible(word).chars().count();
+        if used > indent && used + 1 + size > width {
+            rows.push(" ".repeat(indent));
+            used = indent;
+        } else if index > 0 {
+            rows.last_mut().expect("a row").push(' ');
+            used += 1;
+        }
+        rows.last_mut().expect("a row").push_str(word);
+        used += size;
+    }
+    rows
+}
+
+/// `line` with no escape sequence of color.
+pub fn visible(line: &str) -> String {
+    let mut text = String::new();
+    let mut parts = line.split("\x1b[");
+    text.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        text.push_str(part.split_once('m').map_or("", |(_, rest)| rest));
+    }
+    text
+}
+
+/// Print a text with its own line ends, for example a report.
+pub fn text(text: &str) {
+    if pretty() {
+        say(text);
+    } else {
+        print!("{text}");
+    }
+}
+
+/// A line that only plain text needs: the banner has its data.
+pub fn plain(text: &str) {
+    if !pretty() {
+        put(text);
+    }
+}
 
 /// The title of a part of the output, after an empty line.
 pub fn section(title: &str) {
-    println!("\n{title}");
+    gap();
+    say(&bold(title));
+}
+
+/// The sign of a mark: `ok`, `note` or `fail`.
+fn sign(mark: &str) -> String {
+    match mark {
+        "ok" => paint(Style::Green, "✓"),
+        "note" => paint(Style::Yellow, "•"),
+        _ => paint(Style::Red, "✗"),
+    }
+}
+
+/// `text` after the sign of `mark`. Each next line starts below the text of the first line.
+fn marked(mark: &str, text: &str) -> String {
+    format!("{} {}", sign(mark), text.trim_end().replace('\n', "\n  "))
 }
 
 /// 1 line with a mark: `ok`, `note` or `fail`. A text with more than 1 line, for example a TOML
 /// error, gets the same indent on each line.
 pub fn line(mark: &str, text: &str) {
+    if pretty() {
+        let text = marked(mark, text).replace('\n', "\n  ");
+        return say(&format!("  {text}"));
+    }
     let mut lines = text.trim_end().lines();
-    println!("  {mark:<4}  {}", lines.next().unwrap_or_default());
+    put(&format!(
+        "  {mark:<4}  {}",
+        lines.next().unwrap_or_default()
+    ));
     for next in lines {
-        println!("        {next}");
+        put(&format!("        {next}"));
+    }
+}
+
+/// The result of a command, with its mark in the terminal of a person.
+pub fn result(mark: &str, text: &str) {
+    if pretty() {
+        say(&marked(mark, text));
+    } else {
+        put(text);
+    }
+}
+
+/// The last line of a command with more than 1 step: its result in bold text after an empty line.
+pub fn end(mark: &str, text: &str) {
+    if pretty() {
+        gap();
+        say(&format!("{} {}", sign(mark), bold(text)));
+    } else {
+        put(text);
+    }
+}
+
+/// A fact: `name: value`, or 2 columns in the terminal of a person.
+pub fn field(name: &str, value: &str) {
+    if pretty() {
+        say(&format!("{} {value}", dim(&format!("{name:<17}"))));
+    } else {
+        put(&format!("{name}: {value}"));
+    }
+}
+
+/// A step of a plan: its word and its object. Green is new, and yellow is a change.
+pub fn step(word: &str, object: &str) {
+    let style = match word {
+        "add" | "install" | "folder" | "service" | "GitHub" => Style::Green,
+        "update" | "changed" | "delete" | "rename" => Style::Yellow,
+        _ => Style::Dim,
+    };
+    let word = paint(style, &format!("{word:<9}"));
+    say(&format!("  {word}{object}"));
+}
+
+/// Print a question, and stay on its line.
+pub fn question(text: &str) {
+    let indent = if pretty() { "    " } else { "  " };
+    print!("{indent}{} {text} ", bold("?"));
+    let _ = std::io::stdout().flush();
+    EMPTY.store(false, Ordering::Relaxed);
+}
+
+/// A problem or a note on the error output.
+pub fn error(mark: &str, text: &str) {
+    match TERMINAL.get() {
+        Some((_, width)) if std::io::stderr().is_terminal() => {
+            for row in rows(&marked(mark, text), *width) {
+                eprintln!("{row}");
+            }
+            EMPTY.store(false, Ordering::Relaxed);
+        }
+        _ => eprintln!("loopness: {text}"),
+    }
+}
+
+/// The text of clap: the help, the version, or an error of the arguments.
+pub fn usage(error: &clap::Error) {
+    let Some((colors, width)) = TERMINAL.get() else {
+        let _ = error.print();
+        return;
+    };
+    let text = match colors {
+        Colors::None => error.render().to_string(),
+        _ => error.render().ansi().to_string(),
+    };
+    if !error.use_stderr() {
+        say(&text);
+    } else if std::io::stderr().is_terminal() {
+        for row in rows(&text, *width) {
+            eprintln!("{row}");
+        }
+        EMPTY.store(false, Ordering::Relaxed);
+    } else {
+        let _ = error.print();
+    }
+}
+
+/// The end of the output: an empty line before the next prompt of the shell.
+pub fn finish() {
+    if pretty() {
+        gap();
     }
 }

@@ -6,7 +6,8 @@ use crate::catalog::{self, Clis};
 use crate::config::{self, Config, lock::Lock};
 use crate::init::ask::{self, Asker};
 use crate::init::managed::{self, Package};
-use crate::output::line;
+use crate::output::{self, end, line, result};
+use crate::say;
 use crate::vcs::git;
 use anyhow::{Context, Result};
 use std::fs;
@@ -25,7 +26,7 @@ pub fn update(cwd: &Path, dry_run: bool, on_conflict: Option<Decision>) -> Resul
     managed::keep(&mut steps, &package);
     print_plan(&package, &steps);
     if dry_run {
-        println!("Dry run: no change.");
+        end("note", "Dry run: no change.");
         return Ok(());
     }
     install(
@@ -38,7 +39,7 @@ pub fn update(cwd: &Path, dry_run: bool, on_conflict: Option<Decision>) -> Resul
         &Asker::new(ask::terminal()),
     )?;
     install_hook_files(&root, &config)?;
-    println!("Update done.");
+    end("ok", "Update done.");
     Ok(())
 }
 
@@ -46,7 +47,7 @@ pub fn update(cwd: &Path, dry_run: bool, on_conflict: Option<Decision>) -> Resul
 /// each changed file.
 pub fn install_hook_files(root: &Path, config: &config::Config) -> Result<()> {
     for path in crate::agentcli::files::install_all(root, config, &crate::catalog::clis()?)? {
-        println!("  {:<9}{path}", "cli file");
+        output::step("cli file", &path);
     }
     Ok(())
 }
@@ -55,15 +56,15 @@ pub fn install_hook_files(root: &Path, config: &config::Config) -> Result<()> {
 pub fn print_plan(package: &Package, steps: &[Step]) {
     let mut shown = false;
     for (from, to) in &package.renames {
-        println!("  {:<9}{from} → {to}", "rename");
+        output::step("rename", &format!("{from} → {to}"));
         // The rename makes the place of the 1-line instruction file free.
-        println!("  {:<9}{from}", "add");
+        output::step("add", from);
         shown = true;
     }
     for step in steps {
         // A step with no change has no word: the plan does not show it.
         if let Some(word) = word(step.action) {
-            println!("  {word:<9}{}", step.path);
+            output::step(word, &step.path);
             shown = true;
         }
     }
@@ -73,11 +74,11 @@ pub fn print_plan(package: &Package, steps: &[Step]) {
         } else {
             format!("{}/{}", link.folder, link.path)
         };
-        println!("  {:<9}{path} → {}", "link", link.target);
+        output::step("link", &format!("{path} → {}", link.target));
         shown = true;
     }
     if !shown {
-        println!("  The managed files are up to date.");
+        say!("  The managed files are up to date.");
     }
     for note in &package.notes {
         line("note", note);
@@ -160,9 +161,12 @@ fn decide(step: &Step, on_conflict: Option<Decision>, ask: &Asker) -> Decision {
         return decision;
     }
     if !ask.interactive() {
-        println!(
-            "  keep     {}: your change stays. `loopness diff` shows it.",
-            step.path
+        output::step(
+            "keep",
+            &format!(
+                "{}: your change stays. `loopness diff` shows it.",
+                step.path
+            ),
         );
         return Decision::Keep;
     }
@@ -179,7 +183,7 @@ fn decide(step: &Step, on_conflict: Option<Decision>, ask: &Asker) -> Decision {
         match ask.choice(&question, &options, 0) {
             0 => return Decision::Keep,
             1 => return Decision::Replace,
-            _ => print!("{}", unified(step)),
+            _ => output::text(&unified(step)),
         }
     }
 }
@@ -196,10 +200,10 @@ pub fn diff(cwd: &Path) -> Result<()> {
         .filter(|step| step.action == Action::Changed)
         .collect();
     if changed.is_empty() {
-        println!("No local change.");
+        result("ok", "No local change.");
     }
     for step in changed {
-        print!("{}", unified(step));
+        output::text(&unified(step));
     }
     Ok(())
 }
