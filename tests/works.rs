@@ -2059,19 +2059,18 @@ fn sc320_the_popups_of_a_work_in_the_board() {
     // of the pane, and `press` takes the row of the terminal. After a new size, the board clears
     // its screen and draws its frame again for some seconds: a capture can come between the 2.
     // Under a high load, a read of the worktrees can fail: the git thread of the board reads them
-    // again in 30 seconds.
-    let row_of = |text: &str| {
-        let start = std::time::Instant::now();
-        loop {
-            let screen = board_screen();
-            if let Some(index) = screen.lines().position(|line| line.contains(text)) {
-                return index + 2;
-            }
-            assert!(start.elapsed().as_secs() < 35, "no `{text}`: {screen}");
-            std::thread::sleep(std::time::Duration::from_millis(100));
+    // again in 30 seconds. Until then, the worktree row is not there, and the row of `api` is 1 row
+    // lower: so the 2 rows come from the same capture.
+    let start = std::time::Instant::now();
+    let (api, row) = loop {
+        let screen = board_screen();
+        let row_of = |text: &str| screen.lines().position(|line| line.contains(text));
+        if let (Some(api), Some(row)) = (row_of("▇ api"), row_of("tree/api")) {
+            break (api + 2, row + 2);
         }
+        assert!(start.elapsed().as_secs() < 35, "no worktree row: {screen}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
     };
-    let (api, row) = (row_of("▇ api"), row_of("tree/api"));
     press(sync, api);
     terminal.wait_for("WORK SYNC  api");
     terminal.wait_for("The agent of api works now.");
