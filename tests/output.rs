@@ -192,6 +192,17 @@ fn sc380_the_output_below_the_banner() {
     contains(&colors, &[name]);
     assert!(text.contains("\n  AI agent CLI      claude\n"), "{text}");
 
+    // An update with no step tells it, and an update with steps does not.
+    sandbox.project("first", &["api"]);
+    let same = "  The managed files are up to date.\n";
+    let text = piped(&sandbox, "work/first", &["update"]);
+    assert!(
+        text.contains("\n  add      ") && !text.contains(same),
+        "{text}"
+    );
+    let text = piped(&sandbox, "work/first", &["update"]);
+    assert_eq!(text, format!("{same}Update done.\n"));
+
     // Steps: new, changed and other.
     write(&sandbox.path("work/shop/.loopness/.gitignore"), "mine/\n");
     let (_, colors) = run(&sandbox, "work/shop", &["update", "--on-conflict", "keep"]);
