@@ -426,6 +426,7 @@ mod stopped {
         assert!(profile_variable().is_some(), "a coverage build");
         let sandbox = Sandbox::complete();
         std::fs::create_dir_all(sandbox.path("work")).unwrap();
+        sandbox.link("stty");
         let folder = sandbox.path("profiles");
         let server = TmuxServer::new();
         let extra = [format!(
@@ -433,7 +434,7 @@ mod stopped {
             folder.display()
         )];
         let pane = sandbox.terminal_with(&server, "work", &extra, &["init"]);
-        wait_for(&server.tmux, &pane, "Project name?");
+        wait_for(&server.tmux, &pane, "Project name");
         assert!(filled(&folder, "init-").is_empty());
 
         server.tmux.kill_server().unwrap();
@@ -465,7 +466,7 @@ mod stopped {
         server.raw(&["set-option", "-g", "remain-on-exit", "on"]);
         let show = |format: &str| server.raw(&["display", "-p", "-t", "s", format]);
         let pane = PaneId(show("#{pane_id}"));
-        wait_for(&server.tmux, &pane, "Project name?");
+        wait_for(&server.tmux, &pane, "Project name");
         // `env` replaces itself with loopness, so the process of the pane is loopness.
         let pid = show("#{pane_pid}");
 

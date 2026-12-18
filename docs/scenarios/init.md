@@ -5,7 +5,7 @@ The tests are in `tests/init.rs`. They run on Linux and macOS: they put small sh
 
 `loopness init` makes a project in the current folder: the folder that holds the repositories. The project root is that folder.
 
-- With an answers file (`--answers FILE`), init asks no question: a key that the file does not have gets its default. With no answers file, a person answers in a terminal. With no terminal, each question gets its default.
+- With an answers file (`--answers FILE`), init asks no question: a key that the file does not have gets its default. With no answers file, a person answers in a form in the terminal (S15). With no terminal, each question gets its default.
 - The answers file has the keys of `loopness.toml` that the person wants to give, and an `[init]` table: `install`, `new_services`, `github` and `visibility`.
 - When a project exists, its current values are the defaults.
 - init changes nothing before it checks its plan. The installs, the new folders, the GitHub repositories and the files are steps of the apply step.
@@ -96,11 +96,12 @@ Then the config keeps the integration flow, the CLI `claude`, the owner `acme`, 
 ### SC59 — init in a terminal
 
 Given a folder `shop` with the git repositories `api` and `web`, gh signed in to the account `octo`, in a terminal of a private tmux server
-When a person runs `loopness init`, gives the project name `market`, selects the integration flow, selects only the service `web`, adds the folder `docs` as a service, makes the new service `billing` with a public GitHub repository, and pushes Enter for each other question
+When a person runs `loopness init`, and answers in the form: the project name `market`, the integration flow, only the service `web`, the folder `docs` as a service, the new service `billing` with a public GitHub repository, and Enter for each other question
 Then the config has the project `market`, the services `web`, `docs` and `billing`, `flow = "integration"` and the owner `octo`
 And `billing` is a git repository
 And gh got the command `repo create octo/billing --public --source <the folder billing> --remote origin`
 And the exit code is 0
+And after the form, the terminal shows each answer, then the plan and the bar with the answer `yes`
 
 ### SC72 — A GitHub repository needs gh
 
@@ -159,16 +160,78 @@ And `loopness init --done` fails with `cannot make the folder` when a file has t
 
 Given a folder with the git repositories `api` (with `compose.yaml`) and `web`, a file `notes.txt`, and gh signed in to `octo`
 When a person runs `loopness init` in a terminal, and gives answers that are not valid
-Then init asks again after a project name that is not valid
-And it asks again after a number out of the range, and after numbers that are not valid
-And it asks again after a file in the place of a folder, and after the name of a folder that exists
-And it asks again after an answer that is not y or n
-And the end of the input (Ctrl-D) gives the default
-And the answer `1` to the exec mode of `api` gives `host`, and an empty answer to `Who can see it?` gives a private repository
+Then the form shows the cause and stays on the question
+And it does this for a project name or a service name that is not valid, and for an empty branch
+And for the name of a different project
+And also after a file in the place of a folder, and after the name of a folder that exists
+And a number with no choice selects nothing
 And with no terminal, the default of the services is the services of the config, not a new folder
-And the answer `none` gives a config with no service, and the default of the next init is `none`
-And the answer `all`, a new service with no GitHub repository, then `n` to `Apply this plan?` give `No change.`
-And the config and the folders do not change
+And the form with no service gives a config with no service, and this is the default of the next init
+And `n` to `Apply this plan?` gives `No change.`, and another key does nothing
+
+### SC388 — The rows of the question form
+
+The form asks 1 question at a time. The tests of SC388 and SC389 are in `tests/form.rs`.
+
+Given a form with a text, 1 choice, more choices and a list of names
+When it draws its rows
+Then the top has the title with the folder, the description, a line over the full width, and the steps
+And a step with each answer has a `✓`, and the step on the screen has a `■`
+And the question has its number, its help, and its answers: the selected choice has a `❯`
+And the last page has each answer, `Submit the answers` and `Go to the first question`
+And the banner shows only when the window has the space for it
+And a low window has no description and then no help, so the answer stays on the screen
+And a list that is longer than the window shows the rows around the selected choice, with the number of the hidden rows
+And in a narrow window, the texts are cut, the folder keeps its end, and only the step on the screen shows
+
+### SC389 — The keys of the question form
+
+Given a form with a text, 1 choice, more choices and a list of names
+When a person pushes keys
+Then the arrows and a number select a choice, Space marks it, and Enter records the answer and shows the next question
+And Left and Shift-Tab show the question before with its answer, and Right and Tab go over a question that has its answer
+And a changed answer can bring a new question or take one away
+And Backspace removes a character, or the last name of a list, and a list has each name 1 time
+And Ctrl-C stops the form, and with 1 question, its answer ends the form
+
+### SC390 — The form of a project that exists
+
+Given a project whose values are not the defaults of init, and whose CLI is not on the `PATH`
+When a person runs `loopness init` in a terminal, and pushes only Enter
+Then each question has the value of the config, and the config does not change
+And the repository in the project folder has the name of the project, also after a change of this name
+And in a new project in an empty folder, the form has no question for the folders
+And with 1 GitHub account, init takes this account as the owner with no question
+And with no AI agent CLI on the `PATH`, init takes the first CLI of the catalog, and tells the person to install a CLI
+And a CLI that the person does not install any more is not an answer
+And the top shows the folder with `~` in place of the home folder
+
+### SC391 — The form and an answers file
+
+Given 2 equal computers with Claude Code and Codex, a missing tool with an install command, and a service with a compose file
+When a person answers in the form on the first one, goes back, and changes the git flow and the CLI
+And init runs on the second one with an answers file with the same answers
+Then the 2 configs are equal, and init ran the same install
+
+### SC392 — The end of the form with no answers
+
+Given `loopness init` in a terminal
+When the person pushes Ctrl-C in the form
+Then init changes nothing, the exit code is 2, and the terminal has its settings and its text back
+And a terminal that cannot show the form (`TERM=dumb`, the pane of an agent, or an output that goes into a pipe) stops init before its first question
+And the error names `--answers FILE`
+And the form draws its rows again after a new size of the window
+
+### SC394 — The bar of a question with yes or no
+
+Given the question `Apply this plan?` in a terminal
+When it shows
+Then 1 empty line comes first, and then 3 rows in a dark blue over the full width
+And the 3 rows are an empty row, the text at the left, and an empty row
+And Enter and `y` are yes, and `n` and Ctrl-C are no
+And the bar stays, with the answer
+And a key from before the bar, for example a second Enter in the form, does not answer it
+And with `NO_COLOR`, the 3 rows have no color
 
 ### SC367 — The errors of git and gh
 

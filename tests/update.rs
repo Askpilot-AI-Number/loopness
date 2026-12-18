@@ -111,17 +111,55 @@ fn sc71_update_in_a_terminal() {
     let sandbox = project();
     let text = read(&sandbox.path(MANAGED)) + "build/\n";
     write(&sandbox.path(MANAGED), &text);
+    sandbox.link("stty");
     let server = TmuxServer::new();
     let pane = sandbox.terminal(&server, "work", &["update"]);
-    let question = "show the difference? [1]:";
+    let title = format!(
+        "  {} has a change of yours",
+        MANAGED.trim_start_matches("work/")
+    );
 
-    wait_for(&server.tmux, &pane, question);
-    server.tmux.send_text(&pane, "3").unwrap();
-    server.tmux.send_enter(&pane).unwrap();
-    wait_for(&server.tmux, &pane, "-build/");
-    server.tmux.send_text(&pane, "1").unwrap();
-    server.tmux.send_enter(&pane).unwrap();
-    wait_for(&server.tmux, &pane, "exit=0");
+    let screen = wait_for(&server.tmux, &pane, "3. Show the difference");
+    assert!(screen.contains(&title), "{screen}");
+    assert!(
+        screen.contains("\n  ❯ 1. Keep your change     the file stays as it is\n"),
+        "{screen}"
+    );
+    // The question draws its rows again in the same place, and only after a change.
+    server.raw(&["send-keys", "-t", &pane.0, "Down"]);
+    let screen = wait_for(&server.tmux, &pane, "❯ 2. Replace it");
+    assert_eq!(screen.matches(&title).count(), 1, "{screen}");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    assert_eq!(server.tmux.capture(&pane).unwrap(), screen);
+    // A narrower window: the wide rows take more lines, and the form draws over all of them.
+    server.raw(&["resize-window", "-t", "=loopness:", "-x", "60", "-y", "24"]);
+    let line = format!("\n{}\n", "─".repeat(60));
+    let start = std::time::Instant::now();
+    let screen = loop {
+        let screen = server.tmux.capture(&pane).unwrap();
+        if screen.matches(&line).count() == 2 && screen.contains("❯ 2. Replace it") {
+            break screen;
+        }
+        assert!(start.elapsed().as_secs() < 10, "{screen}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert_eq!(screen.matches(&title).count(), 1, "{screen}");
+    server.raw(&["send-keys", "-t", &pane.0, "3", "Enter"]);
+    // The difference, then the same question again, below it.
+    let start = std::time::Instant::now();
+    loop {
+        let screen = server.tmux.capture(&pane).unwrap();
+        let after = screen.split("-build/").nth(1).unwrap_or_default();
+        if after.contains("❯ 1. Keep your change") {
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 10, "{screen}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // Ctrl-C keeps the change.
+    server.raw(&["send-keys", "-t", &pane.0, "C-c"]);
+    let screen = wait_for(&server.tmux, &pane, "exit=0");
+    assert!(screen.contains("✓ Update done."), "{screen}");
 
     assert_eq!(read(&sandbox.path(MANAGED)), text);
 }
@@ -179,10 +217,10 @@ fn sc352_the_edges_of_the_managed_files() {
     let managed = read(&sandbox.path(MANAGED));
     write(&sandbox.path(MANAGED), &(managed.clone() + "build/\n"));
     let server = TmuxServer::new();
+    sandbox.link("stty");
     let pane = sandbox.terminal(&server, "work", &["update"]);
-    wait_for(&server.tmux, &pane, "show the difference? [1]:");
-    server.tmux.send_text(&pane, "2").unwrap();
-    server.tmux.send_enter(&pane).unwrap();
+    wait_for(&server.tmux, &pane, "2. Replace it");
+    server.raw(&["send-keys", "-t", &pane.0, "Down", "Enter"]);
     wait_for(&server.tmux, &pane, "exit=0");
     assert_eq!(read(&sandbox.path(MANAGED)), managed);
 }
@@ -196,6 +234,6 @@ fn sc369_update_with_the_decision_keep() {
     let pane = sandbox.terminal(&server, "work", &["update", "--on-conflict", "keep"]);
 
     let screen = wait_for(&server.tmux, &pane, "exit=0");
-    assert!(!screen.contains("show the difference?"), "{screen}");
+    assert!(!screen.contains("Show the difference"), "{screen}");
     assert_eq!(read(&sandbox.path(MANAGED)), "mine/\n");
 }

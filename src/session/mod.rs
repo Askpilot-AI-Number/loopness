@@ -19,13 +19,15 @@ use crate::catalog::{self, Cli, Clis};
 use crate::config::registry::{self, Registry};
 use crate::config::{self, Config};
 use crate::detect::program::version_at_least;
-use crate::init::ask::{self, Asker};
+use crate::init::ask;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Scope, Tmux};
 use crate::output::{self, result};
 use crate::project::agent_folder;
 use crate::ui;
+use crate::ui::form::Choice;
 use anyhow::{Context, Result, bail};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -203,12 +205,27 @@ fn choose_project(cwd: &Path) -> Result<PathBuf> {
         cwd.display(),
         list_or_none(&names.iter().map(String::as_str).collect::<Vec<_>>())
     );
-    if names.is_empty() || !ask::terminal() {
+    if names.is_empty() || !std::io::stdin().is_terminal() {
         bail!(message);
     }
     output::start("session");
-    let index = Asker::new(true).choice("Which project?", &names, 0);
-    Ok(registry.projects[index].root.clone())
+    if !ask::terminal() {
+        bail!(message);
+    }
+    let choices: Vec<Choice> = registry
+        .projects
+        .iter()
+        .map(|entry| Choice {
+            value: entry.name.clone(),
+            label: entry.name.clone(),
+            detail: entry.root.display().to_string(),
+        })
+        .collect();
+    let help = "This folder has no project. Select a project of your list.";
+    match ask::select("Which project?", help, &choices) {
+        Some(name) => registry_root(&name),
+        None => bail!("you selected no project"),
+    }
 }
 
 fn list_or_none(names: &[&str]) -> String {

@@ -489,6 +489,10 @@ pub(crate) enum Event {
     Key(u8),
     /// A wheel turn or a scroll key.
     Scroll(Scroll),
+    /// The key Left or Shift-Tab: the question before, in a form (`src/ui/form.rs`).
+    Previous,
+    /// The key Right: the next question.
+    Next,
     /// A movement of the mouse to a column and a row, with no button or with a button held.
     Motion(usize, usize),
     /// The mouse event of no real button (255) that a command types into a pane to wake its
@@ -538,7 +542,7 @@ pub(crate) fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
                 let Some(key) = input.get(at + 2) else {
                     return (events, input[at..].to_vec());
                 };
-                events.extend(ss3_scroll(*key).map(Event::Scroll));
+                events.extend(ss3_event(*key));
                 at += 3;
             }
             // Escape and a key: Escape does nothing.
@@ -549,21 +553,20 @@ pub(crate) fn events(input: &[u8]) -> (Vec<Event>, Vec<u8>) {
 }
 
 /// The event of a sequence `ESC [` with the parameters `body` and the final byte `last`: a mouse
-/// report or a scroll key. Other sequences give no event.
+/// report, an arrow or a scroll key. Other sequences give no event.
 fn csi_event(body: &[u8], last: u8) -> Option<Event> {
     if let Some(mouse) = body.strip_prefix(b"<") {
         return mouse_event(mouse, last);
     }
-    let scroll = match (body, last) {
-        (b"", b'A') => Some(Scroll::Rows(-1)),
-        (b"", b'B') => Some(Scroll::Rows(1)),
-        (b"5", b'~') => Some(Scroll::PageUp),
-        (b"6", b'~') => Some(Scroll::PageDown),
-        (b"", b'H') | (b"1", b'~') => Some(Scroll::Home),
-        (b"", b'F') | (b"4", b'~') => Some(Scroll::End),
+    match (body, last) {
+        (b"5", b'~') => Some(Event::Scroll(Scroll::PageUp)),
+        (b"6", b'~') => Some(Event::Scroll(Scroll::PageDown)),
+        (b"1", b'~') => Some(Event::Scroll(Scroll::Home)),
+        (b"4", b'~') => Some(Event::Scroll(Scroll::End)),
+        (b"", b'Z') => Some(Event::Previous),
+        (b"", last) => ss3_event(last),
         _ => None,
-    };
-    scroll.map(Event::Scroll)
+    }
 }
 
 /// The event of a mouse report in SGR form, after `ESC [ <`: the button, the column, the row and
@@ -587,13 +590,16 @@ fn mouse_event(mouse: &[u8], last: u8) -> Option<Event> {
     }
 }
 
-/// The scroll of the sequence `ESC O` and `key`: Up, Down, Home or End. Other keys give no scroll.
-fn ss3_scroll(key: u8) -> Option<Scroll> {
+/// The event of the sequence `ESC O` and `key`, or `ESC [` and `key`: an arrow, Home or End. Other
+/// keys give no event.
+fn ss3_event(key: u8) -> Option<Event> {
     match key {
-        b'A' => Some(Scroll::Rows(-1)),
-        b'B' => Some(Scroll::Rows(1)),
-        b'H' => Some(Scroll::Home),
-        b'F' => Some(Scroll::End),
+        b'A' => Some(Event::Scroll(Scroll::Rows(-1))),
+        b'B' => Some(Event::Scroll(Scroll::Rows(1))),
+        b'C' => Some(Event::Next),
+        b'D' => Some(Event::Previous),
+        b'H' => Some(Event::Scroll(Scroll::Home)),
+        b'F' => Some(Event::Scroll(Scroll::End)),
         _ => None,
     }
 }

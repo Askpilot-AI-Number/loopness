@@ -56,15 +56,15 @@ You have no code. Loopness makes the folders and the git repositories.
    loopness init
    ```
 
-   init asks some questions. Push Enter to take the answer in the brackets. These 3 questions are important:
+   init asks 1 question at a time. The arrows or a number select an answer, and Enter records it. `←` goes back, and Ctrl-C stops init with no change. These 3 questions are important:
 
    | Question | Your answer |
    |---|---|
-   | `Git flow?` | `1` for 1 branch (`main`). `2` for an integration branch and a release branch. |
-   | `Make a new service?` | The name of your first service, for example `api`. The question comes again: give the next name, or push Enter to stop. |
+   | Git flow | `Trunk` for 1 branch (`main`). `Integration` for an integration branch and a release branch. |
+   | New services | The name of your first service, for example `api`, then Enter. Give the next name in the same way. Enter in the empty field goes on. |
    | `Apply this plan?` | Read the plan, then push Enter. Before this answer, init changes nothing in your project. |
 
-   For each new service, init makes a folder with a git repository. If the GitHub CLI is signed in, init can also make the repository on GitHub. It asks first.
+   The last page of the form shows all your answers. For each new service, init makes a folder with a git repository. If the GitHub CLI is signed in, init can also make the repositories on GitHub. It asks first.
 3. Make the first commit of each service. An agent gets no task in a folder with uncommitted files.
 
    ```sh
@@ -104,7 +104,7 @@ Loopness changes no code of yours. It adds its own files, and `init` shows the l
    loopness init
    ```
 
-   At `Which folders are services?`, push Enter for all the folders, or give the numbers, for example `1 3`. For the other questions, push Enter to take the answer in the brackets.
+   The question "Services" shows the folders that init found, and each one has a mark. Space takes a mark away, and Enter goes on. For the other questions, push Enter to take the selected answer.
 4. Commit the new files in the repository of each service. With more repositories, do this in each one:
 
    ```sh

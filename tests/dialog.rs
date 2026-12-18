@@ -359,6 +359,8 @@ fn sc338_the_edges_of_the_popups_and_their_keys() {
         "the arrow up with ESC O"
     );
     assert_eq!(keys(b"\x1bOH").0, 0, "Home");
+    assert_eq!(keys(b"\x1b[4~").0, last, "End as a number");
+    assert_eq!(keys(b"\x1b[1~").0, 0, "Home as a number");
     assert_eq!(keys(b"\x1bOF").0, last, "End");
     // The start of a sequence waits for its end.
     assert_eq!(keys(b"\x1bO"), (last, b"\x1bO".to_vec()));

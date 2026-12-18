@@ -1333,6 +1333,7 @@ fn sc252_the_red_cell_in_the_board() {
 #[test]
 fn sc253_the_sync_at_the_start_of_a_work() {
     let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    sandbox.link("stty");
     let server = TmuxServer::new();
     success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
     push_upstream(&sandbox, "api", "one.txt");
@@ -1349,13 +1350,13 @@ fn sc253_the_sync_at_the_start_of_a_work() {
     wait_for(
         &server.tmux,
         &pane,
-        "Bring the worktree forward to origin/main now? [Y/n]",
+        "Bring the worktree forward to origin/main now?   Enter yes   n no",
     );
     server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
     wait_for(&server.tmux, &pane, "1 of 1 worktrees are at origin/main");
     let screen = wait_for(&server.tmux, &pane, "exit=0");
     // The live view starts below the question: the question stays on the screen.
-    assert!(screen.contains("now? [Y/n]"), "{screen}");
+    assert!(screen.contains("origin/main now?   yes"), "{screen}");
     assert!(sessions(&server).contains(&"shop-fix".to_string()));
     assert_eq!(
         git(&sandbox, &tree("api"), &["rev-parse", "HEAD"]),
@@ -1366,6 +1367,14 @@ fn sc253_the_sync_at_the_start_of_a_work() {
     server.raw(&["kill-session", "-t", "=loopness"]);
     push_upstream(&sandbox, "api", "two.txt");
     env.push("LOOPNESS_WORK_SYNC_AT_START=0".to_string());
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
+    let screen = wait_for(&server.tmux, &pane, "exit=0");
+    assert!(!screen.contains("Bring the worktree"), "{screen}");
+    env.pop();
+    // A terminal that cannot show the question: the start goes on with no sync.
+    success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
+    server.raw(&["kill-session", "-t", "=loopness"]);
+    env.push("TERM=dumb".to_string());
     let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
     let screen = wait_for(&server.tmux, &pane, "exit=0");
     assert!(!screen.contains("Bring the worktree"), "{screen}");
@@ -1383,7 +1392,7 @@ fn sc253_the_sync_at_the_start_of_a_work() {
     server.raw(&["kill-session", "-t", "=loopness"]);
     commit(&sandbox, &tree("api"), "own.txt");
     let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
-    wait_for(&server.tmux, &pane, "[Y/n]");
+    wait_for(&server.tmux, &pane, "Enter yes   n no");
     server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
     let screen = wait_for(&server.tmux, &pane, "exit=0");
     let rows = screen.lines().filter(|line| line.contains("100%")).count();
@@ -1392,7 +1401,7 @@ fn sc253_the_sync_at_the_start_of_a_work() {
     success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
     server.raw(&["kill-session", "-t", "=loopness"]);
     let pane = sandbox.terminal_with(&server, "work/shop", &env, &["--work", "fix"]);
-    let screen = wait_for(&server.tmux, &pane, "[Y/n]");
+    let screen = wait_for(&server.tmux, &pane, "Enter yes   n no");
     assert!(screen.contains(" · work sync\n"), "{screen}");
 }
 
@@ -1871,12 +1880,13 @@ fn sc308_the_edges_of_close_remove_and_sync() {
         &server,
         &["work", "open", "two", "api", "web"],
     ));
+    sandbox.link("stty");
     let start = ["--work", "two", "--no-attach"];
     let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
     wait_for(
         &server.tmux,
         &pane,
-        "Bring the 2 worktrees forward to origin/main now? [Y/n]",
+        "Bring the 2 worktrees forward to origin/main now?   Enter yes   n no",
     );
     server.raw(&["send-keys", "-t", &pane.0, "n", "Enter"]);
     wait_for(&server.tmux, &pane, "No sync.");
@@ -1888,7 +1898,7 @@ fn sc308_the_edges_of_close_remove_and_sync() {
         "case \"$*\" in *fetch*) /bin/sleep 0.3; printf 'Writing objects:  50%%\\r' >&2;; esac",
     );
     let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
-    wait_for(&server.tmux, &pane, "[Y/n]");
+    wait_for(&server.tmux, &pane, "Enter yes   n no");
     server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
     wait_for(&server.tmux, &pane, "exit=0");
     sandbox.link("git");
