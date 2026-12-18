@@ -13,8 +13,10 @@ use crate::agentcli::start::start_command;
 use crate::catalog;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Tmux};
+use crate::output::result;
 use crate::project::agent_folder;
 use crate::review::numbers::{self, Event};
+use crate::say;
 use crate::session::panes::{self, number, pane_of};
 use crate::session::{
     self, BOX, Project, agent_window, apply_tree, layout, named_panes, set_agent_options,
@@ -321,7 +323,10 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     let mut event = Event::new("opened", &name);
     event.services = wanted.iter().map(|service| service.to_string()).collect();
     numbers::record(&project, &event);
-    println!("Opened: the reviewer `{name}` for {}.", wanted.join(", "));
+    result(
+        "ok",
+        &format!("Opened: the reviewer `{name}` for {}.", wanted.join(", ")),
+    );
     let home = wanted
         .iter()
         .find_map(|service| pane_of(&panes, service).filter(|pane| !pane.dead));
@@ -340,16 +345,19 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         }),
     };
     match placed {
-        Ok(text) => println!("{text}"),
-        Err(error) => println!(
-            "{name}: the box did not get its place ({error:#}). `loopness position` can move it."
+        Ok(text) => say!("{text}"),
+        Err(error) => result(
+            "note",
+            &format!(
+                "{name}: the box did not get its place ({error:#}). `loopness position` can move it."
+            ),
         ),
     }
-    println!("The lead is in the hidden window {name}: `loopness focus {name}` shows it.");
-    println!("{}", panes::wait(&tmux, &lead, &name, cli));
+    say!("The lead is in the hidden window {name}: `loopness focus {name}` shows it.");
+    say!("{}", panes::wait(&tmux, &lead, &name, cli));
     // `send` changes `/codereview` into the skill call of the CLI. A skill call such as
     // `$codereview` in double quotes is a variable of the shell.
-    println!("Send the review with: loopness send {name} \"/codereview …\"");
+    say!("Send the review with: loopness send {name} \"/codereview …\"");
     Ok(())
 }
 
@@ -378,7 +386,7 @@ pub fn list(cwd: &Path) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
     let panes = named_panes(&tmux, project.session())?;
     let open_now = reviewers(&tmux, &panes);
-    println!("Reviewers: {} of {}", open_now.len(), limit(&project));
+    say!("Reviewers: {} of {}", open_now.len(), limit(&project));
     for reviewer in open_now {
         let pane = reviewer.pane;
         let state = match pane.options.get(1).map(String::as_str) {
@@ -402,7 +410,7 @@ pub fn list(cwd: &Path) -> Result<()> {
         if scheduled(&tmux, pane).is_some() {
             done.push_str("  close scheduled");
         }
-        println!(
+        say!(
             "  {}  services: {}  state: {state}  open: {minutes}  {done}",
             name_of(pane),
             reviewer.services.join(" ")
@@ -413,7 +421,7 @@ pub fn list(cwd: &Path) -> Result<()> {
 
 /// `loopness reviewer close NAME [--force]`.
 pub fn close(cwd: &Path, name: &str, force: bool) -> Result<()> {
-    println!("{}", close_in(cwd, name, force)?);
+    result("ok", &close_in(cwd, name, force)?);
     Ok(())
 }
 

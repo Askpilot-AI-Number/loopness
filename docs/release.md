@@ -37,6 +37,14 @@ These facts come from the installer that `dist build` made on 2026-12-13.
 
 `self-update` needs an `https://` URL or a local folder in `LOOPNESS_RELEASES`. A local folder with a space, or an address of the form `git@host:owner/repo`, does not work for the download.
 
+## The install command `install.sh`
+
+The text of `loopness-installer.sh` comes from `dist`, and it cannot change. So the install command of the documents runs `install.sh` from `main` (S14). It downloads the installer of the newest release, runs it, and shows the result in the look of Loopness. The tests of SC384 to SC387 run it.
+
+- It reads 3 texts of the installer of `dist` 0.34.0: the lines `downloading …` and `installing to …`, and each `WARN: …`. Check these texts when the version of `dist` changes.
+- When the installer fails, it shows the full text of the installer and gives its exit code.
+- `self-update` and `install.ps1` still run the installer of the release directly.
+
 ## The uninstaller `uninstall.sh`
 
 `uninstall.sh` is in the repository, not in a release: its command gets it from `main`. It reads the folder of the program from the receipt, and it removes each file and each profile line of the table above. The tests of SC373 to SC376 run it. The installer can make 4 things that stay: an empty `.profile`, an empty `.zshrc`, and the empty folders `~/.local/bin` and `~/.config/fish/conf.d`.
@@ -130,7 +138,13 @@ The maintainer gave the word for the repository and the release 0.1.0 on 2026-12
 | Ubuntu 24.04 in Docker, arm64 | the same | the same | the same |
 | Ubuntu 24.04 in Docker, x86_64 (emulated) | the same | the same | the same |
 
-**Homebrew and crates.io (later):**
+## The next releases
+
+1. Write the version in `Cargo.toml` and `Cargo.lock`, and its title in `CHANGELOG.md`. `dist` takes the text of the release from that title.
+2. After the merge, run the release workflow with the tag `v<version>`.
+3. Check the install command, `loopness --version`, `loopness self-update` from the release before, and the uninstall command, as for 0.1.0.
+
+## Homebrew and crates.io (later)
 
 1. **The tap:**
    - make the public repository `homebrew-tap` in the organization;

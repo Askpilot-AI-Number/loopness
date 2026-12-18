@@ -45,7 +45,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/mux/` | S1 | The `Mux` trait and the tmux backend |
 | `src/init/` | S2, S7a | The questions, the plan and the apply step of `init`; `update` and `diff`; the managed files, blocks and links of each agent folder, and the CLI table (`managed.rs`, S7a) |
 | `src/project.rs` | S2 | `info`, `where`, `projects`, `service add\|list\|remove` |
-| `src/output.rs` | S2 | The lines that the commands show to a person |
+| `src/output.rs` | S2, S14 | The output of the commands: plain text with a pipe and in the pane of an agent, or the banner, the marks and the colors in the terminal of a person. `main.rs` starts it before the command runs. A question at the start of a session starts it in `session/` |
 | `src/lockfile.rs` | S6a | A lock file between the commands of a project: the messages of `send`, and the changes of the board |
 | `src/vcs/` | S2 | `git init`, and the `VcsHost` trait with the GitHub backend: the account and its organizations, a new repository |
 | `src/agentcli/` | S3, S11b | The start command, `hook` and `statusline`, the screen of a pane, the hook files and the rules files (S11b: Codex), the model label, `model` |
@@ -61,7 +61,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
 | `assets/catalog/` | S1, S3, S7a, S10a, S10b | `clis.toml`, `tools.toml`, `languages.toml`, and `packs.toml` (S10b: the optional packs, their values, their skills and the data of the release status). `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. S10a adds the rules of the CC of each curated language (`[languages.complexity]`), with each fact in `docs/pack-checks.md`. |
 | `src/selfupdate.rs` | S12a | `self-update`: the newest version from the tags (`board/version.rs`), then the installer of that release with `curl` and `sh`. A program of Homebrew or of cargo gets its update command |
-| `dist-workspace.toml`, `.github/workflows/release.yml`, `install.ps1`, `uninstall.sh` | S12a | The config of `dist` and the release workflow that `dist generate` writes from it, the installer for WSL, and the uninstaller. `docs/release.md` has the facts and the steps of a release |
+| `dist-workspace.toml`, `.github/workflows/release.yml`, `install.sh`, `install.ps1`, `uninstall.sh` | S12a, S14 | The config of `dist` and the release workflow that `dist generate` writes from it, the install command, the installer for WSL, and the uninstaller. `docs/release.md` has the facts and the steps of a release |
 | `examples/sample/`, `scripts/sample.sh` | S11a | The sample project of the end-to-end check, and the script that makes it with bare origins and `loopness init`. A script for development: it is not a part of Loopness at run time (D1) |
 
 ## The files of Loopness

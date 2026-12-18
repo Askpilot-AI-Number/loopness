@@ -11,6 +11,8 @@ use crate::catalog::{self, Cli, Clis};
 use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
+use crate::output::error;
+use crate::say;
 use crate::session::{self, Project, named_panes, panes::pane_of, reviewer};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
@@ -272,9 +274,12 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
             .filter(|count| *count > 0)
         {
             not_sent(&format!("(NOT sent: {count} uncommitted files)"));
-            eprintln!(
-                "loopness: `{agent}` has {count} uncommitted files. Commit them first, or send again with --allow-dirty.\n  See them with: git -C {} status --short",
-                folder.display()
+            error(
+                "fail",
+                &format!(
+                    "`{agent}` has {count} uncommitted files. Commit them first, or send again with --allow-dirty.\n  See them with: git -C {} status --short",
+                    folder.display()
+                ),
             );
             return Ok(DIRTY);
         }
@@ -305,8 +310,11 @@ fn not_ready(project: &Project, sender: &str, agent: &str, text: &str, check: Ch
         Check::Ready => None,
         Check::Text => {
             not_sent("(NOT sent: the input line has text)");
-            eprintln!(
-                "loopness: the input line of `{agent}` has text: a draft of a person, or a message that did not submit. Nothing was typed. See it with: loopness capture {agent} 30"
+            error(
+                "fail",
+                &format!(
+                    "the input line of `{agent}` has text: a draft of a person, or a message that did not submit. Nothing was typed. See it with: loopness capture {agent} 30"
+                ),
             );
             Some(WAITS)
         }
@@ -319,13 +327,19 @@ fn not_ready(project: &Project, sender: &str, agent: &str, text: &str, check: Ch
             } else {
                 format!("`loopness pane open {agent}` starts it again.")
             };
-            eprintln!("loopness: the CLI of `{agent}` ended. Nothing was typed. {again}");
+            error(
+                "fail",
+                &format!("the CLI of `{agent}` ended. Nothing was typed. {again}"),
+            );
             Some(NO_CLI)
         }
         Check::Waits(what) => {
             not_sent("(NOT sent: the pane waits for a person)");
-            eprintln!(
-                "loopness: `{agent}` waits for a person ({what}). Nothing was typed. See it with: loopness capture {agent} 30"
+            error(
+                "fail",
+                &format!(
+                    "`{agent}` waits for a person ({what}). Nothing was typed. See it with: loopness capture {agent} 30"
+                ),
             );
             Some(WAITS)
         }
@@ -345,21 +359,27 @@ fn delivery_code(
         Delivery::Submitted => {
             log::message(&project.state(), sender, agent, text, "");
             if rounds > 1 {
-                eprintln!("loopness: `{agent}` needed {rounds} Enter presses.");
+                error("note", &format!("`{agent}` needed {rounds} Enter presses."));
             }
             0
         }
         Delivery::Pending => {
             log::message(&project.state(), sender, agent, text, "(NOT submitted)");
-            eprintln!(
-                "loopness: `{agent}` did not submit the message: the text is still in its input line after {rounds} Enter presses.\n  See it with: loopness capture {agent} 30"
+            error(
+                "fail",
+                &format!(
+                    "`{agent}` did not submit the message: the text is still in its input line after {rounds} Enter presses.\n  See it with: loopness capture {agent} 30"
+                ),
             );
             PENDING
         }
         Delivery::Unknown => {
             log::message(&project.state(), sender, agent, text, "");
-            eprintln!(
-                "loopness: sent to `{agent}`, but the screen shows no input line of its CLI to check it. See it with: loopness capture {agent} 30"
+            error(
+                "note",
+                &format!(
+                    "sent to `{agent}`, but the screen shows no input line of its CLI to check it. See it with: loopness capture {agent} 30"
+                ),
             );
             0
         }
@@ -397,28 +417,37 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
         format!("(NOT sent to {})", skipped.join(", "))
     };
     log::message(&project.state(), &sender, "all", &text, &note);
-    println!("Broadcast to {} panes:", ready.len());
+    say!("Broadcast to {} panes:", ready.len());
     for (pane, _, typed) in &ready {
-        println!("  {} ({})", pane.options[AGENT_AT], pane.id.0);
+        say!("  {} ({})", pane.options[AGENT_AT], pane.id.0);
         tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
     }
     let (failed, unknown) = submit_ready(&tmux, &ready)?;
     if !unknown.is_empty() {
-        eprintln!(
-            "loopness: no input line of the CLI to check it: {}",
-            unknown.join(", ")
+        error(
+            "note",
+            &format!(
+                "no input line of the CLI to check it: {}",
+                unknown.join(", ")
+            ),
         );
     }
     if !skipped.is_empty() {
-        eprintln!(
-            "loopness: nothing typed in {}: the pane waits for a person, its input line has text, or its CLI ended.",
-            skipped.join(", ")
+        error(
+            "fail",
+            &format!(
+                "nothing typed in {}: the pane waits for a person, its input line has text, or its CLI ended.",
+                skipped.join(", ")
+            ),
         );
     }
     if !failed.is_empty() {
-        eprintln!(
-            "loopness: did not submit in {}: the text is still in the input line.",
-            failed.join(", ")
+        error(
+            "fail",
+            &format!(
+                "did not submit in {}: the text is still in the input line.",
+                failed.join(", ")
+            ),
         );
         return Ok(PENDING);
     }

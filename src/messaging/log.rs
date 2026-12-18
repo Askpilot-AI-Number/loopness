@@ -8,6 +8,8 @@
 
 use crate::agentcli::ENV_AGENT;
 use crate::mux::Mux;
+use crate::output::dim;
+use crate::say;
 use crate::session;
 use crate::ui;
 use anyhow::{Result, bail};
@@ -120,7 +122,7 @@ pub fn run(cwd: &Path, text: &[String], popup: bool) -> Result<()> {
     }
     let offset = local_offset();
     for (time, text) in read(&path(&project.state()), PRINT_LINES) {
-        println!("{}  {text}", local_time(time, offset));
+        say!("{}  {text}", dim(&local_time(time, offset)));
     }
     Ok(())
 }

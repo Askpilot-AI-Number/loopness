@@ -12,7 +12,9 @@
 use crate::board::git::{fetch_timeout, quiet, stop};
 use crate::catalog::{self, Pack};
 use crate::config::{self, Config, Flow, Service};
+use crate::output::bold;
 use crate::review::complexity::matches;
+use crate::say;
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -114,8 +116,8 @@ pub fn status(cwd: &Path) -> Result<()> {
             .collect()
     });
     for (service, part) in services.iter().zip(parts) {
-        println!("=== {}", service.name);
-        println!("{part}");
+        say!("{}", bold(&format!("=== {}", service.name)));
+        say!("{part}");
     }
     Ok(())
 }

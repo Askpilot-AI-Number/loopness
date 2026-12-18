@@ -12,6 +12,7 @@ use super::forms::{self, Location, Place};
 use crate::catalog;
 use crate::config::{Exec, Service};
 use crate::exec;
+use crate::output;
 use crate::session;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -218,6 +219,11 @@ pub fn run(
         changed_files: work.changed.keys().cloned().collect(),
         checks,
     };
+    let (code, mark) = match verdict {
+        "red" => (RED, "fail"),
+        "incomplete" => (INCOMPLETE, "note"),
+        _ => (GREEN, "ok"),
+    };
     if let Some(out) = out {
         std::fs::create_dir_all(out)
             .with_context(|| format!("cannot make the folder {}", out.display()))?;
@@ -230,17 +236,16 @@ pub fn run(
             format!("{}\n", serde_json::to_string_pretty(&report)?),
         )
         .with_context(|| format!("cannot write {}", data.display()))?;
-        println!("{}. Report: {}", one_line(&report), text.display());
+        output::result(
+            mark,
+            &format!("{}. Report: {}", one_line(&report), text.display()),
+        );
     } else if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        print!("{}", markdown(&report));
+        output::text(&markdown(&report));
     }
-    Ok(match verdict {
-        "red" => RED,
-        "incomplete" => INCOMPLETE,
-        _ => GREEN,
-    })
+    Ok(code)
 }
 
 /// The number of changed lines of the service folder `folder` against the merge base of `base`

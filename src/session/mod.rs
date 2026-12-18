@@ -22,6 +22,7 @@ use crate::detect::program::version_at_least;
 use crate::init::ask::{self, Asker};
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Scope, Tmux};
+use crate::output::{self, result};
 use crate::project::agent_folder;
 use crate::ui;
 use anyhow::{Context, Result, bail};
@@ -205,6 +206,7 @@ fn choose_project(cwd: &Path) -> Result<PathBuf> {
     if names.is_empty() || !ask::terminal() {
         bail!(message);
     }
+    output::start("session");
     let index = Asker::new(true).choice("Which project?", &names, 0);
     Ok(registry.projects[index].root.clone())
 }
@@ -330,7 +332,10 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
         log::write(&project.state(), &format!("the session {session} started"));
     }
     if !flags.attach {
-        println!("The session {session} runs. `loopness` in the project attaches to it.");
+        result(
+            "ok",
+            &format!("The session {session} runs. `loopness` in the project attaches to it."),
+        );
         return Ok(0);
     }
     tmux.attach(&session).map(|()| 0)
@@ -342,9 +347,9 @@ fn stop(tmux: &Tmux, project: &Project, session: &str, runs: bool) -> Result<u8>
     if runs {
         tmux.kill_session(session)?;
         log::write(&project.state(), &format!("the session {session} stopped"));
-        println!("The session {session} stopped.");
+        result("ok", &format!("The session {session} stopped."));
     } else {
-        println!("The session {session} does not run.");
+        result("note", &format!("The session {session} does not run."));
     }
     Ok(0)
 }
@@ -384,8 +389,11 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
     set_agent_options(tmux, &pane, "architect", &runtime, cli)?;
     // A board pane that does not open does not stop the session.
     if let Err(error) = crate::board::pane::place(tmux, project, &pane) {
-        eprintln!(
-            "loopness: the board pane did not open ({error:#}). `loopness board pane open` opens it."
+        output::error(
+            "note",
+            &format!(
+                "the board pane did not open ({error:#}). `loopness board pane open` opens it."
+            ),
         );
     }
     // A work comes after the first run of the main session: it types no `/loopness-init`.

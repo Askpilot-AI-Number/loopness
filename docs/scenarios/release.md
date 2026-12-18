@@ -103,3 +103,39 @@ Then the exit code is not 0, and the program and the receipt stay
 And with the write permission, a second run removes both, and its exit code is 0
 And with a profile that the person cannot write, the output names the profile and the file with its new text, the exit code is 1, and the program stays
 And with a receipt that does not give the folder of the program, the output names the receipt, the exit code is 1, and no file changes
+
+### SC384 — `install.sh`
+
+`dist` makes the installer of a release, and its text cannot change. `install.sh` runs that installer, and shows its result in the look of Loopness (`docs/scenarios/output.md`). The tests of SC384 to SC387 are in `tests/install_sh.rs`, with a fake `curl` and a fake installer.
+
+Given a computer with no Loopness
+When a person runs `install.sh` in a terminal
+Then it downloads the installer of the newest release with `curl` and runs it
+And with no `curl`, or with a `curl` of snap, it downloads with `wget`
+And the output has the banner, the release, the folder of the program and the shell profiles with the line of the installer
+And the next steps are: open a new terminal, `loopness doctor`, `loopness init`
+And with a pipe, the output is the same text with no banner and no escape character
+
+### SC385 — An install that fails
+
+Given an installer that ends with the exit code 3, or a download that fails
+When a person runs `install.sh`
+Then the output shows the full text of the installer or of `curl`, and the exit code is the same
+And no temporary file stays, also after Ctrl-C
+And with a program that does not run on the computer, or with no `HOME`, the output tells it, and the exit code is 1
+
+### SC386 — The `PATH` after the install
+
+Given the folder of the program on the `PATH` already
+When a person runs `install.sh`
+Then the next steps do not ask for a new terminal
+And with no line in a shell profile, the output tells the person to add the folder to the `PATH`
+And a warning of the installer, for example a different `loopness` first on the `PATH`, shows as a note
+
+### SC387 — `uninstall.sh` in a terminal, and 1 banner for all
+
+Given an installed Loopness
+When a person runs `uninstall.sh` in a terminal
+Then the output has the banner, the changed shell profiles and the removed program, each with a green `✓`
+And an uninstall that stops shows its cause with a red `✗`
+And `loopness`, `install.sh` and `uninstall.sh` show the same banner

@@ -4,6 +4,7 @@
 //! `YYYY-MM-DD-<name>`: the date, the services, the topic, the severity counts and the verdict.
 //! Before a reviewer sets a severity, it finds the closest past review of the same service.
 
+use crate::output::result;
 use crate::project::agent_folder;
 use crate::session::{self, Project};
 use anyhow::{Context, Result};
@@ -228,6 +229,9 @@ pub fn run(cwd: &Path) -> Result<()> {
     let project = session::project(cwd, None)?;
     let (path, count) = write(&project)?;
     let reviews = if count == 1 { "review" } else { "reviews" };
-    println!("Wrote {}: {count} {reviews}.", path.display());
+    result(
+        "ok",
+        &format!("Wrote {}: {count} {reviews}.", path.display()),
+    );
     Ok(())
 }

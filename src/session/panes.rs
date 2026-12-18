@@ -4,6 +4,8 @@ use crate::agentcli::screen::{InputState, input_state, shows_dialog};
 use crate::catalog::{self, Cli};
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
+use crate::output::{dim, result};
+use crate::say;
 use crate::session::{
     self, Project, agent_names, agent_pane, agent_window, apply_tree, grid, layout,
     set_agent_options,
@@ -40,19 +42,25 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
                 .is_some_and(|service| !project.has(service))
         {
             for line in session::work::open(&project, work, std::slice::from_ref(agent))? {
-                println!("{line}");
+                say!("{line}");
             }
         }
         let (spec, runtime, cli) = agent_pane(&tmux, &project, &clis, agent)?;
         let (window, panes) = agent_window(&tmux, project.session())?;
         let (pane, before) = match pane_of(&panes, agent) {
             Some(pane) if !pane.dead => {
-                println!("{agent}: the pane is open already ({}).", pane.id.0);
+                result(
+                    "ok",
+                    &format!("{agent}: the pane is open already ({}).", pane.id.0),
+                );
                 continue;
             }
             Some(pane) => {
                 tmux.respawn(&pane.id, &spec)?;
-                println!("{agent}: the CLI of the pane ended, and it starts again.");
+                result(
+                    "note",
+                    &format!("{agent}: the CLI of the pane ended, and it starts again."),
+                );
                 (pane.id.clone(), None)
             }
             None => {
@@ -60,7 +68,7 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
                 let before = tmux.layout(&window)?;
                 let pane = add(&tmux, &panes, &spec)?;
                 log::write(&project.state(), &format!("{agent}: the pane opened"));
-                println!("{agent}: the pane is open ({}).", pane.0);
+                result("ok", &format!("{agent}: the pane is open ({}).", pane.0));
                 (pane, Some(before))
             }
         };
@@ -68,11 +76,14 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
         if let Some(before) = before
             && let Err(error) = place(&tmux, &project, &window, &panes, before, &pane, agent)
         {
-            println!(
-                "{agent}: the pane did not get its place ({error:#}). `loopness position` can move it."
+            result(
+                "note",
+                &format!(
+                    "{agent}: the pane did not get its place ({error:#}). `loopness position` can move it."
+                ),
             );
         }
-        println!("{}", wait(&tmux, &pane, agent, cli));
+        say!("{}", wait(&tmux, &pane, agent, cli));
     }
     Ok(())
 }
@@ -106,8 +117,11 @@ pub(crate) fn place(
     match grid::apply_saved(tmux, project, window) {
         Ok(true) => return Ok(()),
         Ok(false) => {}
-        Err(error) => println!(
-            "{agent}: loopness did not use the saved grid ({error:#}). The rules place the pane."
+        Err(error) => result(
+            "note",
+            &format!(
+                "{agent}: loopness did not use the saved grid ({error:#}). The rules place the pane."
+            ),
         ),
     }
     let (text, width, height) = before;
@@ -195,7 +209,7 @@ pub fn close(cwd: &Path, agent: &str, force: bool) -> Result<()> {
             "`{agent}` is a reviewer. `loopness reviewer close {agent}` closes it, with its lead and its parts."
         );
     }
-    println!("{}", close_pane(&project, &tmux, agent, force)?);
+    result("ok", &close_pane(&project, &tmux, agent, force)?);
     Ok(())
 }
 
@@ -240,7 +254,7 @@ pub fn minimize(cwd: &Path, agent: &str) -> Result<()> {
     let Some(pane) = pane_of(&panes, agent) else {
         bail!("`{agent}` has no pane");
     };
-    println!("{}", toggle_minimize(&tmux, &window, &pane.id, agent)?);
+    result("ok", &toggle_minimize(&tmux, &window, &pane.id, agent)?);
     Ok(())
 }
 
@@ -284,9 +298,14 @@ pub fn zoom(cwd: &Path, agent: &str) -> Result<()> {
     };
     tmux.zoom(&pane.id)?;
     if tmux.display(&window, "#{window_zoomed_flag}")? == "1" {
-        println!("{agent}: the pane fills the window. `loopness pane zoom {agent}` ends the zoom.");
+        result(
+            "ok",
+            &format!(
+                "{agent}: the pane fills the window. `loopness pane zoom {agent}` ends the zoom."
+            ),
+        );
     } else {
-        println!("{agent}: the zoom ended.");
+        result("ok", &format!("{agent}: the zoom ended."));
     }
     Ok(())
 }
@@ -302,10 +321,11 @@ pub fn list(cwd: &Path) -> Result<()> {
         .max()
         .unwrap_or(5)
         .max(5);
-    println!(
+    let head = format!(
         "{:<width$}  {:<6}  {:<12}  {:<5}  waits",
         "agent", "pane", "cli", "state"
     );
+    say!("{}", dim(&head));
     for name in names {
         match pane_of(&panes, name) {
             Some(pane) => {
@@ -317,12 +337,13 @@ pub fn list(cwd: &Path) -> Result<()> {
                     &pane.options[1]
                 };
                 let waits = if pane.options[2] == "1" { "yes" } else { "-" };
-                println!(
+                say!(
                     "{name:<width$}  {:<6}  {:<12}  {state:<5}  {waits}",
-                    pane.id.0, pane.options[3]
+                    pane.id.0,
+                    pane.options[3]
                 );
             }
-            None => println!("{name:<width$}  {:<6}  {:<12}  {:<5}  -", "-", "-", "-"),
+            None => say!("{name:<width$}  {:<6}  {:<12}  {:<5}  -", "-", "-", "-"),
         }
     }
     Ok(())

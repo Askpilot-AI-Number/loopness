@@ -7,6 +7,8 @@ pub mod release;
 
 use crate::catalog::{self, Pack, Packs, ValueKind};
 use crate::config::{self, CONFIG_FILE, Config, edit};
+use crate::output::{field, result};
+use crate::say;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
@@ -222,7 +224,7 @@ pub fn list(cwd: &Path) -> Result<()> {
         if on && !missing.is_empty() {
             line.push_str(&format!(" Not set: {}.", missing.join(", ")));
         }
-        println!("{line}");
+        say!("{line}");
     }
     Ok(())
 }
@@ -233,12 +235,15 @@ pub fn show(cwd: &Path, name: &str) -> Result<()> {
     let config = config::load(&config::require_root(cwd)?)?;
     let packs = catalog::packs()?;
     let pack = pack(&packs, name)?;
-    println!("pack {}: {}", pack.key, state(is_on(&config, &pack.key)));
+    field(
+        &format!("pack {}", pack.key),
+        state(is_on(&config, &pack.key)),
+    );
     if let Some(mcp) = &pack.mcp {
-        println!("mcp server: {mcp}");
+        field("mcp server", mcp);
     }
     for line in value_lines(&config, pack) {
-        println!("{line}");
+        say!("{line}");
     }
     Ok(())
 }
@@ -257,10 +262,13 @@ pub fn turn(cwd: &Path, name: &str, on: bool) -> Result<()> {
     } else {
         "remove its skills"
     };
-    println!(
-        "pack {}: {}. Run `loopness update` to {action}.",
-        pack.key,
-        state(on)
+    result(
+        "ok",
+        &format!(
+            "pack {}: {}. Run `loopness update` to {action}.",
+            pack.key,
+            state(on)
+        ),
     );
     Ok(())
 }
@@ -323,10 +331,11 @@ pub fn set(cwd: &Path, name: &str, key: &str, value: Option<&str>) -> Result<()>
     let mut document = edit::open(&root)?;
     edit::set_pack_value(&mut document, &pack.key, &path, new.clone())?;
     save_checked(&root, &document)?;
-    match new {
-        Some(_) => println!("pack {}: {key} = {}", pack.key, value.unwrap_or("")),
-        None => println!("pack {}: {key} is not set", pack.key),
-    }
+    let text = match new {
+        Some(_) => format!("{key} = {}", value.unwrap_or("")),
+        None => format!("{key} is not set"),
+    };
+    result("ok", &format!("pack {}: {text}", pack.key));
     Ok(())
 }
 

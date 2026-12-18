@@ -13,6 +13,8 @@ pub mod version;
 use crate::config::Config;
 use crate::lockfile::LockFile;
 use crate::messaging::log;
+use crate::output::{columns, result};
+use crate::say;
 use crate::session::{self, Project};
 use crate::vcs;
 use anyhow::{Context, Result, bail};
@@ -368,7 +370,7 @@ pub fn add(cwd: &Path, new: &NewItem) -> Result<()> {
             item.title
         ),
     );
-    println!("{}", item.id);
+    result("ok", &item.id);
     Ok(())
 }
 
@@ -407,7 +409,7 @@ pub fn set(cwd: &Path, id: &str, status: Status, note: Option<&str>) -> Result<(
         1 => " (1 old done task moved to the archive)".to_string(),
         count => format!(" ({count} old done tasks moved to the archive)"),
     };
-    println!("{id} {}{note}", status.name());
+    result("ok", &format!("{id} {}{note}", status.name()));
     Ok(())
 }
 
@@ -450,7 +452,7 @@ pub fn edit(cwd: &Path, id: &str, changes: &Changes) -> Result<()> {
         }
         Ok(item.id.clone())
     })?;
-    println!("{id} changed");
+    result("ok", &format!("{id} changed"));
     Ok(())
 }
 
@@ -458,7 +460,7 @@ pub fn edit(cwd: &Path, id: &str, changes: &Changes) -> Result<()> {
 pub fn remove(cwd: &Path, id: &str) -> Result<()> {
     let state = project(cwd)?.state();
     let id = remove_item(&state, id)?;
-    println!("{id} removed");
+    result("ok", &format!("{id} removed"));
     Ok(())
 }
 
@@ -477,10 +479,13 @@ pub fn remove_item(state: &Path, id: &str) -> Result<String> {
 pub fn clear(cwd: &Path) -> Result<()> {
     let state = project(cwd)?.state();
     let count = clear_root(&state)?;
-    println!(
-        "The board is clear: {} moved to {}.",
-        tasks(count),
-        state.join(ARCHIVE).display()
+    result(
+        "ok",
+        &format!(
+            "The board is clear: {} moved to {}.",
+            tasks(count),
+            state.join(ARCHIVE).display()
+        ),
     );
     Ok(())
 }
@@ -521,14 +526,14 @@ pub fn list(cwd: &Path, json: bool) -> Result<()> {
     }
     let clock = log::local_time(log::parse_stamp(&now()).unwrap_or(0), log::local_offset());
     let options = frame::Tasks {
-        width: 100,
+        width: columns(100),
         color: false,
         done: true,
         head: Some(&clock[11..16]),
         closes: false,
     };
     for line in frame::tasks(&board, &[], &options).0 {
-        println!("{line}");
+        say!("{line}");
     }
     Ok(())
 }
@@ -537,12 +542,15 @@ pub fn list(cwd: &Path, json: bool) -> Result<()> {
 pub fn check(cwd: &Path) -> Result<()> {
     let done = commits(&project(cwd)?)?;
     match done.len() {
-        0 => println!("No SHIP task has a new commit."),
+        0 => result("note", "No SHIP task has a new commit."),
         _ => {
             for commit in done {
-                println!(
-                    "{}: {} committed {} {}",
-                    commit.id, commit.service, commit.short, commit.subject
+                result(
+                    "ok",
+                    &format!(
+                        "{}: {} committed {} {}",
+                        commit.id, commit.service, commit.short, commit.subject
+                    ),
                 );
             }
         }

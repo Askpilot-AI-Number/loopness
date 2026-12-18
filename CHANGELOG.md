@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — 2026-12-18
+
+- The look of the commands in a terminal (S14, decision D27): the Loopness banner, then the version and the command, then the output with a few colors. Green `✓` is OK, yellow `•` is a note, and red `✗` is a problem. A long line breaks between 2 words. `--help`, `--version` and the errors have the same look (SC377 to SC383).
+- With a pipe and in the pane of an agent, the output of each command is the same plain text as before. `NO_COLOR` gives the look with no color, and `TERM=dumb` gives plain text.
+- `install.sh`: the new install command. It runs the installer of the newest release, and it shows the result and the next steps (SC384 to SC386). The installer of `dist` still works.
+- `uninstall.sh` has the same look (SC387). With a pipe, its lines have the form `Changed: ~/.zshrc`.
+
 ## 0.1.0 — 2026-12-18
 
 - The repository: the cargo skeleton with `loopness --version` and `loopness --help`.

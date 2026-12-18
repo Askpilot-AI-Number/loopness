@@ -505,28 +505,30 @@ esac"#;
             extra: &[String],
             args: &[&str],
         ) -> PaneId {
-            let script = format!(
-                "{} {}; printf 'exit=%s\\n' \"$?\"; /bin/sleep 600",
-                env!("CARGO_BIN_EXE_loopness"),
-                args.join(" ")
-            );
+            let script = format!("{} {}", env!("CARGO_BIN_EXE_loopness"), args.join(" "));
+            self.terminal_script(server, folder, extra, &script)
+        }
+
+        /// Run the shell script `script` in a terminal, as `terminal_with`.
+        pub fn terminal_script(
+            &self,
+            server: &TmuxServer,
+            folder: &str,
+            extra: &[String],
+            script: &str,
+        ) -> PaneId {
+            let script = format!("{script}; printf 'exit=%s\\n' \"$?\"; /bin/sleep 600");
             let environment = [
                 format!("PATH={}", self.path("bin").display()),
                 format!("HOME={}", self.path("home").display()),
                 format!("GIT_CONFIG_GLOBAL={}", self.path("gitconfig").display()),
             ];
             let profile = profile_variable();
-            let mut command = vec!["/usr/bin/env", "-i"];
+            let mut command = vec!["/usr/bin/env", "-i", "TERM=xterm"];
             command.extend(environment.iter().map(String::as_str));
             command.extend(profile.as_deref());
             command.extend(extra.iter().map(String::as_str));
-            command.extend([
-                "GIT_CONFIG_NOSYSTEM=1",
-                "TERM=xterm",
-                "/bin/sh",
-                "-c",
-                &script,
-            ]);
+            command.extend(["GIT_CONFIG_NOSYSTEM=1", "/bin/sh", "-c", &script]);
             let folder = self.path(folder);
             let folder = folder.to_string_lossy();
             let mut start = vec!["new-session", "-d", "-s", "loopness", "-c", &folder];
