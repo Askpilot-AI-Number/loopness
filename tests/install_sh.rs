@@ -307,6 +307,12 @@ fn sc387_uninstall_sh_and_1_banner_for_all() {
         let script = format!("sh < '{INSTALL}'");
         assert_eq!(first(&script, variables), expected, "{variables}");
     }
+    // A terminal that gives no size: the banner of 5 rows.
+    sandbox.fake("stty", "echo 0 0");
+    let script = format!("sh < '{INSTALL}'");
+    let expected = first(&format!("{loopness} doctor"), "COLORTERM=truecolor");
+    assert_eq!(expected, banner(&doctor)[0]);
+    assert_eq!(first(&script, "COLORTERM=truecolor"), expected);
     // The 2 scripts have the same functions for their look.
     let look = |script: &str| {
         let text = read(std::path::Path::new(script));

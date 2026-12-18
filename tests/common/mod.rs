@@ -444,7 +444,13 @@ esac"#;
             // A new file, not a write through a link: that write changes the real program.
             let new = self.path(&format!("bin/.{name}.new"));
             let _ = fs::remove_file(&new);
-            write(&new, &format!("#!/bin/sh\n{body}\n"));
+            // `cp` writes the program, not this process. A program that a different test starts at
+            // the same time gets a copy of each open file of this process until its `exec`. Linux
+            // does not run a program that is open for writing: "Text file busy".
+            let text = self.path(&format!("bin/.{name}.text"));
+            write(&text, &format!("#!/bin/sh\n{body}\n"));
+            let copied = Command::new("cp").arg(&text).arg(&new).status();
+            assert!(copied.expect("run cp").success(), "copy the program");
             fs::set_permissions(&new, fs::Permissions::from_mode(0o755))
                 .expect("make the program executable");
             self.replace(&new, name);
