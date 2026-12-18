@@ -2,7 +2,7 @@
 
 Loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. Loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 14 sessions, S0 to S13. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b and S13c have 4 parts of their own, S13d has 5, and S13b2 and S13b3 have 2 each (a and b). Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
+The work has 14 sessions, S0 to S13. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b and S13c have 4 parts of their own, S13d has 5, and S13b2 and S13b3 have 2 each (a and b). 2 parts of S13d are skipped. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
 
 ## Sessions
 
@@ -45,11 +45,11 @@ The work has 14 sessions, S0 to S13. Each session has its own plan, its own scen
 | S13c4 | Quality: CRAP of the other modules | Split the 18 functions of `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` with a CC above 10 | done |
 | S13d1 | Quality: mutants of `review/` | All 906 mutants of `review/`, and a test for each mutant that survives | done |
 | S13d2 | Quality: mutants of `ui/` | All 908 mutants of `ui/`, and a test for each mutant that survives | done |
-| S13d3 | Quality: mutants of `session/` | All 836 mutants of `session/`, and a test for each mutant that survives | planned |
-| S13d4 | Quality: mutants of `board/` and `messaging/` | All 928 mutants of `board/` and `messaging/`, and a test for each mutant that survives | planned |
-| S13d5 | Quality: mutants of the other modules | All 1,142 mutants of `init/`, `config/`, `agentcli/`, `packs/`, `assets/`, `mux/`, `detect/` and the other files, and a test for each mutant that survives | planned |
+| S13d3 | Quality: mutants of `session/work.rs` | The 194 mutants of `src/session/work.rs`, which protects the work of a person in a worktree, and a test for each mutant that survives. They run on Linux with a memory limit. The other 642 mutants of `session/` are skipped | done |
+| S13d4 | Quality: mutants of `board/` and `messaging/` | All 928 mutants of `board/` and `messaging/`, and a test for each mutant that survives | skipped |
+| S13d5 | Quality: mutants of the other modules | All 1,142 mutants of `init/`, `config/`, `agentcli/`, `packs/`, `assets/`, `mux/`, `detect/` and the other files, and a test for each mutant that survives | skipped |
 
-**Next:** S13d3. The 5 defects that S13b found have their fix (`docs/quality.md`). The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
+**Next:** S13 is done. On 2026-12-18, the maintainer skipped the mutants of S13d that did not run (`docs/quality.md`). CI runs the mutants of the changed code of each pull request. The WSL check (`docs/wsl-check.md`) needs a Windows computer. The first publication waits for the word of the maintainer (`docs/release.md`, D24).
 
 ## Decisions
 

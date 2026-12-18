@@ -160,7 +160,8 @@ When a person runs `loopness work open fix api`
 Then `site` is not a service of the work: `loopness where site` in the work fails with the hint of `pane open`
 And `loopness work list` shows only the worktree of `api`, and it shows it 1 time when the work has a link to it
 And `loopness work close fix` closes the work with the exit code 0
-And when the lock file has `AGENTS.md` and `api/AGENTS.md`, `loopness work open root site` names only `AGENTS.md` as a managed file that the branch does not have: `api/AGENTS.md` is of `api`
+And the lock file has `AGENTS.md`, `api/AGENTS.md` and a file in `.loopness/`, and no branch has them
+And `loopness work open root site` then names only `AGENTS.md`: `api/AGENTS.md` is of `api`, and the file in `.loopness/` is of no service
 
 ### SC242 — A job of the main session while a work runs
 
@@ -209,7 +210,7 @@ And `Counting objects` at 50 percent is 0.15 of the fetch, and a phase that is n
 Given the work `fix` with the worktree of `api` 1 commit behind `origin/main`, and no session of the work
 When a person runs `loopness --work fix --no-attach` in a terminal, and answers `y`
 Then the terminal shows the question, then the live view and the line `1 of 1 worktrees are at origin/main`, and the session `shop-fix` runs
-And the question stays on the screen above the live view
+And the question stays on the screen
 And the worktree is at `origin/main`
 And with `LOOPNESS_WORK_SYNC_AT_START=0`, the start asks no question
 And when the output goes to a file, the start asks no question

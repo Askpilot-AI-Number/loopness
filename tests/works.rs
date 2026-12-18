@@ -996,10 +996,10 @@ fn sc241_a_root_repository_with_a_nested_repository() {
     assert!(rows[0].starts_with("  api  "), "{list}");
     let closed = success(&run(&sandbox, &server, &["work", "close", "fix"]));
     assert!(closed.contains("The work fix is closed."), "{closed}");
-    // The lock file has a managed file of each service, and neither branch has it.
+    // The lock file has a managed file of each service and 1 of no service. No branch has them.
     write(
         &sandbox.path("work/shop/.loopness/loopness.lock"),
-        "loopness = \"0.0.1\"\n\n[blocks]\n\"AGENTS.md\" = \"x\"\n\"api/AGENTS.md\" = \"x\"\n",
+        "loopness = \"0.0.1\"\n\n[blocks]\n\"AGENTS.md\" = \"x\"\n\"api/AGENTS.md\" = \"x\"\n\".loopness/the-architect/AGENTS.md\" = \"x\"\n",
     );
     let output = success(&run(&sandbox, &server, &["work", "open", "root", "site"]));
     assert!(
@@ -1818,7 +1818,7 @@ fn sc308_the_edges_of_close_remove_and_sync() {
     git_with("case \"$*\" in *rev-list*|*'worktree remove'*) exit 1;; esac");
     refuses(
         &["work", "remove", "fix", "api"],
-        "api: git worktree remove",
+        "api: git worktree remove: git failed",
     );
     git_with("case \"$*\" in *rev-list*) exit 1;; esac");
     let output = success(&run(&sandbox, &server, &["work", "remove", "fix", "api"]));
