@@ -1201,11 +1201,15 @@ fn sc248_the_events_of_a_sync() {
     assert_eq!(done["moved"], 1);
     assert_eq!(events.last().unwrap()["event"], "end");
     assert_eq!(events.last().unwrap()["ok"], true);
-    use loopness::ui::sync::fetch_phase;
+    use loopness::ui::sync::{fetch_part, fetch_phase};
     assert_eq!(
         fetch_phase("remote: Counting objects:  50% (5/10)"),
         Some(("Counting objects".to_string(), 50))
     );
+    // The part of the fetch: `Counting objects` goes from 0.1 to 0.2, so 50% of it is 0.15.
+    let part = fetch_part("Counting objects", 50).expect("a phase of git");
+    assert!((part - 0.15).abs() < 1e-9, "{part}");
+    assert_eq!(fetch_part("Writing objects", 50), None);
     assert_eq!(fetch_phase("remote: Enumerating objects: 10, done."), None);
     assert_eq!(
         fetch_phase(" * branch            main       -> FETCH_HEAD"),

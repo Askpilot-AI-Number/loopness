@@ -209,6 +209,8 @@ And the note says that the pane runs now and gets the new values at the next sta
 And the rows of the CLIs, the models and the efforts show the selection in orange
 And the CLI that is not installed is grey
 And a CLI with a model row that is wider than the CLI row keeps each button in the popup, with its full label
+And the popup is 142 x 23 cells, and each button has its exact area, from the left edge of the widest row
+And in a popup of 50 cells, the buttons of a row get fewer cells, so that the row fits
 
 ### SC163 — The answers of the popup
 
@@ -219,6 +221,8 @@ And a click on Claude Code again selects Opus 5.5 and `high`
 And a click on a grey CLI does nothing
 And a click on a model with the effort `high` keeps `high`
 And a click on the selected CLI keeps the selection
+And a click on the first effort selects it, and a click on the third model selects that model
+And when the effort of the pane is not an effort of its model, the default effort of the CLI is selected
 And Save, or the key `s`, ends the popup with OK
 And Cancel, or the key `c`, ends it with Cancel
 And Escape and a click outside the buttons do nothing
@@ -286,6 +290,7 @@ When the popup draws its frame
 Then the heading is `AI agent CLI, model and effort of each reviewer`, and the note says that a part that runs keeps its model
 And the selector row has Lead, Correctness, Scenarios, Tests and Security, with Lead in orange
 And the rows of the CLIs, the models and the efforts show the selection of the lead
+And the popup is 142 x 25 cells, and the selector row starts at the left edge of the widest row
 
 ### SC221 — The answers of the reviewers popup
 
@@ -341,9 +346,12 @@ Given the sync popup of the worktree of `api` (folder, branch `work/fix`, 2 new 
 When the popup draws its question
 Then it has the heading `WORK SYNC  api`, the question "Bring the worktree of api forward to origin/develop?", the line of the commits, "Fast-forward only", the warning, and the buttons Sync and Cancel
 And `n` gives Cancel, and `y` starts the sync
+And a click on Cancel gives Cancel, and a different key does nothing
+And the question comes right after the heading, with 1 empty row between 2 lines
 And while the sync runs, the footer says "The sync runs. Close ends the popup after it."
 And the live view takes its rows from the `start` event of the sync: the worktree of the services `api` and `worker` is 1 row, `api, worker`
 And with the events of a good sync, the live view has that row with a check mark, `100%` and `HEAD = origin/develop · 2 new commits`, the summary `1/1 worktrees`, the end line, and the button Close; Enter gives 100
+And then a click on Close also gives 100, and a different key does nothing
 
 ### SC250 — The close popup
 
@@ -353,6 +361,7 @@ Then the popup has the heading `CLOSE WORKTREE  api`, the file, the line that th
 And when the worktree has no uncommitted file but 1 commit of its own, the popup has the amber line, the commit `1a2b3c4 own` and its file, "The branch keeps them after the close", and the buttons Close and Cancel
 And then the popup does not say "No change"
 And when the worktree has the services `api` and `worker`, the popup says that the panes of `api` and `worker` close
+And with 1 service and no agent that works, the popup says that the pane of `api` closes, and it has no warning
 And when a review of `api` runs, the close is not possible
 And `y` starts the close, and with the result lines of the close, the popup shows them and OK; Enter gives 100
 And after the close, a press on OK also gives 100, and a different key does nothing
@@ -503,9 +512,14 @@ And a worktree whose sync fails with no safe cause gets the red mark
 And the close popup lists its first 8 files, then "… and N more". A list of 8 files shows each file, with no "more" line
 And the summary bar of the sync view shows the mean of the rows: 1 row at 50% and 1 row at 0% give 25%
 And the mark of a row that runs is the frame of the spinner at its time, with a new frame each 80 ms
+And in 80 cells, with names of 3 letters, the bar of a row has 21 cells, and the summary bar has 31
+And in color, the name is white and bold
+And a long failure continues on the next rows, under the name: 8 cells from the left edge for a name of 3 letters
+And the end line counts only the worktrees whose sync is good
 And when the agent of the service works, the close popup warns that the close stops it
 And a press on Close starts the close, and a press outside each area or a different key does nothing
 And while the close runs, each input does nothing, and the result shows its notes
+And the result comes right after the heading, with 1 empty row before its notes. A good result is green, and a failure is red
 
 ### SC370 — The board pane whose terminal goes away
 

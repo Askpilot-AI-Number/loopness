@@ -390,6 +390,7 @@ When the popup shows it
 Then the title is "GATE REPORT · api"
 And each line of the file has its row, with no time and no line between 2 lines
 And a text of the width of the view fits in 1 row
+And 2 words and the space between them in the width of the view also fit in 1 row
 And an empty file gives the text "The file is empty." in the middle row of the view, and a file with lines does not
 
 ### SC337 — A date out of range

@@ -481,21 +481,7 @@ fn serve_close(data: &worktree::CloseChoice, out: &mut impl Write) -> i32 {
 /// each second.
 fn serve_log(file: &Path, title: Option<&str>, out: &mut impl Write) -> i32 {
     let offset = log::local_offset();
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut input = std::io::stdin();
-        loop {
-            let mut buffer = [0u8; 1024];
-            let chunk = match input.read(&mut buffer) {
-                Ok(0) | Err(_) => None,
-                Ok(count) => Some(buffer[..count].to_vec()),
-            };
-            let end = chunk.is_none();
-            if sender.send(chunk).is_err() || end {
-                return;
-            }
-        }
-    });
+    let receiver = crate::board::pane::read_input();
     let mut view = title.map_or_else(LogView::default, |title| LogView::text(title, Vec::new()));
     let mut stamp = None;
     let mut pending = Vec::new();

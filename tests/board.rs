@@ -1909,11 +1909,14 @@ mod sandbox {
         terminal.right_click(api.left + 5, api.top);
 
         terminal.wait_for("Close the pane of api.");
+        // The board pane shows it, not the message line of the client.
+        let board = board_pane(&server).unwrap();
+        let shown = server.raw(&["capture-pane", "-p", "-t", &board.id.0]);
+        assert!(shown.contains("Close the pane of api."), "{shown}");
         let architect = agent(&server, "architect");
         terminal.right_click(architect.left + 5, architect.top);
         terminal.wait_for("Close the full session shop");
         // A board pane in copy mode gets no keys: it stays in copy mode.
-        let board = board_pane(&server).unwrap();
         server.raw(&["copy-mode", "-t", &board.id.0]);
         terminal.right_click(api.left + 8, api.top);
         sleep(Duration::from_millis(1000));

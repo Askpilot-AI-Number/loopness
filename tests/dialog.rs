@@ -148,6 +148,118 @@ fn sc127_the_frames_of_the_popups() {
     let mut joined = rest;
     joined.extend_from_slice(&event[4..]);
     assert_eq!(question.answer(&joined, &frame.areas).0, Some(YES));
+
+    // The exact sizes. The question: 1 empty row, its line, 1 empty row and the 4 rows of the
+    // footer. A detail adds 1 empty row and its line. The refusal: the 3 rows of the heading, 2
+    // empty rows, its reason, 1 empty row and the footer.
+    let detail = Popup::Question {
+        question: "Close api?".to_string(),
+        detail: "The pane stops.".to_string(),
+    };
+    assert_eq!(question.size(), (64, 7));
+    assert_eq!(detail.size(), (64, 9));
+    assert_eq!(refusal.size(), (64, 11));
+    // The move map: 3 columns of 22 cells, 2 spaces between them, and 2 cells at each side. The
+    // tallest column has 3 places, with 1 empty row between 2 places.
+    assert_eq!(map.size(), (74, 17));
+    assert_eq!(wide_map().size(), (98, 17));
+
+    // A title is in the middle of its row.
+    let frame = question.frame(64, 7);
+    assert_eq!(
+        strip(&frame.rows[1]),
+        format!("{}Close api?", " ".repeat(27))
+    );
+    let frame = refusal.frame(64, 11);
+    assert_eq!(
+        strip(&frame.rows[1]),
+        format!("{}Minimize is not permitted", " ".repeat(19))
+    );
+    // Each button has its exact area. Yes is 2 cells from the left edge, and No is 2 cells from
+    // the right edge. Both are in the 3 rows under the first footer row.
+    assert_eq!(
+        question.frame(64, 7).areas,
+        [(YES, (3, 16, 5, 7)), (NO, (49, 62, 5, 7))]
+    );
+    // The labels are in the middle of their buttons.
+    assert_eq!(
+        strip(&question.frame(64, 7).rows[5]),
+        format!("       Yes{}      No", " ".repeat(38))
+    );
+
+    // The move map: each place has its exact area, and each column its exact cells.
+    let frame = map.frame(74, 17);
+    assert_eq!(
+        frame.areas,
+        [
+            (CHOICE + 3, (51, 72, 8, 8)),
+            (CHOICE, (3, 24, 10, 10)),
+            (CHOICE + 1, (27, 48, 10, 10)),
+            (CHOICE + 2, (27, 48, 12, 12)),
+            (CANCEL, (59, 72, 15, 17)),
+        ]
+    );
+    let plain: Vec<String> = frame.rows.iter().map(|row| strip(row)).collect();
+    let cells = |text: &str| {
+        let space = 22 - text.len();
+        format!(
+            "{}{text}{}",
+            " ".repeat(space / 2),
+            " ".repeat(space - space / 2)
+        )
+    };
+    // The test drops the spaces at the end of a row.
+    let line = |a: &str, b: &str, c: &str| {
+        format!("  {}  {}  {}", cells(a), cells(b), cells(c))
+            .trim_end()
+            .to_string()
+    };
+    assert_eq!(
+        plain[5],
+        format!(
+            "    {}",
+            "Click a pane to switch with it. Click a + place to move api there."
+        )
+    );
+    assert_eq!(
+        plain[7..13],
+        [
+            line("architect", "api", "+ new column"),
+            line("", "", ""),
+            line("+ bottom", "web", ""),
+            line("", "", ""),
+            line("", "+ bottom", ""),
+            String::new(),
+        ]
+    );
+    // In a narrower popup, each column has fewer cells: 4 columns in 81 cells have 17 cells each.
+    assert_eq!(
+        wide_map().frame(81, 17).areas,
+        [
+            (CHOICE + 4, (42, 58, 8, 8)),
+            (CHOICE + 3, (61, 77, 8, 8)),
+            (CHOICE, (4, 20, 10, 10)),
+            (CHOICE + 1, (23, 39, 10, 10)),
+            (CHOICE + 2, (23, 39, 12, 12)),
+            (CANCEL, (66, 79, 15, 17)),
+        ]
+    );
+}
+
+/// The move map with a third column, `worker`: with the place "+ new column", 4 columns.
+fn wide_map() -> Popup {
+    let Popup::Move(mut data) = map() else {
+        unreachable!("map() is a move map")
+    };
+    data.columns.push(MapColumn {
+        items: vec![MapItem {
+            label: "worker".to_string(),
+            choice: Some(4),
+            own: false,
+        }],
+        bottom: None,
+    });
+    Popup::Move(data)
 }
 
 /// SC338 of `docs/scenarios/buttons.md`: the edges of the popups and of their keys.
@@ -179,6 +291,41 @@ fn sc338_the_edges_of_the_popups_and_their_keys() {
     assert_eq!(question.gone(), NO);
     // The half blocks above a button have the color of the button on the color of the footer.
     let (width, height) = question.size();
+    // A report of the terminal (`ESC [0n`) gives no answer, also with its last byte `n`.
+    let areas = question.frame(width, height).areas;
+    assert_eq!(question.answer(b"\x1b[0n", &areas).0, None);
+    // A popup of fewer rows than the footer needs: 1 row of body, and the footer.
+    assert_eq!(question.frame(width, 3).rows.len(), 5);
+    // A popup that is narrower than its size: No comes after Yes, also when the right edge is
+    // nearer.
+    assert_eq!(
+        question.frame(35, height).areas,
+        [(YES, (3, 16, 5, 7)), (NO, (21, 34, 5, 7))]
+    );
+    // The codes of the places are 65 to 99: the place 35 would be 100, the code of Yes, so it has
+    // no area.
+    let last = Popup::Move(MoveMap {
+        pane: "api".to_string(),
+        columns: vec![MapColumn {
+            items: [34, 35]
+                .iter()
+                .map(|choice| MapItem {
+                    label: format!("pane {choice}"),
+                    choice: Some(*choice),
+                    own: false,
+                })
+                .collect(),
+            bottom: None,
+        }],
+        new_column: None,
+    });
+    let codes: Vec<i32> = last
+        .frame(last.size().0, last.size().1)
+        .areas
+        .iter()
+        .map(|(code, _)| *code)
+        .collect();
+    assert_eq!(codes, [CHOICE + 34, CANCEL]);
     let rows = question.frame(width, height).rows;
     for color in ["255;136;0", "158;158;158"] {
         let side = format!("\x1b[38;2;{color};48;2;28;28;28m▄");
@@ -289,6 +436,10 @@ fn sc336_the_frame_of_a_text_file() {
             "{length}: {rows:#?}"
         );
     }
+    // 2 words and the space between them in 77 cells also fit in 1 row.
+    let rows = rows_of(format!("{} {}", "x".repeat(38), "y".repeat(38)));
+    let at = rows.iter().position(|row| row.starts_with(" x")).unwrap();
+    assert_eq!(rows[at + 1].trim(), "end", "{rows:#?}");
     // An empty file: the text in 1 row, the middle row of the view.
     let mut empty = LogView::text("GATE REPORT · api", Vec::new());
     let rows: Vec<String> = empty
@@ -393,7 +544,7 @@ fn sc140_the_frame_of_the_log_popup() {
         view.answer(&press(&frame, CLOSE), &frame.areas).0,
         Some(CLOSE)
     );
-    for input in [&b"\x1b\x1b"[..], b"q", b"\x03"] {
+    for input in [&b"\x1b\x1b"[..], b"q", b"\x03", b"\x1b[<0;1;1M"] {
         assert_eq!(view.answer(input, &frame.areas).0, None, "{input:?}");
     }
 
@@ -408,6 +559,22 @@ fn sc140_the_frame_of_the_log_popup() {
     let text = |count: usize| (1..=count).map(|line| format!("line {line}")).collect();
     let mut twenty = LogView::text("A FILE", text(20));
     assert_eq!(bar(&mut twenty), "█████│││││");
+    // The bar is in the last cell of the row: the thumb is light grey, and the track dark grey.
+    let rows = twenty.frame(width, height).rows;
+    for (cell, color) in [('█', "250"), ('│', "238")] {
+        let with = |row: &&String| strip(row).ends_with(cell);
+        assert!(
+            rows.iter()
+                .filter(with)
+                .all(|row| strip(row).chars().count() == width)
+        );
+        assert!(
+            rows.iter()
+                .filter(with)
+                .all(|row| row.contains(&format!("\x1b[38;5;{color};48;2;0;0;0m{cell}"))),
+            "{cell}: {rows:#?}"
+        );
+    }
     let areas = twenty.frame(width, height).areas;
     twenty.answer(b"\x1b[F", &areas);
     assert_eq!(bar(&mut twenty), "│││││█████");
@@ -641,6 +808,76 @@ fn sc162_the_frame_of_the_model_popup() {
             "{label}: {plain:#?}"
         );
     }
+
+    // The exact width: the widest row is the 5 models of Wide CLI. It has 5 x 26 cells and 4
+    // spaces of 2, with 2 cells at each side. The rows: the heading, `Now:`, the note, 2 empty
+    // rows, and the 3 rows of buttons, each with its title and an empty row. Then 1 empty row and
+    // the footer.
+    let view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
+    assert_eq!(view.size(), (142, 23));
+    // Each button has its exact area, and the rows start at the left edge of the widest row.
+    let frame = view.frame(142, 23);
+    let row_areas = |frame: &Frame, base: i32| -> Vec<Area> {
+        frame
+            .areas
+            .iter()
+            .filter(|(code, _)| (base..base + 1000).contains(code))
+            .map(|(_, area)| *area)
+            .collect()
+    };
+    assert_eq!(
+        row_areas(&frame, 1000),
+        [
+            (3, 19, 11, 11),
+            (22, 38, 11, 11),
+            (41, 57, 11, 11),
+            (60, 76, 11, 11)
+        ]
+    );
+    assert_eq!(
+        row_areas(&frame, 2000),
+        [(3, 16, 14, 14), (19, 32, 14, 14), (35, 48, 14, 14)]
+    );
+    assert_eq!(
+        row_areas(&frame, 3000),
+        [
+            (3, 12, 17, 17),
+            (15, 24, 17, 17),
+            (27, 36, 17, 17),
+            (39, 48, 17, 17),
+            (51, 60, 17, 17)
+        ]
+    );
+    assert_eq!(
+        strip(&frame.rows[10]),
+        "     Claude Code           Codex            Wide CLI          Grok Build"
+    );
+    // A popup of 50 cells: the buttons of a row get fewer cells, so that the row fits. The note
+    // takes 2 rows.
+    let frame = view.frame(50, 24);
+    assert_eq!(
+        row_areas(&frame, 1000),
+        [
+            (3, 12, 12, 12),
+            (15, 24, 12, 12),
+            (27, 36, 12, 12),
+            (39, 48, 12, 12)
+        ]
+    );
+    assert_eq!(
+        row_areas(&frame, 2000),
+        [(3, 16, 15, 15), (19, 32, 15, 15), (35, 48, 15, 15)]
+    );
+    assert_eq!(
+        row_areas(&frame, 3000),
+        [
+            (3, 9, 18, 18),
+            (12, 18, 18, 18),
+            (21, 27, 18, 18),
+            (30, 36, 18, 18),
+            (39, 45, 18, 18)
+        ]
+    );
 }
 
 #[test]
@@ -684,6 +921,20 @@ fn sc163_the_answers_of_the_model_popup() {
         selection("claude", "claude-sonnet-5-5", "high"),
         "a click on the selected CLI keeps the selection"
     );
+    // A click on the first effort selects it.
+    let click = click_label(&frame(&view), "low");
+    view.answer(&click, &frame(&view).areas);
+    assert_eq!(view.selection().effort, "low");
+    // A click on the third model selects it, and it keeps the effort `low`.
+    let click = click_label(&frame(&view), "Haiku 5.5");
+    view.answer(&click, &frame(&view).areas);
+    assert_eq!(
+        view.selection(),
+        selection("claude", "claude-haiku-5-5", "low")
+    );
+    // An effort that the model does not have selects the default effort of the CLI.
+    let other = ModelView::new(model_choice("claude-opus-5-5", "none", true));
+    assert_eq!(other.selection().effort, "medium");
 
     let shown = frame(&view);
     assert_eq!(
@@ -779,6 +1030,27 @@ fn sc220_the_frame_of_the_reviewers_popup() {
     for (_, area) in &frame.areas {
         assert!(inside(area, width, height), "{area:?}");
     }
+    // The exact width: the widest row is the models of Wide CLI, as in the CLI popup. The rows:
+    // the heading, the note, 2 empty rows, and the selector row with its title and an empty row.
+    // Then the 3 rows of buttons, each with its title and an empty row, 1 empty row and the footer.
+    assert_eq!((width, height), (142, 25));
+    // The selector row starts at the left edge of the widest row.
+    let selector: Vec<Area> = frame
+        .areas
+        .iter()
+        .filter(|(code, _)| *code >= 4000)
+        .map(|(_, area)| *area)
+        .collect();
+    assert_eq!(
+        selector,
+        [
+            (3, 16, 10, 10),
+            (19, 32, 10, 10),
+            (35, 48, 10, 10),
+            (51, 64, 10, 10),
+            (67, 80, 10, 10)
+        ]
+    );
 }
 
 /// SC339 of `docs/scenarios/board.md`: input with no answer in the model and reviewers popups.
@@ -928,6 +1200,17 @@ fn sc249_the_sync_popup() {
         Some(SyncAnswer::Start),
         "a click on Sync"
     );
+    assert_eq!(
+        popup.answer(&press(&question, CANCEL), &question.areas).0,
+        Some(SyncAnswer::End(CANCEL)),
+        "a click on Cancel"
+    );
+    assert_eq!(popup.answer(b"x", &question.areas).0, None);
+    // The question comes right after the heading, and 1 empty row is between 2 lines.
+    let plain: Vec<String> = question.rows.iter().map(|row| strip(row)).collect();
+    assert!(plain[5].contains("Bring the worktree of api"), "{plain:#?}");
+    assert_eq!(plain[6], "", "{plain:#?}");
+    assert!(plain[7].contains("branch work/fix"), "{plain:#?}");
     popup.start();
     let running = popup.frame(100, 24);
     assert!(texts(&running).contains("The sync runs. Close ends the popup after it."));
@@ -974,6 +1257,12 @@ fn sc249_the_sync_popup() {
         popup.answer(b"\r", &end.areas).0,
         Some(SyncAnswer::End(100))
     );
+    // A press on Close also gives 100, and a different key does nothing.
+    assert_eq!(
+        popup.answer(&press(&end, 3), &end.areas).0,
+        Some(SyncAnswer::End(100))
+    );
+    assert_eq!(popup.answer(b"x", &end.areas).0, None);
 }
 
 fn close_choice() -> loopness::ui::worktree::CloseChoice {
@@ -1054,6 +1343,56 @@ fn sc340_the_edges_of_the_sync_view_and_the_close_popup() {
         ((full + empty) as f64 * 0.25).round() as usize,
         "{summary}"
     );
+    // In 80 cells, with names of 3 letters, the bar of a row has (80 - 3 - 14) / 3 = 21 cells. The
+    // summary bar has the cells of the name, 7 cells and the bar of a row: 31 cells.
+    let row = &lines[0];
+    assert_eq!(
+        row.matches('▇').count() + row.matches('░').count(),
+        21,
+        "{row}"
+    );
+    assert_eq!(full + empty, 31, "{summary}");
+    // In color, each part has its color: the name is white and bold.
+    let colored = sync.lines(80, true, "");
+    assert!(colored[0].contains("\x1b[0;38;5;231;1mapi"), "{colored:#?}");
+    // A long failure continues on the next rows, under the bar, 8 cells from the left edge.
+    let mut sync = SyncView::new("main");
+    sync.apply(&SyncEvent::Start {
+        work: "fix".to_string(),
+        worktrees: vec!["api".to_string(), "web".to_string()],
+    });
+    for (worktree, ok, text) in [
+        ("api", true, "HEAD = origin/main"),
+        (
+            "web",
+            false,
+            "the merge stops: the branch work/fix has commits of its own on origin",
+        ),
+    ] {
+        sync.apply(&SyncEvent::Done {
+            worktree: worktree.to_string(),
+            ok,
+            text: text.to_string(),
+            moved: 0,
+        });
+    }
+    sync.apply(&SyncEvent::End { ok: false });
+    let lines = sync.lines(80, false, "");
+    assert!(
+        lines[1].ends_with("  the merge stops: the branch work/fix has"),
+        "{lines:#?}"
+    );
+    assert_eq!(
+        lines[2],
+        format!("{}commits of its own on origin", " ".repeat(8))
+    );
+    // The end line counts only the worktrees whose sync is good.
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("1 of 2 worktrees are at origin/main.")),
+        "{lines:#?}"
+    );
     // The mark of a row that runs is the frame of the spinner at its time: a new frame each
     // 80 ms. A check needs a time that stays in 1 frame from the start to the end of the read.
     const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -1126,11 +1465,32 @@ fn sc340_the_edges_of_the_sync_view_and_the_close_popup() {
         )),
         ..busy
     };
-    let text = texts(&done.frame(100, 40));
+    let frame = done.frame(100, 40);
+    let text = texts(&frame);
     assert!(
         text.contains("the worktree is closed") && text.contains("a note"),
         "{text}"
     );
+    // The result comes right after the heading, and 1 empty row is before its notes. A good result
+    // is green, and a failure is red.
+    let plain: Vec<String> = frame.rows.iter().map(|row| strip(row)).collect();
+    assert!(plain[5].contains("the worktree is closed"), "{plain:#?}");
+    assert_eq!(plain[6], "", "{plain:#?}");
+    assert!(plain[7].contains("a note"), "{plain:#?}");
+    let color = |code: i32| -> bool {
+        let popup = ClosePopup {
+            result: Some((code, vec!["the end".to_string()])),
+            ..done.clone()
+        };
+        let green = "\x1b[38;2;0;255;0;48;2;0;0;0;1mthe end";
+        popup
+            .frame(100, 40)
+            .rows
+            .iter()
+            .any(|row| row.contains(green))
+    };
+    assert!(color(0));
+    assert!(!color(1));
 }
 
 #[test]
@@ -1200,6 +1560,9 @@ fn sc250_the_close_popup() {
     let mut clean = ClosePopup::new(close_choice());
     let frame = clean.frame(100, 30);
     assert!(texts(&frame).contains("✓ No change: nothing of the worktree is lost."));
+    // 1 service: its 1 pane closes. No agent works, so there is no warning.
+    assert!(texts(&frame).contains("The pane of api closes"));
+    assert!(!texts(&frame).contains("works now"));
     assert_eq!(
         clean.answer(b"n", &frame.areas).0,
         Some(CloseAnswer::End(CANCEL))
@@ -1265,6 +1628,22 @@ fn sc341_a_popup_whose_terminal_goes_away() {
     // code of Cancel. The folder of the test is its home: it reads no file of the person.
     let count = std::cell::Cell::new(0);
     let errors = std::cell::RefCell::new(Vec::new());
+    // A `stty` that writes its arguments into `stty.log`, then runs the real `stty`.
+    let bin = folder.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let stty_log = folder.path().join("stty.log");
+    let real = loopness::detect::program::find("stty").expect("the tests need stty");
+    std::fs::write(
+        bin.join("stty"),
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            stty_log.display(),
+            real.display()
+        ),
+    )
+    .unwrap();
+    common::set_mode(&bin.join("stty"), 0o755);
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let spawn = |json: &str, tty: &str, out: Stdio| -> Child {
         count.set(count.get() + 1);
         let data = folder.path().join(format!("data-{}.json", count.get()));
@@ -1276,6 +1655,7 @@ fn sc341_a_popup_whose_terminal_goes_away() {
             .arg(format!("@{}", data.display()))
             .env("HOME", folder.path())
             .env("XDG_CONFIG_HOME", folder.path().join(".config"))
+            .env("PATH", &path)
             .stdin(std::fs::File::open(tty).unwrap())
             .stdout(out)
             .stderr(std::fs::File::create(&error).unwrap())
@@ -1372,10 +1752,17 @@ fn sc341_a_popup_whose_terminal_goes_away() {
         let child = spawn(&data, &tty, std::fs::File::create(&out).unwrap().into());
         std::thread::sleep(Duration::from_millis(500));
         server.raw(&["send-keys", "-t", &id, "y"]);
+        // Outside a project, the sync ends with no event: the popup shows the last line of its
+        // error output.
+        let error = if root.exists() {
+            "loopness: no project"
+        } else {
+            "✖"
+        };
         let start = Instant::now();
         while !std::fs::read_to_string(&out)
             .unwrap_or_default()
-            .contains('✖')
+            .contains(error)
         {
             assert!(
                 start.elapsed() < Duration::from_secs(10),
@@ -1386,6 +1773,42 @@ fn sc341_a_popup_whose_terminal_goes_away() {
         server.raw(&["kill-window", "-t", &id]);
         assert_eq!(code(child), Some(CANCEL), "{root:?}");
     }
+    // The sync popup reads the size of its terminal each second. After a resize to 80 cells, it
+    // draws its frame again: the title has (80 - 14) / 2 = 33 cells before it.
+    let (tty, id) = window();
+    let out = folder.path().join("resize.out");
+    let data = json(serde_json::json!({ "sync": sync_choice() }));
+    std::fs::write(&stty_log, "").unwrap();
+    let begin = Instant::now();
+    let child = spawn(&data, &tty, std::fs::File::create(&out).unwrap().into());
+    drawn(&out);
+    std::thread::sleep(Duration::from_millis(1500));
+    server.raw(&["resize-window", "-t", &id, "-x", "80", "-y", "40"]);
+    let title = format!(
+        "m{}\x1b[38;2;255;255;255;48;2;255;136;0;1mWORK SYNC  api",
+        " ".repeat(33)
+    );
+    let start = Instant::now();
+    while !std::fs::read_to_string(&out)
+        .unwrap_or_default()
+        .contains(&title)
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no frame of 80 cells"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    server.raw(&["kill-window", "-t", &id]);
+    assert_eq!(code(child), Some(CANCEL));
+    // It reads the size 1 time each second, not at each frame of the spinner (80 ms).
+    let reads = std::fs::read_to_string(&stty_log)
+        .unwrap()
+        .lines()
+        .filter(|line| *line == "size")
+        .count();
+    let seconds = begin.elapsed().as_secs() as usize;
+    assert!(reads <= seconds + 2, "{reads} reads in {seconds} s");
     // A close of a worktree whose command cannot start: its folder does not exist. The popup shows
     // the error, and it ends with its terminal.
     let data = json(serde_json::json!({

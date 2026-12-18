@@ -17,6 +17,7 @@ When the session starts
 Then the title line of `api` has the close, minimize, zoom and move buttons
 And the title line of the Architect has the close, minimize and zoom buttons, and no move button
 And the server binds a click on each of the 4 buttons to `loopness button`, with the pane and the client
+And the buttons have the colors of the window buttons of macOS: close `#ff5f57`, minimize `#febc2e`, zoom `#28c840` and move `#0a84ff`
 
 ### SC119 — An older tmux
 
@@ -30,6 +31,7 @@ And `loopness pane minimize api` and `loopness pane zoom api` work
 Given the session with the panes of the Architect and `api`, in a test terminal
 When a person clicks the close button of `api`
 Then a popup asks "Close api?" with the buttons Yes and No
+And the popup is 64 cells wide in the border of tmux
 And Escape, C-c, a click out of the popup and a click in the popup out of its buttons do not close the popup
 And the popup shows also when the default shell of tmux does not run the command of `sh` (for example nushell): tmux runs the popup program with no shell
 And a click on No closes the popup, and the pane of `api` stays
@@ -93,6 +95,10 @@ Then the rows fit the size, and each button has its area
 And a press of the left mouse button in an area gives the answer of the area
 And the keys give the answers: `y` and `n` for a question, Enter and `o` for a refusal
 And Escape, C-c, an arrow key and a press out of the areas give no answer
+And the question is 64 x 7 cells, or 64 x 9 with a detail of 1 line. The refusal is 64 x 11
+And the move map is 74 x 17 cells with 3 columns, and 98 x 17 with 4 columns
+And a title is in the middle of its row, and Yes and No have their exact areas, with each label in the middle
+And each place of the move map has its exact area and cells, also in a popup that is narrower than its size
 
 ### SC128 — The program of a popup
 
@@ -114,6 +120,10 @@ And in the log popup, Page Up (`ESC [5~`) moves the view
 And the arrow down, Home and End also move it in the form `ESC O`
 And the arrow up moves the view 1 row up, in the form `ESC [A` and in the form `ESC OA`
 And an unknown key or sequence does nothing, and the start of a sequence waits for its end
+And a report of the terminal (`ESC [0n`) gives no answer
+And a popup of 3 rows has 1 row of body and the footer
+And in a popup that is narrower than its size, No comes after Yes
+And the place 35 of a move map has no area: its code would be 100, the code of Yes
 
 ### SC341 — A popup whose terminal goes away
 
@@ -122,6 +132,9 @@ When its output goes away, or its input ends
 Then the popup ends with the answer of a terminal that went away: No for the question, the log and the text file, else Cancel
 And a key with no answer first does nothing
 And a sync whose folder does not exist, or that is not a project, shows its error
+And outside a project, that error is the last line of the error output of the sync. It starts with `loopness: no project`
+And the sync popup reads the size of its terminal each second: after a resize, it draws its frame for the new size
+And it reads the size 1 time each second, not at each frame of its spinner
 And a close of a worktree whose folder does not exist shows its error
 And a Save that cannot write the file of its answer gives Cancel
 

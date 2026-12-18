@@ -178,6 +178,17 @@ fn sc118_the_title_line_with_buttons() {
     for control in 0..4 {
         assert!(api.contains(&format!("range=control|{control}")), "{api}");
     }
+    // The colors of the window buttons of macOS: close red, minimize yellow, zoom green, and move
+    // blue.
+    for (control, color) in ["#ff5f57", "#febc2e", "#28c840", "#0a84ff"]
+        .iter()
+        .enumerate()
+    {
+        assert!(
+            api.contains(&format!("range=control|{control}]#[fg={color}]")),
+            "{api}"
+        );
+    }
     let architect = title("architect");
     for control in 0..3 {
         assert!(
@@ -261,6 +272,19 @@ fn sc120_close_a_pane_with_its_button() {
 
     click(&terminal, &server, "api", "close");
     terminal.wait_for("Close api?");
+    // The popup has the width of the question, 64 cells, in the border of tmux.
+    let screen = terminal.screen();
+    let top = screen
+        .lines()
+        .find(|line| line.contains('╭') && line.contains('╮'))
+        .unwrap_or_else(|| panic!("no border of the popup: {screen}"));
+    let border: String = top
+        .chars()
+        .skip_while(|cell| *cell != '╭')
+        .skip(1)
+        .take_while(|cell| *cell != '╮')
+        .collect();
+    assert_eq!(border, "─".repeat(64), "{screen}");
     terminal.keys(&["Escape"]);
     terminal.keys(&["C-c"]);
     terminal.click(2, 2);
