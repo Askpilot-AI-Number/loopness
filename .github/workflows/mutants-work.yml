@@ -1,0 +1,78 @@
+# Temporary, for S13d3: the mutants of `src/session/work.rs` on Linux (docs/quality.md). Delete
+# this file before the merge.
+#
+# A mutant can fill the memory: on 2026-12-18, 6 tmux servers of the tests used 395 GB, and macOS
+# stopped. Here the kernel stops a process when all the processes of the job use more than 5 GB.
+name: Mutants of work.rs
+
+on:
+  push:
+    branches: [s13d3-mutants-session]
+    paths: [.github/workflows/mutants-work.yml]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mutants:
+    name: work.rs (${{ matrix.shard }} of 8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Install tmux 3.7c
+        run: sh scripts/install-tmux.sh
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Make the memory limit
+        run: |
+          nproc; free -m
+          group=/sys/fs/cgroup/mutants
+          sudo mkdir "$group"
+          echo 5G | sudo tee "$group/memory.max"
+          echo 0 | sudo tee "$group/memory.swap.max"
+      # A process that takes 6 GB must stop, and the shell must continue.
+      - name: Prove the memory limit
+        run: |
+          group=/sys/fs/cgroup/mutants
+          echo $$ | sudo tee "$group/cgroup.procs"
+          code=0
+          python3 -c "x = b'1' * (6 * 2**30); print('the limit does not work')" || code=$?
+          cat "$group/memory.events"
+          test "$code" -eq 137
+          grep -qx 'oom_kill 1' "$group/memory.events"
+      # Exit code 2: a mutant survived. Exit code 3: only timeouts. The results have the names.
+      - name: The mutants
+        run: |
+          group=/sys/fs/cgroup/mutants
+          echo $$ | sudo tee "$group/cgroup.procs"
+          code=0
+          cargo mutants -f src/session/work.rs --sharding round-robin --shard ${{ matrix.shard }}/8 \
+            --baseline=skip --timeout 400 --output "$RUNNER_TEMP" || code=$?
+          cat "$group/memory.events"
+          sudo dmesg | grep -i 'killed process' || true
+          case "$code" in 0 | 2 | 3) ;; *) exit "$code" ;; esac
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: work-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutants.out
+          if-no-files-found: ignore
