@@ -54,7 +54,7 @@ A test that needs tmux starts its own tmux server with `tmux -L <name>`. It neve
 2. Make the plan of the session, and get the approval of the maintainer.
 3. Write the scenarios of the session.
 4. Build, with 1 test for each scenario.
-5. Run the 5 checks. Run the mutants of your change (`docs/quality.md`).
+5. Run the 5 checks. The CI job `mutants` runs the mutants of your change. Do not run the mutants on macOS: a mutant can stop the computer (`docs/quality.md`).
 6. Get a review from a reader with a new context, for example a review agent. Correct the findings.
 7. Update `README.md`, the pages of `docs/guide/`, `CHANGELOG.md` and the state of the session in `docs/ROADMAP.md`.
 8. Commit on the branch, push it, open the pull request, and make sure that CI is green.

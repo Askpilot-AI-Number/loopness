@@ -292,6 +292,18 @@ fn sc226_open_a_work() {
     let (code, text) = failure(&run(&sandbox, &server, &["work", "open", "Fix", "api"]));
     assert_eq!(code, 2);
     assert!(text.contains("`Fix` is not a work name"), "{text}");
+    // The limits of a name: each permitted character, and 32 characters.
+    for name in ["0-a_b", &"a".repeat(32)] {
+        success(&run(&sandbox, &server, &["work", "open", name]));
+    }
+    for name in ["a.b", &"a".repeat(33)] {
+        let (code, text) = failure(&run(&sandbox, &server, &["work", "open", name]));
+        assert_eq!(code, 2);
+        assert!(
+            text.contains(&format!("`{name}` is not a work name")),
+            "{text}"
+        );
+    }
     let (code, text) = failure(&run(
         &sandbox,
         &server,
@@ -389,8 +401,9 @@ fn sc228_the_files_of_a_new_worktree() {
     let link = std::fs::read_link(sandbox.path(&tree("api/.agents/skills"))).unwrap();
     assert_eq!(link, PathBuf::from("../.claude/skills"));
     assert!(
-        output.contains("does not have 1 managed file of loopness: api/AGENTS.md")
-            && output.contains("commit them in the main folder"),
+        output.contains(
+            "does not have 1 managed file of loopness: api/AGENTS.md. The agents of the work do not get them: commit them in the main folder."
+        ),
         "{output}"
     );
     assert_eq!(
@@ -975,12 +988,24 @@ fn sc241_a_root_repository_with_a_nested_repository() {
         text.contains("the work fix has no worktree of site"),
         "{text}"
     );
+    // A link to the worktree of api is not a second worktree.
+    std::os::unix::fs::symlink("api", sandbox.path(&tree("link"))).unwrap();
     let list = success(&run(&sandbox, &server, &["work", "list"]));
     let rows: Vec<&str> = list.lines().filter(|line| line.starts_with("  ")).collect();
     assert_eq!(rows.len(), 1, "{list}");
     assert!(rows[0].starts_with("  api  "), "{list}");
     let closed = success(&run(&sandbox, &server, &["work", "close", "fix"]));
     assert!(closed.contains("The work fix is closed."), "{closed}");
+    // The lock file has a managed file of each service and 1 of no service. No branch has them.
+    write(
+        &sandbox.path("work/shop/.loopness/loopness.lock"),
+        "loopness = \"0.0.1\"\n\n[blocks]\n\"AGENTS.md\" = \"x\"\n\"api/AGENTS.md\" = \"x\"\n\".loopness/the-architect/AGENTS.md\" = \"x\"\n",
+    );
+    let output = success(&run(&sandbox, &server, &["work", "open", "root", "site"]));
+    assert!(
+        output.contains("does not have 1 managed file of loopness: AGENTS.md. The agents"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -1192,6 +1217,13 @@ fn sc248_the_events_of_a_sync() {
             .is_some_and(|step| step.starts_with("fetch: ") && step.ends_with('%'))),
         "{output}"
     );
+    // The fetch is the part 0.02 to 0.6 of the bar, and `Counting objects` ends at 0.2 of it.
+    let counted = events
+        .iter()
+        .find(|event| event["step"] == "fetch: counting objects 100%")
+        .expect("the end of the phase `Counting objects`");
+    let part = counted["part"].as_f64().unwrap();
+    assert!((part - 0.136).abs() < 1e-9, "{part}");
     let done = events
         .iter()
         .find(|event| event["event"] == "done")
@@ -1321,7 +1353,9 @@ fn sc253_the_sync_at_the_start_of_a_work() {
     );
     server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
     wait_for(&server.tmux, &pane, "1 of 1 worktrees are at origin/main");
-    wait_for(&server.tmux, &pane, "exit=0");
+    let screen = wait_for(&server.tmux, &pane, "exit=0");
+    // The live view starts below the question: the question stays on the screen.
+    assert!(screen.contains("now? [Y/n]"), "{screen}");
     assert!(sessions(&server).contains(&"shop-fix".to_string()));
     assert_eq!(
         git(&sandbox, &tree("api"), &["rev-parse", "HEAD"]),
@@ -1335,11 +1369,19 @@ fn sc253_the_sync_at_the_start_of_a_work() {
     let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
     let screen = wait_for(&server.tmux, &pane, "exit=0");
     assert!(!screen.contains("Bring the worktree"), "{screen}");
+    env.pop();
+    // With an output that is not the terminal: no question, so the start waits for no answer.
+    success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
+    server.raw(&["kill-session", "-t", "=loopness"]);
+    let to_file = [&start[..], &["> start.txt"]].concat();
+    let pane = sandbox.terminal_with(&server, "work/shop", &env, &to_file);
+    wait_for(&server.tmux, &pane, "exit=0");
+    let output = read(&sandbox.path("work/shop/start.txt"));
+    assert!(!output.contains("Bring the worktree"), "{output}");
     // In a terminal of 80 columns, a sync that fails: its end line is wider than the terminal.
     success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
     server.raw(&["kill-session", "-t", "=loopness"]);
     commit(&sandbox, &tree("api"), "own.txt");
-    env.pop();
     let pane = sandbox.terminal_with(&server, "work/shop", &env, &start);
     wait_for(&server.tmux, &pane, "[Y/n]");
     server.raw(&["send-keys", "-t", &pane.0, "y", "Enter"]);
@@ -1768,11 +1810,15 @@ fn sc308_the_edges_of_close_remove_and_sync() {
     );
     assert!(sandbox.path(&tree("api")).is_dir(), "the worktree stays");
     git_with("case \"$*\" in *'worktree remove'*) exit 1;; esac");
-    refuses(&["work", "close", "fix"], "api: git worktree remove");
+    // This git gives no text, so the error has a text of loopness.
+    refuses(
+        &["work", "close", "fix"],
+        "api: git worktree remove: git failed",
+    );
     git_with("case \"$*\" in *rev-list*|*'worktree remove'*) exit 1;; esac");
     refuses(
         &["work", "remove", "fix", "api"],
-        "api: git worktree remove",
+        "api: git worktree remove: git failed",
     );
     git_with("case \"$*\" in *rev-list*) exit 1;; esac");
     let output = success(&run(&sandbox, &server, &["work", "remove", "fix", "api"]));

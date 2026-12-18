@@ -24,33 +24,66 @@ This bar is for the code of Loopness itself (decision D25). The gate of Loopness
   - Then it runs the check (the test of SC296). The check prints the base of the list, each note and each problem, and then the summary line.
   - A problem names the key of the function, for example `"src/main.rs run"`, with its line, its CC, its coverage and its CRAP.
   - To see the lines with no coverage, run `cargo llvm-cov report --html` after the script, and open `target/llvm-cov/html/index.html`.
-- **The mutants of your change:** `git add -N .`, then `cargo mutants --in-diff <(git diff main) -- --no-fail-fast` in bash or zsh. `git diff` shows a new file only after `git add -N`. It needs cargo-mutants 27.1.0. Each mutant runs all tests, so a mutant takes about 1.5 minutes. `-j 4` runs 4 mutants at a time.
+- **The mutants of your change:** the CI job `mutants` runs them for each pull request. On Linux, you can run them before, with the memory limit of the next section: `git add -N .`, then `cargo mutants --in-diff <(git diff main) -- --no-fail-fast` in bash or zsh. `git diff` shows a new file only after `git add -N`. It needs cargo-mutants 27.1.0.
+  - **Do not run the mutants on macOS:** a mutant can stop the computer (the next section).
   - `.cargo/mutants.toml` has the config: the copy of the `.git` folder, which SC286 needs, and the excluded files and mutants, each with its reason. A mutant of code that only Windows builds is excluded: no test runs on Windows.
 
-## The mutants of all the code
+## The mutants of a full file
 
-With all tests, 1 mutant takes about 161 seconds on macOS when 4 jobs share the CPU. So S13d runs each mutant with only the tests that run its lines. A test that does not run a line cannot catch a mutant of that line.
+A pull request runs only the mutants of its changed code. This is the method for all the mutants of a file.
 
-1. **The map.** Run each test alone with coverage, and keep its report. For each test of each file of `tests/`, and for the tests of `--lib`:
-   - `cargo llvm-cov clean --profraw-only`
-   - `cargo llvm-cov --locked --no-report --test <file> -- --exact <test>`
-   - `cargo llvm-cov report --lcov --output-path <test>.info`
-   - S13d1 used a map by test file. From S13d2, the map is by test, because most tests are fast. The 371 tests take 11 minutes alone, and only 1 test takes more than 40 seconds.
-2. **The groups.** `cargo mutants --list --json` gives the span of each mutant. The tests of a mutant are the tests that run a line of its span. If its span has no line record, use the lines of its function. The mutants with the same tests make 1 group. Then 2 groups merge when their merge adds the least time, until about 30 groups are left: each run has a baseline.
-3. **Pass 1.** Run each group with its tests. The command: `cargo mutants -f <file> -F <name> -j 2 --timeout 300 -- --no-fail-fast --test <a> --test <b> -- --exact <test 1> <test 2>`. Give `-f` and `-F` for each file and each mutant of the group. `-F` takes a regular expression, so escape the characters such as `+` and `(` in the name. The baseline runs first, so a test that always fails stops the run.
-   - **A mutant can fill the memory of the computer.** In S13d2, 3 mutants of `events` made an endless loop that adds to a list. Before a guard stopped such processes, 2 test processes used 147 GB, and macOS stopped. The timeout is too slow for this, and macOS has no memory limit for a process. During a pass, stop each process of a mutated build that uses more than 2 GB.
-   - cargo-mutants 27.1.0 does not apply `-F` or `-E` to a mutant that deletes a field of a struct expression. `-f` keeps such a mutant in the files of the group. It can run in more than 1 group: a catch in any group is a catch.
-4. **Pass 2.** Run each mutant that pass 1 missed again, with all tests. From S13d2, only a mutant whose new case needs tmux runs again. Give `--baseline skip`: with all tests and 2 jobs, a test that fails under the load can stop the baseline.
-   - A mutant of code with no tmux gets its new case at once, and the proof shows the catch. With all tests, 1 mutant takes about 3.5 minutes: the 132 survivors of `ui/` would take about 4 hours with 2 jobs.
-5. **The check of the catches.** Read the failed tests in the log of each caught mutant. A catch is real when a failed test runs the mutated code and its panic comes from the change.
-   - A catch only by a test that fails under the load is doubtful: run that mutant again alone, with 1 job. These tests are SC168, SC190, SC314, SC319, SC320 and SC329.
-   - A timeout is a catch when its log names a test of the mutated code that runs for minutes. With no mutant, each test file takes 45 seconds or less.
-   - A process that the guard of the memory stopped is a catch, as a timeout is: its test runs the mutated code.
-6. **The survivors.** A mutant that both passes miss gets 1 of 3 results:
+**A mutant can fill the memory of the computer, and macOS has no hard memory limit for a process. The computer then stops, and the open work of the person is lost. Do not run the mutants on macOS.** 2 local runs stopped macOS:
+
+- In S13d2, 2 test processes used 147 GB. A mutant of `events` made an endless loop that adds to a list.
+- In S13d3, 6 tmux servers of the tests used 395 GB, 3 minutes after the start. The mutants of that time changed the sizes of the layout. A guard that stops a mutated process above 2 GB ran, but tmux is not a mutated process. Each server needed only some seconds, so a guard that looks at the processes is too slow.
+
+1. **The workflow.** Put a temporary workflow on your branch, and delete it before the merge. It starts on a push of your branch. Use the steps of the job `mutants` of `.github/workflows/ci.yml` for the checkout, the tools and the results. Do not copy its `if` and its step "The changed code": they need a pull request.
+2. **The number of shards.** With all tests, 1 mutant takes about 4.4 minutes on `ubuntu-latest` with 2 CPUs. GitHub stops a job after 6 hours, so a shard can run about 80 mutants. `cargo mutants --list -f <file>` gives the number of mutants. It runs no mutant, so it is safe on macOS.
+3. **The memory limit and the run.** Linux stops a process when the processes of a control group use more than the limit of the group. The limit of 5 GB is for a computer with 8 GB. Put these steps in place of the step "The mutants" of `ci.yml`:
+
+   ```yaml
+   - name: Make the memory limit
+     run: |
+       group=/sys/fs/cgroup/mutants
+       sudo mkdir "$group"
+       echo 5G | sudo tee "$group/memory.max"
+       echo 0 | sudo tee "$group/memory.swap.max"
+   # A process that takes 6 GB must stop, and the shell must continue.
+   - name: Prove the memory limit
+     run: |
+       group=/sys/fs/cgroup/mutants
+       echo $$ | sudo tee "$group/cgroup.procs"
+       code=0
+       python3 -c "x = b'1' * (6 * 2**30)" || code=$?
+       test "$code" -eq 137
+       grep -qx 'oom_kill 1' "$group/memory.events"
+   # Exit code 2: a mutant survived. Exit code 3: only timeouts. The results have the names.
+   - name: The mutants
+     run: |
+       group=/sys/fs/cgroup/mutants
+       echo $$ | sudo tee "$group/cgroup.procs"
+       code=0
+       cargo mutants -f <file> --sharding round-robin --shard ${{ matrix.shard }}/8 \
+         --baseline=skip --timeout 600 --output "$RUNNER_TEMP" -- --no-fail-fast || code=$?
+       cat "$group/memory.events"
+       case "$code" in 0 | 2 | 3) ;; *) exit "$code" ;; esac
+   ```
+
+   - The job is green when a mutant survives. Read `missed.txt` and `timeout.txt` in the results of each shard.
+   - When `oom_kill` is more than 1 at the end, the limit stopped a process of a mutant.
+   - Without `--no-fail-fast`, `cargo test` stops at the first test program that fails. Then a test that fails under the load can hide the real catch.
+4. **The check of the catches.** Read the failed tests in the log of each caught mutant. A catch is real when a failed test runs the mutated code and its panic comes from the change.
+   - A catch only by a test that fails under the load is doubtful. Run that mutant again, or give it a result as a survivor. These tests are SC160, SC168, SC190, SC314, SC319, SC320 and SC329.
+   - A timeout is a catch when its log names a test of the mutated code that runs for minutes. With no mutant, each test file takes 65 seconds or less.
+   - A process that the memory limit stopped is a catch, as a timeout is: its test runs the mutated code.
+5. **The survivors.** A mutant that no test catches gets 1 of 4 results:
    - a new case in the test of its scenario;
+   - a fix, when the mutant shows a defect;
    - a simpler line with no mutant, when a part of the line has no effect;
    - an exclusion in `.cargo/mutants.toml`, with its reason.
-7. **The proof.** Run each survivor again with only the test file of its new case. Its log must name the new case.
+6. **The proof.** Run each survivor again with only the test file of its new case: `-F` with its place, and `-- --test <file>`. Its log must name the new case.
+   - `-F` takes a regular expression, so escape the characters such as `+` and `(`.
+   - cargo-mutants 27.1.0 does not apply `-F` or `-E` to a mutant that deletes a field of a struct expression.
 
 ## A line with no coverage
 
@@ -195,9 +228,19 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | The survivors | 132. 119 have a new case, and 11 are gone with 3 simpler changes. 1 moved to `board/` with the code of its line, and 1 has an exclusion with its reason |
 | The proof | Each new case catches its mutant, with only its test file. The 94 mutants of the 3 changed functions are caught too |
 
-The first run of pass 1 stopped macOS after 4.3 hours: 2 test processes used 147 GB of memory. The second run had the guard.
+S13d1 and S13d2 ran each mutant with only the tests that run its lines. A map of the coverage gave these tests: by test file in S13d1, and by test in S13d2. In S13d2, the first run of pass 1 stopped macOS after 4.3 hours. The second run had a guard that stops a process above 2 GB.
 
-A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`. `cargo test` stops at the first test program that fails. So run the mutants with `-- --no-fail-fast`: then the log has each test that failed.
+**2026-12-18, the end of S13d3,** on Linux in CI (`ubuntu-latest`), with 8 shards and a memory limit of 5 GB:
+
+| Measure | Value |
+|---|---|
+| The mutants of `src/session/work.rs` | 194 |
+| The run, with all tests | 174 caught, 5 unviable, 0 timeouts and 15 missed, in 1.9 hours. The sum of the 8 shards is 855 minutes. The memory limit stopped no mutant |
+| The check of the catches | 7 catches only by a test that fails under the load. 5 of them were real catches, and 2 were missed |
+| The survivors | 17. 14 have a new case, 2 showed a defect and are gone with its fix, and 1 is gone with a simpler line |
+| The proof | Each new case catches its mutant, with only its test file |
+
+**The defects that the mutants found.** The 2,008 mutants of S13d1 to S13d3 showed 1 defect. `work open` of a service in the project root named the managed files of a nested service too (S13d3, SC241).
 
 **The defects that the tests of S13b found.** The pull request after S13b2b fixed the first 4, and S13b4 fixed the 5th, each with a scenario and a test (SC334 to SC337, SC371):
 
@@ -219,9 +262,10 @@ A local run of the mutants with 4 jobs can count a mutant as caught when it is n
    - **S13c1:** `review/` (9 functions).
    - **S13c2:** `ui/`, `agentcli/` and `assets/` (10). **S13c3:** `board/` and `messaging/` (8).
    - **S13c4:** `init/`, `session/`, `main.rs`, `config/`, `packs/` and `detect/` (18).
-4. **S13d:** all mutants, and a test for each mutant that survives. On 2026-12-17, the code has 4,720 mutants (4,492 at S13a). 5 parts by module:
-   - **S13d1:** `review/` (906 mutants). **S13d2:** `ui/` (908). **S13d3:** `session/` (836).
-   - **S13d4:** `board/` and `messaging/` (928). **S13d5:** the other modules (1,142).
+4. **S13d:** the mutants of the code from before the CI job `mutants`, and a test for each mutant that survives. On 2026-12-17, the code has 4,720 mutants (4,492 at S13a). 3 parts ran:
+   - **S13d1:** `review/` (906 mutants). **S13d2:** `ui/` (908). **S13d3:** `src/session/work.rs` (194), because it protects the work of a person in a worktree.
+   - **Skipped:** the other files of `session/` (642), **S13d4** with `board/` and `messaging/` (928), and **S13d5** with the other modules (1,142). The maintainer decided this on 2026-12-18. The first 2 parts found no defect in 1,814 mutants, and the CI job `mutants` runs the mutants of each change.
+   - 1 known mutant stays with no test: `||` to `&&` in `read_input` of `src/board/pane.rs`. With it, the input thread reads a closed terminal again until its program ends.
 
 ## The limits
 
