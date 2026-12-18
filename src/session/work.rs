@@ -482,7 +482,10 @@ fn agent_files(project: &Project, name: &str, services: &[String]) -> Result<Vec
         .files
         .keys()
         .chain(lock.blocks.keys())
-        .filter(|path| owner(path, &paths).is_some() && !tree.join(path.as_str()).exists())
+        .filter(|path| {
+            owner(path, &config.services).is_some_and(|owner| services.contains(&owner.name))
+                && !tree.join(path.as_str()).exists()
+        })
         .collect();
     missing.sort();
     missing.dedup();
@@ -511,16 +514,22 @@ fn folder_text(folder: &str) -> String {
     }
 }
 
-/// The path of the service of `paths` that has the file `path` of the lock file: the longest path
-/// that holds it. `.loopness/` is of no service.
-fn owner<'a>(path: &str, paths: &'a [String]) -> Option<&'a String> {
+/// The service of `services` that has the file `path` of the lock file: the service with the
+/// deepest folder that holds it. `.loopness/` is of no service.
+fn owner<'a>(path: &str, services: &'a [Service]) -> Option<&'a Service> {
     if path.starts_with(".loopness/") {
         return None;
     }
-    paths
+    let folder_length = |service: &&Service| {
+        let folder = service.path_text();
+        if folder == "." { 0 } else { folder.len() }
+    };
+    services
         .iter()
-        .filter(|folder| *folder == "." || path.starts_with(&format!("{folder}/")))
-        .max_by_key(|folder| if *folder == "." { 0 } else { folder.len() })
+        .filter(|service| {
+            folder_length(service) == 0 || path.starts_with(&format!("{}/", service.path_text()))
+        })
+        .max_by_key(folder_length)
 }
 
 /// The files of a worktree that are not committed.
@@ -1043,8 +1052,7 @@ fn fetch(
                         );
                     }
                 }
-                None if !line.is_empty() => other.push(line),
-                None => {}
+                None => other.push(line),
             },
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {

@@ -1,5 +1,5 @@
-# Temporary, for S13d3: the mutants of `src/session/work.rs` on Linux (docs/quality.md). Delete
-# this file before the merge.
+# Temporary, for S13d3: the proof that the new cases catch the mutants of `src/session/work.rs` that
+# survived (docs/quality.md). Delete this file before the merge.
 #
 # A mutant can fill the memory: on 2026-12-18, 6 tmux servers of the tests used 395 GB, and macOS
 # stopped. Here the kernel stops a process when all the processes of the job use more than 5 GB.
@@ -22,13 +22,13 @@ defaults:
 
 jobs:
   mutants:
-    name: work.rs (${{ matrix.shard }} of 8)
+    name: work.rs (${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,8 +64,11 @@ jobs:
           group=/sys/fs/cgroup/mutants
           echo $$ | sudo tee "$group/cgroup.procs"
           code=0
-          cargo mutants -f src/session/work.rs --sharding round-robin --shard ${{ matrix.shard }}/8 \
-            --baseline=skip --timeout 400 --output "$RUNNER_TEMP" || code=$?
+          places='52:80|52:92|53:15|53:24|53:38|102:40|197:63|327:20|487:17|487:20|492:8|494:37'
+          places="$places|525:19|530:36|530:41|862:9|935:33|1025:58|1050:34|1050:41|1161:27"
+          cargo mutants -f src/session/work.rs -F "work\.rs:($places): " \
+            --sharding round-robin --shard ${{ matrix.shard }}/4 --baseline=skip --timeout 400 \
+            --output "$RUNNER_TEMP" -- --test works || code=$?
           cat "$group/memory.events"
           sudo dmesg | grep -i 'killed process' || true
           case "$code" in 0 | 2 | 3) ;; *) exit "$code" ;; esac

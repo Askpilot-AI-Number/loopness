@@ -30,6 +30,7 @@ And the main folder of `api` has no uncommitted file, so the output has no note 
 And the main folder of `api` is still on `main`, with no change
 And a second `loopness work open fix api` says `worktree exists: api`
 And `loopness work open Fix api` fails: `Fix` is not a work name
+And `0-a_b` and a name of 32 characters are work names, and `a.b` and a name of 33 characters are not
 And `loopness work open fix2 api docs` fails when the folder of `docs` is not in git, and the work `fix2` gets no worktree and no folder
 
 ### SC227 — A repository with 2 services
@@ -46,7 +47,7 @@ Given the service `api` with `work_copy = [".env"]`, an ignored file `.env`, the
 When a person runs `loopness work open fix api`
 Then the worktree has the file `.env` of the main folder
 And the worktree has the link `.agents/skills` to `../.claude/skills` (Linux and macOS)
-And the output names `api/AGENTS.md`: a managed file that the branch does not have, with "commit it in the main folder"
+And the output names only `api/AGENTS.md`: a managed file that the branch does not have, with "commit them in the main folder"
 And when a person removes the link, the next `loopness work open fix api` makes it again
 And a `work_copy` path with `..` fails the config check
 
@@ -157,8 +158,9 @@ And when the worktree of `api` has a commit on a detached HEAD, `work close` kee
 Given the project root is a git repository with the service `site` (path `.`), and the service `api` (path `api`) has its own repository in it
 When a person runs `loopness work open fix api`
 Then `site` is not a service of the work: `loopness where site` in the work fails with the hint of `pane open`
-And `loopness work list` shows only the worktree of `api`
+And `loopness work list` shows only the worktree of `api`, and it shows it 1 time when the work has a link to it
 And `loopness work close fix` closes the work with the exit code 0
+And when the lock file has `AGENTS.md` and `api/AGENTS.md`, `loopness work open root site` names only `AGENTS.md` as a managed file that the branch does not have: `api/AGENTS.md` is of `api`
 
 ### SC242 — A job of the main session while a work runs
 
@@ -198,6 +200,7 @@ Then the state of `api` has the branch column `(1, 1)` and the files `1`
 Given the worktree of `api` in the work `fix`, 1 commit behind `origin/main`
 When a person runs `loopness work sync fix --events`
 Then each line of the output is a JSON event: `start` with the label `api`, `progress` steps of `api` with a fetch step that has the percent of a phase of git (`fetch: counting objects 100%`), `done` with `ok`, the text `HEAD = origin/main · 1 new commit` and 1 new commit, then `end` with `ok`
+And the step `fetch: counting objects 100%` has the part 0.136 of the bar
 And the progress line `remote: Counting objects:  50% (5/10)` gives the phase `Counting objects` at 50 percent, and a line with no percent gives none
 And `Counting objects` at 50 percent is 0.15 of the fetch, and a phase that is not in the list gives no part
 
@@ -206,8 +209,10 @@ And `Counting objects` at 50 percent is 0.15 of the fetch, and a phase that is n
 Given the work `fix` with the worktree of `api` 1 commit behind `origin/main`, and no session of the work
 When a person runs `loopness --work fix --no-attach` in a terminal, and answers `y`
 Then the terminal shows the question, then the live view and the line `1 of 1 worktrees are at origin/main`, and the session `shop-fix` runs
+And the question stays on the screen above the live view
 And the worktree is at `origin/main`
 And with `LOOPNESS_WORK_SYNC_AT_START=0`, the start asks no question
+And when the output goes to a file, the start asks no question
 And in a terminal of 80 columns, a sync that fails (the worktree has a commit of its own, and origin has a new commit) shows each row of the view 1 time, also when its end line is wider than the terminal
 
 ### SC254 — A fetch that waits
@@ -273,7 +278,7 @@ And with the integration flow, the base is the integration branch
 And the facts of the close popup have the commits of the worktree, and a service with no worktree gives an error
 And when the branch of the work is gone, `work close` removes the worktree and tells that the branch stays
 And when git cannot count the commits, the worktree stays
-And when git cannot remove a worktree, `work close` and `work remove` give the error of git
+And when git cannot remove a worktree, `work close` and `work remove` give the error of git, or `git failed` when git gives no text
 And when git cannot count the commits, `work remove` keeps the branch
 And when Loopness cannot remove the folder of the work, `work close` gives an error
 And at the start of a work with no worktree, Loopness asks no question
