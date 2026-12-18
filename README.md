@@ -1,8 +1,27 @@
 # $\color{#ff5f57}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ Loopness
 
-[![CI](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml) [![Quality](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-0a84ff)](LICENSE) [![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-febc2e)](docs/guide/install.md#from-the-source) [![macOS, Linux, WSL2](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-28c840)](docs/guide/install.md#requirements) [![5 AI agent CLIs](https://img.shields.io/badge/AI%20agent%20CLIs-5-ff00ff)](docs/guide/clis.md)
+[![CI](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml) [![Quality](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml)
 
-**An orchestrator for AI coding agents, in tmux.**
+**An orchestrator for AI coding agents.**
+
+![A Loopness session: the Architect at the left, the board next to it, and a pane with its review box for each service](docs/images/loopness.png)
+
+## $\color{#ff00ff}{\rule[-0.15em]{0.55em}{1.05em}}$ What is Loopness
+
+Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
+
+> **Status: early development.** Version 0.1.0 is the first release. 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). The check on Windows with WSL2 has not run yet. [The roadmap](docs/ROADMAP.md) shows what is done.
+
+```
+┌───────────────┬─────────┬────────────────┬────────────────┐
+│ architect     │  board  │ api            │ web            │
+│               │         │                │                │
+│ you talk with │ tasks   │ builds its     │ builds its     │
+│ the Architect │ agents  │ part           │ part           │
+│ here          │ git     ├────────────────┼────────────────┤
+│               │         │ codereview-api │ codereview-web │
+└───────────────┴─────────┴────────────────┴────────────────┘
+```
 
 ## $\color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ How to install
 
@@ -30,23 +49,6 @@ You need git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs, for example Claud
 - [Make a change](docs/guide/how-to-use.md#make-a-change)
 - [Work on more tasks at the same time](docs/guide/how-to-use.md#work-on-more-tasks-at-the-same-time)
 - [When something does not work](docs/guide/how-to-use.md#when-something-does-not-work)
-
-## $\color{#ff00ff}{\rule[-0.15em]{0.55em}{1.05em}}$ What Loopness is
-
-Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
-
-> **Status: early development.** Version 0.1.0 is the first release. 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). The check on Windows with WSL2 has not run yet. [The roadmap](docs/ROADMAP.md) shows what is done.
-
-```
-┌───────────────┬─────────┬────────────────┬────────────────┐
-│ architect     │  board  │ api            │ web            │
-│               │         │                │                │
-│ you talk with │ tasks   │ builds its     │ builds its     │
-│ the Architect │ agents  │ part           │ part           │
-│ here          │ git     ├────────────────┼────────────────┤
-│               │         │ codereview-api │ codereview-web │
-└───────────────┴─────────┴────────────────┴────────────────┘
-```
 
 ## $\color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}$ Why Loopness
 

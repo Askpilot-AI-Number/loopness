@@ -50,7 +50,7 @@ The work has 15 sessions, S0 to S14. Each session has its own plan, its own scen
 | S13d5 | Quality: mutants of the other modules | All 1,142 mutants of `init/`, `config/`, `agentcli/`, `packs/`, `assets/`, `mux/`, `detect/` and the other files, and a test for each mutant that survives | skipped |
 | S14 | The look in the terminal | The Loopness banner, the marks and the few colors of each command (D27), `install.sh`, the same look in `uninstall.sh`, and the version 0.2.0 | done |
 
-**Next:** S13 and S14 are done. The release 0.2.0 comes after the merge of S14 (`docs/release.md`). On 2026-12-18, the maintainer skipped the mutants of S13d that did not run (`docs/quality.md`). CI runs the mutants of the changed code of each pull request. The release 0.1.0 is on GitHub since 2026-12-18 (`docs/release.md`, D24). The WSL check (`docs/wsl-check.md`) needs a Windows computer. crates.io and the Homebrew tap wait for the word of the maintainer.
+**Next:** S13 and S14 are done. The release 0.2.0 is on GitHub since 2026-12-18 (`docs/release.md`). On 2026-12-18, the maintainer skipped the mutants of S13d that did not run (`docs/quality.md`). CI runs the mutants of the changed code of each pull request. The release 0.1.0 is on GitHub since 2026-12-18 (`docs/release.md`, D24). The WSL check (`docs/wsl-check.md`) needs a Windows computer. crates.io and the Homebrew tap wait for the word of the maintainer.
 
 ## Decisions
 
