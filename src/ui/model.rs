@@ -352,7 +352,8 @@ impl ModelView {
     /// A click on the button `area` of a CLI, a model or an effort. A CLI that is not installed
     /// does nothing. Each other area does nothing.
     pub(crate) fn press(&mut self, area: i32) {
-        if (EFFORT_AREA..EFFORT_AREA + 1000).contains(&area) {
+        // The efforts have the last areas. The reviewers popup reads its selector areas before this.
+        if area >= EFFORT_AREA {
             self.effort = (area - EFFORT_AREA) as usize;
         } else if (MODEL_AREA..EFFORT_AREA).contains(&area) {
             self.select_model((area - MODEL_AREA) as usize);

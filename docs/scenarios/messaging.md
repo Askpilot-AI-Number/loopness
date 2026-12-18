@@ -106,7 +106,9 @@ And a text of the width of the view fits in 1 row, and no dotted line comes befo
 And the view starts at the bottom, and the scroll bar shows only for a log that is longer than the view
 And for a text of 20 lines in a view of 10 rows, the thumb has 5 cells. It is at the top at the start, and at the bottom after End
 And a text of 10 lines has no bar
+And the bar is in the last cell of each row: the thumb is light grey, and the track is dark grey
 And the arrow keys, Page Up, Page Down, Home, End and the mouse wheel move the view, and Enter or a click on Close closes the popup
+And a click out of Close does not close the popup
 
 ### SC144 — 2 senders at the same time
 

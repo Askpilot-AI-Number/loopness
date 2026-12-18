@@ -199,6 +199,7 @@ Given the worktree of `api` in the work `fix`, 1 commit behind `origin/main`
 When a person runs `loopness work sync fix --events`
 Then each line of the output is a JSON event: `start` with the label `api`, `progress` steps of `api` with a fetch step that has the percent of a phase of git (`fetch: counting objects 100%`), `done` with `ok`, the text `HEAD = origin/main · 1 new commit` and 1 new commit, then `end` with `ok`
 And the progress line `remote: Counting objects:  50% (5/10)` gives the phase `Counting objects` at 50 percent, and a line with no percent gives none
+And `Counting objects` at 50 percent is 0.15 of the fetch, and a phase that is not in the list gives no part
 
 ### SC253 — The sync at the start of a work
 

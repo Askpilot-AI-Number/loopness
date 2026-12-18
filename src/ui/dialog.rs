@@ -315,6 +315,7 @@ pub(crate) fn heading(lines: &[String], width: usize) -> Vec<String> {
 
 /// The rows of the popup for `height` rows: the body, then the footer with the buttons at the
 /// bottom. A body that is too long loses its last rows. The areas of the footer move with it.
+/// `negative` has 1 button or none: a second button would be on top of the first.
 pub(crate) fn fit(
     mut body: Vec<String>,
     body_areas: Vec<(i32, Area)>,
@@ -355,15 +356,11 @@ fn footer(
         places.push((column, *answer, label, POSITIVE));
         column += BUTTON_WIDTH + BUTTON_GAP;
     }
-    let right = width.saturating_sub(
-        FOOTER_MARGIN
-            + negative.len() * BUTTON_WIDTH
-            + negative.len().saturating_sub(1) * BUTTON_GAP,
-    );
+    // The negative button is at the right edge, after the positive button.
+    let right = width.saturating_sub(FOOTER_MARGIN + negative.len() * BUTTON_WIDTH);
     column = column.max(right);
     for (answer, label) in negative {
         places.push((column, *answer, label, NEGATIVE));
-        column += BUTTON_WIDTH + BUTTON_GAP;
     }
     let mut above: Vec<Part> = Vec::new();
     let mut middle: Vec<Part> = Vec::new();
@@ -455,33 +452,31 @@ fn map_rows(map: &MoveMap, width: usize) -> (Vec<String>, Vec<(i32, Area)>) {
     hint_lines.truncate(2);
     rows.extend(hint_lines.iter().map(|line| centered(line, width, TEXT)));
     rows.push(row(&[]));
-    let top = rows.len() + 1;
     let tallest = columns.iter().map(Vec::len).max().unwrap_or(1).max(1);
     let mut areas = Vec::new();
-    for line in 0..(2 * tallest - 1) {
+    // Each row of places has 1 empty row under it.
+    for line in 0..tallest {
+        let top = rows.len() + 1;
         let mut parts = vec![(" ".repeat(start), BASE)];
         for (index, buttons) in columns.iter().enumerate() {
             if index > 0 {
                 parts.push((" ".repeat(COLUMN_GAP), BASE));
             }
-            match buttons.get(line / 2) {
-                Some((label, color, choice)) if line % 2 == 0 => {
+            match buttons.get(line) {
+                Some((label, color, choice)) => {
                     let label: String = label.chars().take(size.saturating_sub(2)).collect();
                     parts.push((center(&label, size), color));
                     if let Some(choice) = choice.filter(|choice| *choice < MAX_CHOICES) {
                         let left = start + index * (size + COLUMN_GAP) + 1;
-                        areas.push((
-                            CHOICE + choice as i32,
-                            (left, left + size - 1, top + line, top + line),
-                        ));
+                        areas.push((CHOICE + choice as i32, (left, left + size - 1, top, top)));
                     }
                 }
-                _ => parts.push((" ".repeat(size), BASE)),
+                None => parts.push((" ".repeat(size), BASE)),
             }
         }
         rows.push(row(&parts));
+        rows.push(row(&[]));
     }
-    rows.push(row(&[]));
     (rows, areas)
 }
 

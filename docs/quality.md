@@ -29,19 +29,23 @@ This bar is for the code of Loopness itself (decision D25). The gate of Loopness
 
 ## The mutants of all the code
 
-With all tests, 1 mutant takes about 161 seconds on macOS when 4 jobs share the CPU. So S13d runs each mutant with only the test files that run its lines. A test file that does not run a line cannot catch a mutant of that line.
+With all tests, 1 mutant takes about 161 seconds on macOS when 4 jobs share the CPU. So S13d runs each mutant with only the tests that run its lines. A test that does not run a line cannot catch a mutant of that line.
 
-1. **The map.** Run each test file alone with coverage, and keep its report. For each file of `tests/`, and then for `--lib`:
+1. **The map.** Run each test alone with coverage, and keep its report. For each test of each file of `tests/`, and for the tests of `--lib`:
    - `cargo llvm-cov clean --profraw-only`
-   - `cargo llvm-cov --locked --no-report --test <file>`
-   - `cargo llvm-cov report --lcov --output-path <file>.info`
-2. **The groups.** `cargo mutants --list --json` gives the span of each mutant. The test files of a mutant are the test files that run a line of its span. If its span has no line record, use the lines of its function. The mutants with the same test files make 1 group.
-3. **Pass 1.** Run each group with its test files. The command: `cargo mutants -f <file> -F <name> -j 2 --timeout 300 -- --no-fail-fast --test <a> --test <b>`. Give `-f` and `-F` for each file and each mutant of the group. `-F` takes a regular expression, so escape the characters such as `+` and `(` in the name. The baseline runs first, so a test that always fails stops the run.
+   - `cargo llvm-cov --locked --no-report --test <file> -- --exact <test>`
+   - `cargo llvm-cov report --lcov --output-path <test>.info`
+   - S13d1 used a map by test file. From S13d2, the map is by test, because most tests are fast. The 371 tests take 11 minutes alone, and only 1 test takes more than 40 seconds.
+2. **The groups.** `cargo mutants --list --json` gives the span of each mutant. The tests of a mutant are the tests that run a line of its span. If its span has no line record, use the lines of its function. The mutants with the same tests make 1 group. Then 2 groups merge when their merge adds the least time, until about 30 groups are left: each run has a baseline.
+3. **Pass 1.** Run each group with its tests. The command: `cargo mutants -f <file> -F <name> -j 2 --timeout 300 -- --no-fail-fast --test <a> --test <b> -- --exact <test 1> <test 2>`. Give `-f` and `-F` for each file and each mutant of the group. `-F` takes a regular expression, so escape the characters such as `+` and `(` in the name. The baseline runs first, so a test that always fails stops the run.
+   - **A mutant can fill the memory of the computer.** In S13d2, 3 mutants of `events` made an endless loop that adds to a list. Before a guard stopped such processes, 2 test processes used 147 GB, and macOS stopped. The timeout is too slow for this, and macOS has no memory limit for a process. During a pass, stop each process of a mutated build that uses more than 2 GB.
    - cargo-mutants 27.1.0 does not apply `-F` or `-E` to a mutant that deletes a field of a struct expression. `-f` keeps such a mutant in the files of the group. It can run in more than 1 group: a catch in any group is a catch.
-4. **Pass 2.** Run each mutant that pass 1 missed again, with all tests.
+4. **Pass 2.** Run each mutant that pass 1 missed again, with all tests. From S13d2, only a mutant whose new case needs tmux runs again. Give `--baseline skip`: with all tests and 2 jobs, a test that fails under the load can stop the baseline.
+   - A mutant of code with no tmux gets its new case at once, and the proof shows the catch. With all tests, 1 mutant takes about 3.5 minutes: the 132 survivors of `ui/` would take about 4 hours with 2 jobs.
 5. **The check of the catches.** Read the failed tests in the log of each caught mutant. A catch is real when a failed test runs the mutated code and its panic comes from the change.
    - A catch only by a test that fails under the load is doubtful: run that mutant again alone, with 1 job. These tests are SC168, SC190, SC314, SC319, SC320 and SC329.
    - A timeout is a catch when its log names a test of the mutated code that runs for minutes. With no mutant, each test file takes 45 seconds or less.
+   - A process that the guard of the memory stopped is a catch, as a timeout is: its test runs the mutated code.
 6. **The survivors.** A mutant that both passes miss gets 1 of 3 results:
    - a new case in the test of its scenario;
    - a simpler line with no mutant, when a part of the line has no effect;
@@ -178,6 +182,20 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 | Pass 2, with all tests | 61 of the 64 missed again, in 1.9 hours. 3 catches came only from a test of different code |
 | The survivors | 66. 59 have a new case, 4 have a simpler line with no mutant, and 3 have an exclusion with its reason |
 | The proof | Each new case catches its mutant, with only its test file |
+
+**2026-12-18, the end of S13d2,** on macOS with 2 jobs:
+
+| Measure | Value |
+|---|---|
+| The mutants of `ui/` | 908 |
+| The map by test | 371 tests in 11 minutes. Each test passes alone |
+| Pass 1, with the tests of the map | 688 caught, 41 unviable, 48 timeouts and 131 missed, in 30 groups and 5.5 hours. Each timeout is a test of the mutated code that hangs. The guard stopped the tests of 3 mutants for their memory |
+| The check of the catches | 7 catches only by a test that fails under the load. Alone, 6 of them were real catches, and 1 was missed |
+| Pass 2, with all tests | Only the 7 survivors whose case needs tmux, in 13 minutes. 2 catches came only from a test that fails under the load, in different code |
+| The survivors | 132. 119 have a new case, and 11 are gone with 3 simpler changes. 1 moved to `board/` with the code of its line, and 1 has an exclusion with its reason |
+| The proof | Each new case catches its mutant, with only its test file. The 94 mutants of the 3 changed functions are caught too |
+
+The first run of pass 1 stopped macOS after 4.3 hours: 2 test processes used 147 GB of memory. The second run had the guard.
 
 A local run of the mutants with 4 jobs can count a mutant as caught when it is not. The cause is a test that fails under the load, for example SC168, SC190 or SC320. So check the failed test in the log of each caught mutant, or wait for the CI job `mutants`. `cargo test` stops at the first test program that fails. So run the mutants with `-- --no-fail-fast`: then the log has each test that failed.
 
