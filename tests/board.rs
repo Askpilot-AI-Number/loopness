@@ -2000,6 +2000,22 @@ mod sandbox {
         let nowhere = sandbox.path("work/nowhere.git");
         assert_eq!(last(show_with(&sandbox, "1", &nowhere)), row);
         assert_eq!(last(show_with(&sandbox, "0", &new)), row);
+        // With no value, the check asks the repository of Loopness. A fake git gives the answer: no
+        // test goes to GitHub.
+        let git = loopness::detect::program::find("git").expect("git on the PATH");
+        sandbox.fake(
+            "git",
+            &format!(
+                "case \"$*\" in\n*' ls-remote --tags --refs {}') printf 'c0\\trefs/tags/v98.0.0\\n'; exit 0 ;;\n\
+                 *ls-remote*) exit 1 ;;\nesac\nexec '{}' \"$@\"",
+                env!("CARGO_PKG_REPOSITORY"),
+                git.display()
+            ),
+        );
+        assert_eq!(
+            last(show_with(&sandbox, "1", Path::new(""))),
+            format!("{row}  new version v98.0.0")
+        );
         // In a terminal, the row of a newer version is white on red.
         let titles = vec!["main".to_string(), "files".to_string()];
         let list = Services {
@@ -2718,31 +2734,72 @@ mod sandbox {
             "work/tags",
             &["push", "--quiet", &new.to_string_lossy(), "--tags"],
         );
-        let server = TmuxServer::new();
-        // The tmux server of the session has the variables: the board pane gets them.
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_TMUX_SOCKET", &server.name)
-            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-            .env("LOOPNESS_VERSION_CHECK", "1")
-            .env("LOOPNESS_RELEASES", &new)
-            .arg("--no-attach")
-            .output()
-            .unwrap();
-        success(&output);
-        server.raw(&[
-            "resize-window",
-            "-t",
-            "=shop:agents",
-            "-x",
-            "200",
-            "-y",
-            "50",
-        ]);
-        let board = board_pane(&server).expect("the board");
+        let start = |releases: &Path| {
+            let server = TmuxServer::new();
+            // The tmux server of the session has the variables: the board pane gets them.
+            let output = sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                .env("LOOPNESS_VERSION_CHECK", "1")
+                .env("LOOPNESS_RELEASES", releases)
+                .arg("--no-attach")
+                .output()
+                .unwrap();
+            success(&output);
+            server.raw(&[
+                "resize-window",
+                "-t",
+                "=shop:agents",
+                "-x",
+                "200",
+                "-y",
+                "50",
+            ]);
+            let board = board_pane(&server).expect("the board");
+            (server, board)
+        };
 
+        let (server, board) = start(&new);
         wait_for(&server.tmux, &board.id, "new version v99.0.0");
+        drop(server);
+
+        // A check with no answer: its git writes its process ID, then fails.
+        let check = sandbox.path("check.pid");
+        let git = loopness::detect::program::find("git").expect("git on the PATH");
+        sandbox.fake(
+            "git",
+            &format!(
+                "case \"$*\" in *nowhere.git*) echo $$ > '{}'; exit 1 ;; esac\nexec '{}' \"$@\"",
+                check.display(),
+                git.display()
+            ),
+        );
+        let (server, board) = start(&sandbox.path("work/nowhere.git"));
+        // `kill -0` finds a process until its parent reads its exit code.
+        until("end of the check", || {
+            let pid = std::fs::read_to_string(&check).unwrap_or_default();
+            !pid.trim().is_empty()
+                && !std::process::Command::new("kill")
+                    .args(["-0", pid.trim()])
+                    .output()
+                    .expect("run kill")
+                    .status
+                    .success()
+        });
+        success(&run(
+            &sandbox,
+            &server,
+            &["board", "add", "api", "After the check"],
+        ));
+        let screen = wait_for(&server.tmux, &board.id, "After the check");
+        let last = screen.trim_end().lines().last().unwrap_or_default();
+        assert_eq!(
+            last.trim(),
+            concat!("loopness v", env!("CARGO_PKG_VERSION")),
+            "{screen}"
+        );
     }
 
     #[test]

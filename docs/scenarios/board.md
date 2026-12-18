@@ -280,6 +280,7 @@ Given a releases repository with the tag `v99.0.0`, and the installed version 0.
 When a person runs `loopness board show` with `LOOPNESS_RELEASES` set to that repository
 Then the last row is `loopness v0.1.0  new version v99.0.0`, white on red in a terminal
 And a repository with only older tags or with a tag that is not `vX.Y.Z`, a repository that fails, or `LOOPNESS_VERSION_CHECK=0` gives the row `loopness v0.1.0`
+And with no value in `LOOPNESS_RELEASES`, the check asks the Loopness repository on GitHub
 
 ### SC220 — The frame of the reviewers popup
 
@@ -486,6 +487,7 @@ And when the client goes before the popup shows, the board tells the error of tm
 Given a session whose tmux server has the version check on, and a repository of the releases with a newer tag
 When the board pane runs
 Then its last row names the new version
+And after a check with no answer, the board pane goes on, and its last row names only the installed version
 
 ### SC335 — A click right after a change of the size
 
