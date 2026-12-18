@@ -107,7 +107,7 @@ Both Linux programs need glibc 2.34 or newer: for example Ubuntu 22.04, Debian 1
 **Not checked in this round:**
 - WSL (`docs/wsl-check.md`);
 - the Docker services in a second account;
-- the public URLs of the installer, Homebrew and crates.io, before the publication.
+- the public URL of the installer (checked on 2026-12-18, see the next section), Homebrew and crates.io.
 
 ## The first publication
 
@@ -115,12 +115,20 @@ The maintainer gave the word for the repository and the release 0.1.0 on 2026-12
 
 **The public repository (done on 2026-12-18):** before the change, the patterns of `scripts/scan.sh` read each file of each commit, the commit messages, the pull requests, and the logs and the artifacts of CI. They found no private data.
 
-**The release 0.1.0 on GitHub:**
+**The release 0.1.0 on GitHub (done on 2026-12-18):**
 
 1. Write `0.1.0` in `Cargo.toml`, and the CHANGELOG title "0.1.0 — <date>".
 2. The maintainer merges this change to `main`.
 3. Run the release workflow with the tag `v0.1.0`. It makes the tag and the GitHub Release.
 4. Check the 1-line install, `loopness --version`, `loopness self-update` and the uninstall command on macOS and Linux. Use a new terminal for an install after an uninstall: with `~/.local/bin` on the `PATH`, the installer does not write the profiles.
+
+**The check of the public links (2026-12-18):** the install command and the uninstall command ran from GitHub, each with `| bash` and with `| sh`, in a scratch `HOME`.
+
+| System | Install, and `loopness --version` in a new shell | `self-update` | Uninstall |
+|---|---|---|---|
+| macOS 27.2, arm64 | `loopness 0.1.0` | "is the newest version" | the program is gone, and each profile has its old text |
+| Ubuntu 24.04 in Docker, arm64 | the same | the same | the same |
+| Ubuntu 24.04 in Docker, x86_64 (emulated) | the same | the same | the same |
 
 **Homebrew and crates.io (later):**
 

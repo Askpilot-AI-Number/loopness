@@ -122,6 +122,9 @@ mod unix {
             let output = Command::new("tmux")
                 .args(["-L", &self.name, "-f", "/dev/null"])
                 .args(args)
+                // The first command starts the server, and each pane gets the variables of the
+                // server. No board of a test goes to GitHub.
+                .env("LOOPNESS_VERSION_CHECK", "0")
                 .output()
                 .expect("run tmux");
             String::from_utf8_lossy(&output.stdout)
@@ -524,10 +527,14 @@ esac"#;
                 "-c",
                 &script,
             ]);
-            server
-                .tmux
-                .new_session("loopness", &self.path(folder), &command)
-                .expect("start loopness in a terminal")
+            let folder = self.path(folder);
+            let folder = folder.to_string_lossy();
+            let mut start = vec!["new-session", "-d", "-s", "loopness", "-c", &folder];
+            start.extend(["-P", "-F", "#{pane_id}", "--"]);
+            start.extend(command);
+            let pane = server.raw(&start);
+            assert!(!pane.is_empty(), "start loopness in a terminal");
+            PaneId(pane)
         }
 
         /// Put a `tmux` into `bin/` that runs the real tmux. Before the first call whose arguments
