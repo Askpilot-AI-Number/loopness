@@ -1676,7 +1676,9 @@ mod sandbox {
         let (_sandbox, server, terminal) = attached(&["api"], 30);
         settled(&terminal, &server);
         let (_, services) = terminal.find_in("SERVICES", "SERVICES");
-        let (_, row) = terminal.find_in("lines: 0 above", "lines:");
+        // The board reads its file each 2 seconds. With only a part of the 30 tasks on the screen,
+        // the list can have fewer than 3 rows to move.
+        let (_, row) = terminal.find_in("lines: 0 above, 22 below", "lines:");
         let board = board_pane(&server).unwrap();
 
         terminal.wheel(board.left + 5, 5, true);
