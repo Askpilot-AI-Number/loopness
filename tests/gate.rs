@@ -524,12 +524,15 @@ mod unix {
         assert!(report.contains("| tests | fail |"), "{report}");
         // A process that keeps the output open after the end of the check: in the group of the
         // check, and in a group of its own. The gate reads the output of the 2 seconds after the
-        // end: the process of its own group prints `6 passed` after 0.5 seconds.
+        // end: the process of its own group prints `6 passed` after 0.5 seconds. The check waits for
+        // that group: at its end, the gate stops each process that is still in the group of the
+        // check (CI failed 1 time, 2026-12-18).
         sandbox.link("perl");
         for (command, summary) in [
             ("(sleep 8 &); echo '5 passed'", "5 passed"),
             (
-                "perl -e 'setpgrp(0,0); exec @ARGV' sh -c 'sleep 0.5; echo 6 passed; sleep 8' & echo '5 passed'",
+                "perl -e 'setpgrp(0,0); mkdir \"../own-group\"; exec @ARGV' sh -c 'sleep 0.5; echo 6 passed; sleep 8' & \
+                 until [ -d ../own-group ]; do sleep 0.05; done; echo '5 passed'",
                 "6 passed",
             ),
         ] {

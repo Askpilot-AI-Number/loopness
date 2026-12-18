@@ -1,6 +1,6 @@
 # The release of Loopness
 
-Loopness has no public release yet (D24). This file has the facts of the release tool, the test build, and the steps of the first publication. The maintainer decides the day of the publication.
+The first public release is 0.1.0 (D24). This file has the facts of the release tool, the test build, and the steps of a publication. The maintainer decides the day of each publication.
 
 ## The release tool: `dist` 0.34.0
 
@@ -10,11 +10,11 @@ Loopness has no public release yet (D24). This file has the facts of the release
 |---|---|
 | Version 0.34.0 came out on 2026-11-02. The repository changed on 2026-12-10, so the tool is maintained. | 2026-12-13, the GitHub API |
 | The targets: `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`. No Windows target: Windows runs Loopness in WSL2 (D3). | `dist plan` |
-| Each target gives an archive `loopness-<target>.tar.xz` with the binary, `CHANGELOG.md`, `LICENSE` and `README.md`, and its `.sha256`. The release also has `loopness-installer.sh`, the Homebrew formula `loopness.rb`, `sha256.sum` and the source archive. | `dist plan`, `dist build` |
+| Each target gives an archive `loopness-<target>.tar.xz` with the binary, `CHANGELOG.md`, `LICENSE` and `README.md`, and its `.sha256`. The release also has `loopness-installer.sh`, `sha256.sum` and the source archive. | `dist plan`, `dist build` |
 | `dispatch-releases = true`: only a manual run of the release workflow makes a release. A tag push does nothing. The default tag of the run is `dry-run`: it builds each archive and the installers as workflow artifacts, and it publishes nothing. | the docs of `dispatch-releases`, the made workflow |
 | On a pull request, the release workflow runs only `dist plan`. | the made workflow |
 | The build profile `dist` inherits the release profile: fat LTO, `codegen-units = 1`, `panic = "abort"`. `dist init` proposed thin LTO, but the binary must start fast. | `Cargo.toml` |
-| The Homebrew formula `loopness.rb` is an artifact of each release. With `tap` and `publish-jobs = ["homebrew"]` in the config, `dist` adds a job that pushes the formula to the tap repository with the secret `HOMEBREW_TAP_TOKEN`. That job has the email address of the bot of `dist` and the home folder of linuxbrew, and the leak scan finds both. So the tap and its job come at the first publication. | `dist init` and `dist generate` |
+| Homebrew is not in `installers` yet. With no tap, the text of a release says `brew install loopness`, and that command does not work (`dist plan --tag=v0.1.0`, 2026-12-18). With `homebrew` in `installers`, and with `tap` and `publish-jobs = ["homebrew"]` in the config, `dist` adds a job that pushes the formula to the tap repository with the secret `HOMEBREW_TAP_TOKEN`. That job has the email address of the bot of `dist` and the home folder of linuxbrew, and the leak scan finds both. So the tap and its job come later, on the word of the maintainer. | `dist init` and `dist generate` |
 
 ## The shell installer `loopness-installer.sh`
 
@@ -37,6 +37,12 @@ These facts come from the installer that `dist build` made on 2026-12-13.
 
 `self-update` needs an `https://` URL or a local folder in `LOOPNESS_RELEASES`. A local folder with a space, or an address of the form `git@host:owner/repo`, does not work for the download.
 
+## The uninstaller `uninstall.sh`
+
+`uninstall.sh` is in the repository, not in a release: its command gets it from `main`. It reads the folder of the program from the receipt, and it removes each file and each profile line of the table above. The tests of SC373 to SC376 run it. The installer can make 4 things that stay: an empty `.profile`, an empty `.zshrc`, and the empty folders `~/.local/bin` and `~/.config/fish/conf.d`.
+
+**The manual check (2026-12-18, macOS arm64):** the installer of the last test build ran with `curl … | bash` in a scratch `HOME`. Then `uninstall.sh` ran in the same way. The program, the receipt and the env files were gone, and each profile had its old text.
+
 ## Windows: `install.ps1`
 
 `install.ps1` checks that WSL has a distribution: `wsl -e sh -c "exit 0"`. Then it runs the shell installer in the distribution. It downloads the installer to a file first, so a failed download gives an exit code that is not 0. `LOOPNESS_INSTALLER_URL` gives an other installer.
@@ -51,7 +57,7 @@ The CI job on Linux runs `cargo publish --dry-run --locked`. It packages the cra
 
 ## The test build
 
-1. Open the release workflow in the Actions tab, and run it with the tag `dry-run`. `dist` 0.34.0 builds `aarch64-unknown-linux-gnu` on the runner `ubuntu-22.04-arm` and `x86_64-apple-darwin` on `macos-15-intel`. If a job of the private repository waits and does not start, the plan of the organization does not give that runner: set `github-custom-runners` in `dist-workspace.toml`. In S12b, both runners worked for the private repository.
+1. Open the release workflow in the Actions tab, and run it with the tag `dry-run`. `dist` 0.34.0 builds `aarch64-unknown-linux-gnu` on the runner `ubuntu-22.04-arm` and `x86_64-apple-darwin` on `macos-15-intel`. If a job waits and does not start, the plan of the organization does not give that runner: set `github-custom-runners` in `dist-workspace.toml`. In S12b, both runners worked for the private repository.
 2. Download the artifacts of the run, for example with `gh run download <run>`.
 3. Install from them with `LOOPNESS_DOWNLOAD_URL` set to a local server, as in the manual check.
 
@@ -105,25 +111,26 @@ Both Linux programs need glibc 2.34 or newer: for example Ubuntu 22.04, Debian 1
 
 ## The first publication
 
-Do these steps only on the word of the maintainer, after the test round (S12b):
+The maintainer gave the word for the repository and the release 0.1.0 on 2026-12-18. Homebrew and crates.io wait for the word of the maintainer.
 
-1. **The scan:** run `sh scripts/scan.sh`, and scan each commit of the history with the same patterns.
-2. **The repository:** make it public (`gh repo edit --visibility public`).
-3. **The tap:**
+**The public repository (done on 2026-12-18):** before the change, the patterns of `scripts/scan.sh` read each file of each commit, the commit messages, the pull requests, and the logs and the artifacts of CI. They found no private data.
+
+**The release 0.1.0 on GitHub:**
+
+1. Write `0.1.0` in `Cargo.toml`, and the CHANGELOG title "0.1.0 — <date>".
+2. The maintainer merges this change to `main`.
+3. Run the release workflow with the tag `v0.1.0`. It makes the tag and the GitHub Release.
+4. Check the 1-line install, `loopness --version`, `loopness self-update` and the uninstall command on macOS and Linux. Use a new terminal for an install after an uninstall: with `~/.local/bin` on the `PATH`, the installer does not write the profiles.
+
+**Homebrew and crates.io (later):**
+
+1. **The tap:**
    - make the public repository `homebrew-tap` in the organization;
    - make a token with write access to it, and save it as the secret `HOMEBREW_TAP_TOKEN` of Loopness;
-   - write `tap = "<organization>/homebrew-tap"` and `publish-jobs = ["homebrew"]` in `dist-workspace.toml`, then run `dist generate`;
+   - write `"homebrew"` in `installers`, `tap = "<organization>/homebrew-tap"` and `publish-jobs = ["homebrew"]` in `dist-workspace.toml`, then run `dist generate`;
    - the leak scan then finds the name of the tap, the email address of the bot of `dist` and the path of linuxbrew in the workflow. The maintainer checks them, and adds them to `scripts/scan-allow.txt`;
    - the install page (`docs/guide/install.md`) gets the Homebrew command.
-4. **crates.io:** sign in with `cargo login` and a token of the crates.io account of the maintainer.
-5. **The version:**
-   - write `0.1.0` in `Cargo.toml`;
-   - write the CHANGELOG title "0.1.0 — <date>";
-   - merge this change to `main`.
-6. **The release:** run the release workflow with the tag `v0.1.0`. It makes the tag, the GitHub Release and the formula in the tap.
-7. **crates.io:** run `cargo publish --locked` from the commit of the tag.
-8. **The checks:**
-   - the 1-line installs on macOS, Linux and WSL;
-   - `brew install <organization>/tap/loopness`;
-   - `cargo install loopness`;
-   - `loopness --version` of each, and `loopness self-update`.
+2. **crates.io:**
+   - sign in with `cargo login` and a token of the crates.io account of the maintainer;
+   - run `cargo publish --locked` from the commit of the tag.
+3. **The checks:** `brew install <organization>/tap/loopness`, `cargo install --locked loopness`, and `loopness --version` of each.

@@ -1062,7 +1062,7 @@ mod sandbox {
             "{shown}"
         );
         assert!(shown.lines().any(|line| line == " architect"), "{shown}");
-        assert!(shown.contains(" loopness v0.0.1"));
+        assert!(shown.contains(concat!(" loopness v", env!("CARGO_PKG_VERSION"))));
     }
 
     /// The output of git in `folder` of the sandbox.
@@ -1486,7 +1486,10 @@ mod sandbox {
             screen.contains("▇ api") && screen.contains("▇ web"),
             "{screen}"
         );
-        assert!(screen.contains("loopness v0.0.1"), "{screen}");
+        assert!(
+            screen.contains(concat!("loopness v", env!("CARGO_PKG_VERSION"))),
+            "{screen}"
+        );
         let list = success(&run(&sandbox, &server, &["pane", "list"]));
         assert!(!list.contains(&board.id.0), "{list}");
         let output = run(&sandbox, &server, &["broadcast", "hello"]);
@@ -1880,7 +1883,7 @@ mod sandbox {
             "{:?}",
             start.elapsed()
         );
-        terminal.wait_for("loopness v0.0.1");
+        terminal.wait_for(concat!("loopness v", env!("CARGO_PKG_VERSION")));
         // A press of the right button is not a movement: it shows no tooltip.
         terminal.right_click(x, y);
         sleep(Duration::from_millis(1500));
@@ -1967,7 +1970,8 @@ mod sandbox {
             "work",
             &["init", "--bare", "--quiet", "-b", "main", "new.git"],
         );
-        for tag in ["v0.0.0", "v0.0.1", "20261212"] {
+        let installed = concat!("v", env!("CARGO_PKG_VERSION"));
+        for tag in ["v0.0.0", installed, "20261212"] {
             sandbox.git("work/tags", &["tag", tag]);
         }
         let old = sandbox.path("work/old.git");
@@ -1975,24 +1979,25 @@ mod sandbox {
             "work/tags",
             &["push", "--quiet", &old.to_string_lossy(), "--tags"],
         );
-        sandbox.git("work/tags", &["tag", "v0.0.2"]);
+        sandbox.git("work/tags", &["tag", "v99.0.0"]);
         sandbox.git("work/tags", &["tag", "not-a-version"]);
         let new = sandbox.path("work/new.git");
         sandbox.git(
             "work/tags",
             &["push", "--quiet", &new.to_string_lossy(), "--tags"],
         );
+        let row = format!(" loopness {installed}");
         let last = |text: String| text.lines().last().unwrap_or_default().to_string();
 
         assert_eq!(
             last(show_with(&sandbox, "1", &new)),
-            " loopness v0.0.1  new version v0.0.2"
+            format!("{row}  new version v99.0.0")
         );
 
-        assert_eq!(last(show_with(&sandbox, "1", &old)), " loopness v0.0.1");
+        assert_eq!(last(show_with(&sandbox, "1", &old)), row);
         let nowhere = sandbox.path("work/nowhere.git");
-        assert_eq!(last(show_with(&sandbox, "1", &nowhere)), " loopness v0.0.1");
-        assert_eq!(last(show_with(&sandbox, "0", &new)), " loopness v0.0.1");
+        assert_eq!(last(show_with(&sandbox, "1", &nowhere)), row);
+        assert_eq!(last(show_with(&sandbox, "0", &new)), row);
         // In a terminal, the row of a newer version is white on red.
         let titles = vec!["main".to_string(), "files".to_string()];
         let list = Services {

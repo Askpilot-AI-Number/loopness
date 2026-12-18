@@ -1,6 +1,6 @@
 # The WSL check
 
-Loopness runs on Windows in WSL2 (decision D3). This computer has no Windows, so a person runs this check on a Windows computer before the release (S12). Write the date, the Windows version, the WSL distribution and the result of each step at the end of this file.
+Loopness runs on Windows in WSL2 (decision D3). This computer has no Windows, so a person runs this check on a Windows computer. It did not run before the release 0.1.0. Write the date, the Windows version, the WSL distribution and the result of each step at the end of this file.
 
 ## Steps
 

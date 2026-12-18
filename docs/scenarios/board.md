@@ -276,10 +276,10 @@ And with no board pane, the message line of the client shows the tooltip
 
 ### SC169 — The version check
 
-Given a releases repository with the tag `v0.0.2`
+Given a releases repository with the tag `v99.0.0`, and the installed version 0.1.0
 When a person runs `loopness board show` with `LOOPNESS_RELEASES` set to that repository
-Then the last row is `loopness v0.0.1  new version v0.0.2`, white on red in a terminal
-And a repository with only older tags or with a tag that is not `vX.Y.Z`, a repository that fails, or `LOOPNESS_VERSION_CHECK=0` gives the row `loopness v0.0.1`
+Then the last row is `loopness v0.1.0  new version v99.0.0`, white on red in a terminal
+And a repository with only older tags or with a tag that is not `vX.Y.Z`, a repository that fails, or `LOOPNESS_VERSION_CHECK=0` gives the row `loopness v0.1.0`
 
 ### SC220 — The frame of the reviewers popup
 

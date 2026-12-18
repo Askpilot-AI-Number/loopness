@@ -61,7 +61,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `assets/templates/` | S1, S7a | `.loopness/.gitignore`; the `AGENTS.md` blocks of the 3 roles and the writing rule (`agents/`) |
 | `assets/catalog/` | S1, S3, S7a, S10a, S10b | `clis.toml`, `tools.toml`, `languages.toml`, and `packs.toml` (S10b: the optional packs, their values, their skills and the data of the release status). `clis.toml` has the models, the efforts, the start templates, the hook rules, the status line keys and the screen marks of each CLI (S3). Each fact is in `docs/cli-checks.md`. S7a adds the skills home, the features of the CLI table, the capabilities and the instruction file of each CLI, and the allowed commands of Claude Code. S10a adds the rules of the CC of each curated language (`[languages.complexity]`), with each fact in `docs/pack-checks.md`. |
 | `src/selfupdate.rs` | S12a | `self-update`: the newest version from the tags (`board/version.rs`), then the installer of that release with `curl` and `sh`. A program of Homebrew or of cargo gets its update command |
-| `dist-workspace.toml`, `.github/workflows/release.yml`, `install.ps1` | S12a | The config of `dist` and the release workflow that `dist generate` writes from it, and the installer for WSL. `docs/release.md` has the facts and the steps of a release |
+| `dist-workspace.toml`, `.github/workflows/release.yml`, `install.ps1`, `uninstall.sh` | S12a | The config of `dist` and the release workflow that `dist generate` writes from it, the installer for WSL, and the uninstaller. `docs/release.md` has the facts and the steps of a release |
 | `examples/sample/`, `scripts/sample.sh` | S11a | The sample project of the end-to-end check, and the script that makes it with bare origins and `loopness init`. A script for development: it is not a part of Loopness at run time (D1) |
 
 ## The files of Loopness
@@ -140,7 +140,7 @@ The answers file of `loopness init --answers FILE` has the keys of `loopness.tom
 
 ```toml
 # loopness writes this file. Do not change it.
-loopness = "0.0.1"   # the version of the last sync
+loopness = "0.1.0"   # the version of the last sync
 
 [files]
 ".loopness/the-architect/.claude/skills/product/SKILL.md" = "<sha256>"

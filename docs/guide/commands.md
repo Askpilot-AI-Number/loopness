@@ -2,7 +2,7 @@
 
 [← README](../../README.md)
 
-This is the design of version 0.1.0. Version 0.0.1 has `loopness` (the session and the buttons of the title line), `init`, `doctor`, `update`, `diff`, `projects`, `service`, `info`, `where`, `model`, `pane`, `position`, `grid`, `send`, `broadcast`, `capture`, `focus`, `log`, `exec`, `board`, `reviewer`, `gate`, `review` and `work`.
+These are the commands of version 0.1.0. `loopness COMMAND --help` shows the options of a command.
 
 | Command | What it does |
 |---|---|
