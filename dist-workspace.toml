@@ -11,13 +11,13 @@ ci = "github"
 # each archive and installer as workflow artifacts and publishes nothing (D24).
 dispatch-releases = true
 # The installers to generate for each app
-installers = ["shell", "homebrew"]
+installers = ["shell"]
 # macOS and Linux only: Windows runs loopness in WSL2 (D3), with `install.ps1`.
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu"]
 # The shell installer puts the binary here, not in the folder of `cargo install`.
 install-path = "~/.local/bin/"
-# The Homebrew formula is an artifact of each release. The tap and its publish job come at the
-# first publication (docs/release.md).
+# Homebrew comes with its tap: with no tap, the text of a release gives a `brew install` that does
+# not work (docs/release.md).
 # Where to host releases
 hosting = "github"
 # Whether to install an updater program: `loopness self-update` does it.

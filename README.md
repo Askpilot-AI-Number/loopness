@@ -6,7 +6,7 @@
 
 Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
 
-> **Status: early development.** Version 0.0.1 runs the full loop: 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). Version 0.1.0 is the first release. It has no date yet: the tool gets more tests first ([the release](docs/release.md)). The documents describe the design of version 0.1.0. [The roadmap](docs/ROADMAP.md) shows what is done.
+> **Status: early development.** Version 0.1.0 is the first release. 1 loop with the 5 AI agent CLIs went from the request to the commit ([the record](docs/loop-check.md)). The check on Windows with WSL2 has not run yet. [The roadmap](docs/ROADMAP.md) shows what is done.
 
 ```
 ┌───────────────┬─────────┬────────────────┬────────────────┐
@@ -164,7 +164,7 @@ The reviewer does the 4 parts 1 at a time, or 4 hidden part agents do them at th
 You need macOS or Linux (on Windows: WSL2), git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs.
 
 ```sh
-# Install (from the first public release; until then, build from the source)
+# Install
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/releases/latest/download/loopness-installer.sh | sh
 
 cd ~/code/my-project        # the folder that holds your repositories
@@ -172,7 +172,7 @@ loopness init               # answer the questions; loopness makes .loopness/ he
 loopness                    # start the session, and talk with the Architect
 ```
 
-At the first run, the Architect reads your repositories and tells you what it found. [Install](docs/guide/install.md) has each install method and the build from the source. [The project](docs/guide/project.md) has the setup and a sample project to try first.
+At the first run, the Architect reads your repositories and tells you what it found. [Install](docs/guide/install.md) has each install method, the uninstall command and the build from the source. [The project](docs/guide/project.md) has the setup and a sample project to try first.
 
 ## $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ Documentation
 
@@ -180,7 +180,7 @@ $\color{#0a84ff}{\rule[-0.15em]{0.55em}{1.05em}}$ **The user guide**
 
 | Page | What it tells |
 |---|---|
-| [Install](docs/guide/install.md) | The requirements, each install method, the update and the build from the source. |
+| [Install](docs/guide/install.md) | The requirements, each install method, the update, the uninstall command and the build from the source. |
 | [The project](docs/guide/project.md) | `init`, the first run, the sample project, the project folder, the git flow and Docker. |
 | [The loop](docs/guide/the-loop.md) | The 3 roles, the steps, the scenarios, the task bundle and the messages. |
 | [The code review](docs/guide/code-review.md) | The reviewer, the gate and its CRAP check, solo mode and parts mode, the findings and the verdict. |

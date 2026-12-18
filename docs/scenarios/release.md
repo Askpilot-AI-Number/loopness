@@ -63,3 +63,43 @@ When a person runs `loopness self-update`, and the installer ends with the exit 
 Then the command fails with `the installer of v99.0.0 failed (exit status: 3)`
 And with no installer to download, the command fails with `curl cannot download`
 And a repository with a `file://` URL gives the installer, and the update works
+
+### SC373 — `uninstall.sh` removes what the installer made
+
+The tests of SC373 to SC376 are in `tests/uninstall.rs` (Linux and macOS). They write the files that the installer of `dist` 0.34.0 writes: the program, the receipt, `env.sh`, `env.fish`, the file of fish, and 1 empty line and 1 line in each profile.
+
+Given a Loopness that the installer of a release installed, and a project list in `~/.config/loopness`
+When the person runs `uninstall.sh`
+Then the program, the receipt, `env.sh`, `env.fish` and the file of fish are gone
+And each shell profile has the same text as before the install
+And a profile that is a link stays a link
+And the project list stays, the output names its folder, and the exit code is 0
+And with no file of the person in `~/.config/loopness`, that folder is gone too
+And with `XDG_CONFIG_HOME` outside the home folder and with `ZDOTDIR`, the uninstaller finds the files there
+And a profile with a different line for `loopness/env.sh` does not change, and the output names it
+
+### SC374 — `uninstall.sh` does not stop a session
+
+The agents of a session run `loopness` on each tool call, and only `loopness --stop` ends a session.
+
+Given an installed Loopness, and a tmux server of Loopness with the session `shop`
+When the person runs `uninstall.sh`
+Then the output names `shop` and tells the person to run `loopness --stop`
+And the exit code is 1, and no file changes
+And a tmux server of Loopness with no session does not stop the uninstall
+
+### SC375 — `uninstall.sh` with no installer
+
+Given a Loopness that cargo or Homebrew installed, so there is no receipt
+When the person runs `uninstall.sh`
+Then the output gives `cargo uninstall loopness` and `brew uninstall loopness`
+And the exit code is 1, and no file changes
+
+### SC376 — An uninstall that cannot finish
+
+Given an installed Loopness, and a folder of the program with no write permission
+When the person runs `uninstall.sh`
+Then the exit code is not 0, and the program and the receipt stay
+And with the write permission, a second run removes both, and its exit code is 0
+And with a profile that the person cannot write, the output names the profile and the file with its new text, the exit code is 1, and the program stays
+And with a receipt that does not give the folder of the program, the output names the receipt, the exit code is 1, and no file changes

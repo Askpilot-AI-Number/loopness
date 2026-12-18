@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.1 — not released
+## 0.1.0 — 2026-12-18
 
 - The repository: the cargo skeleton with `loopness --version` and `loopness --help`.
 - The documents: README, roadmap, architecture, the rules of the repository.
@@ -102,7 +102,7 @@
 - The commit check of the board sends 1 message with 1 `COMMITTED` line for each commit.
 - Grok Build: the model `grok-4.7`. Grok Build 1.0.112 has no other model. A config with `grok-4.6` or `grok-4.5` is not valid now: write `grok-4.7` in `loopness.toml`.
 - `loopness model` and `loopness update` also write the hook files and the rules files into the worktrees of each work.
-- The release path, with no publication yet (decision D24). `dist` 0.34.0 builds the releases for macOS and Linux (`dist-workspace.toml`, `.github/workflows/release.yml`): only a manual run makes a release, and its default tag `dry-run` publishes nothing. `docs/release.md` has the steps of the first publication.
+- The release path (decision D24). `dist` 0.34.0 builds the releases for macOS and Linux (`dist-workspace.toml`, `.github/workflows/release.yml`): only a manual run makes a release, and its default tag `dry-run` publishes nothing. `docs/release.md` has the steps of the first publication.
 - `install.ps1`: the installer for Windows. It checks WSL and runs the shell installer in it.
 - `loopness self-update`: it runs the installer of the newest release. A program of Homebrew, of cargo or of a build of the source gets the command that updates it.
 - CI runs `cargo publish --dry-run --locked` on Linux.
@@ -141,3 +141,5 @@
 - The mutants of `ui/` (S13d2). A test catches each of its 908 mutants, or the mutant is unviable, excluded with its reason, or gone with a simpler line. New cases of 15 scenarios catch the 119 mutants that survived. The scenarios: SC118, SC120, SC127, SC140, SC162, SC163, SC168, SC220, SC248, SC249, SC250, SC336, SC338, SC340 and SC341. 3 changes with no effect remove 11 mutants. The footer of a popup has 1 negative button or none, and the move map draws 1 empty row under each row of places. The CLI popup reads each area from 3000 as an effort. The log popup reads its keys with the reader of the board pane, so its 1 survivor moves to `board/` (S13d4). `.cargo/mutants.toml` excludes 1 mutant whose test would be slow and racy, with its reason.
 - The fix of a defect that a mutant of `src/session/work.rs` showed (S13d3). A service can be in the project root, with the repository of a different service in it. Then `work open` of the root service named the managed files of the nested service too. It told the person to commit them in the main folder. Now it names only the files of the services that it opens (SC241).
 - The mutants of `src/session/work.rs` (S13d3). New cases of 6 scenarios catch the mutants that survived: SC226, SC228, SC241, SC248, SC253 and SC308. 1 line with no effect is simpler and has no mutant. The other mutants of S13d are skipped: CI runs the mutants of the changed code of each pull request.
+- `uninstall.sh`, with a 1-line command. It removes the program of the installer, its files and its lines in the shell profiles. It keeps the project list and the files of each project. It does not run while a session of Loopness runs (SC373 to SC376).
+- The first public release: the repository is public, and the installer comes from GitHub Releases. crates.io and Homebrew come later.

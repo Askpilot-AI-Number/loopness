@@ -13,8 +13,6 @@
 
 ## Install
 
-> Loopness has no public release yet. The commands below work from the first public release. Until then, build it from the source (the last part of this page).
-
 **macOS, Linux and WSL:**
 
 ```sh
@@ -29,11 +27,25 @@ The installer puts `loopness` into `~/.local/bin`. It adds that folder to the `P
 powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Askpilot-AI-Number/loopness/main/install.ps1 | iex"
 ```
 
-**Homebrew:** a tap comes with the first public release.
-
-**cargo:** `cargo install --locked loopness`. It needs a C compiler: the tree-sitter grammars of the CRAP check are C code.
+**Homebrew and crates.io:** Loopness is not there yet.
 
 **Update:** `loopness self-update` installs the newest release with its installer. For a program of Homebrew or of cargo, it gives the command that updates it.
+
+## Uninstall
+
+1. Run `loopness --stop` in the folder of each project with a session. The uninstaller does not run while a session runs.
+2. Run this command on macOS, Linux or in WSL:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Askpilot-AI-Number/loopness/raw/main/uninstall.sh | sh
+```
+
+The uninstaller removes the program, the files of the installer in `~/.config/loopness`, its file for fish and its lines in your shell profiles. Open a new terminal before you install Loopness again: the installer does not write the profiles when the `PATH` already has its folder. The uninstaller keeps these files:
+
+- **Your own files in `~/.config/loopness`:** the project list and your own catalog. To remove them too, delete that folder.
+- **The files in your projects:** `.loopness/`, the skills, the instruction files and the hook files. The hook files of Grok Build, Mistral Vibe and Antigravity CLI call `loopness`. They are `.grok/hooks/loopness.json`, `.vibe/hooks.toml` and `.agents/hooks.json` in an agent folder. If you use 1 of these CLIs there with no Loopness, remove its `loopness` hooks.
+
+For a build from the source, run `cargo uninstall loopness`.
 
 ## From the source
 
