@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — 2026-12-19
 
-- The 3 bars of the logo have the height of the `L` and the form of the icons in the title line of a pane: narrow, with more space. This is the same in the banner of `loopness`, `install.sh` and `uninstall.sh`, and in the title of the README (SC400). The banner of 5 rows needs 77 columns (SC379).
+- The 3 bars of the logo have the height of the `L`. They have the form of the icons in the title line of a pane: narrow, with more space. This is the same in the banner of `loopness`, `install.sh` and `uninstall.sh`, and in the title of the README (SC400). The banner of 5 rows needs 77 columns (SC379).
 - The README starts with the description of Loopness, then 5 badges. The new coverage badge shows the line coverage of `main`: the Quality workflow writes the number to the branch `badges` (SC401 to SC403).
 - `loopness init` asks for the GitHub repository of each new service: no, private or public (SC395 to SC399). So 1 run can make a private `api` and a public `web`.
 - An item of `new_services` in an answers file can be a table with its own answer: `{ name = "web", github = "public" }`. The keys `github` and `visibility` of `[init]` are the default of the other items. An answers file with only names works as before.
