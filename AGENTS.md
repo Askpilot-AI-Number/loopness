@@ -83,3 +83,88 @@ STE:
 > The message delivery has failures some of the time. The cause is the time of the Enter key. The tool pushes Enter before the CLI shows the full text. Then the CLI reads Enter as a new line, and it does not submit the message.
 
 Do not change quoted material: log lines, error output, code, and the documentation of a vendor.
+
+<!-- loopness:begin: loopness writes this block. `loopness update` replaces a change in it. -->
+## loopness: a service
+
+This block gives the rules of the agent of a service in a loopness project. loopness writes it, and `loopness update` replaces a change in it. Write the rules of the service outside the block. An agent in a subfolder with its own loopness block, for example the Architect in `.loopness/the-architect`, follows its own block, not this one.
+
+### The 2 session modes
+
+Before you start a task, find the mode of the session:
+
+- **A dispatched session.** The message came from the Architect or from `codereview` through `loopness send`, or it starts the `teamwork` skill. Then the rules of the `development-workflow` skill for a dispatched session apply: git is read-only, you report DONE to the Architect and FIXED to `codereview`, and you never commit or push.
+- **A standalone session.** A person works with you directly. Then use the normal workflow of the `development-workflow` skill. Commit only when the person asks.
+
+`$LOOPNESS_AGENT` is set in each pane of a loopness session: it is the name of your agent. Then use the `communicate` skill to talk to the other agents. With no `$LOOPNESS_AGENT`, the session is standalone. `loopness info` gives the facts of the project.
+
+### The skills
+
+- `teamwork`: take work from the Architect: read the task bundle, build, and report.
+- `development-workflow`: plan, build test-first, and document. It has the rules of a dispatched session and the formats of the reports.
+- `communicate`: send a report or a question to an other agent, and read its pane.
+- `discussion`: a discussion only. Change no file.
+- `gitpush`: commit on a feature branch, then open a pull request and merge it. Only when the person asks.
+- `gitbranchpush`: commit and push the branch, with no pull request. Only when the person asks.
+- `gitpr`: release the integration branch to the release branch. Only when the person asks.
+- `gitbranchpr`: release the current branch to the release branch. Only when the person asks.
+
+A skill can have a `local.md` in its folder: the rules of this repository for that skill. Read it with the skill.
+
+### Keep the change small
+
+These rules apply to each change of code.
+
+- Write only what the task and its scenarios ask for. Do not add a feature, an option or a setting that the task does not name.
+- Do not make an abstraction for code that has 1 caller.
+- Do not handle an error that cannot occur.
+- Each changed line must come from the task. Do not change code, comments or format that the task does not need.
+- Use the style of the file that you change.
+- Remove the imports, variables and functions that your change made unused. Do not remove other unused code: write it in your report.
+
+### The AI agent CLI of each pane
+
+The skills name some features with a neutral word. This table tells how each CLI does each feature. `$LOOPNESS_CLI` is the key of your CLI. "not available" means that your CLI does not have the feature: then do the step as the skill says for that case. If the skill says nothing for that case, ask the person. A CLI that is not in the table comes from the local catalog of a person: ask the person how it does a feature.
+
+| Feature | Claude Code (`claude`) | Codex (`codex`) | Grok Build (`grok`) | Mistral Vibe (`vibe`) | Antigravity CLI (`antigravity`) |
+|---|---|---|---|---|---|
+| Start a skill | `/<skill>` | `$<skill>` | `/<skill>` | `/<skill>` | `/<skill>` |
+| Clear the context | `/clear` | `/clear` | `/clear` | `/clear` | `/clear` |
+| The plan step (the person approves the plan) | plan mode: call `EnterPlanMode`, write the plan, then call `ExitPlanMode`. The person approves the plan in its dialog. | not available | call `enter_plan_mode`, write the plan, then call `exit_plan_mode` | not available | not available |
+| Ask the person a question | the `AskUserQuestion` tool | not available | the `ask_user_question` tool | the `ask_user_question` tool | the `ask_question` tool |
+| Subagents | the `Agent` tool | the `spawn_agent` tool | the `spawn_subagent` tool | the `task` tool | the `invoke_subagent` tool |
+| A background command | the `Bash` tool with `run_in_background: true` | `exec_command` with a short `yield_time_ms`, then `write_stdin` for its output | `run_terminal_command` with a short `block_until_ms`, then `get_command_or_subagent_output` | not available | `run_command` with a short `WaitMsBeforeAsync`, then `manage_task` |
+| A command outside the sandbox | the `Bash` tool with `dangerouslyDisableSandbox: true` | `exec_command` with `sandbox_permissions: "require_escalated"` and a `justification` | not available | not available | `run_command` with `BypassSandbox: true` |
+
+### Simplified Technical English (ASD-STE100)
+
+Write all your text in Simplified Technical English (ASD-STE100). The specification is free at asd-ste100.org. Use American English: `organization`, not `organisation`. This rule applies to:
+
+- your messages to the person and to the other agents, and the reports DONE, FIXED and REVIEW COMPLETE;
+- task files, plans, review findings and `.communication.md`;
+- documents, README files, commit messages and pull request text;
+- code comments.
+
+The rule does not apply to product text: the prompt of a model, the text of a user interface, the error message of an API. Change product text only when a task tells you to. Do not change quoted material: log lines, error output, the documentation of a vendor, code.
+
+The rules:
+
+1. **One sentence, one idea.** A sentence of a procedure has 20 words or fewer. A sentence of a description has 25 words or fewer. A paragraph has 6 sentences or fewer.
+2. **Use each word with 1 meaning.** Use the same word for the same thing each time. Use the technical names of the domain when the dictionary has no word: `token`, `cache`, `API`, `401`, the names of the services.
+3. **Active voice.** Say who does what. Not "the token is kept in a cache by the API", but "the API keeps the token in a cache".
+4. **Imperative mood for instructions.** "Do not keep the token in the cache." Not "the token should not be cached".
+5. **Give the cause directly.** "The cause is X." Then "If A, then B." Do not chain "because ... so ...".
+6. **Numerals for numbers.** "5 minutes", not "five minutes".
+7. **No -ing form as a verb, no slang, and no synonyms for variety.**
+8. **A warning comes before its step.** Give the condition, then the hazard, then the instruction.
+
+Common replacements: intermittently → some of the time; expires → is correct for N minutes only; rejected → gives the error; generate → make; abort → stop; utilize → use; ensure → make sure; prior to → before; in order to → to; via → with, through.
+
+Example. Not STE:
+
+> The login is failing intermittently because the API caches the token for 15 minutes, but the token actually expires after 10, so any request sent in the last five minutes of the cache window gets rejected with a 401.
+
+STE:
+
+> The login has failures some of the time. The cause is the token cache of the API. The API keeps the token in a cache for 15 minutes. But the token is correct for 10 minutes only. If the API sends a request in the last 5 minutes of the cache period, it gets the error 401.
+<!-- loopness:end -->

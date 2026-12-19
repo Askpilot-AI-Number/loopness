@@ -50,6 +50,7 @@ Give the reviewer all that it needs to start cold:
 - the service, the branch, and whether the changes are committed or still in the working tree;
 - the folder of the task bundle, also its `CONTRACT.md`;
 - the contract points to verify;
+- the uncommitted setup files of loopness, if there are any: they are not part of the task (the section "The setup files of loopness");
 - the place for the findings: usually `.communication.md` of the bundle;
 - for a partial review, the scope: which service, which files, and what is not built yet.
 
@@ -84,7 +85,7 @@ loopness pane close <service>      # only when the person tells you
 - Do not send `/clear` to a service that has 1 more open task on the board (`build`, `review`, `fix` or `blocked`). Send it after the last task.
 - After DO NOT SHIP, send no `/clear`: the fix needs the context of the agent.
 - First make sure that the pane is idle: `loopness capture <service> 30`. If the agent still writes its notes, send `/clear` at the next event.
-- `/clear` changes no file. The work of the service is still in its folder, not committed. Give the number of the files to the person in your SHIP report: `git -C <folder> status --porcelain | wc -l`.
+- `/clear` changes no file. The work of the service is still in its folder, not committed. Give the number of the files to the person in your SHIP report: `git -C <folder> status --porcelain | wc -l`. If setup files of loopness are in it, the person commits them first (the section "The setup files of loopness").
 - **After SHIP of a bug fix,** add 1 `Check:` line to the SHIP report. Name a check that finds the same type of bug in the other code too: a lint rule, a hook, a gate check, a type or a test. Give its place and its cost in 1 sentence. If no check can do it, write `Check: none — <cause>`. Do not send the check as work with no "yes" of the person.
 
 ## The dispatch loop
@@ -123,10 +124,27 @@ Not in a dispatch, not in a follow-up, and not when the work is complete and the
 | 2 | An error, for example `<agent>` has no pane. | Open the pane (`loopness pane open <agent>`), then send again. |
 | 3 | The text is still in the input line. | Run `loopness capture <agent> 30`. If your text is in the transcript and the input line is empty, the CLI took it: do nothing. If the text is still in the input line, tell the person. |
 | 4 | Nothing typed: the pane shows a dialog or a question, or its input line has text. | Do not press a key in that pane. Tell the person, or send again after the person answered. |
-| 5 | Nothing typed: a `/teamwork` dispatch to a service with uncommitted files. | Check `git -C <folder> log` and `status`. If it is SHIP work, ask the person to commit it, and send again after the commit. Use `--allow-dirty` only on the word of the person, or for a follow-up of the task that is in build now. |
+| 5 | Nothing typed: a `/teamwork` dispatch to a service with uncommitted files. | Run `git -C <folder> status --porcelain -uall`. If each file is a setup file of loopness (the next section), send the same message again with `--allow-dirty`, with no question to the person. If 1 or more files are not setup files, check `git -C <folder> log`. If it is SHIP work, ask the person to commit it, and send again after the commit. For such files, use `--allow-dirty` only on the word of the person, or for a follow-up of the task that is in build now. |
 | 6 | Nothing typed: the CLI of the pane ended. | `loopness pane open <agent>` starts it again. Then send again. |
 
 **Never press Enter in the pane of an agent.** `send` types nothing while a dialog shows: an Enter in a dialog can approve a command for that agent. A pane that is still stuck after the checks of `send` usually shows such a dialog. Look at it with `loopness capture <agent> 30`.
+
+### The setup files of loopness
+
+`loopness init`, `loopness update` and `/loopness-init` write files into the folder of a service, and they never commit them. These setup files alone do not stop a dispatch. The cause of the check is a mixed diff, and you can tell these files from the work of a task. A setup file is 1 of these:
+
+- a file in the folder of a loopness skill in `.claude/skills/`, also its `local.md`. `.loopness/loopness.lock` in the root of the project names the skills that loopness installed. `language-pack` is always a loopness skill. A different skill is work of the person;
+- `CLAUDE.md` with only the line `@AGENTS.md`;
+- `AGENTS.md`, when its diff changes only the loopness block (from the line `loopness:begin` to the line `loopness:end`). A new `AGENTS.md` must have only the block. Read `git -C <folder> diff HEAD -- AGENTS.md`, or the file when it is new.
+
+A build file, a lock file or an ignore file is not a setup file, also when `/loopness-init` changed it: you cannot tell it from other work.
+
+For a service in the project folder itself, do not count `.loopness/` and the folders of the other services. `loopness send` does not count them.
+
+When you send with `--allow-dirty` for setup files:
+
+- Add this line to the dispatch, and to the review message: "The uncommitted setup files of loopness (AGENTS.md, CLAUDE.md, .claude/skills/) are not part of the task. Do not change them." Name only the files that `status` shows.
+- In the SHIP report, tell the person to commit the setup files in their own commit, before the work of the task.
 
 ### Clear the context of an agent with /clear
 

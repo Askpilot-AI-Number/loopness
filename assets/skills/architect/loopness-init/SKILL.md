@@ -98,4 +98,4 @@ Give a short list:
 
 - for each service: its language, its commands, and the files that changed (`git -C <folder> status --short`, read-only);
 - the conflicts and the questions that are still open;
-- the last step for the person: "Commit the new files in each repository. A `/teamwork` dispatch refuses a service with uncommitted files."
+- the last step for the person: "Commit the new files in each repository, before the work of the first task. The setup files of loopness alone do not stop a dispatch of the Architect. A changed build file, lock file or ignore file stops it."

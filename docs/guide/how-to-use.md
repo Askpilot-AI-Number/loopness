@@ -64,8 +64,8 @@ You have no code. Loopness makes the folders and the git repositories.
    | New services | The name of your first service, for example `api`, then Enter. Give the next name in the same way. Enter in the empty field goes on. |
    | `Apply this plan?` | Read the plan, then push Enter. Before this answer, init changes nothing in your project. |
 
-   The last page of the form shows all your answers. For each new service, init makes a folder with a git repository. If the GitHub CLI is signed in, init can also make the repositories on GitHub. It asks first.
-3. Make the first commit of each service. An agent gets no task in a folder with uncommitted files.
+   The last page of the form shows all your answers. For each new service, init makes a folder with a git repository. If the GitHub CLI is signed in, init can also make the repositories on GitHub. It asks for each service: no, private or public.
+3. Make the first commit of each service. Then the files of Loopness have their own commit, before the first code. These files alone do not stop the first task, but other uncommitted files do.
 
    ```sh
    cd api
@@ -239,7 +239,7 @@ Run `loopness doctor` in the folder of the project first. It checks the tools an
 |---|---|
 | `loopness: command not found` | Open a new terminal window. The installer changed the `PATH` of new windows only. |
 | `no project: no .loopness/loopness.toml in …` | Go to the folder of the project, or use `loopness --project NAME`. For a new project, run `loopness init`. |
-| `` `api` has 3 uncommitted files `` | The agent gets no task before you commit, or stash, the files in the folder of `api`. |
+| `` `api` has 3 uncommitted files `` | The agent gets no task before you commit, or stash, the files in the folder of `api`. If all of them are setup files of Loopness, do nothing: the Architect sends the task again itself. |
 | The cell of an agent is red in the board. | The agent waits for you. Click its row, and answer in its pane. |
 | The pane of a service is not there. | Click the service in the board, or run `loopness pane open api`. |
 | You closed the board. | Run `loopness board pane open`. |

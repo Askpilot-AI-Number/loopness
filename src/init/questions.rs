@@ -2,14 +2,13 @@
 //! (`src/ui/form.rs`) asks them. The answers become the same data as an answers file, so init then
 //! runs in the same way for both.
 
-use super::{Answers, folder_in, service_name};
+use super::{AnswerNewService, Answers, GithubAnswer, folder_in, service_name};
 use crate::agentcli::label::model_label;
 use crate::catalog::{Cli, Clis, Docker, Program};
 use crate::config::registry::Registry;
 use crate::config::{self, Config, Exec, Flow, Service};
 use crate::init::docker_exec;
 use crate::ui::form::{Choice, Given, Kind, Question};
-use crate::vcs::Visibility;
 use std::path::Path;
 
 const TOOLS: &str = "Tools";
@@ -274,19 +273,20 @@ impl Facts<'_> {
             })),
             Vec::new(),
         ));
-        if self.signed_in && given.get("new").is_some_and(|names| !names.is_empty()) {
-            questions.push(question(
-                "github",
-                "GitHub repositories",
-                "Does init make a repository on GitHub for each new service?",
+        let names = given.get("new").into_iter().flatten();
+        questions.extend(names.filter(|_| self.signed_in).map(|name| {
+            question(
+                &format!("github {name}"),
+                &format!("GitHub of {name}"),
+                &format!("Does init make a repository on GitHub for {name}?"),
                 Kind::One(vec![
                     choice("no", "No", "only the folder with its git repository"),
                     choice("private", "Yes, private", ""),
                     choice("public", "Yes, public", "each person can read the code"),
                 ]),
                 Vec::new(),
-            ));
-        }
+            )
+        }));
         questions
     }
 
@@ -470,13 +470,17 @@ impl Facts<'_> {
                 .filter(|_| service.exec != Exec::Host);
         }
         answers.services = Some(services);
-        answers.init.new_services = Some(given.get("new").cloned().unwrap_or_default());
-        let github = first("github").filter(|answer| answer != "no");
-        answers.init.github = Some(github.is_some());
-        answers.init.visibility = github.map(|answer| match answer == "public" {
-            true => Visibility::Public,
-            false => Visibility::Private,
+        // Only the names of the list: the form keeps the answer of a name that the person removed.
+        let names = given.get("new").into_iter().flatten();
+        let new_services = names.map(|name| AnswerNewService::Table {
+            name: name.clone(),
+            github: first(&format!("github {name}")).map(|answer| match answer.as_str() {
+                "private" => GithubAnswer::Private,
+                "public" => GithubAnswer::Public,
+                _ => GithubAnswer::No,
+            }),
         });
+        answers.init.new_services = Some(new_services.collect());
         let (_, cli) = self.cli(given);
         answers.agents.model = first(&format!("model {}", cli.key));
         let model = answers.agents.model.clone().unwrap_or_default();

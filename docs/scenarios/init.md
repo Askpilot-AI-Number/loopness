@@ -7,6 +7,8 @@ The tests are in `tests/init.rs`. They run on Linux and macOS: they put small sh
 
 - With an answers file (`--answers FILE`), init asks no question: a key that the file does not have gets its default. With no answers file, a person answers in a form in the terminal (S15). With no terminal, each question gets its default.
 - The answers file has the keys of `loopness.toml` that the person wants to give, and an `[init]` table: `install`, `new_services`, `github` and `visibility`.
+- An item of `new_services` is a name, or a table with `name` and `github` (`"no"`, `"private"` or `"public"`). The keys `github` and `visibility` of `[init]` apply to each item with no `github` of its own.
+- init needs gh only when 1 or more new services get a GitHub repository.
 - When a project exists, its current values are the defaults.
 - init changes nothing before it checks its plan. The installs, the new folders, the GitHub repositories and the files are steps of the apply step.
 
@@ -232,6 +234,39 @@ And Enter and `y` are yes, and `n` and Ctrl-C are no
 And the bar stays, with the answer
 And a key from before the bar, for example a second Enter in the form, does not answer it
 And with `NO_COLOR`, the 3 rows have no color
+
+### SC395 — A GitHub answer for each new service in the form
+
+Given an empty folder in a terminal, and gh signed in to the account `octo`
+When a person runs `loopness init`, gives the new services `api`, `web` and `jobs`, and answers `Yes, private` for `api`, `Yes, public` for `web` and `No` for `jobs`
+Then gh got the commands `repo create octo/api --private --source <the folder api> --remote origin` and `repo create octo/web --public --source <the folder web> --remote origin`, and no `repo create` for `jobs`
+And the 3 folders are git repositories and services of the config
+And the terminal shows the GitHub answer of each service, and the plan shows `octo/api (private)` and `octo/web (public)`
+
+### SC396 — A GitHub answer for each new service in an answers file
+
+Given gh signed in to `octo`, and an answers file with `new_services = [{ name = "api", github = "private" }, { name = "web", github = "public" }, { name = "jobs", github = "no" }]`
+When a person runs `loopness init --answers FILE`
+Then gh got the same 2 `repo create` commands as in SC395, and no `repo create` for `jobs`
+
+### SC397 — The general keys of an answers file
+
+Given gh signed in to `octo`, and an answers file with `github = true`, `visibility = "public"` and `new_services = ["api", { name = "web", github = "private" }, { name = "jobs", github = "no" }]`
+When a person runs `loopness init --answers FILE`
+Then `api` gets a public repository, `web` gets a private repository, and `jobs` gets no repository
+
+### SC398 — 1 service needs gh
+
+Given no gh on the `PATH`, and an answers file with `[vcs] owner = "octo"` and `new_services = ["jobs", { name = "web", github = "public" }]`
+When a person runs `loopness init --answers FILE`
+Then init stops before it changes a file, and the error tells that gh must be on the `PATH` and signed in
+And the folder has no `jobs`, no `web` and no `.loopness/`
+
+### SC399 — A service that the person removes from the list
+
+Given a person in the form with the new services `api` and `web`, and the answer `Yes, public` for `web`
+When the person goes back, removes `web` from the list and submits the answers
+Then the last page has no GitHub answer for `web`, gh got no `repo create` for `web`, and the folder has no `web`
 
 ### SC367 — The errors of git and gh
 

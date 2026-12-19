@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `loopness init` asks for the GitHub repository of each new service: no, private or public (SC395 to SC399). So 1 run can make a private `api` and a public `web`.
+- An item of `new_services` in an answers file can be a table with its own answer: `{ name = "web", github = "public" }`. The keys `github` and `visibility` of `[init]` are the default of the other items. An answers file with only names works as before.
+- `github = true` in an answers file needs gh only when 1 or more new services get a repository.
+- The Architect sends work to a service whose only uncommitted files are the setup files of Loopness, with no question to you. After `SHIP`, it tells you to commit these files in their own commit. `loopness send` did not change.
+
 ## 0.3.0 — 2026-12-19
 
 - `loopness init` asks its questions in a form (S15): 1 question at a time, with the answers to select and a way back (SC388 to SC392). The last page has all the answers. A changed answer asks only the questions that depend on it again.

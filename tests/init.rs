@@ -47,6 +47,18 @@ fn sc350_the_errors_and_notes_of_init() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("cannot read"), "{error}");
     fails("not = [valid", "is not a valid answers file");
+    // A new service that is not valid: the error tells the 2 formats.
+    for item in [
+        "{ name = \"new\", github = \"secret\" }",
+        "{ name = \"new\", visibility = \"public\" }",
+        "{ github = \"no\" }",
+        "7",
+    ] {
+        fails(
+            &format!("[init]\nnew_services = [{item}]\n"),
+            "give a name, or a table with `name` and `github` (\"no\", \"private\" or \"public\")",
+        );
+    }
     // A CLI that the catalog does not have.
     fails(
         "[agents]\ncli = \"nothing\"\n",
@@ -561,9 +573,9 @@ fn sc59_init_in_a_terminal() {
     assert!(calls.contains(&create), "no `{create}` in {calls:?}");
     // The terminal keeps the answers, then the plan and the bar with the answer.
     for part in [
-        "\n  Your answers\n  Project name        market\n  Git flow            Integration\n",
-        "\n  Services            web\n  More folders        docs\n  New services        billing\n",
-        "\n  GitHub repositories Yes, public\n",
+        "\n  Your answers\n  Project name       market\n  Git flow           Integration\n",
+        "\n  Services           web\n  More folders       docs\n  New services       billing\n",
+        "\n  GitHub of billing  Yes, public\n",
         "\n  Plan\n",
         "\n  Apply this plan?   yes\n",
     ] {
@@ -1017,6 +1029,175 @@ fn sc72_a_github_repository_needs_gh() {
     assert!(error.contains("gh on the PATH, signed in"), "{error}");
     assert!(!sandbox.path("work/billing").exists());
     assert!(!sandbox.path("work/.loopness").exists());
+}
+
+/// The `repo create` commands that the fake gh got.
+fn created(sandbox: &Sandbox) -> Vec<String> {
+    let mut calls = sandbox.calls("gh");
+    calls.retain(|call| call.starts_with("repo create"));
+    calls
+}
+
+/// The command that makes the GitHub repository of the new service `name` in `work`.
+fn create_command(sandbox: &Sandbox, name: &str, visibility: &str) -> String {
+    format!(
+        "repo create octo/{name} --{visibility} --source {} --remote origin",
+        sandbox.real("work").join(name).display()
+    )
+}
+
+const GITHUB_API: &str = "Does init make a repository on GitHub for api?";
+const GITHUB_WEB: &str = "Does init make a repository on GitHub for web?";
+const GITHUB_JOBS: &str = "Does init make a repository on GitHub for jobs?";
+
+#[test]
+fn sc395_a_github_answer_for_each_new_service_in_the_form() {
+    let sandbox = Sandbox::complete();
+    sandbox.recorder("gh", &gh_with_repo_create(0));
+    let steps = [
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        (OWNER, "Enter"),
+        (NEW, "api Enter"),
+        ("✓ api", "web Enter"),
+        ("✓ web", "jobs Enter"),
+        ("✓ jobs", "Enter"),
+        (GITHUB_API, "2 Enter"),
+        (GITHUB_WEB, "3 Enter"),
+        (GITHUB_JOBS, "Enter"),
+    ];
+
+    let text = init_in_terminal(&sandbox, &[&steps[..], &END].concat());
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert_eq!(
+        created(&sandbox),
+        [
+            create_command(&sandbox, "api", "private"),
+            create_command(&sandbox, "web", "public")
+        ]
+    );
+    let config = config::load(&sandbox.path("work")).unwrap();
+    let names: Vec<_> = config.services.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["api", "web", "jobs"]);
+    for name in names {
+        assert!(sandbox.path(&format!("work/{name}/.git")).is_dir());
+    }
+    let answers = "\n  GitHub of api     Yes, private\n  GitHub of web     Yes, public\n  GitHub of jobs    No\n";
+    assert!(text.contains(answers), "{text}");
+    let plan = text.split("\n  Plan\n").nth(1).expect(&text);
+    assert!(plan.contains("octo/api (private)"), "{plan}");
+    assert!(plan.contains("octo/web (public)"), "{plan}");
+    assert!(!plan.contains("octo/jobs"), "{plan}");
+}
+
+#[test]
+fn sc396_a_github_answer_for_each_new_service_in_an_answers_file() {
+    let sandbox = Sandbox::complete();
+    sandbox.recorder("gh", &gh_with_repo_create(0));
+
+    success(&init(
+        &sandbox,
+        "[init]\nnew_services = [{ name = \"api\", github = \"private\" }, \
+         { name = \"web\", github = \"public\" }, { name = \"jobs\", github = \"no\" }]\n",
+    ));
+
+    assert_eq!(
+        created(&sandbox),
+        [
+            create_command(&sandbox, "api", "private"),
+            create_command(&sandbox, "web", "public")
+        ]
+    );
+    assert!(sandbox.path("work/jobs/.git").is_dir());
+}
+
+#[test]
+fn sc397_the_general_keys_of_an_answers_file() {
+    let sandbox = Sandbox::complete();
+    sandbox.recorder("gh", &gh_with_repo_create(0));
+
+    // `shop` is a table with no `github`: it uses the general keys, as the name `api` does.
+    success(&init(
+        &sandbox,
+        "[init]\ngithub = true\nvisibility = \"public\"\nnew_services = [\"api\", \
+         { name = \"web\", github = \"private\" }, { name = \"jobs\", github = \"no\" }, \
+         { name = \"shop\" }]\n",
+    ));
+
+    assert_eq!(
+        created(&sandbox),
+        [
+            create_command(&sandbox, "api", "public"),
+            create_command(&sandbox, "web", "private"),
+            create_command(&sandbox, "shop", "public")
+        ]
+    );
+    assert!(sandbox.path("work/jobs/.git").is_dir());
+}
+
+#[test]
+fn sc398_one_service_needs_gh() {
+    let sandbox = Sandbox::complete();
+
+    let output = init(
+        &sandbox,
+        "[vcs]\nowner = \"octo\"\n\n[init]\n\
+         new_services = [\"jobs\", { name = \"web\", github = \"public\" }]\n",
+    );
+
+    assert_eq!(output.status.code(), Some(2));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("`web`"), "{error}");
+    assert!(error.contains("gh on the PATH, signed in"), "{error}");
+    for path in ["work/jobs", "work/web", "work/.loopness"] {
+        assert!(!sandbox.path(path).exists(), "{path}");
+    }
+
+    // No service needs a repository: init needs no gh.
+    success(&init(
+        &sandbox,
+        "[init]\ngithub = true\nnew_services = [{ name = \"jobs\", github = \"no\" }]\n",
+    ));
+    assert!(sandbox.path("work/jobs/.git").is_dir());
+}
+
+#[test]
+fn sc399_a_service_that_the_person_removes_from_the_list() {
+    let sandbox = Sandbox::complete();
+    sandbox.recorder("gh", &gh_with_repo_create(0));
+    let steps = [
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        (OWNER, "Enter"),
+        (NEW, "api Enter"),
+        ("✓ api", "web Enter"),
+        ("✓ web", "Enter"),
+        (GITHUB_API, "2 Enter"),
+        (GITHUB_WEB, "3 Enter"),
+        (MODEL, "Left"),
+        (GITHUB_WEB, "Left"),
+        (GITHUB_API, "Left"),
+        // Backspace removes the last name of the list.
+        (NEW, "BSpace Enter"),
+        (GITHUB_API, "Enter"),
+    ];
+
+    let text = init_in_terminal(&sandbox, &[&steps[..], &END].concat());
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert!(
+        text.contains("\n  GitHub of api     Yes, private\n"),
+        "{text}"
+    );
+    assert!(!text.contains("GitHub of web"), "{text}");
+    assert_eq!(
+        created(&sandbox),
+        [create_command(&sandbox, "api", "private")]
+    );
+    assert!(!sandbox.path("work/web").exists());
 }
 
 #[test]
