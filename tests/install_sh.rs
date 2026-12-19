@@ -1,10 +1,10 @@
 //! The scenarios SC384 to SC387 of `docs/scenarios/release.md`: `install.sh`, and the look of
-//! `uninstall.sh`.
+//! `uninstall.sh`. And SC400 of `docs/scenarios/output.md` for the 2 scripts.
 #![cfg(unix)]
 
 mod common;
 
-use common::{Sandbox, TmuxServer, read, wait_for, write};
+use common::{BANNER, Sandbox, TmuxServer, read, wait_for, write};
 use std::fs;
 use std::process::Stdio;
 
@@ -294,7 +294,7 @@ fn sc387_uninstall_sh_and_1_banner_for_all() {
     let loopness = env!("CARGO_BIN_EXE_loopness");
     let (_, doctor) = terminal(&sandbox, &format!("{loopness} doctor"));
     assert_eq!(banner(&doctor).len(), 5);
-    assert!(banner(&doctor)[0].contains("█████"), "{doctor}");
+    assert!(banner(&doctor)[0].contains("▄▄▄▄▄"), "{doctor}");
     assert_eq!(banner(&install), banner(&doctor));
     assert_eq!(banner(&uninstall), banner(&doctor));
     let first = |script: &str, variables: &str| {
@@ -303,7 +303,7 @@ fn sc387_uninstall_sh_and_1_banner_for_all() {
     };
     for variables in ["NO_COLOR=1", "COLORTERM=", "stty cols 70 && COLORTERM="] {
         let expected = first(&format!("{loopness} doctor"), variables);
-        assert!(expected.contains('█'), "{expected}");
+        assert!(expected.contains(['▄', '█']), "{expected}");
         let script = format!("sh < '{INSTALL}'");
         assert_eq!(first(&script, variables), expected, "{variables}");
     }
@@ -321,4 +321,14 @@ fn sc387_uninstall_sh_and_1_banner_for_all() {
         text[start..end].to_string()
     };
     assert_eq!(look(INSTALL), look(UNINSTALL));
+}
+
+#[test]
+fn sc400_the_bars_of_the_2_scripts() {
+    let sandbox = sandbox(&(installer(PROGRAM) + PROFILE));
+    sandbox.fake("tmux", "exit 1");
+    for script in [INSTALL, UNINSTALL] {
+        let (text, _) = terminal(&sandbox, &format!("sh < '{script}'"));
+        assert!(text.starts_with(&format!("{BANNER}\n")), "{script}: {text}");
+    }
 }

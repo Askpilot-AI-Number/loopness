@@ -1,4 +1,4 @@
-# $\color{#ff5f57}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#febc2e}{\rule[-0.15em]{0.55em}{1.05em}}\ \color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ Loopness
+# $\color{#ff5f57}{\rule{0.55em}{0.71em}}\ \color{#febc2e}{\rule{0.55em}{0.71em}}\ \color{#28c840}{\rule{0.55em}{0.71em}}$ Loopness
 
 [![CI](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml) [![Quality](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml)
 

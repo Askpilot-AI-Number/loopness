@@ -19,8 +19,8 @@ const WORD: [&str; 5] = [
     "█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛",
     "                 █▌",
 ];
-/// The banner has 3 bars of this form at the left of the word.
-const BAR: &str = "█████";
+/// The rows of each of the 3 bars at the left of the word. A bar has the height of the `L`.
+const BARS: [&str; 5] = ["▄▄▄▄▄", "█████", "█████", "█████", "     "];
 /// A terminal with fewer columns gets the banner of 1 row.
 const BANNER_WIDTH: usize = 71;
 /// The empty columns before each line in the terminal of a person.
@@ -108,7 +108,8 @@ pub(crate) fn banner(width: usize) -> Vec<String> {
         return vec![format!("  {} {}", bars("█", " "), bold("Loopness"))];
     }
     WORD.iter()
-        .map(|row| format!("  {}  {}", bars(BAR, "  "), bold(row)))
+        .zip(BARS)
+        .map(|(row, bar)| format!("  {}  {}", bars(bar, "  "), bold(row)))
         .collect()
 }
 

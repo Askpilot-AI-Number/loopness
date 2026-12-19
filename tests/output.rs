@@ -3,29 +3,17 @@
 
 mod common;
 
-use common::{Sandbox, TmuxServer, read, wait_for, write};
+use common::{BANNER, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::mux::{Mux, PaneId};
 use loopness::output;
 
-/// The word of the banner (`src/output.rs`).
-const WORD: [&str; 5] = [
-    "▄▖",
-    "█▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄",
-    "█▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖",
-    "█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛",
-    "                 █▌",
-];
 const RED: &str = "\x1b[38;2;237;106;94m";
 const YELLOW: &str = "\x1b[38;2;244;191;79m";
 const GREEN: &str = "\x1b[38;2;97;197;84m";
 
 /// The banner with 5 rows and the name `name` of the command, as tmux gives its text.
 fn banner(name: &str) -> String {
-    let rows: Vec<String> = WORD
-        .iter()
-        .map(|row| format!("  █████  █████  █████  {row}\n"))
-        .collect();
-    format!("\n{}\n  {} · {name}\n\n", rows.concat(), loopness::VERSION)
+    format!("{BANNER}\n  {} · {name}\n\n", loopness::VERSION)
 }
 
 /// The banner of a terminal with less than 71 columns.
@@ -77,9 +65,6 @@ fn sc377_the_banner() {
     let (text, colors) = run_wide(&sandbox, "work", 80, &["COLORTERM=truecolor"], &["doctor"]);
 
     assert!(text.starts_with(&banner("doctor")), "{text}");
-    let bars =
-        format!("  {RED}█████\x1b[39m  {YELLOW}█████\x1b[39m  {GREEN}█████\x1b[39m  \x1b[1m");
-    assert_eq!(colors.matches(&bars).count(), 5, "{colors}");
     let name = format!("  \x1b[2m{} · doctor\x1b[0m", loopness::VERSION);
     for part in [
         name.as_str(),
@@ -111,6 +96,22 @@ fn sc377_the_banner() {
     }
     let end = format!("\n\n  {RED}✗\x1b[39m \x1b[1m1 problem.\x1b[0m\n\nexit=1");
     assert!(colors.contains(&end), "{colors}");
+}
+
+#[test]
+fn sc400_the_bars_have_the_height_of_the_l() {
+    let sandbox = Sandbox::complete();
+
+    let (text, colors) = run_wide(&sandbox, "work", 80, &["COLORTERM=truecolor"], &["doctor"]);
+
+    assert!(text.starts_with(&format!("{BANNER}\n")), "{text}");
+    let rows: Vec<&str> = colors.lines().skip(1).collect();
+    for (row, bar) in rows.iter().zip(["▄▄▄▄▄", "█████", "█████", "█████"])
+    {
+        let bars =
+            format!("  {RED}{bar}\x1b[39m  {YELLOW}{bar}\x1b[39m  {GREEN}{bar}\x1b[39m  \x1b[1m");
+        assert!(row.starts_with(&bars), "{row:?}");
+    }
 }
 
 #[test]
@@ -431,7 +432,7 @@ fn sc383_the_start_of_a_session() {
     wait_for(&terminal.tmux, &pane, "exit=0");
     let text = rows(&terminal, &pane, false);
     assert!(text.starts_with(&banner("session")), "{text}");
-    assert_eq!(text.matches(WORD[2]).count(), 1, "{text}");
+    assert_eq!(text.matches(BANNER).count(), 1, "{text}");
     assert!(text.contains("\n  ✓ The session shop runs."), "{text}");
 
     // An attach has no banner, also after its end.

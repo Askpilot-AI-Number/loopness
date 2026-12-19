@@ -65,3 +65,20 @@ When a person runs `loopness` in a folder with no project
 Then the error has the banner
 And `loopness --no-attach` and `loopness --stop` have the banner above their result
 And the question for the project, and the question for the sync of a work, have the banner above them
+
+### SC400 — The bars of the banner have the height of the L
+
+Given a terminal with 80 columns and true color
+When a person runs `loopness doctor`
+Then the 5 rows of the banner are exactly these:
+
+```
+  ▄▄▄▄▄  ▄▄▄▄▄  ▄▄▄▄▄  ▄▖
+  █████  █████  █████  █▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
+  █████  █████  █████  █▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
+  █████  █████  █████  █▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
+                                        █▌
+```
+
+And the bars in rows 1 to 4 are red, yellow and green
+And `install.sh` and `uninstall.sh` show the same 5 rows
