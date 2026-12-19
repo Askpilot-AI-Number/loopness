@@ -19,7 +19,7 @@ Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 a
 
 ![A Loopness session: the Architect at the left, the board next to it, and a pane with its review box for each service](docs/images/loopness.png)
 
-## $\color{#28c840}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ How to install
+## $\color{#28c840}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ Install
 
 On macOS, Linux or in WSL, run this command:
 
@@ -34,6 +34,14 @@ loopness doctor
 ```
 
 You need git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs, for example Claude Code or Codex. [The install page](docs/guide/install.md) has Windows, the update, the uninstall command and the build from the source.
+
+## $\color{#febc2e}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ Update
+
+```sh
+loopness self-update
+```
+
+After that, run `loopness update` in the folder of a project: it brings the new skills and rules into the project.
 
 ## $\color{#0a84ff}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ How to use
 
@@ -54,6 +62,7 @@ You need git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs, for example Claud
 - [Make a change](docs/guide/how-to-use.md#make-a-change)
 - [Work on more tasks at the same time](docs/guide/how-to-use.md#work-on-more-tasks-at-the-same-time)
 - [When something does not work](docs/guide/how-to-use.md#when-something-does-not-work)
+- [All CLI commands and options](docs/guide/commands.md)
 
 ## $\color{#febc2e}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ Why Loopness
 
@@ -63,15 +72,17 @@ Loopness gives each of these jobs to its own agent. Each agent has its own pane,
 
 ## $\color{#0a84ff}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ The main features
 
-- **5 AI agent CLIs.** Claude Code (Anthropic), Codex (OpenAI), Grok Build (xAI), Mistral Vibe (Mistral AI) and Antigravity CLI (Google). Each agent can use a different CLI, model and effort level.
-- **Skills.** Each agent follows the skills of its role: plan, send the work, build test-first, review, report. The skills are the backbone of the loop.
-- **1 tmux window.** The Architect is the main pane. Each service of your project gets its own pane. The board shows the tasks and the state of each agent.
-- **Scenarios first.** Each feature starts as Given / When / Then scenarios that you approve. Each scenario gets 1 test or more.
-- **A review loop.** A reviewer agent checks each change with the gate (the tool checks, with no AI) and 4 parts: correctness, scenarios, tests and security. The findings go back to the service agent until each finding is fixed.
-- **Worktrees.** Run more tasks in the same project at the same time. Each task gets its own Loopness session, and its services work in git worktrees on their own branch.
-- **More projects.** Run the sessions of more projects at the same time.
-- **Each language and each project.** Loopness finds the language of each service and installs its language pack: the check commands, the test names and the traps of the language. Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack.
-- **1 binary.** Loopness is 1 Rust program. You install no runtime.
+| Feature | What it does |
+|---|---|
+| **5 AI agent CLIs** | Claude Code (Anthropic), Codex (OpenAI), Grok Build (xAI), Mistral Vibe (Mistral AI) and Antigravity CLI (Google). Each agent can use a different CLI, model and effort level. |
+| **Skills** | Each agent follows the skills of its role: plan, send the work, build test-first, review, report. The skills are the backbone of the loop. |
+| **1 tmux window** | The Architect is the main pane. Each service of your project gets its own pane. The board shows the tasks and the state of each agent. |
+| **Scenarios first** | Each feature starts as Given / When / Then scenarios that you approve. Each scenario gets 1 test or more. |
+| **A review loop** | A reviewer agent checks each change with the gate (the tool checks, with no AI) and 4 parts: correctness, scenarios, tests and security. The findings go back to the service agent until each finding is fixed. |
+| **Worktrees** | Run more tasks in the same project at the same time. Each task gets its own Loopness session, and its services work in git worktrees on their own branch. |
+| **More projects** | Run the sessions of more projects at the same time. |
+| **Each language and each project** | Loopness finds the language of each service and installs its language pack: the check commands, the test names and the traps of the language. Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack. |
+| **1 binary** | Loopness is 1 Rust program. You install no runtime. |
 
 ## $\color{#28c840}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ How a loop goes
 
@@ -212,19 +223,7 @@ The reviewer does the 4 parts 1 at a time, or 4 hidden part agents do them at th
 | [The AI agent CLIs](docs/guide/clis.md) | The 5 CLIs, the models and the effort levels, the hooks and the allowed commands. |
 | [Skills and instruction files](docs/guide/skills.md) | Each skill of each role, `AGENTS.md`, the writing rule, the language packs and the service profile. |
 | [Optional packs](docs/guide/packs.md) | Sentry fix, LangSmith fix, Linear tasks and release status. |
-| [Commands](docs/guide/commands.md) | Each `loopness` command. |
-
-**The development of Loopness**
-
-| Page | What it tells |
-|---|---|
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to build, test and send a change. |
-| [The roadmap](docs/ROADMAP.md) | The decisions and the state of each session. |
-| [The architecture](docs/ARCHITECTURE.md) | The modules and the design rules. |
-| [The scenarios](docs/scenarios/) | The behavior of the tool in Given / When / Then form. |
-| [The quality bar](docs/quality.md) | The coverage, the CRAP score and the mutants of the code. |
-| [The CLI checks](docs/cli-checks.md) | Each fact about each AI agent CLI, with its version and the date of the check. |
-| [The release](docs/release.md) | How the maintainer builds and publishes a release. |
+| [All CLI commands and options](docs/guide/commands.md) | Each `loopness` command with its arguments and options. |
 
 ## $\color{#ff00ff}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ License
 
