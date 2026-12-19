@@ -8,6 +8,7 @@ use crate::init::ask::{self, Asker};
 use crate::init::managed::{self, Package};
 use crate::output::{self, end, line, result};
 use crate::say;
+use crate::ui::form::Choice;
 use crate::vcs::git;
 use anyhow::{Context, Result};
 use std::fs;
@@ -170,20 +171,28 @@ fn decide(step: &Step, on_conflict: Option<Decision>, ask: &Asker) -> Decision {
         );
         return Decision::Keep;
     }
-    let options = [
-        "keep".to_string(),
-        "replace".to_string(),
-        "diff".to_string(),
+    let choice = |value: &str, label: &str, detail: &str| Choice {
+        value: value.to_string(),
+        label: label.to_string(),
+        detail: detail.to_string(),
+    };
+    let choices = [
+        choice("keep", "Keep your change", "the file stays as it is"),
+        choice("replace", "Replace it", "you lose your change"),
+        choice(
+            "diff",
+            "Show the difference",
+            "then this question comes again",
+        ),
     ];
+    let title = format!("{} has a change of yours", step.path);
+    let help = "loopness has a managed version of this file.";
     loop {
-        let question = format!(
-            "{} has a change of yours. Keep it, replace it with the managed version, or show the difference?",
-            step.path
-        );
-        match ask.choice(&question, &options, 0) {
-            0 => return Decision::Keep,
-            1 => return Decision::Replace,
-            _ => output::text(&unified(step)),
+        match ask::select(&title, help, &choices).as_deref() {
+            Some("replace") => return Decision::Replace,
+            Some("diff") => output::text(&unified(step)),
+            // Ctrl-C keeps the change too.
+            _ => return Decision::Keep,
         }
     }
 }

@@ -3,13 +3,15 @@
 //! The steps: the tools, the project name, the git flow, the GitHub owner, the services, the exec
 //! mode of each service, the AI agent CLI, the plan, and the apply step. With an answers file, init
 //! asks no question: a key that the file does not have gets its default. With no answers file, a
-//! person answers in a terminal. With no terminal, each question gets its default.
+//! person answers in a form in the terminal (`questions.rs`), and the answers become the data of an
+//! answers file. With no terminal, each question gets its default.
 //!
 //! init changes nothing before the plan: the installs, the new folders, the GitHub repositories and
 //! the files are steps of the apply step, after init checks the new config.
 
 pub mod ask;
 pub mod managed;
+mod questions;
 pub mod update;
 
 use crate::assets::sync;
@@ -18,15 +20,18 @@ use crate::config::lock::Lock;
 use crate::config::registry::{self, Registry};
 use crate::config::{self, CONFIG_FILE, Config, Exec, Flow, Git, Host, Service, Vcs, edit};
 use crate::detect::program::{self, Found};
-use crate::output::{dim, end, gap, line, result, section, step};
-use crate::say;
+use crate::output::{dim, end, field, gap, line, result, section, step};
+use crate::ui::form::{Form, Head};
 use crate::vcs::github::GitHub;
 use crate::vcs::{self, Account, VcsHost, Visibility};
+use crate::{say, ui};
 use anyhow::{Context, Result, bail};
 use ask::Asker;
+use questions::Facts;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -117,19 +122,33 @@ struct Install<'a> {
     command: String,
 }
 
+/// The answers of the file `path`. With no file, no answer.
+fn answers_file(path: Option<&Path>) -> Result<Answers> {
+    let Some(path) = path else {
+        return Ok(Answers::default());
+    };
+    let text =
+        fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    toml::from_str(&text).with_context(|| format!("{} is not a valid answers file", path.display()))
+}
+
+/// True when a person answers in the form. A terminal that cannot show the form gives an error.
+fn asks_person(options: &Options) -> Result<bool> {
+    let person = options.answers.is_none() && std::io::stdin().is_terminal();
+    if person && !ask::terminal() {
+        bail!(
+            "this terminal cannot show the questions of init. Give the answers in a file: `loopness init --answers FILE`"
+        );
+    }
+    Ok(person)
+}
+
 /// Run `loopness init` in the folder `cwd`. The folder becomes the project root (decision D6).
 pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     let root = cwd.to_path_buf();
-    let answers = match &options.answers {
-        Some(path) => {
-            let text = fs::read_to_string(path)
-                .with_context(|| format!("cannot read {}", path.display()))?;
-            toml::from_str(&text)
-                .with_context(|| format!("{} is not a valid answers file", path.display()))?
-        }
-        None => Answers::default(),
-    };
-    let ask = Asker::new(options.answers.is_none() && ask::terminal());
+    let answers = answers_file(options.answers.as_deref())?;
+    let person = asks_person(options)?;
+    let ask = Asker::new(person);
     let current = if root.join(CONFIG_FILE).is_file() {
         Some(config::load(&root)?)
     } else {
@@ -149,11 +168,37 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         ))
     );
 
+    let found = probe(&tools);
+    let account = found.get("gh").map(|gh| {
+        GitHub {
+            gh: gh.path.clone(),
+        }
+        .account()
+    });
+    let answers = match person {
+        true => {
+            let programs = Programs {
+                tools: &tools,
+                clis: &clis,
+                catalog: &catalog,
+                found: &found,
+            };
+            ask_person(
+                &root,
+                current.as_ref(),
+                &registry,
+                &programs,
+                account.as_ref(),
+            )?
+        }
+        false => answers,
+    };
+
     section("Tools");
     let (mut found, installs, usable) =
-        tools_section(&tools, &clis, answers.init.install.as_deref(), &ask);
+        tools_section(&tools, &clis, found, answers.init.install.as_deref(), &ask);
 
-    section("Project");
+    ask.section("Project");
     let name = project_name(
         &root,
         answers.project.name.as_deref(),
@@ -162,12 +207,6 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     );
     registry.check(&name, &root)?;
     let git = git_flow(&answers.git, current.as_ref().map(|c| &c.git), &ask);
-    let account = found.get("gh").map(|gh| {
-        GitHub {
-            gh: gh.path.clone(),
-        }
-        .account()
-    });
     let vcs = owner(
         &answers.vcs,
         current.as_ref().and_then(|c| c.vcs.as_ref()),
@@ -176,13 +215,12 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     );
     let can_make_repository = matches!(account, Some(Account::SignedIn { .. })) && vcs.is_some();
 
-    section("Services");
+    ask.section("Services");
     let (mut services, new_services) = services(
         &root,
         &name,
         &answers,
         current.as_ref(),
-        vcs.as_ref(),
         can_make_repository,
         &tools.docker,
         &ask,
@@ -196,7 +234,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         &languages,
     );
 
-    section("Agents");
+    ask.section("Agents");
     let cli = agent_cli(
         &answers.agents.cli,
         current.as_ref(),
@@ -253,7 +291,7 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
         end("note", "Dry run: no change.");
         return Ok(());
     }
-    if ask.interactive() && !ask.yes_no("Apply this plan?", true) {
+    if person && !ui::confirm("Apply this plan?")? {
         end("note", "No change.");
         return Ok(());
     }
@@ -288,35 +326,128 @@ pub fn run(cwd: &Path, options: &Options) -> Result<()> {
     Ok(())
 }
 
+/// The tools of the catalog that are on the `PATH`.
+fn probe(tools: &catalog::Tools) -> BTreeMap<String, Found> {
+    tools
+        .tools
+        .iter()
+        .filter_map(|tool| Some((tool.key.clone(), program::probe(tool)?)))
+        .collect()
+}
+
+/// The programs of the catalogs, and the tools on the `PATH`.
+struct Programs<'a> {
+    tools: &'a catalog::Tools,
+    clis: &'a [Program],
+    catalog: &'a catalog::Clis,
+    found: &'a BTreeMap<String, Found>,
+}
+
+/// Let the person answer in the form, and show the answers. The result is the data of an answers
+/// file. Ctrl-C gives an error, and nothing changed.
+fn ask_person(
+    root: &Path,
+    current: Option<&Config>,
+    registry: &Registry,
+    programs: &Programs,
+    account: Option<&Account>,
+) -> Result<Answers> {
+    let managers = managers(programs.tools);
+    let on_path = on_path(programs.clis);
+    // With no CLI on the PATH, init offers each CLI, as in `tools_section`.
+    let missing = programs
+        .tools
+        .tools
+        .iter()
+        .filter(|tool| !programs.found.contains_key(&tool.key))
+        .chain(programs.clis.iter().filter(|_| on_path.is_empty()));
+    let offers = missing
+        .filter_map(|missing| {
+            let command = program::install_command(missing, &managers)?;
+            Some((missing, command.to_string()))
+        })
+        .collect();
+    let project = default_name(root, current);
+    let facts = Facts {
+        root,
+        registry,
+        offers,
+        on_path,
+        clis: programs.catalog,
+        owners: owners(current.and_then(|config| config.vcs.as_ref()), account),
+        signed_in: matches!(account, Some(Account::SignedIn { .. })),
+        candidates: candidates(root, &project, current)?,
+        docker: &programs.tools.docker,
+        current,
+        project,
+    };
+    let head = Head {
+        title: "Set up a project".to_string(),
+        detail: short(root),
+        text: "Your project, your services and your agents. Nothing changes before the last step."
+            .to_string(),
+    };
+    let mut form = Form::new(head, Box::new(|given| facts.questions(given)));
+    if !ui::fill_in(&mut form, true)? {
+        bail!("you stopped init. Nothing changed.");
+    }
+    section("Your answers");
+    // The longest title gives the column of the answers.
+    let answers = form.summary();
+    let sizes = answers.iter().map(|(title, _)| title.chars().count());
+    let size = sizes.max().unwrap_or(0);
+    for (title, text) in &answers {
+        field(&format!("{title:<size$}"), text);
+    }
+    Ok(facts.answers(form.given()))
+}
+
+/// `folder` for a person: `~` in place of the home folder.
+fn short(folder: &Path) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = home.filter(|home| !home.as_os_str().is_empty());
+    match home.and_then(|home| folder.strip_prefix(home).ok().map(Path::to_path_buf)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => folder.display().to_string(),
+    }
+}
+
+fn managers(tools: &catalog::Tools) -> Vec<&Manager> {
+    tools
+        .managers
+        .iter()
+        .filter(|manager| program::find(&manager.program).is_some())
+        .collect()
+}
+
+/// The AI agent CLIs that are on the `PATH`.
+fn on_path(clis: &[Program]) -> Vec<&Program> {
+    clis.iter()
+        .filter(|cli| program::find(&cli.program).is_some())
+        .collect()
+}
+
 /// The tools and the AI agent CLIs on the PATH, with an install offer for each missing tool. The
 /// result: the tools on the PATH, the installs of the plan, and the CLIs that init can use.
 fn tools_section<'a>(
     tools: &'a catalog::Tools,
     clis: &'a [Program],
+    found: BTreeMap<String, Found>,
     install: Option<&[String]>,
     ask: &Asker,
 ) -> (BTreeMap<String, Found>, Vec<Install<'a>>, Vec<&'a Program>) {
-    let managers: Vec<&Manager> = tools
-        .managers
-        .iter()
-        .filter(|m| program::find(&m.program).is_some())
-        .collect();
-    let mut found: BTreeMap<String, Found> = BTreeMap::new();
+    let managers = managers(tools);
     let mut installs: Vec<Install> = Vec::new();
     for tool in &tools.tools {
-        match program::probe(tool) {
+        match found.get(&tool.key) {
             Some(item) => {
                 let version = item.version.as_deref().unwrap_or("(version unknown)");
                 line("ok", &format!("{} {version}", tool.label));
-                found.insert(tool.key.clone(), item);
             }
             None => installs.extend(offer(tool, &managers, install, ask)),
         }
     }
-    let on_path: Vec<&Program> = clis
-        .iter()
-        .filter(|cli| program::find(&cli.program).is_some())
-        .collect();
+    let on_path = on_path(clis);
     for cli in &on_path {
         line("ok", &cli.label);
     }
@@ -347,7 +478,18 @@ fn project_name(
     current: Option<&Config>,
     ask: &Asker,
 ) -> String {
-    let default_name = match current {
+    match answer {
+        Some(name) => {
+            ask.answered("Project name?", name);
+            name.to_string()
+        }
+        None => ask.text("Project name?", &default_name(root, current)),
+    }
+}
+
+/// The name in the config, else a name from the folder of the root.
+fn default_name(root: &Path, current: Option<&Config>) -> String {
+    match current {
         Some(config) => config.project.name.clone(),
         None => config::name_from(
             &root
@@ -355,13 +497,6 @@ fn project_name(
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default(),
         ),
-    };
-    match answer {
-        Some(name) => {
-            ask.answered("Project name?", name);
-            name.to_string()
-        }
-        None => ask_name(ask, "Project name?", &default_name),
     }
 }
 
@@ -594,19 +729,6 @@ fn offer<'a>(
     })
 }
 
-/// A name from a person, asked again until it is valid. With no terminal, the default.
-fn ask_name(ask: &Asker, question: &str, default: &str) -> String {
-    loop {
-        let name = ask.text(question, default);
-        if config::valid_name(&name) || !ask.interactive() {
-            return name;
-        }
-        say!(
-            "  A name has only lower case letters, digits and `-`, and it starts with a letter or a digit."
-        );
-    }
-}
-
 fn git_flow(answers: &AnswerGit, current: Option<&Git>, ask: &Asker) -> Git {
     // An answers file with an integration branch and no flow means the integration flow.
     let answered = answers
@@ -655,6 +777,25 @@ fn git_flow(answers: &AnswerGit, current: Option<&Git>, ask: &Asker) -> Git {
     }
 }
 
+/// The current owner, then the account of gh and its organizations.
+fn owners(current: Option<&Vcs>, account: Option<&Account>) -> Vec<String> {
+    let mut owners: Vec<String> = current
+        .map(|vcs| vec![vcs.owner.clone()])
+        .unwrap_or_default();
+    if let Some(Account::SignedIn {
+        login,
+        organizations,
+    }) = account
+    {
+        for owner in std::iter::once(login).chain(organizations) {
+            if !owners.contains(owner) {
+                owners.push(owner.clone());
+            }
+        }
+    }
+    owners
+}
+
 /// The GitHub owner of the new repositories: the current owner, the account of gh or 1 of its
 /// organizations. The current owner is the default, also if gh does not know it.
 fn owner(
@@ -671,20 +812,8 @@ fn owner(
             owner: owner.clone(),
         });
     }
-    let mut owners: Vec<String> = current
-        .map(|vcs| vec![vcs.owner.clone()])
-        .unwrap_or_default();
     match account {
-        Some(Account::SignedIn {
-            login,
-            organizations,
-        }) => {
-            for owner in std::iter::once(login).chain(organizations) {
-                if !owners.contains(owner) {
-                    owners.push(owner.clone());
-                }
-            }
-        }
+        Some(Account::SignedIn { .. }) => {}
         Some(Account::SignedOut) => line(
             "note",
             "GitHub: gh is not signed in, so init cannot make a GitHub repository. Run `gh auth login`.",
@@ -696,6 +825,7 @@ fn owner(
             "GitHub: gh is not on the PATH, so init cannot make a GitHub repository.",
         ),
     }
+    let owners = owners(current, account);
     if owners.is_empty() {
         return None;
     }
@@ -713,7 +843,6 @@ fn services(
     project: &str,
     answers: &Answers,
     current: Option<&Config>,
-    vcs: Option<&Vcs>,
     can_make_repository: bool,
     docker: &Docker,
     ask: &Asker,
@@ -731,27 +860,22 @@ fn services(
         None => choose_services(root, project, current, docker, ask)?,
     };
     let mut new_services = Vec::new();
-    match &answers.init.new_services {
-        Some(names) => {
-            let visibility = answers.init.visibility.unwrap_or(Visibility::Private);
-            let github = answers.init.github.unwrap_or(false);
-            if github && !can_make_repository {
-                bail!(
-                    "[init] github = true needs gh on the PATH, signed in to GitHub (`gh auth login`), and a GitHub owner"
-                );
-            }
-            for name in names {
-                ask.answered("New service?", name);
-                new_services.push(NewService {
-                    name: name.clone(),
-                    github: github.then_some(visibility),
-                });
-            }
+    // A person gives the new services in the form, so the answers have them.
+    if let Some(names) = &answers.init.new_services {
+        let visibility = answers.init.visibility.unwrap_or(Visibility::Private);
+        let github = answers.init.github.unwrap_or(false);
+        if github && !can_make_repository {
+            bail!(
+                "[init] github = true needs gh on the PATH, signed in to GitHub (`gh auth login`), and a GitHub owner"
+            );
         }
-        None if ask.interactive() => {
-            new_services = ask_new_services(root, vcs, can_make_repository, ask);
+        for name in names {
+            ask.answered("New service?", name);
+            new_services.push(NewService {
+                name: name.clone(),
+                github: github.then_some(visibility),
+            });
         }
-        None => {}
     }
     for new in &new_services {
         if root.join(&new.name).exists() {
@@ -764,14 +888,8 @@ fn services(
     Ok((services, new_services))
 }
 
-/// The services from the folders: the current services, then the git folders that init finds.
-fn choose_services(
-    root: &Path,
-    project: &str,
-    current: Option<&Config>,
-    docker: &Docker,
-    ask: &Asker,
-) -> Result<Vec<Service>> {
+/// The services that a person can select: the current services, then the git folders that init finds.
+fn candidates(root: &Path, project: &str, current: Option<&Config>) -> Result<Vec<Service>> {
     let mut candidates: Vec<Service> = current
         .map(|config| config.services.clone())
         .unwrap_or_default();
@@ -783,6 +901,18 @@ fn choose_services(
             candidates.push(Service::new(name, path, Exec::Host, None));
         }
     }
+    Ok(candidates)
+}
+
+/// The services with no terminal: the current services, else each git folder.
+fn choose_services(
+    root: &Path,
+    project: &str,
+    current: Option<&Config>,
+    docker: &Docker,
+    ask: &Asker,
+) -> Result<Vec<Service>> {
+    let candidates = candidates(root, project, current)?;
     let default: Vec<usize> = match current {
         Some(config) => (0..config.services.len()).collect(),
         None => (0..candidates.len()).collect(),
@@ -804,7 +934,6 @@ fn choose_services(
         .into_iter()
         .map(|index| candidates[index].clone())
         .collect();
-    services.extend(ask_folders(root, project, ask));
     let is_current = |service: &Service| {
         current.is_some_and(|config| config.service(&service.name) == Some(service))
     };
@@ -818,66 +947,6 @@ fn choose_services(
         );
     }
     Ok(services)
-}
-
-/// The new services that a person names in a terminal, each with the question for its GitHub
-/// repository.
-fn ask_new_services(
-    root: &Path,
-    vcs: Option<&Vcs>,
-    can_make_repository: bool,
-    ask: &Asker,
-) -> Vec<NewService> {
-    let mut new_services = Vec::new();
-    loop {
-        let name = ask.text("Make a new service? Its name, or empty for no", "");
-        if name.is_empty() {
-            break;
-        }
-        if !config::valid_name(&name) || root.join(&name).exists() {
-            say!("  Give a valid name of a folder that does not exist.");
-            continue;
-        }
-        let github = match vcs {
-            Some(vcs)
-                if can_make_repository
-                    && ask.yes_no(
-                        &format!("Make the GitHub repository {}/{name}?", vcs.owner),
-                        false,
-                    ) =>
-            {
-                let options = ["private".to_string(), "public".to_string()];
-                Some(match ask.choice("Who can see it?", &options, 0) {
-                    0 => Visibility::Private,
-                    _ => Visibility::Public,
-                })
-            }
-            _ => None,
-        };
-        new_services.push(NewService { name, github });
-    }
-    new_services
-}
-
-/// The folders that a person adds as services in a terminal. An empty list with no terminal.
-fn ask_folders(root: &Path, project: &str, ask: &Asker) -> Vec<Service> {
-    let mut services = Vec::new();
-    if ask.interactive() {
-        loop {
-            let path = ask.text("Add a folder as a service? Its path, or empty for no", "");
-            if path.is_empty() {
-                break;
-            }
-            match folder_in(root, Path::new(&path)) {
-                Some(path) => {
-                    let name = service_name(&path, project);
-                    services.push(Service::new(name, path, Exec::Host, None));
-                }
-                None => say!("  Give a folder in {}.", root.display()),
-            }
-        }
-    }
-    services
 }
 
 /// The name of a service in the folder `path` (relative to the root): the folder name, or the
@@ -953,8 +1022,8 @@ pub fn docker_exec(folder: &Path, docker: &Docker) -> Exec {
     }
 }
 
-/// `service` with the exec mode that a person selects. With no Docker file, the mode is `host`
-/// and there is no question.
+/// `service` with the exec mode of its Docker files. With no Docker file, the mode is `host`, and
+/// the output has no question.
 fn with_exec(root: &Path, service: Service, docker: &Docker, ask: &Asker) -> Service {
     // `choose_services` gives only a service that is not in the config: a found folder or a folder
     // of the person. Its mode is `host`, and it has no container.
@@ -971,13 +1040,10 @@ fn with_exec(root: &Path, service: Service, docker: &Docker, ask: &Asker) -> Ser
         .position(|exec| *exec == default)
         .unwrap_or(0);
     let exec = Exec::ALL[ask.choice(&format!("Exec mode of {}?", service.name), &options, index)];
-    let container = match exec {
-        Exec::Host => None,
-        _ => Some(ask.text(
-            &format!("Container or compose service of {}?", service.name),
-            &service.name,
-        )),
-    };
+    let container = Some(ask.text(
+        &format!("Container or compose service of {}?", service.name),
+        &service.name,
+    ));
     Service {
         exec,
         container,

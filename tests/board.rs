@@ -2447,7 +2447,8 @@ mod sandbox {
 
         // The tooltip of a title-line button: a value with no tab, a time that is not a number,
         // and an old time show no tooltip. A tooltip goes after its time.
-        let tip = |value: &str| {
+        const WAKE: &str = "\x1b[<255;1;1M";
+        let tip = |value: &str, input: &str| {
             server.raw(&[
                 "set-option",
                 "-p",
@@ -2456,18 +2457,29 @@ mod sandbox {
                 "@loopness-tooltip",
                 value,
             ]);
-            board_input(&server, &board, "\x1b[<255;1;1M");
+            board_input(&server, &board, input);
         };
-        tip("no tab");
-        tip("x\tnot a number");
-        tip("1\tan old tooltip");
-        sleep(Duration::from_millis(500));
+        // The board does its input in order. So after the tooltip of the service at the pointer, the
+        // board has read the value, and the next value cannot replace it too early.
+        for (value, service) in [
+            ("no tab", "api"),
+            ("x\tnot a number", "web"),
+            ("1\tan old tooltip", "api"),
+        ] {
+            let row = board_row(&server, &board, &format!("▇ {service}"));
+            tip(value, &format!("{WAKE}\x1b[<35;3;{row}M"));
+            let text = format!("Open the pane of {service}");
+            wait_for(&server.tmux, &board.id, &text);
+        }
+        // With no pointer, an old tooltip has no place: the version shows.
+        board_input(&server, &board, WAKE);
+        wait_for(&server.tmux, &board.id, "loopness v");
         assert!(!screen().contains("an old tooltip"), "{}", screen());
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs_f64();
-        tip(&format!("{:.3}\ta short tooltip", now - 3.0));
+        tip(&format!("{:.3}\ta short tooltip", now - 3.0), WAKE);
         wait_for(&server.tmux, &board.id, "a short tooltip");
         let start = Instant::now();
         while screen().contains("a short tooltip") {

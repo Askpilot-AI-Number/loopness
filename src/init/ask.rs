@@ -1,18 +1,39 @@
-//! The questions to a person in a terminal.
+//! The answers of `loopness init` and `loopness update` with no terminal, and the questions with 1
+//! answer in a terminal.
 //!
 //! With no terminal, each question gets its default, and the output shows the question and the
-//! answer. So the output of `init` in a script tells each decision.
+//! answer. So the output of `init` in a script tells each decision. In a terminal, a person answers
+//! in a form (`src/ui/form.rs`), and the output shows the answers of the form.
 
-use crate::{output, say};
-use std::io::{self, BufRead, IsTerminal};
+use crate::ui::form::{Choice, Form, Kind, Question};
+use crate::{output, say, ui};
+use std::io::IsTerminal;
 
 pub struct Asker {
+    /// A person answers in forms: the defaults here print nothing.
     interactive: bool,
 }
 
-/// True when the input is a terminal: then a person can answer the questions.
+/// True when a person can answer in a form: the input is a terminal, and the output has the look of
+/// a terminal.
 pub fn terminal() -> bool {
-    io::stdin().is_terminal()
+    std::io::stdin().is_terminal() && output::pretty()
+}
+
+/// Let a person select 1 of `choices`, below the last line of the terminal. None: the person
+/// stopped the question.
+pub fn select(title: &str, help: &str, choices: &[Choice]) -> Option<String> {
+    let mut form = Form::one(|| Question {
+        id: String::new(),
+        step: "",
+        title: title.to_string(),
+        help: help.to_string(),
+        kind: Kind::One(choices.to_vec()),
+        default: Vec::new(),
+    });
+    let answered = ui::fill_in(&mut form, false).unwrap_or(false);
+    let answer = form.given().values().flatten().next().cloned();
+    answer.filter(|_| answered)
 }
 
 impl Asker {
@@ -24,134 +45,53 @@ impl Asker {
         self.interactive
     }
 
+    /// The title of the questions of a part.
+    pub fn section(&self, title: &str) {
+        if !self.interactive {
+            output::section(title);
+        }
+    }
+
     /// Show that `question` has the answer `answer` from a file or from a default.
     pub fn answered(&self, question: &str, answer: &str) {
-        output::question(question);
-        println!("{answer}");
-    }
-
-    /// A line of the person, with no space at the start or the end. None at the end of the input.
-    fn read(&self, prompt: &str) -> Option<String> {
-        output::question(prompt);
-        let mut line = String::new();
-        match io::stdin().lock().read_line(&mut line) {
-            Ok(0) | Err(_) => {
-                println!();
-                None
-            }
-            Ok(_) => Some(line.trim().to_string()),
+        if !self.interactive {
+            output::question(question);
+            println!("{answer}");
         }
     }
 
-    /// A text. An empty answer gives `default`.
+    /// The text `default`.
     pub fn text(&self, question: &str, default: &str) -> String {
-        if !self.interactive {
-            self.answered(
-                question,
-                if default.is_empty() {
-                    "(none)"
-                } else {
-                    default
-                },
-            );
-            return default.to_string();
-        }
-        let prompt = if default.is_empty() {
-            format!("{question}:")
+        let shown = if default.is_empty() {
+            "(none)"
         } else {
-            format!("{question} [{default}]:")
+            default
         };
-        match self.read(&prompt) {
-            Some(answer) if !answer.is_empty() => answer,
-            _ => default.to_string(),
-        }
+        self.answered(question, shown);
+        default.to_string()
     }
 
-    /// Yes or no.
+    /// The answer `default`: yes or no.
     pub fn yes_no(&self, question: &str, default: bool) -> bool {
-        if !self.interactive {
-            self.answered(question, if default { "yes" } else { "no" });
-            return default;
-        }
-        let hint = if default { "Y/n" } else { "y/N" };
-        loop {
-            match self
-                .read(&format!("{question} [{hint}]"))
-                .as_deref()
-                .map(str::to_lowercase)
-                .as_deref()
-            {
-                None | Some("") => return default,
-                Some("y" | "yes") => return true,
-                Some("n" | "no") => return false,
-                Some(_) => say!("  Answer y or n."),
-            }
-        }
+        self.answered(question, if default { "yes" } else { "no" });
+        default
     }
 
-    /// 1 of `options`. The result is the index of the option.
+    /// The index `default` of 1 of `options`.
     pub fn choice(&self, question: &str, options: &[String], default: usize) -> usize {
-        for (index, option) in options.iter().enumerate() {
-            say!("      {}. {option}", index + 1);
-        }
         if !self.interactive {
-            self.answered(question, &options[default]);
-            return default;
-        }
-        loop {
-            let Some(answer) = self.read(&format!("{question} [{}]:", default + 1)) else {
-                return default;
-            };
-            if answer.is_empty() {
-                return default;
-            }
-            match answer.parse::<usize>() {
-                Ok(number) if (1..=options.len()).contains(&number) => return number - 1,
-                _ => say!("  Give a number from 1 to {}.", options.len()),
+            for (index, option) in options.iter().enumerate() {
+                say!("      {}. {option}", index + 1);
             }
         }
+        self.answered(question, &options[default]);
+        default
     }
 
-    /// 0 or more of `count` items, by their numbers: for example `1 3`, `all` or `none`. The result
-    /// has the indexes of the items.
+    /// The indexes `default` of 0 or more of `count` items.
     pub fn numbers(&self, question: &str, count: usize, default: &[usize]) -> Vec<usize> {
-        let default_text = numbers_text(default, count);
-        if !self.interactive {
-            self.answered(question, &default_text);
-            return default.to_vec();
-        }
-        loop {
-            // The end of the input is an empty answer: the default.
-            let answer = self
-                .read(&format!(
-                    "{question} Numbers, all or none [{default_text}]:"
-                ))
-                .unwrap_or_default();
-            match answer.as_str() {
-                "" => return default.to_vec(),
-                "all" => return (0..count).collect(),
-                "none" => return Vec::new(),
-                _ => {}
-            }
-            let numbers: Option<Vec<usize>> = answer
-                .split(|c: char| c.is_whitespace() || c == ',')
-                .filter(|word| !word.is_empty())
-                .map(|word| {
-                    word.parse::<usize>()
-                        .ok()
-                        .filter(|n| (1..=count).contains(n))
-                        .map(|n| n - 1)
-                })
-                .collect();
-            match numbers {
-                Some(mut numbers) => {
-                    numbers.sort_unstable();
-                    numbers.dedup();
-                    return numbers;
-                }
-                None => say!("  Give numbers from 1 to {count}, `all` or `none`."),
-            }
-        }
+        self.answered(question, &numbers_text(default, count));
+        default.to_vec()
     }
 }
 

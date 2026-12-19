@@ -303,16 +303,6 @@ fn sc380_the_output_below_the_banner() {
         text.ends_with(&format!("v{}\n\nexit=0", loopness::VERSION)),
         "{text}"
     );
-
-    // A question.
-    let server = TmuxServer::new();
-    let pane = sandbox.terminal(&server, "work", &["init"]);
-    wait_for(&server.tmux, &pane, "Project name? [");
-    let colors = rows(&server, &pane, true);
-    contains(
-        &colors,
-        &["\n    \x1b[1m?\x1b[0m Project name? [".to_string()],
-    );
 }
 
 #[test]
@@ -408,9 +398,35 @@ fn sc383_the_start_of_a_session() {
         (terminal, pane)
     };
 
+    // More projects than rows: each move draws the question again in the same place.
+    sandbox.link("stty");
+    let list = sandbox.path("home/.config/loopness/projects.toml");
+    let projects = read(&list);
+    let mut many = projects.clone();
+    for number in 10..50 {
+        many.push_str(&format!(
+            "\n[[projects]]\nname = \"p{number}\"\nroot = \"/p{number}\"\n"
+        ));
+    }
+    write(&list, &many);
+    let (terminal, pane) = start("work", &["--no-attach"]);
+    wait_for(&terminal.tmux, &pane, "❯  1. shop  ");
+    for number in 10..13 {
+        terminal.raw(&["send-keys", "-t", &pane.0, "Down"]);
+        let row = format!("❯ {:>2}. p{number}   /p{number}", number - 8);
+        wait_for(&terminal.tmux, &pane, &row);
+    }
+    let text = rows(&terminal, &pane, false);
+    assert_eq!(text.matches("  Which project?\n").count(), 1, "{text}");
+    // The line above the question and the line above the keys: no row went up at a move.
+    assert_eq!(text.matches(&"─".repeat(80)).count(), 2, "{text}");
+    terminal.raw(&["send-keys", "-t", &pane.0, "C-c"]);
+    wait_for(&terminal.tmux, &pane, "exit=2");
+    write(&list, &projects);
+
     // The question for the project has the banner, 1 time.
     let (terminal, pane) = start("work", &["--no-attach"]);
-    wait_for(&terminal.tmux, &pane, "Which project? [1]:");
+    wait_for(&terminal.tmux, &pane, "❯ 1. shop  ");
     terminal.tmux.send_enter(&pane).unwrap();
     wait_for(&terminal.tmux, &pane, "exit=0");
     let text = rows(&terminal, &pane, false);
@@ -444,4 +460,75 @@ fn sc383_the_start_of_a_session() {
     let text = rows(&terminal, &pane, false);
     let stopped = format!("{}  ✓ The session shop stopped.\n", banner("session"));
     assert!(text.starts_with(&stopped), "{text}");
+}
+
+#[test]
+fn sc394_the_bar_of_a_question_with_yes_or_no() {
+    // The text at the left, and an empty row above and below it. A long text takes more rows.
+    let wide = |text: &str| format!("{text:<30}");
+    assert_eq!(
+        output::bar("Go on?", "yes", 30),
+        [wide(""), wide("  Go on?   yes"), wide("")]
+    );
+    let long = output::bar("Bring the 2 worktrees forward now?", "no", 30);
+    assert_eq!(long.len(), 4, "{long:?}");
+    assert!(long.iter().all(|row| row.chars().count() == 30), "{long:?}");
+
+    // In a terminal: an empty line, then 3 rows of the color over the full width.
+    let sandbox = Sandbox::complete();
+    sandbox.link("stty");
+    sandbox.project("shop", &["api"]);
+    let bar = |variables: &[&str], key: &str| {
+        let server = TmuxServer::new();
+        let extra: Vec<String> = variables.iter().map(|text| text.to_string()).collect();
+        let pane = sandbox.terminal_with(&server, "work/shop", &extra, &["init"]);
+        // Enter takes each default: 1 time for each question, so no Enter answers the bar.
+        for text in [
+            "The name of the project in your list",
+            "How does a change go to a release?",
+            "The branch that has the released code.",
+            "Which folders are services of this project?",
+            "Give the path of each other folder",
+            "init makes a folder with a git repository",
+            "The model of each agent.",
+            "More effort: the agents think longer",
+            "How do the agents write?",
+            "❯ 1. Submit the answers",
+        ] {
+            wait_for(&server.tmux, &pane, text);
+            server.raw(&["send-keys", "-t", &pane.0, "Enter"]);
+        }
+        wait_for(&server.tmux, &pane, "Apply this plan?");
+        let question = server.raw(&["capture-pane", "-p", "-e", "-N", "-t", &pane.0]);
+        server.raw(&["send-keys", "-t", &pane.0, key]);
+        wait_for(&server.tmux, &pane, "exit=0");
+        let answered = server.raw(&["capture-pane", "-p", "-e", "-N", "-S", "-", "-t", &pane.0]);
+        (question, answered, rows(&server, &pane, false))
+    };
+    let empty = " ".repeat(80);
+    for (variables, color) in [
+        (
+            &["COLORTERM=truecolor"][..],
+            "\x1b[38;2;255;255;255m\x1b[48;2;38;56;84m",
+        ),
+        (&[][..], "\x1b[38;5;231m\x1b[48;5;24m"),
+        (&["NO_COLOR=1"][..], ""),
+    ] {
+        let (question, answered, text) = bar(variables, "n");
+        // `raw` gives no empty cells at the end of the screen: the last row of the question.
+        let start = format!("\x1b[1m{color}{empty}\n  Apply this plan?   ");
+        assert!(
+            question.ends_with(&format!("{start}Enter yes   n no")),
+            "{question:?}"
+        );
+        let row = format!("{:<80}", "  Apply this plan?   no");
+        let expected = format!("\x1b[1m{color}{empty}\n{row}\n{empty}");
+        assert!(answered.contains(&expected), "{answered:?}");
+        assert!(text.contains("\n\n\n  Apply this plan?   no\n"), "{text}");
+        assert!(text.contains("\n  • No change.\n"), "{text}");
+    }
+    let (_, _, text) = bar(&[], "C-c");
+    assert!(text.contains("\n  Apply this plan?   no\n"), "{text}");
+    let (_, _, text) = bar(&[], "Y");
+    assert!(text.contains("\n  Apply this plan?   yes\n"), "{text}");
 }

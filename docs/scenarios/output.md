@@ -37,7 +37,6 @@ Given a project, and a terminal
 When a person runs commands that show facts, steps, tables and results
 Then a fact is 2 columns, with its name in grey: `loopness info`
 And a new step is green, and a changed step is yellow: `loopness update`
-And a question has a bold `?`: `loopness init`
 And a result has its mark: `loopness service add`
 And an error has a red `✗` with no `loopness:`, and the exit code does not change
 And a line that is wider than the terminal goes on in the next row, below its text or its last column

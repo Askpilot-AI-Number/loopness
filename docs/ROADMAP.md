@@ -2,7 +2,7 @@
 
 Loopness starts as a Rust rewrite of a private tool. That tool is Python and bash, and it is in daily use. It proved the loop and the user interface. Loopness makes them general: each AI agent CLI, each programming language, each project.
 
-The work has 15 sessions, S0 to S14. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b and S13c have 4 parts of their own, S13d has 5, and S13b2 and S13b3 have 2 each (a and b). 2 parts of S13d are skipped. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
+The work has 16 sessions, S0 to S15. Each session has its own plan, its own scenarios, its own review and its own pull request. Some sessions have parts, and each part has its own pull request: S4, S6, S9, S10, S11 and S12 have 2 parts (a and b), S7 has 3 parts, and S8 and S13 have 4 parts. S13b and S13c have 4 parts of their own, S13d has 5, and S13b2 and S13b3 have 2 each (a and b). 2 parts of S13d are skipped. Only S0 went to `main` directly, because the repository started empty. The first usable loop (plan, dispatch, DONE, review, SHIP) is complete after S8. Version 0.1.0 comes after S12, on the word of the maintainer (D24).
 
 ## Sessions
 
@@ -49,6 +49,7 @@ The work has 15 sessions, S0 to S14. Each session has its own plan, its own scen
 | S13d4 | Quality: mutants of `board/` and `messaging/` | All 928 mutants of `board/` and `messaging/`, and a test for each mutant that survives | skipped |
 | S13d5 | Quality: mutants of the other modules | All 1,142 mutants of `init/`, `config/`, `agentcli/`, `packs/`, `assets/`, `mux/`, `detect/` and the other files, and a test for each mutant that survives | skipped |
 | S14 | The look in the terminal | The Loopness banner, the marks and the few colors of each command (D27), `install.sh`, the same look in `uninstall.sh`, and the version 0.2.0 | done |
+| S15 | The question form of `init` | 1 question at a time with a way back, the last page with all the answers, the bar for yes or no, the same form for the project list and for `update`, and the version 0.3.0 | done |
 
 **Next:** S13 and S14 are done. The release 0.2.0 is on GitHub since 2026-12-18 (`docs/release.md`). On 2026-12-18, the maintainer skipped the mutants of S13d that did not run (`docs/quality.md`). CI runs the mutants of the changed code of each pull request. The release 0.1.0 is on GitHub since 2026-12-18 (`docs/release.md`, D24). The WSL check (`docs/wsl-check.md`) needs a Windows computer. crates.io and the Homebrew tap wait for the word of the maintainer.
 
@@ -82,7 +83,7 @@ The work has 15 sessions, S0 to S14. Each session has its own plan, its own scen
 | D24 | Publication | On 2026-12-18, the maintainer gave the word for the public repository and the install command, so for the release 0.1.0 on GitHub. crates.io and the Homebrew tap wait for the word of the maintainer. A release starts only with a manual run of the release workflow, and its default tag `dry-run` publishes nothing. |
 | D25 | Quality bar | Each function of `src/` has 100% line coverage and a CRAP of 10 or less, with a short list of named exceptions. No mutant of the changed code of a pull request survives: CI runs cargo-mutants on each pull request (the maintainer, 2026-12-14). The debt of 2026-12-14 only gets shorter (`docs/quality.md`). |
 | D26 | Rust version | The repository pins Rust 1.100.1 in `rust-toolchain.toml`, for each computer, CI and the release builds. The coverage of a function changes with the version of Rust, so a Rust update is its own pull request, and it updates the debt list too (the maintainer, 2026-12-14). The minimum version of a build from the source stays `rust-version = "1.90"`. |
-| D27 | Terminal look | In the terminal of a person, each command shows the banner of the logo and 3 colors, each with 1 meaning: green is OK or new, yellow is a note or a change, red is a problem. With a pipe and in the pane of an agent, the output is plain text, because the agents and the scripts read it. The output that is data (`--json`, `exec`, `capture`) has no banner (the maintainer, 2026-12-18). |
+| D27 | Terminal look | In the terminal of a person, each command shows the banner of the logo and 3 colors, each with 1 meaning: green is OK or new, yellow is a note or a change, red is a problem. A question has 1 color more: blue is the selection of the person, and a dark blue bar is a question with yes or no (2026-12-19). With a pipe and in the pane of an agent, the output is plain text, because the agents and the scripts read it. The output that is data (`--json`, `exec`, `capture`) has no banner (the maintainer, 2026-12-18). |
 
 ## Not in version 0.1.0
 

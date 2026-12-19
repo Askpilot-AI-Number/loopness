@@ -7,6 +7,7 @@
 
 pub mod buttons;
 pub mod dialog;
+pub mod form;
 pub mod model;
 pub mod reviewers;
 pub mod sync;
@@ -16,6 +17,7 @@ use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
 use anyhow::{Context, Result, bail};
 use dialog::{LogView, Popup};
+use form::{End, Form};
 use model::{ModelChoice, ModelView, Selection};
 use reviewers::{ReviewersChoice, ReviewersView};
 use serde::{Deserialize, Serialize};
@@ -551,6 +553,127 @@ pub(crate) fn draw(
         .is_ok();
     *last = text;
     ok
+}
+
+/// The width and the height of the window for a question. A terminal with no size, for example a
+/// serial console, has 80 x 24. None: the terminal went away.
+fn window() -> Option<(usize, usize)> {
+    match terminal_size()? {
+        (0, _) | (_, 0) => Some((80, 24)),
+        size => Some(size),
+    }
+}
+
+/// Drop the keys that wait in the input, for example a second Enter: they are not the answer of the
+/// next question. It ends after 0.1 seconds with no key.
+fn drop_keys() -> Result<()> {
+    stty(&["min", "0", "time", "1"])?;
+    let mut input = std::io::stdin();
+    while matches!(input.read(&mut [0u8; 1024]), Ok(1..)) {}
+    Ok(())
+}
+
+/// Let the person fill in the form: in the full window (`full`), or below the last line of the
+/// terminal. False: the person stopped it with Ctrl-C, or the terminal went away.
+pub fn fill_in(form: &mut Form, full: bool) -> Result<bool> {
+    let saved = stty(&["-g"])?;
+    stty(&["-icanon", "-echo", "-isig", "-ixon"])?;
+    drop_keys()?;
+    // A read ends after 0.5 seconds with no key, so the form gets a new size of the window.
+    stty(&["min", "0", "time", "5"])?;
+    let mut out = std::io::stdout();
+    let (start, end) = match full {
+        true => ("\x1b[?1049h\x1b[?25l", "\x1b[?25h\x1b[?1049l"),
+        false => ("\x1b[?25l", "\x1b[?25h"),
+    };
+    let _ = write!(out, "{start}");
+    let answer = serve_form(form, full, &mut out);
+    let _ = write!(out, "{end}");
+    let _ = out.flush();
+    let _ = stty(&[saved.trim()]);
+    Ok(answer == Some(End::Submit))
+}
+
+/// Draw the form and read its keys, until it ends. None: the terminal went away.
+fn serve_form(form: &mut Form, full: bool, out: &mut impl Write) -> Option<End> {
+    let mut input = std::io::stdin();
+    let mut pending = Vec::new();
+    let mut last = String::new();
+    let mut shown = Vec::new();
+    loop {
+        let (width, height) = window()?;
+        if full {
+            draw(out, &form.frame(width, height), height, &mut last);
+        } else {
+            // The cursor is in the row below the form.
+            draw_below(out, form.frame(width, height - 1), width, &mut shown);
+        }
+        let mut buffer = [0u8; 1024];
+        let count = input.read(&mut buffer).ok()?;
+        pending.extend_from_slice(&buffer[..count]);
+        let (end, rest) = form.input(&pending);
+        if end.is_some() {
+            return end;
+        }
+        pending = rest;
+    }
+}
+
+/// Draw `rows` below the last line of the terminal, in the place of the rows `shown`. In a window that
+/// got narrower, the terminal gave each wide row more lines. Each row replaces 1 line: when a program
+/// clears the full screen, tmux 3.7c puts the old text into the history (`scroll-on-clear`).
+fn draw_below(out: &mut impl Write, rows: Vec<String>, width: usize, shown: &mut Vec<String>) {
+    if rows == *shown {
+        return;
+    }
+    let lines: usize = shown
+        .iter()
+        .map(|row| crate::output::visible(row).chars().count())
+        .map(|size| size.div_ceil(width).max(1))
+        .sum();
+    let up = match lines {
+        0 => String::new(),
+        lines => format!("\x1b[{lines}A"),
+    };
+    let text: String = rows.iter().map(|row| format!("\r\x1b[2K{row}\n")).collect();
+    let _ = write!(out, "{up}{text}\x1b[J").and_then(|()| out.flush());
+    *shown = rows;
+}
+
+/// Ask a question with yes or no in a bar over the full width, after an empty line. Enter and `y`
+/// are yes. `n` and Ctrl-C are no. The bar stays, with the answer.
+pub fn confirm(question: &str) -> Result<bool> {
+    let saved = stty(&["-g"])?;
+    stty(&["-icanon", "-echo", "-isig"])?;
+    drop_keys()?;
+    stty(&["min", "1", "time", "0"])?;
+    let width = window().map_or(80, |(width, _)| width);
+    let mut out = std::io::stdout();
+    crate::output::gap();
+    let rows = crate::output::bar(question, "Enter yes   n no", width);
+    let _ = writeln!(out, "\x1b[?25l{}", rows.join("\n")).and_then(|()| out.flush());
+    let answer = yes_or_no();
+    let answered = crate::output::bar(question, if answer { "yes" } else { "no" }, width);
+    let (up, text) = (rows.len(), answered.join("\n"));
+    let _ = writeln!(out, "\x1b[{up}A\r\x1b[J{text}\x1b[?25h").and_then(|()| out.flush());
+    // Enter after `y` or `n` is not the answer of the next question.
+    let _ = drop_keys();
+    let _ = stty(&[saved.trim()]);
+    Ok(answer)
+}
+
+/// Read keys until 1 of them is yes or no. The end of the input is no.
+fn yes_or_no() -> bool {
+    let mut input = std::io::stdin();
+    let mut key = [0u8; 1];
+    while matches!(input.read(&mut key), Ok(1)) {
+        match key[0] {
+            b'\r' | b'\n' | b'y' | b'Y' => return true,
+            3 | b'n' | b'N' => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The width and the height of the terminal of this process.

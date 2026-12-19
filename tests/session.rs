@@ -403,10 +403,24 @@ fn sc304_the_edges_of_the_session() {
         "LOOPNESS_VERSION_CHECK=0".to_string(),
     ];
     let terminal = TmuxServer::new();
+    sandbox.link("stty");
+    // Ctrl-C selects no project.
     let pane = sandbox.terminal_with(&terminal, "work", &env, &["--no-attach"]);
-    wait_for(&terminal.tmux, &pane, "Which project? [1]:");
-    terminal.tmux.send_text(&pane, "1").unwrap();
-    terminal.tmux.send_enter(&pane).unwrap();
+    wait_for(&terminal.tmux, &pane, "Which project?");
+    terminal.raw(&["send-keys", "-t", &pane.0, "C-c"]);
+    let screen = wait_for(&terminal.tmux, &pane, "exit=2");
+    assert!(screen.contains("✗ you selected no project"), "{screen}");
+    terminal.raw(&["kill-session", "-t", "=loopness"]);
+    // A terminal that cannot show the question gets the list of the projects in the error.
+    let mut dumb = env.to_vec();
+    dumb.push("TERM=dumb".to_string());
+    let pane = sandbox.terminal_with(&terminal, "work", &dumb, &["--no-attach"]);
+    let screen = wait_for(&terminal.tmux, &pane, "exit=2");
+    assert!(screen.contains("loopness: no project: "), "{screen}");
+    terminal.raw(&["kill-session", "-t", "=loopness"]);
+    let pane = sandbox.terminal_with(&terminal, "work", &env, &["--no-attach"]);
+    wait_for(&terminal.tmux, &pane, "Which project?");
+    terminal.raw(&["send-keys", "-t", &pane.0, "1", "Enter"]);
     wait_for(&terminal.tmux, &pane, "exit=0");
     assert!(server.tmux.has_session("shop").unwrap());
 }

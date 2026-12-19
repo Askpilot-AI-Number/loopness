@@ -210,8 +210,9 @@ And `Counting objects` at 50 percent is 0.15 of the fetch, and a phase that is n
 Given the work `fix` with the worktree of `api` 1 commit behind `origin/main`, and no session of the work
 When a person runs `loopness --work fix --no-attach` in a terminal, and answers `y`
 Then the terminal shows the question, then the live view and the line `1 of 1 worktrees are at origin/main`, and the session `shop-fix` runs
-And the question stays on the screen
+And the question stays on the screen, with the answer (SC394)
 And the worktree is at `origin/main`
+And a terminal that cannot show the question (`TERM=dumb`) starts the session with no sync
 And with `LOOPNESS_WORK_SYNC_AT_START=0`, the start asks no question
 And when the output goes to a file, the start asks no question
 And in a terminal of 80 columns, a sync that fails (the worktree has a commit of its own, and origin has a new commit) shows each row of the view 1 time, also when its end line is wider than the terminal

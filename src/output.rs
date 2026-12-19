@@ -38,12 +38,16 @@ enum Colors {
 }
 
 #[derive(Clone, Copy)]
-enum Style {
+pub(crate) enum Style {
     Bold,
     Dim,
     Red,
     Yellow,
     Green,
+    /// The selection of a person in a form.
+    Blue,
+    /// The background of a question with yes or no.
+    Bar,
 }
 
 /// The colors and the columns of the terminal of a person, after `start`. Empty: the output is plain
@@ -94,7 +98,7 @@ fn terminal_colors() -> Option<Colors> {
 }
 
 /// The rows of the banner in a terminal of `width` columns.
-fn banner(width: usize) -> Vec<String> {
+pub(crate) fn banner(width: usize) -> Vec<String> {
     let bars = |bar: &str, gap: &str| {
         [Style::Red, Style::Yellow, Style::Green]
             .map(|style| paint(style, bar))
@@ -108,28 +112,36 @@ fn banner(width: usize) -> Vec<String> {
         .collect()
 }
 
-fn pretty() -> bool {
+/// True after `start` in the terminal of a person.
+pub fn pretty() -> bool {
     TERMINAL.get().is_some()
 }
 
 /// The SGR code of a style. The colors of the logo, or the nearest yellow, red and green of the 256
 /// colors.
 fn code(style: Style, colors: Colors) -> &'static str {
-    match (style, colors) {
-        (Style::Bold, _) => "1",
-        (Style::Dim, _) => "2",
-        (_, Colors::None) => "",
-        (Style::Red, Colors::True) => "38;2;237;106;94",
-        (Style::Yellow, Colors::True) => "38;2;244;191;79",
-        (Style::Green, Colors::True) => "38;2;97;197;84",
-        (Style::Red, Colors::Indexed) => "38;5;203",
-        (Style::Yellow, Colors::Indexed) => "38;5;221",
-        (Style::Green, Colors::Indexed) => "38;5;77",
+    let [none, indexed, all] = match style {
+        Style::Bold => ["1"; 3],
+        Style::Dim => ["2"; 3],
+        Style::Red => ["", "38;5;203", "38;2;237;106;94"],
+        Style::Yellow => ["", "38;5;221", "38;2;244;191;79"],
+        Style::Green => ["", "38;5;77", "38;2;97;197;84"],
+        Style::Blue => ["", "38;5;75", "38;2;92;160;255"],
+        Style::Bar => [
+            "1",
+            "1;38;5;231;48;5;24",
+            "1;38;2;255;255;255;48;2;38;56;84",
+        ],
+    };
+    match colors {
+        Colors::None => none,
+        Colors::Indexed => indexed,
+        Colors::True => all,
     }
 }
 
 /// `text` in a style. With plain text or with no color, `text` as it is.
-fn paint(style: Style, text: &str) -> String {
+pub(crate) fn paint(style: Style, text: &str) -> String {
     match TERMINAL.get().map(|(colors, _)| code(style, *colors)) {
         None | Some("") => text.to_string(),
         Some(code) => format!("\x1b[{code}m{text}\x1b[0m"),
@@ -330,6 +342,18 @@ pub fn step(word: &str, object: &str) {
     };
     let word = paint(style, &format!("{word:<9}"));
     say(&format!("  {word}{object}"));
+}
+
+/// The rows of a question with yes or no: the text at the left of a colored bar over the full width,
+/// with an empty row above and below it. `hint` has the keys, or the answer.
+pub fn bar(text: &str, hint: &str, width: usize) -> Vec<String> {
+    let mut texts = vec![String::new()];
+    texts.extend(rows(&format!("{text}   {hint}"), width));
+    texts.push(String::new());
+    texts
+        .iter()
+        .map(|text| paint(Style::Bar, &format!("{text:<width$}")))
+        .collect()
 }
 
 /// Print a question, and stay on its line.

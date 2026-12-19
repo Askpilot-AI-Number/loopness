@@ -5,7 +5,7 @@ mod common;
 
 use common::{GH_SIGNED_IN, GH_SIGNED_OUT, Mode, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::config::{self, Exec, Flow, Host, Vcs};
-use loopness::mux::Mux;
+use loopness::mux::{Mux, PaneId};
 use std::process::Output;
 
 /// Run `loopness init` in `work`, with the answers file `answers` if it is not empty.
@@ -346,6 +346,18 @@ fn sc55_the_github_owner() {
     let sandbox = Sandbox::complete();
     success(&init(&sandbox, ""));
     assert_eq!(config::load(&sandbox.path("work")).unwrap().vcs, None);
+
+    // With no terminal, the output shows each part with its questions, their options and the answers.
+    let sandbox = Sandbox::complete();
+    sandbox.fake("gh", GH_SIGNED_IN);
+    let text = success(&init(&sandbox, ""));
+    assert!(
+        text.contains("\nProject\n  ? Project name? work\n"),
+        "{text}"
+    );
+    let options = "      1. octo\n      2. org-a\n      3. org-b\n";
+    let owner = format!("{options}  ? GitHub owner of a new repository? octo\n");
+    assert!(text.contains(&owner), "{text}");
 }
 
 #[test]
@@ -448,6 +460,67 @@ fn sc58_init_again() {
     assert_eq!(names, ["api"]);
 }
 
+/// Type `keys` into the pane: names of keys and texts, with a space between them. `BSpace*4` is 4
+/// times the same key.
+fn type_keys(server: &TmuxServer, pane: &PaneId, keys: &str) {
+    const NAMES: [&str; 10] = [
+        "Enter", "Up", "Down", "Left", "Right", "Space", "BSpace", "Tab", "BTab", "C-c",
+    ];
+    for key in keys.split_whitespace() {
+        let (name, count) = key.split_once('*').unwrap_or((key, "1"));
+        if NAMES.contains(&name) {
+            server.raw(&["send-keys", "-t", &pane.0, "-N", count, name]);
+        } else {
+            server.raw(&["send-keys", "-t", &pane.0, "-l", key]);
+        }
+    }
+}
+
+/// Run `script` in a terminal of 80 x 24, in `work`. Each step waits for its text, then types its
+/// keys. The result is each row of the terminal at the end, also the rows that went up.
+fn in_terminal(sandbox: &Sandbox, extra: &[&str], script: &str, steps: &[(&str, &str)]) -> String {
+    sandbox.link("stty");
+    let server = TmuxServer::new();
+    let extra: Vec<String> = extra.iter().map(|text| text.to_string()).collect();
+    let pane = sandbox.terminal_script(&server, "work", &extra, script);
+    for (text, keys) in steps {
+        wait_for(&server.tmux, &pane, text);
+        type_keys(&server, &pane, keys);
+    }
+    wait_for(&server.tmux, &pane, "exit=");
+    server.raw(&["capture-pane", "-p", "-S", "-", "-t", &pane.0])
+}
+
+/// `loopness init` in a terminal, with the steps `steps`.
+fn init_in_terminal(sandbox: &Sandbox, steps: &[(&str, &str)]) -> String {
+    let script = format!("{} init", env!("CARGO_BIN_EXE_loopness"));
+    in_terminal(sandbox, &[], &script, steps)
+}
+
+// The help texts of the questions: each one is on the screen only for its question.
+const NAME: &str = "The name of the project in your list";
+const FLOW: &str = "How does a change go to a release?";
+const RELEASE: &str = "The branch that has the released code.";
+const INTEGRATION: &str = "The branch that gets each change first.";
+const OWNER: &str = "The account or the organization of a new repository.";
+const SERVICES: &str = "Which folders are services of this project?";
+const FOLDERS: &str = "Give the path of each other folder";
+const NEW: &str = "init makes a folder with a git repository";
+const GITHUB: &str = "Does init make a repository on GitHub";
+const MODEL: &str = "The model of each agent.";
+const EFFORT: &str = "More effort: the agents think longer";
+const RULE: &str = "How do the agents write?";
+const CHECK: &str = "❯ 1. Submit the answers";
+const APPLY: &str = "Apply this plan?";
+/// The steps from the first question of the agents to the end, with each default.
+const END: [(&str, &str); 5] = [
+    (MODEL, "Enter"),
+    (EFFORT, "Enter"),
+    (RULE, "Enter"),
+    (CHECK, "Enter"),
+    (APPLY, "Enter"),
+];
+
 #[test]
 fn sc59_init_in_a_terminal() {
     let sandbox = Sandbox::complete();
@@ -455,46 +528,29 @@ fn sc59_init_in_a_terminal() {
     sandbox.repository("work/web");
     std::fs::create_dir_all(sandbox.path("work/docs")).unwrap();
     sandbox.recorder("gh", &gh_with_repo_create(0));
-    let server = TmuxServer::new();
-    let pane = sandbox.terminal(&server, "work", &["init"]);
-    let answer = |prompt: &str, text: &str| {
-        wait_for(&server.tmux, &pane, prompt);
-        server.tmux.send_text(&pane, text).unwrap();
-        server.tmux.send_enter(&pane).unwrap();
-    };
+    let steps = [
+        (NAME, "BSpace*4 market Enter"),
+        (FLOW, "2 Enter"),
+        (RELEASE, "Enter"),
+        (INTEGRATION, "BSpace*7 next Enter"),
+        (OWNER, "Enter"),
+        (SERVICES, "Space Enter"),
+        (FOLDERS, "docs Enter"),
+        ("✓ docs", "Enter"),
+        (NEW, "billing Enter"),
+        ("✓ billing", "Enter"),
+        (GITHUB, "3 Enter"),
+    ];
 
-    answer("Project name? [work]:", "market");
-    answer("Git flow? [1]:", "2");
-    answer("Release branch? [main]:", "");
-    answer("Integration branch? [develop]:", "");
-    answer("GitHub owner of a new repository? [1]:", "");
-    answer(
-        "Which folders are services? Numbers, all or none [all]:",
-        "2",
-    );
-    answer(
-        "Add a folder as a service? Its path, or empty for no:",
-        "docs",
-    );
-    answer("Add a folder as a service? Its path, or empty for no:", "");
-    answer("Make a new service? Its name, or empty for no:", "billing");
-    answer("Make the GitHub repository octo/billing? [y/N]", "y");
-    answer("Who can see it? [1]:", "2");
-    answer("Make a new service? Its name, or empty for no:", "");
-    answer("Model? [", "");
-    answer("Effort? [", "");
-    answer(
-        "Do the agents write in Simplified Technical English (ASD-STE100)? [Y/n]",
-        "",
-    );
-    answer("Apply this plan? [Y/n]", "");
-    wait_for(&server.tmux, &pane, "exit=0");
+    let text = init_in_terminal(&sandbox, &[&steps[..], &END].concat());
 
+    assert!(text.contains("\nexit=0"), "{text}");
     let config = config::load(&sandbox.path("work")).expect("a valid config");
     assert_eq!(config.project.name, "market");
     let names: Vec<_> = config.services.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["web", "docs", "billing"]);
     assert_eq!(config.git.flow, Flow::Integration);
+    assert_eq!(config.git.integration.as_deref(), Some("next"));
     assert!(sandbox.path("work/billing/.git").is_dir());
     assert_eq!(config.vcs.map(|vcs| vcs.owner).as_deref(), Some("octo"));
     let create = format!(
@@ -503,23 +559,17 @@ fn sc59_init_in_a_terminal() {
     );
     let calls = sandbox.calls("gh");
     assert!(calls.contains(&create), "no `{create}` in {calls:?}");
-}
-
-/// Run `loopness init` in a terminal. Each step waits for its text, then types its answer and
-/// Enter. The answer `^D` is the end of the input. The result is the screen at the end.
-fn init_in_terminal(sandbox: &Sandbox, steps: &[(&str, &str)]) -> String {
-    let server = TmuxServer::new();
-    let pane = sandbox.terminal(&server, "work", &["init"]);
-    for (text, answer) in steps {
-        wait_for(&server.tmux, &pane, text);
-        if *answer == "^D" {
-            server.raw(&["send-keys", "-t", &pane.0, "C-d"]);
-        } else {
-            server.tmux.send_text(&pane, answer).unwrap();
-            server.tmux.send_enter(&pane).unwrap();
-        }
+    // The terminal keeps the answers, then the plan and the bar with the answer.
+    for part in [
+        "\n  Your answers\n  Project name        market\n  Git flow            Integration\n",
+        "\n  Services            web\n  More folders        docs\n  New services        billing\n",
+        "\n  GitHub repositories Yes, public\n",
+        "\n  Plan\n",
+        "\n  Apply this plan?   yes\n",
+    ] {
+        assert!(text.contains(part), "{part:?}: {text}");
     }
-    wait_for(&server.tmux, &pane, "exit=0")
+    assert!(!text.contains("  ? "), "{text}");
 }
 
 #[test]
@@ -529,50 +579,45 @@ fn sc351_answers_that_are_not_valid() {
     sandbox.repository("work/web");
     write(&sandbox.path("work/api/compose.yaml"), "services: {}\n");
     write(&sandbox.path("work/notes.txt"), "a file\n");
+    std::fs::create_dir_all(sandbox.path("work/docs")).unwrap();
     sandbox.recorder("gh", &gh_with_repo_create(0));
-    const NUMBERS: &str = "Which folders are services? Numbers, all or none";
-    const ADD: &str = "Add a folder as a service? Its path, or empty for no:";
-    const NEW: &str = "Make a new service? Its name, or empty for no:";
-    const STE: &str = "Do the agents write in Simplified Technical English (ASD-STE100)? [Y/n]";
-    let start = [
-        ("Project name? [market]:", ""),
-        ("Git flow? [1]:", ""),
-        ("Release branch? [main]:", ""),
-        ("GitHub owner of a new repository? [1]:", ""),
-    ];
-    let end = [("Model? [", ""), ("Effort? [", ""), (STE, "")];
+    const EXEC: &str = "init found a Docker file in api.";
+    sandbox.project("shop", &["api"]);
+    std::fs::rename(sandbox.path("work/shop"), sandbox.path("work/.shop")).unwrap();
+    let list = sandbox.path("home/.config/loopness/projects.toml");
+    write(&list, &read(&list).replace("work/shop", "work/.shop"));
 
-    // Each question asks again after an answer that is not valid. The end of the input gives the
-    // default.
-    init_in_terminal(
-        &sandbox,
-        &[
-            ("Project name? [work]:", "Bad Name"),
-            ("A name has only lower case letters", "market"),
-            ("Git flow? [1]:", "9"),
-            ("Give a number from 1 to 2.", "^D"),
-            ("Release branch? [main]:", ""),
-            ("GitHub owner of a new repository? [1]:", ""),
-            (NUMBERS, "x"),
-            ("Give numbers from 1 to 2, `all` or `none`.", "^D"),
-            (ADD, "notes.txt"),
-            ("Give a folder in", ""),
-            ("Exec mode of api? [3]:", "1"),
-            (NEW, "api"),
-            (
-                "Give a valid name of a folder that does not exist.",
-                "billing",
-            ),
-            ("Make the GitHub repository octo/billing? [y/N]", "maybe"),
-            ("Answer y or n.", "y"),
-            ("Who can see it? [1]:", ""),
-            (NEW, ""),
-            ("Model? [", ""),
-            ("Effort? [", ""),
-            (STE, ""),
-            ("Apply this plan? [Y/n]", ""),
-        ],
-    );
+    // Each question stays until its answer is valid.
+    let steps = [
+        (NAME, "BSpace*4 Market Enter"),
+        ("A name has only lower case letters", "BSpace*6 Enter"),
+        ("A name has only lower case letters", "shop Enter"),
+        ("❯ shop▏\n    ✗ ", "BSpace*4 market Enter"),
+        (FLOW, "9 Enter"),
+        (RELEASE, "BSpace*4 Enter"),
+        ("Give the name of a branch.", "main Enter"),
+        (OWNER, "Enter"),
+        (SERVICES, "Enter"),
+        (FOLDERS, "notes.txt Enter"),
+        (
+            "notes.txt is not a folder of the project.",
+            "BSpace*9 Enter",
+        ),
+        (EXEC, "1 Enter"),
+        (NEW, "api Enter"),
+        (
+            "The project has the folder or the service `api` already.",
+            "BSpace*3 Big Enter",
+        ),
+        (
+            "A name has only lower case letters",
+            "BSpace*3 billing Enter",
+        ),
+        ("✓ billing", "Enter"),
+        (GITHUB, "2 Enter"),
+    ];
+    let text = init_in_terminal(&sandbox, &[&steps[..], &END].concat());
+    assert!(text.contains("\nexit=0"), "{text}");
     let config = config::load(&sandbox.path("work")).unwrap();
     assert_eq!(config.project.name, "market");
     assert_eq!(config.git.flow, Flow::Trunk);
@@ -603,39 +648,344 @@ fn sc351_answers_that_are_not_valid() {
         "{text}"
     );
 
-    // `none`, then `all` from the default `none`, and no apply.
-    let none = [(NUMBERS, "none"), (ADD, ""), (NEW, "")];
-    init_in_terminal(
-        &sandbox,
-        &[&start[..], &none, &end, &[("Apply this plan? [Y/n]", "")]].concat(),
-    );
-    assert!(
-        config::load(&sandbox.path("work"))
-            .unwrap()
-            .services
-            .is_empty()
-    );
-    let all = [
-        (&*format!("{NUMBERS} [none]:"), "all"),
-        (ADD, ""),
-        ("Exec mode of api? [3]:", ""),
-        ("Container or compose service of api? [api]:", ""),
-        (NEW, "extra"),
-        ("Make the GitHub repository octo/extra? [y/N]", ""),
-        (NEW, ""),
+    // No service, and then this is the default. `n` to the plan changes nothing.
+    let start = [
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        (OWNER, "Enter"),
     ];
-    let screen = init_in_terminal(
-        &sandbox,
-        &[&start[..], &all, &end, &[("Apply this plan? [Y/n]", "n")]].concat(),
-    );
-    assert!(screen.contains("No change."), "{screen}");
+    let none = [
+        (SERVICES, "Space Down Space Down Space Enter"),
+        (FOLDERS, "Enter"),
+        (NEW, "Enter"),
+    ];
+    init_in_terminal(&sandbox, &[&start[..], &none, &END].concat());
+    let services = |sandbox: &Sandbox| config::load(&sandbox.path("work")).unwrap().services;
+    assert!(services(&sandbox).is_empty());
+    let text = success(&init(&sandbox, ""));
     assert!(
-        config::load(&sandbox.path("work"))
-            .unwrap()
-            .services
-            .is_empty()
+        text.contains("  ? Which folders are services? none\n"),
+        "{text}"
     );
+    let more = [
+        (SERVICES, "Enter"),
+        (FOLDERS, "Enter"),
+        (NEW, "extra Enter"),
+        ("✓ extra", "Enter"),
+        (GITHUB, "Enter"),
+    ];
+    // The keys that come after Submit and before the bar do not answer it.
+    let mut end = END;
+    end[3] = (CHECK, "Enter*4");
+    end[4] = (APPLY, "x n");
+    let text = init_in_terminal(&sandbox, &[&start[..], &more, &end].concat());
+    assert!(text.contains("\n  Apply this plan?   no\n"), "{text}");
+    assert!(text.contains("No change."), "{text}");
+    assert!(services(&sandbox).is_empty());
     assert!(!sandbox.path("work/extra").exists());
+}
+
+#[test]
+fn sc390_the_form_of_a_project_that_exists() {
+    // Each value is not the default of init, and the CLI of the config is not on the PATH.
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    sandbox.fake("codex", "printf 'codex-cli 0.172.0\\n'");
+    sandbox.fake("gh", GH_SIGNED_IN);
+    sandbox.repository("work");
+    std::fs::create_dir_all(sandbox.path("work/api")).unwrap();
+    write(&sandbox.path("work/api/Dockerfile"), "FROM scratch\n");
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    write(
+        &path,
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"integration\"\nrelease = \"stable\"\n\
+         integration = \"next\"\n\n[vcs]\nhost = \"github\"\nowner = \"acme\"\n\n\
+         # Ask the team before a change.\n[agents]\ncli = \"claude\"\nmodel = \"claude-sonnet-5-5\"\n\
+         effort = \"low\"\nste = false\n\n\
+         [[services]]\nname = \"api\" # the public API\npath = \"api\"\nexec = \"host\"\n\
+         cli = \"codex\"\nlanguage = \"rust\"\nwork_copy = [\".env\"]\n\n\
+         [services.checks]\ntests = \"cargo test\"\n\n\
+         [[services]]\nname = \"shop\"\npath = \".\"\nexec = \"host\"\n",
+    );
+    success(&sandbox.loopness("work", &["init"]));
+    let before = read(&path);
+
+    // A person who pushes only Enter changes nothing.
+    let steps = [
+        (NAME, "Enter"),
+        ("❯ 2. Integration", "Enter"),
+        ("❯ stable▏", "Enter"),
+        ("❯ next▏", "Enter"),
+        ("❯ 1. acme", "Enter"),
+        ("■ shop  this folder", "Enter"),
+        (FOLDERS, "Enter"),
+        (NEW, "shop Enter"),
+        (
+            "The project has the folder or the service `shop` already.",
+            "BSpace*4 Enter",
+        ),
+        ("❯ 1. Claude Code", "Enter"),
+        ("❯ 3. Sonnet 5.5", "Enter"),
+        ("❯ 1. low", "Enter"),
+        ("❯ 2. No rule", "Enter"),
+        (CHECK, "Enter"),
+        // The Enter after `y` does not answer the next question.
+        (APPLY, "y Enter"),
+        ("3. Show the difference", "2 Enter"),
+    ];
+    let ignore = sandbox.path("work/.loopness/.gitignore");
+    let managed = read(&ignore);
+    write(&ignore, "mine/\n");
+    let text = init_in_terminal(&sandbox, &steps);
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert_eq!(read(&path), before);
+    assert_eq!(read(&ignore), managed);
+    let config = config::load(&sandbox.path("work")).unwrap();
+    assert_eq!(config.git.integration.as_deref(), Some("next"));
+    assert_eq!(config.agents.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert!(!config.agents.ste);
+    let api = config.service("api").unwrap();
+    assert_eq!(api.checks.tests.as_deref(), Some("cargo test"));
+    assert_eq!((api.exec, api.cli.as_deref()), (Exec::Host, Some("codex")));
+
+    // A new project in an empty folder below the home folder, with no AI agent CLI, and with 1
+    // GitHub account: there is no question for the services, the owner and the CLI.
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    let alone = GH_SIGNED_IN.replace("printf 'org-a\\norg-b\\n'", "true");
+    assert_ne!(alone, GH_SIGNED_IN);
+    sandbox.fake("gh", &alone);
+    let home = sandbox.real("work").parent().unwrap().to_path_buf();
+    let home = format!("HOME={}", home.display());
+    let init = format!("{} init", env!("CARGO_BIN_EXE_loopness"));
+    let steps = [
+        ("  Set up a project  ~/work\n", "Enter"),
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        (NEW, "api Enter"),
+        ("✓ api", "Enter"),
+        (GITHUB, "Enter"),
+    ];
+    let text = in_terminal(&sandbox, &[&home], &init, &[&steps[..], &END].concat());
+    assert!(text.contains("\nexit=0"), "{text}");
+    let config = config::load(&sandbox.path("work")).unwrap();
+    assert_eq!(config.project.name, "work");
+    assert_eq!(config.agents.cli, "claude");
+    assert_eq!(config.vcs.map(|vcs| vcs.owner).as_deref(), Some("octo"));
+    assert_eq!(config.services.len(), 1);
+    assert!(sandbox.path("work/api/.git").is_dir());
+    assert!(text.contains("• No AI agent CLI is on the PATH."), "{text}");
+
+    // The repository in the project folder has the name of the project, also after a change of it.
+    let sandbox = Sandbox::complete();
+    sandbox.repository("work");
+    let steps = [
+        (NAME, "BSpace*4 market Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        ("■ market  this folder", "Left"),
+        (RELEASE, "Left"),
+        (FLOW, "Left"),
+        (NAME, "BSpace*6 store Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        ("■ store  this folder", "Enter"),
+        (FOLDERS, "Enter"),
+        (NEW, "Enter"),
+    ];
+    let text = init_in_terminal(&sandbox, &[&steps[..], &END].concat());
+    assert!(text.contains("\nexit=0"), "{text}");
+    let config = config::load(&sandbox.path("work")).unwrap();
+    let service = &config.services[0];
+    assert_eq!(
+        (service.name.as_str(), service.path_text()),
+        ("store", ".".to_string())
+    );
+    assert_eq!(config.services.len(), 1);
+
+    // No AI agent CLI: the person installs 2, selects the second one, and then takes it away.
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    sandbox.fake("curl", "exit 1");
+    const INSTALL: &str = "Which ones does init install?";
+    const CLI: &str = "The CLI of each agent.";
+    let steps = [
+        (INSTALL, "Space Down Space Enter"),
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        (NEW, "Enter"),
+        (CLI, "2 Enter"),
+        (MODEL, "Left"),
+        (CLI, "Left"),
+        (NEW, "Left"),
+        (RELEASE, "Left"),
+        (FLOW, "Left"),
+        (NAME, "Left"),
+        (INSTALL, "2 Space Enter"),
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        (NEW, "Enter"),
+    ];
+    let text = init_in_terminal(&sandbox, &[&steps[..], &END].concat());
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert!(!text.contains("AI agent CLI  "), "{text}");
+    assert_eq!(
+        config::load(&sandbox.path("work")).unwrap().agents.cli,
+        "claude"
+    );
+}
+
+#[test]
+fn sc391_the_form_gives_the_same_config_as_an_answers_file() {
+    // Codex and Claude Code, brew for a missing tool, and a service with a compose file.
+    let sandbox = || {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        write(&sandbox.path("work/api/compose.yaml"), "services: {}\n");
+        sandbox.fake("codex", "echo 'codex-cli 0.172.0'");
+        sandbox.recorder("brew", "exit 0");
+        sandbox
+    };
+    let person = sandbox();
+    let steps = [
+        ("Which ones does init install?", "Space Enter"),
+        (NAME, "Enter"),
+        (FLOW, "2 Enter"),
+        (RELEASE, "Enter"),
+        (INTEGRATION, "Left"),
+        (RELEASE, "Left"),
+        // Back to the trunk flow: the question of the integration branch goes.
+        (FLOW, "Up Enter"),
+        (RELEASE, "Enter"),
+        (SERVICES, "Enter"),
+        (FOLDERS, "Enter"),
+        ("init found a Docker file in api.", "Enter"),
+        (
+            "Its name in Docker: the container",
+            "BSpace*3 backend Enter",
+        ),
+        (NEW, "Enter"),
+        // The models of Claude Code, then a different CLI with its own models.
+        ("The CLI of each agent.", "Enter"),
+        (MODEL, "Down Enter"),
+        (EFFORT, "Left"),
+        (MODEL, "Left"),
+        ("The CLI of each agent.", "2 Enter"),
+        (MODEL, "1 Enter"),
+        (EFFORT, "1 Enter"),
+        (RULE, "2 Enter"),
+        (CHECK, "Enter"),
+        (APPLY, "y"),
+    ];
+    let text = init_in_terminal(&person, &steps);
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert!(text.contains("\n  Writing rule      No rule\n"), "{text}");
+    assert!(text.contains("\n  Container of api  backend\n"), "{text}");
+    assert!(!text.contains("Integration branch"), "{text}");
+
+    let file = sandbox();
+    let codex = loopness::catalog::clis()
+        .unwrap()
+        .get("codex")
+        .unwrap()
+        .clone();
+    let (model, effort) = (
+        &codex.models[0].id,
+        &codex.efforts_of(&codex.models[0].id)[0],
+    );
+    let install = person.calls("brew");
+    assert_eq!(install.len(), 1, "{install:?}");
+    let key = text
+        .split("Missing tools")
+        .nth(1)
+        .expect(&text)
+        .trim_start();
+    let key = key.lines().next().unwrap();
+    let tools = loopness::catalog::tools().unwrap();
+    let tool = tools
+        .tools
+        .iter()
+        .find(|tool| tool.label == key)
+        .expect(key);
+    success(&init(
+        &file,
+        &format!(
+            "[project]\nname = \"work\"\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n[agents]\n\
+             cli = \"codex\"\nmodel = \"{model}\"\neffort = \"{effort}\"\nste = false\n[[services]]\n\
+             name = \"api\"\npath = \"api\"\nexec = \"compose-run\"\ncontainer = \"backend\"\n[init]\n\
+             install = [\"{}\"]\n",
+            tool.key
+        ),
+    ));
+    let config = |sandbox: &Sandbox| read(&sandbox.path("work/.loopness/loopness.toml"));
+    assert_eq!(config(&person), config(&file));
+    assert_eq!(install, file.calls("brew"));
+}
+
+#[test]
+fn sc392_the_end_of_the_form_with_no_answers() {
+    let sandbox = Sandbox::complete();
+    sandbox.repository("work/api");
+    let init = format!("{} init", env!("CARGO_BIN_EXE_loopness"));
+
+    // Ctrl-C changes nothing, and the terminal has its settings and its screen back.
+    let script = format!("stty -g > before; {init}; code=$?; stty -g > after; (exit $code)");
+    let text = in_terminal(&sandbox, &[], &script, &[(NAME, "Enter"), (FLOW, "C-c")]);
+    assert!(
+        text.contains("\n  ✗ you stopped init. Nothing changed.\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nexit=2"), "{text}");
+    assert!(!text.contains("Set up a project"), "{text}");
+    assert_eq!(
+        read(&sandbox.path("work/before")),
+        read(&sandbox.path("work/after"))
+    );
+    assert!(!sandbox.path("work/.loopness").exists());
+
+    // A terminal that cannot show the form: init stops before its first question.
+    for variable in ["TERM=dumb", "LOOPNESS_AGENT=architect"] {
+        let text = in_terminal(&sandbox, &[variable], &init, &[]);
+        assert!(
+            text.contains("loopness: this terminal cannot show the questions of init."),
+            "{variable}: {text}"
+        );
+        assert!(text.contains("exit=2"), "{variable}: {text}");
+        assert!(!sandbox.path("work/.loopness").exists());
+    }
+
+    // A terminal that gives no size has 80 x 24.
+    sandbox.fake(
+        "stty",
+        "case \"$1\" in size) echo 0 0 ;; *) exec /bin/stty \"$@\" ;; esac",
+    );
+    let server = TmuxServer::new();
+    server.raw(&["new-session", "-d", "-s", "keep", "sleep 600"]);
+    server.raw(&["set-option", "-g", "default-size", "100x30"]);
+    let pane = sandbox.terminal(&server, "work", &["init"]);
+    wait_for(&server.tmux, &pane, &format!("{}\n", "─".repeat(80)));
+    let screen = server.tmux.capture(&pane).unwrap();
+    assert!(!screen.contains(&"─".repeat(81)), "{screen}");
+
+    // The form follows the size of the window.
+    sandbox.link("stty");
+    let server = TmuxServer::new();
+    let pane = sandbox.terminal(&server, "work", &["init"]);
+    wait_for(&server.tmux, &pane, &format!("{}\n", "─".repeat(80)));
+    server.raw(&["resize-window", "-t", "=loopness:", "-x", "60", "-y", "40"]);
+    let screen = wait_for(&server.tmux, &pane, "Set up a project");
+    assert!(!screen.contains("exit="), "{screen}");
+    let narrow = format!("\n{}\n", "─".repeat(60));
+    let start = std::time::Instant::now();
+    while !server.tmux.capture(&pane).unwrap().contains(&narrow) {
+        assert!(start.elapsed().as_secs() < 10, "no new size");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 /// A fake gh, signed in to `octo`, that makes a repository with the exit code `code`.

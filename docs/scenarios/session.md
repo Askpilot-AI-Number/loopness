@@ -82,6 +82,8 @@ And the hidden command `first-run` gives an error for a CLI that is not in the c
 And with no Architect pane, a new pane gets its place, and with no agent pane, `pane list` gives an error
 And `pane open` for an agent whose folder is gone gives an error that names the folder
 And `loopness` in a folder with no project asks for the project in a terminal, and starts its session
+And Ctrl-C at this question starts no session, and Loopness tells that the person selected no project
+And a terminal that cannot show the question gives an error with the projects of the registry
 
 ### SC364 — A session with no tmux config of loopness
 

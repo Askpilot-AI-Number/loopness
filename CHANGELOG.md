@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — 2026-12-19
+
+- `loopness init` asks its questions in a form (S15): 1 question at a time, with the answers to select and a way back (SC388 to SC392). The last page has all the answers. A changed answer asks only the questions that depend on it again.
+- The question `Apply this plan?` is a bar over the full width (SC394). The question of a work for its sync uses it too.
+- `loopness` with no project, and `loopness update` with a file that you changed, ask in the same form.
+- The new services of init are 1 list. 1 question makes the GitHub repositories of all of them: no, private or public.
+- A terminal that cannot show the form gets an error that names `--answers FILE`: `TERM=dumb`, or an output that goes into a pipe (`loopness init | tee log`). `--answers FILE` and a run with no terminal did not change.
+
 ## 0.2.0 — 2026-12-18
 
 - The look of the commands in a terminal (S14, decision D27): the Loopness banner, then the version and the command, then the output with a few colors. Green `✓` is OK, yellow `•` is a note, and red `✗` is a problem. A long line breaks between 2 words. `--help`, `--version` and the errors have the same look (SC377 to SC383).

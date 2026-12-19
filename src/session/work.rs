@@ -890,6 +890,10 @@ pub fn sync_at_start(project: &Project, name: &str) {
     let base = base(project);
     let root = std::fs::canonicalize(&project.root).unwrap_or_else(|_| project.root.clone());
     output::start("work sync");
+    // A terminal that cannot show the question: the start goes on with no sync.
+    if !output::pretty() {
+        return;
+    }
     output::gap();
     say!(" work sync  {name} → origin/{base}");
     for worktree in &all {
@@ -905,7 +909,7 @@ pub fn sync_at_start(project: &Project, name: &str) {
         format!("the {} worktrees", all.len())
     };
     let question = format!("Bring {trees} forward to origin/{base} now?");
-    if !crate::init::ask::Asker::new(true).yes_no(&question, true) {
+    if !crate::ui::confirm(&question).unwrap_or(false) {
         result(
             "note",
             "No sync. The magenta cell of a service in the board syncs its worktree later.",

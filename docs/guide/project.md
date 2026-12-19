@@ -15,6 +15,7 @@ loopness                    # start the session of the project
 ```
 
 - `loopness init` runs 1 time for each project. It finds your tools, your git user, your GitHub account and its organizations, Docker and the installed AI agent CLIs.
+- init asks its questions in a form: 1 question at a time, with a way back. Nothing changes before you say yes to the plan.
 - init asks for your services. It can also make a new service with its git repository and its GitHub repository.
 - init shows each missing tool with its install command, and it asks before it installs.
 - `loopness doctor` checks your system, your tools, your git user, your GitHub account, Docker, the AI agent CLIs and the services of the project. It shows the install command of each missing tool. It changes nothing.

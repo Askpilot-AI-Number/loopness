@@ -38,9 +38,9 @@ And when nobody changed a managed file, the output is `No local change.`
 ### SC71 — update in a terminal
 
 Given a project, and a person added the line `build/` to `.loopness/.gitignore`
-When a person runs `loopness update` in a terminal, selects `diff`, and then selects `keep`
-Then the screen shows the line `-build/` of the difference
-And the file keeps the text of the person
+When a person runs `loopness update` in a terminal, and selects `Show the difference` in the question
+Then the screen shows the line `-build/` of the difference, and then the same question again below it
+And with `Keep your change` or with Ctrl-C, the file keeps the text of the person
 
 ### SC64 — A command outside a project
 
