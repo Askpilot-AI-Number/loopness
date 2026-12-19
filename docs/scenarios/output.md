@@ -24,10 +24,10 @@ And a terminal with `TERM=dumb`, and the pane of an agent (`LOOPNESS_AGENT`), ge
 
 ### SC379 — The terminals with less space or fewer colors
 
-Given a terminal with 70 columns
+Given a terminal with 76 columns
 When a person runs a command
-Then the banner has 1 row
-And with 71 columns, it has 5 rows
+Then the banner has 1 row: `█  █  █  Loopness`, with 2 spaces between the bars and before the word
+And with 77 columns, it has 5 rows
 And with no `COLORTERM`, the colors are the nearest of the 256 colors
 And with `NO_COLOR`, the banner and the marks have no color
 
@@ -73,11 +73,11 @@ When a person runs `loopness doctor`
 Then the 5 rows of the banner are exactly these:
 
 ```
-  ▄▄▄▄▄  ▄▄▄▄▄  ▄▄▄▄▄  ▄▖
-  █████  █████  █████  █▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
-  █████  █████  █████  █▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
-  █████  █████  █████  █▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
-                                        █▌
+  ▄▄▄      ▄▄▄      ▄▄▄      ▄▖
+  ███      ███      ███      █▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
+  ███      ███      ███      █▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
+  ███      ███      ███      █▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
+                                              █▌
 ```
 
 And the bars in rows 1 to 4 are red, yellow and green

@@ -26,6 +26,8 @@ jobs:
   quality:
     name: quality
     runs-on: ubuntu-latest
+    outputs:
+      badge: ${{ steps.badge.outputs.json }}
     steps:
       # The check compares the list with the list on origin/main (SC297).
       - uses: actions/checkout@v7
@@ -43,3 +45,45 @@ jobs:
           tool: cargo-llvm-cov@0.9.4
       - name: The quality check
         run: sh scripts/quality.sh
+      - name: The data of the coverage badge
+        id: badge
+        run: |
+          json=$(sh scripts/coverage-badge.sh target/quality/lcov.info)
+          echo "json=$json" >> "$GITHUB_OUTPUT"
+
+  # The coverage badge of the README reads coverage.json on the branch `badges` (docs/quality.md).
+  # Only this job can write to the repository, and it runs no code of the repository.
+  coverage-badge:
+    name: coverage badge
+    needs: quality
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write coverage.json to the branch badges
+        env:
+          BADGE: ${{ needs.quality.outputs.badge }}
+        run: |
+          # Exit code 2: the branch does not exist.
+          code=0
+          git ls-remote --exit-code origin refs/heads/badges || code=$?
+          case "$code" in
+            0)
+              git fetch --depth=1 origin refs/heads/badges
+              git switch --detach FETCH_HEAD
+              ;;
+            2) git switch --orphan badges ;;
+            *) exit "$code" ;;
+          esac
+          printf '%s\n' "$BADGE" > coverage.json
+          git add coverage.json
+          if git diff --cached --quiet; then
+            echo "The number did not change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Coverage badge"
+          git push origin HEAD:refs/heads/badges

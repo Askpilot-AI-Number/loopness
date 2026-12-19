@@ -11,7 +11,7 @@ The quality bar is for the code of Loopness itself, not for the projects that Lo
 - **The base:** `sh scripts/quality.sh` gives the check the start of the branch on `origin/main`. The debt list must not grow after it. A new function earlier in a file can change the `#n` of a key, so the check compares the entries of the same name with no `#n`: their number and their highest CC must not grow. A new exception gives a note with its reason.
 - **The check** reuses the CRAP code of the gate, and each file of `src/` counts as a new file. `sh scripts/quality.sh` makes the coverage report with `cargo llvm-cov`, and then runs the check.
 
-The tests of SC291 to SC294 and SC297 are in `tests/quality.rs`, and they run on each system. The test of SC295 runs only in a coverage build, so only in `sh scripts/quality.sh` and in the CI job `quality`. The test of SC296 is the check itself: it has `#[ignore]`, because it needs the coverage report.
+The tests of SC291 to SC294 and SC297 are in `tests/quality.rs`, and they run on each system. The test of SC295 runs only in a coverage build, so only in `sh scripts/quality.sh` and in the CI job `quality`. The test of SC296 is the check itself: it has `#[ignore]`, because it needs the coverage report. The tests of SC401 to SC403 are there too, and they run on Linux and macOS.
 
 ### SC291 — A function under the bar
 
@@ -70,3 +70,22 @@ And with a new debt entry `src/a.rs new`, the check fails and says that a new fu
 And with the CC 12 for `src/a.rs run` in the list, the check fails and says that the CC is higher than in the list of the base
 And with a new exception, the check passes with a note that names the exception and its reason
 And with no list at the base, the check does not compare
+
+### SC401 — The data of the coverage badge
+
+Given a coverage report in LCOV with 2 files: 600 of 600 lines, and 396 of 400 lines
+When `scripts/coverage-badge.sh` reads it
+Then its output is the JSON of a shields.io endpoint badge: `schemaVersion` is 1, `label` is `coverage` and `message` is `99.6%`
+
+### SC402 — The number of the badge is rounded down
+
+Given a report with 9,999 of 10,000 lines
+When `scripts/coverage-badge.sh` reads it
+Then the message is `99.9%`
+And with 10,000 of 10,000 lines, the message is `100%`
+
+### SC403 — A report with no lines
+
+Given a report that does not exist, or that has no line data
+When `scripts/coverage-badge.sh` reads it
+Then it fails with the cause on the error output, and it prints no JSON

@@ -117,14 +117,15 @@ fn sc388_the_rows_of_the_form() {
         )
     );
     // The banner of 1 row needs 3 rows more, and the banner of 5 rows needs 7.
-    let small = "\n  █ █ █ Loopness\n\n  Set up";
+    let small = "\n  █  █  █  Loopness\n\n  Set up";
     assert!(!screen(&form, 80, 14).contains('█'));
     assert!(screen(&form, 80, 15).starts_with(small));
     assert!(screen(&form, 80, 18).starts_with(small));
     let large = screen(&form, 80, 19);
-    assert_eq!(large.matches("▄▄▄▄▄  ▄▄▄▄▄  ▄▄▄▄▄").count(), 1, "{large}");
-    assert_eq!(large.matches("█████  █████  █████").count(), 3, "{large}");
-    assert!(screen(&form, 70, 40).starts_with(small));
+    assert_eq!(large.matches("▄▄▄      ▄▄▄      ▄▄▄").count(), 1, "{large}");
+    assert_eq!(large.matches("███      ███      ███").count(), 3, "{large}");
+    assert!(screen(&form, 76, 40).starts_with(small));
+    assert!(!screen(&form, 77, 40).starts_with(small));
     // A wrong text shows its error. The end of a long text is at the cursor.
     press(&mut form, " b\r");
     assert!(screen(&form, 80, 24).contains("\n  ❯ shop b▏\n    ✗ No space.\n"));

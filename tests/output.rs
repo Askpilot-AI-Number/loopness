@@ -16,9 +16,12 @@ fn banner(name: &str) -> String {
     format!("{BANNER}\n  {} · {name}\n\n", loopness::VERSION)
 }
 
-/// The banner of a terminal with less than 71 columns.
+/// The banner of a terminal with less than 77 columns.
 fn banner_small(name: &str) -> String {
-    format!("\n  █ █ █ Loopness\n\n  {} · {name}\n\n", loopness::VERSION)
+    format!(
+        "\n  █  █  █  Loopness\n\n  {} · {name}\n\n",
+        loopness::VERSION
+    )
 }
 
 /// Each row of the pane, also the rows that went up. With `colors`, the text has its SGR codes.
@@ -106,10 +109,10 @@ fn sc400_the_bars_have_the_height_of_the_l() {
 
     assert!(text.starts_with(&format!("{BANNER}\n")), "{text}");
     let rows: Vec<&str> = colors.lines().skip(1).collect();
-    for (row, bar) in rows.iter().zip(["▄▄▄▄▄", "█████", "█████", "█████"])
-    {
-        let bars =
-            format!("  {RED}{bar}\x1b[39m  {YELLOW}{bar}\x1b[39m  {GREEN}{bar}\x1b[39m  \x1b[1m");
+    for (row, bar) in rows.iter().zip(["▄▄▄", "███", "███", "███"]) {
+        let bars = format!(
+            "  {RED}{bar}\x1b[39m      {YELLOW}{bar}\x1b[39m      {GREEN}{bar}\x1b[39m      \x1b[1m"
+        );
         assert!(row.starts_with(&bars), "{row:?}");
     }
 }
@@ -140,7 +143,7 @@ fn sc379_less_space_or_fewer_colors() {
     sandbox.link("stty");
     let small = banner_small("doctor");
 
-    let (text, colors) = run_wide(&sandbox, "work", 70, &[], &["doctor"]);
+    let (text, colors) = run_wide(&sandbox, "work", 76, &[], &["doctor"]);
     assert!(text.starts_with(&small), "{text}");
     // No COLORTERM: the 256 colors.
     for (color, sign) in [
@@ -153,7 +156,7 @@ fn sc379_less_space_or_fewer_colors() {
         let part = format!("\x1b[38;5;{color}m{sign}\x1b[39m");
         assert!(colors.contains(&part), "{part:?}: {colors}");
     }
-    let (text, _) = run_wide(&sandbox, "work", 71, &["COLORTERM=24bit"], &["doctor"]);
+    let (text, _) = run_wide(&sandbox, "work", 77, &["COLORTERM=24bit"], &["doctor"]);
     assert!(text.starts_with(&banner("doctor")), "{text}");
 
     // A terminal that gives no size: the 5 rows, and no line breaks.
@@ -441,7 +444,7 @@ fn sc383_the_start_of_a_session() {
     server.raw(&["detach-client", "-s", "=shop"]);
     wait_for(&terminal.tmux, &pane, "exit=0");
     let text = rows(&terminal, &pane, false);
-    assert!(!text.contains("█████"), "{text}");
+    assert!(!text.contains("███"), "{text}");
 
     // The text of a pane is data: the same text as with a pipe (SC381).
     let session = |args: &[&str]| {
