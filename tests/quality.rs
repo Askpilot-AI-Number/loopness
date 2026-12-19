@@ -384,6 +384,93 @@ fn sc297_the_list_does_not_grow() {
     );
 }
 
+/// Run `scripts/coverage-badge.sh` on the report at `path`. The result is the output, the error output
+/// and the exit code.
+#[cfg(unix)]
+fn badge(path: &Path) -> (String, String, Option<i32>) {
+    let output = Command::new("sh")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/coverage-badge.sh"
+        ))
+        .arg(path)
+        .output()
+        .expect("run the script");
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+        output.status.code(),
+    )
+}
+
+/// The JSON of the badge for an LCOV report with the files `files`: the covered lines and the lines.
+#[cfg(unix)]
+fn badge_of(files: &[(u32, u32)]) -> String {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("lcov.info");
+    let records: String = files
+        .iter()
+        .map(|(hit, lines)| {
+            format!(
+                "SF:src/a.rs\nFNF:9\nFNH:1\nDA:1,0\nBRF:0\nBRH:0\nLF:{lines}\nLH:{hit}\nend_of_record\n"
+            )
+        })
+        .collect();
+    common::write(&path, &records);
+    let (json, error, code) = badge(&path);
+    assert_eq!((error.as_str(), code), ("", Some(0)));
+    json
+}
+
+#[cfg(unix)]
+#[test]
+fn sc401_the_data_of_the_coverage_badge() {
+    assert_eq!(
+        badge_of(&[(600, 600), (396, 400)]),
+        "{\"schemaVersion\":1,\"label\":\"coverage\",\"message\":\"99.6%\",\"color\":\"28c840\"}\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sc402_the_number_is_rounded_down() {
+    for (hit, lines, message) in [
+        (9_999, 10_000, "99.9%"),
+        (10_000, 10_000, "100%"),
+        (17_731, 17_791, "99.6%"),
+        (90, 100, "90.0%"),
+    ] {
+        let json = badge_of(&[(hit, lines)]);
+        let part = format!("\"message\":\"{message}\"");
+        assert!(json.contains(&part), "{part}: {json}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn sc403_a_report_with_no_lines() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("lcov.info");
+
+    let (json, error, code) = badge(&path);
+
+    let start = "coverage-badge: ";
+    assert_eq!((json.as_str(), code), ("", Some(1)));
+    assert_eq!(
+        error,
+        format!("{start}there is no report {}\n", path.display())
+    );
+    for text in ["", "SF:src/a.rs\nLF:0\nLH:0\nend_of_record\n"] {
+        common::write(&path, text);
+        let (json, error, code) = badge(&path);
+        assert_eq!((json.as_str(), code), ("", Some(1)), "{text:?}");
+        assert_eq!(
+            error,
+            format!("{start}{} has no line data\n", path.display())
+        );
+    }
+}
+
 /// SC295 needs the coverage build of `cargo llvm-cov`: `sh scripts/quality.sh`.
 #[cfg(all(coverage, unix))]
 mod stopped {

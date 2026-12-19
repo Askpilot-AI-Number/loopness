@@ -19,10 +19,11 @@ const WORD: [&str; 5] = [
     "█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛",
     "                 █▌",
 ];
-/// The rows of each of the 3 bars at the left of the word. A bar has the height of the `L`.
-const BARS: [&str; 5] = ["▄▄▄▄▄", "█████", "█████", "█████", "     "];
+/// The rows of each of the 3 bars at the left of the word. A bar has the height of the `L`,
+/// and the space after it is 2 times its width, as for the icons in the title line of a pane.
+const BARS: [&str; 5] = ["▄▄▄", "███", "███", "███", "   "];
 /// A terminal with fewer columns gets the banner of 1 row.
-const BANNER_WIDTH: usize = 71;
+const BANNER_WIDTH: usize = 77;
 /// The empty columns before each line in the terminal of a person.
 const INDENT: usize = 2;
 
@@ -99,17 +100,16 @@ fn terminal_colors() -> Option<Colors> {
 
 /// The rows of the banner in a terminal of `width` columns.
 pub(crate) fn banner(width: usize) -> Vec<String> {
-    let bars = |bar: &str, gap: &str| {
-        [Style::Red, Style::Yellow, Style::Green]
-            .map(|style| paint(style, bar))
-            .join(gap)
+    let row = |bar: &str, gap: &str, word: &str| {
+        let bars = [Style::Red, Style::Yellow, Style::Green].map(|style| paint(style, bar));
+        format!("  {}{gap}{}", bars.join(gap), bold(word))
     };
     if width < BANNER_WIDTH {
-        return vec![format!("  {} {}", bars("█", " "), bold("Loopness"))];
+        return vec![row("█", "  ", "Loopness")];
     }
     WORD.iter()
         .zip(BARS)
-        .map(|(row, bar)| format!("  {}  {}", bars(bar, "  "), bold(row)))
+        .map(|(word, bar)| row(bar, "      ", word))
         .collect()
 }
 

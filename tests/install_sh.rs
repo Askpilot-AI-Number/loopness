@@ -294,14 +294,19 @@ fn sc387_uninstall_sh_and_1_banner_for_all() {
     let loopness = env!("CARGO_BIN_EXE_loopness");
     let (_, doctor) = terminal(&sandbox, &format!("{loopness} doctor"));
     assert_eq!(banner(&doctor).len(), 5);
-    assert!(banner(&doctor)[0].contains("▄▄▄▄▄"), "{doctor}");
+    assert!(banner(&doctor)[0].contains("▄▄▄"), "{doctor}");
     assert_eq!(banner(&install), banner(&doctor));
     assert_eq!(banner(&uninstall), banner(&doctor));
     let first = |script: &str, variables: &str| {
         let (_, colors) = terminal(&sandbox, &format!("{variables} {script}"));
         colors.lines().nth(1).unwrap_or_default().to_string()
     };
-    for variables in ["NO_COLOR=1", "COLORTERM=", "stty cols 70 && COLORTERM="] {
+    for variables in [
+        "NO_COLOR=1",
+        "COLORTERM=",
+        "stty cols 76 && COLORTERM=",
+        "stty cols 77 && COLORTERM=",
+    ] {
         let expected = first(&format!("{loopness} doctor"), variables);
         assert!(expected.contains(['▄', '█']), "{expected}");
         let script = format!("sh < '{INSTALL}'");

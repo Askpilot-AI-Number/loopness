@@ -1,12 +1,6 @@
-# $\color{#ff5f57}{\rule{0.55em}{0.71em}}\ \color{#febc2e}{\rule{0.55em}{0.71em}}\ \color{#28c840}{\rule{0.55em}{0.71em}}$ Loopness
-
-[![CI](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml) [![Quality](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml)
+# $\color{#ff5f57}{\rule{0.33em}{0.71em}}\hspace{0.66em}\color{#febc2e}{\rule{0.33em}{0.71em}}\hspace{0.66em}\color{#28c840}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ Loopness
 
 **An orchestrator for AI coding agents.**
-
-![A Loopness session: the Architect at the left, the board next to it, and a pane with its review box for each service](docs/images/loopness.png)
-
-## $\color{#ff00ff}{\rule[-0.15em]{0.55em}{1.05em}}$ What is Loopness
 
 Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 agent: the Architect. When you agree on the plan, the Architect gives the work to 1 agent for each service of your project. A service is a repository, or a folder of a repository, that you add to the project. A reviewer agent checks each change until each finding is fixed. Then you commit the result.
 
@@ -22,6 +16,10 @@ Loopness runs a team of AI coding agents in 1 terminal window. You talk with 1 a
 │               │         │ codereview-api │ codereview-web │
 └───────────────┴─────────┴────────────────┴────────────────┘
 ```
+
+[![CI](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/ci.yml) [![Quality](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/Askpilot-AI-Number/loopness/actions/workflows/quality.yml) [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Askpilot-AI-Number/loopness/badges/coverage.json)](docs/quality.md) [![OS: macOS, Linux, WSL2](https://img.shields.io/badge/OS-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-28c840)](docs/guide/install.md#requirements) [![License: MIT](https://img.shields.io/badge/license-MIT-0a84ff)](LICENSE)
+
+![A Loopness session: the Architect at the left, the board next to it, and a pane with its review box for each service](docs/images/loopness.png)
 
 ## $\color{#28c840}{\rule[-0.15em]{0.55em}{1.05em}}$ How to install
 

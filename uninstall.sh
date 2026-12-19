@@ -34,20 +34,20 @@ look() {
   columns=$(stty size 2>/dev/null </dev/tty | cut -d' ' -f2)
   # A terminal with no size, for example a serial console, gives 0 columns.
   if [ "${columns:-0}" -eq 0 ]; then
-    columns=71
+    columns=77
   fi
   echo
-  if [ "$columns" -lt 71 ]; then
-    echo "  ${red}█${off} ${yellow}█${off} ${green}█${off} ${bold}Loopness${off}"
+  if [ "$columns" -lt 77 ]; then
+    echo "  ${red}█${off}  ${yellow}█${off}  ${green}█${off}  ${bold}Loopness${off}"
   else
     while IFS='|' read -r bar row; do
-      echo "  ${red}${bar}${off}  ${yellow}${bar}${off}  ${green}${bar}${off}  ${bold}${row}${off}"
+      echo "  ${red}${bar}${off}      ${yellow}${bar}${off}      ${green}${bar}${off}      ${bold}${row}${off}"
     done <<'BANNER'
-▄▄▄▄▄|▄▖
-█████|█▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
-█████|█▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
-█████|█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
-     |                 █▌
+▄▄▄|▄▖
+███|█▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
+███|█▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
+███|█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
+   |                 █▌
 BANNER
   fi
   echo
