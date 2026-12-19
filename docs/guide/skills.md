@@ -104,8 +104,8 @@ The rules of each change:
 
 The git skills work only when you ask in a standalone session. In a dispatched session, the agent never commits. The messages of the conversation set the mode: after `/clear`, the session is standalone, and you can type `/gitpush`.
 
-- `gitpush`: commit on a feature branch, then a pull request into the integration branch and a merge. In the trunk flow, the pull request goes into the release branch.
-- `gitbranchpush`: commit and push the branch, with no pull request.
+- `gitpush`: commit on a feature branch, then a pull request into the integration branch and a merge. In the trunk flow, the pull request goes into the release branch. If the pull request of the current branch is merged already, the skill makes a new branch for the new work. It does not delete the old branch.
+- `gitbranchpush`: commit and push the branch, with no pull request. It also makes a new branch when the current branch is merged already. It uses git only, so it does not find a squash merge or a rebase merge.
 - `gitpr`: release the integration branch with a version title. You confirm the title.
 - `gitbranchpr`: release the current branch with a version title. You confirm the title.
 

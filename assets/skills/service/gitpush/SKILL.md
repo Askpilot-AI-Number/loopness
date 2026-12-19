@@ -1,6 +1,6 @@
 ---
 name: gitpush
-description: Commit all changes on a feature branch, push it, open a pull request into the target branch with the GitHub CLI (gh), and merge it. The target branch is the integration branch of the project, or the release branch in the trunk flow. Use it when the person wants to push the work, commit and merge, make a feature branch, or says "push this", "ship it", "commit and push", "merge it" or "gitpush". Standalone sessions only, never in a dispatched session.
+description: Commit all changes on a feature branch, push it, open a pull request into the target branch with the GitHub CLI (gh), and merge it. The target branch is the integration branch of the project, or the release branch in the trunk flow. When the pull request of the current branch is merged already, it makes a new branch first. Use it when the person wants to push the work, commit and merge, make a feature branch, or says "push this", "ship it", "commit and push", "merge it" or "gitpush". Standalone sessions only, never in a dispatched session.
 ---
 
 # gitpush: commit, pull request, merge
@@ -22,10 +22,10 @@ In this skill, `<target>` is the target branch, and `<release>` is the release b
 
 - **Each step on GitHub uses `gh`:** the pull request, the merge, the deletion of the remote branch, and the state of the pull request. Never merge into `<target>` with git, and never push `<target>` or `<release>`.
 - **`gh` cannot stage, commit, make a local branch or push a branch.** So git does these steps. Only these git write commands are permitted:
-  - `git switch -c <branch>` (Step 2) and `git switch <target>` (Step 7);
+  - `git switch -c <branch>` (Step 2, on `<target>` or on a finished branch) and `git switch <target>` (Step 7);
   - `git add -A`, `git commit` and `git commit --no-edit` (Steps 3 and 6);
   - `git push -u origin <branch>`, `git push`, and `git pull --rebase origin <branch>` on the feature branch (Steps 4 and 6);
-  - `git fetch origin <target>`, and `git merge origin/<target>` on the feature branch (Steps 3 and 6);
+  - `git fetch origin <target>` (Steps 1, 3 and 6), and `git merge origin/<target>` on the feature branch (Step 6);
   - `git pull --ff-only origin <target>` on the target branch (Step 7).
 
   Git commands that only read are always permitted.
@@ -59,7 +59,7 @@ git branch --show-current
 
 - On `<target>`: go to Step 2.
 - On `<release>` in the integration flow: stop. This skill never commits to `<release>`. Ask the person what they want.
-- On a feature branch or a hotfix branch: stay on it, and go to Step 3. Its name starts with `feat/`, `fix/`, `refactor/`, `docs/`, `chore/`, `test/`, `ci/` or `hotfix/`, maybe a branch that `gitbranchpush` pushed before. Do not make a new branch. Commit the changes on the current branch, and merge it into `<target>`.
+- On a feature branch or a hotfix branch: find if the branch is finished (see below). Its name starts with `feat/`, `fix/`, `refactor/`, `docs/`, `chore/`, `test/`, `ci/` or `hotfix/`, maybe a branch that `gitbranchpush` pushed before.
 - On a different branch, for example `master`, `staging` or a branch of a person: stop, and ask the person. It can be a long-lived branch, and Step 6 deletes the branch that it merges. Also, the repository can use different branch names: `local.md` of this skill gives them.
 - No branch name (a detached HEAD): stop, and ask the person.
 
@@ -71,13 +71,35 @@ git ls-remote --exit-code --heads origin <target>
 
 If it does not exist, stop. Tell the person that this repository has no branch `<target>`, and that `local.md` of this skill can give its branches.
 
-### Step 2: make a feature branch (only on the target branch)
+On a feature branch or a hotfix branch, list the pull requests of the branch into `<target>`:
+
+```bash
+gh pr list --head "$(git branch --show-current)" --base <target> --state all \
+  --json number,state,isCrossRepository \
+  -q '.[] | select(.isCrossRepository | not) | "\(.number) \(.state)"'
+```
+
+- **An `OPEN` pull request:** stay on the branch, and go to Step 3. Keep the number for Step 5. This applies also when the list has a `MERGED` one.
+- **No `OPEN` and no `MERGED` pull request:** stay on the branch, and go to Step 3.
+- **A `MERGED` pull request and no `OPEN` one:** the branch is finished. New work does not go to it. First find if there is work to push:
+
+  ```bash
+  git status --short
+  git fetch origin <target>
+  git log --oneline origin/<target>..HEAD
+  ```
+
+  If `git status` and `git log` show nothing, stop: there is nothing to merge. Do not make a branch. Else keep the name of the finished branch for the report, and go to Step 2. Do not ask the person.
+
+### Step 2: make a feature branch (only on the target branch or on a finished branch)
 
 ```bash
 git switch -c <type>/<short-description>
 ```
 
 `<type>` is the type of the work: `feat`, `fix`, `refactor`, `docs`, `chore`, `test` or `ci`. Name the branch after the work, for example `feat/healthz-endpoint`. Use `hotfix/<short-description>` for an urgent fix of a problem of the release. Its commit message uses the type `fix`.
+
+On a finished branch, the new branch starts from the current commit. The uncommitted changes and the commits go with it. Name it after the new work. The name must be different from the name of the finished branch. Do not delete the finished branch.
 
 ### Step 3: stage and commit all
 
@@ -132,7 +154,7 @@ gh pr create --base <target> --head "$(git branch --show-current)" --title "<tit
 - The title: the commit subject when the branch has 1 commit. Else 1 line in the same format that gives the full branch.
 - The text has no AI attribution either: no "Generated with" line, no session link.
 - `gh pr create` prints the URL of the pull request. Keep its number.
-- If a pull request for this branch exists, use it (`gh pr view` gives its number), and go to Step 6.
+- If an open pull request for this branch into `<target>` exists, use it, and go to Step 6. The list of Step 1 gives its number. Do not use a merged or a closed pull request.
 
 ### Step 6: merge the pull request
 
@@ -165,7 +187,7 @@ git branch --show-current          # <target>
 
 If the checkout is not on `<target>`, run `git switch <target> && git pull --ff-only origin <target>`.
 
-Report: the URL of the pull request, that it is `MERGED`, and that the feature branch is gone, local and remote. In the integration flow, say that `gitpr` releases `<target>` to `<release>`.
+Report: the URL of the pull request, that it is `MERGED`, and that the feature branch is gone, local and remote. If Step 2 made the branch from a finished branch, name the new branch and the finished one. Say that the finished branch is merged already, and that this skill did not delete it. In the integration flow, say that `gitpr` releases `<target>` to `<release>`.
 
 ## Important rules
 
@@ -175,7 +197,7 @@ Report: the URL of the pull request, that it is `MERGED`, and that the feature b
 - Merge only through the pull request. Never merge or push `<target>` or `<release>` directly.
 - No AI attribution in a commit message or in the text of a pull request.
 - Never force a push, and never use `--admin`.
-- On a feature or hotfix branch, never make a second branch.
+- On a feature or hotfix branch, make a new branch only when Step 1 finds that the branch is finished.
 - Do each step yourself. Stop only for a decision of the person, and then ask a question.
 
 ## Related skills

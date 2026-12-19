@@ -8,6 +8,7 @@
 - An item of `new_services` in an answers file can be a table with its own answer: `{ name = "web", github = "public" }`. The keys `github` and `visibility` of `[init]` are the default of the other items. An answers file with only names works as before.
 - `github = true` in an answers file needs gh only when 1 or more new services get a repository.
 - The Architect sends work to a service whose only uncommitted files are the setup files of Loopness, with no question to you. After `SHIP`, it tells you to commit these files in their own commit. `loopness send` did not change.
+- `gitpush` and `gitbranchpush` make a new branch when the current branch is merged already. The uncommitted changes and the new commits go to the new branch, and the report names the 2 branches. Before, the new work went to the merged branch. `gitbranchpush` does not find a squash merge or a rebase merge.
 
 ## 0.3.0 — 2026-12-19
 
