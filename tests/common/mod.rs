@@ -7,6 +7,15 @@
 use std::fs;
 use std::path::Path;
 
+/// The empty row above the banner, and the 5 rows of the banner (SC400).
+pub const BANNER: &str = "
+  ▄▄▄▄▄  ▄▄▄▄▄  ▄▄▄▄▄  ▄▖
+  █████  █████  █████  █▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
+  █████  █████  █████  █▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
+  █████  █████  █████  █▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
+                                        █▌
+";
+
 /// Write `text` into `path`, and make its parent folders.
 pub fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().expect("a file has a parent folder"))

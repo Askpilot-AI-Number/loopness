@@ -40,14 +40,14 @@ look() {
   if [ "$columns" -lt 71 ]; then
     echo "  ${red}█${off} ${yellow}█${off} ${green}█${off} ${bold}Loopness${off}"
   else
-    while IFS= read -r row; do
-      echo "  ${red}█████${off}  ${yellow}█████${off}  ${green}█████${off}  ${bold}${row}${off}"
+    while IFS='|' read -r bar row; do
+      echo "  ${red}${bar}${off}  ${yellow}${bar}${off}  ${green}${bar}${off}  ${bold}${row}${off}"
     done <<'BANNER'
-▄▖
-█▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
-█▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
-█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
-                 █▌
+▄▄▄▄▄|▄▖
+█████|█▌   ▗▄▄▄▖ ▗▄▄▄▖ ▄▄▄▄▖ ▄▄▄▄▖ ▗▄▄▄▖ ▗▄▄▄▄ ▗▄▄▄▄
+█████|█▌   █▌ ▐█ █▌ ▐█ █▌ ▐█ █▌ ▐█ █▙▄▟█ ▜▙▄▄▖ ▜▙▄▄▖
+█████|█▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
+     |                 █▌
 BANNER
   fi
   echo

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The 3 bars of the logo have the height of the `L`, in the banner of `loopness`, `install.sh` and `uninstall.sh`, and in the title of the README (SC400).
 - `loopness init` asks for the GitHub repository of each new service: no, private or public (SC395 to SC399). So 1 run can make a private `api` and a public `web`.
 - An item of `new_services` in an answers file can be a table with its own answer: `{ name = "web", github = "public" }`. The keys `github` and `visibility` of `[init]` are the default of the other items. An answers file with only names works as before.
 - `github = true` in an answers file needs gh only when 1 or more new services get a repository.

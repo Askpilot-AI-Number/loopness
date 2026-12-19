@@ -122,7 +122,8 @@ fn sc388_the_rows_of_the_form() {
     assert!(screen(&form, 80, 15).starts_with(small));
     assert!(screen(&form, 80, 18).starts_with(small));
     let large = screen(&form, 80, 19);
-    assert_eq!(large.matches("█████  █████  █████").count(), 5, "{large}");
+    assert_eq!(large.matches("▄▄▄▄▄  ▄▄▄▄▄  ▄▄▄▄▄").count(), 1, "{large}");
+    assert_eq!(large.matches("█████  █████  █████").count(), 3, "{large}");
     assert!(screen(&form, 70, 40).starts_with(small));
     // A wrong text shows its error. The end of a long text is at the cursor.
     press(&mut form, " b\r");
