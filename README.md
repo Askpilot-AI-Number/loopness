@@ -37,6 +37,15 @@ You need git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs, for example Claud
 
 ## $\color{#0a84ff}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ How to use
 
+```console
+> mkdir bike-shop
+> cd bike-shop
+> loopness init
+  # answer the questions: the project name, your services, the AI agent CLI
+> loopness
+  # the session opens: tell the Architect what you want to build
+```
+
 **[How to use Loopness](docs/guide/how-to-use.md)** has the full procedure for each case, step by step:
 
 - [Start a completely new project](docs/guide/how-to-use.md#start-a-completely-new-project)
