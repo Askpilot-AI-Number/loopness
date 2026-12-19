@@ -1481,13 +1481,11 @@ mod sandbox {
         assert_eq!(board.left + board.width, 200);
         assert_eq!(board.width, 68, "34% of the width of the window");
         terminal.wait_for("BOARD");
-        let screen = wait_for(&server.tmux, &board.id, "SERVICES");
+        // The last row of the board: the rows above it are complete.
+        let version = concat!("loopness v", env!("CARGO_PKG_VERSION"));
+        let screen = wait_for(&server.tmux, &board.id, version);
         assert!(
-            screen.contains("▇ api") && screen.contains("▇ web"),
-            "{screen}"
-        );
-        assert!(
-            screen.contains(concat!("loopness v", env!("CARGO_PKG_VERSION"))),
+            screen.contains("SERVICES") && screen.contains("▇ api") && screen.contains("▇ web"),
             "{screen}"
         );
         let list = success(&run(&sandbox, &server, &["pane", "list"]));
@@ -2805,13 +2803,14 @@ mod sandbox {
             &server,
             &["board", "add", "api", "After the check"],
         ));
-        let screen = wait_for(&server.tmux, &board.id, "After the check");
-        let last = screen.trim_end().lines().last().unwrap_or_default();
-        assert_eq!(
-            last.trim(),
-            concat!("loopness v", env!("CARGO_PKG_VERSION")),
-            "{screen}"
-        );
+        // The board clears the screen and draws its rows from top to bottom: the last row comes
+        // after the row of the task.
+        until("last row with only the installed version", || {
+            let screen = server.raw(&["capture-pane", "-p", "-t", &board.id.0]);
+            let last = screen.trim_end().lines().last().unwrap_or_default();
+            screen.contains("After the check")
+                && last.trim() == concat!("loopness v", env!("CARGO_PKG_VERSION"))
+        });
     }
 
     #[test]
