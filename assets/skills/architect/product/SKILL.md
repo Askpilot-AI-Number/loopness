@@ -136,7 +136,7 @@ Write a shared contract in `CONTRACT.md` of the bundle. It wins over each other 
 
 - Write a summary in `.communication.md` of the bundle.
 - **Send with no question.** When a task file of an approved plan is written and each of its scenarios is settled, send it at once. Do not ask the person "can I send it?". Report what you sent after the dispatch.
-- **1 thing stops a dispatch:** the service has earlier SHIP work that is not committed. Check it with `git -C <folder> status --porcelain` and `git -C <folder> log`. `loopness send` refuses a `/teamwork` dispatch to a service with uncommitted files (exit code 5).
+- **1 thing stops a dispatch:** the service has earlier SHIP work that is not committed. Check it with `git -C <folder> status --porcelain` and `git -C <folder> log`. `loopness send` refuses a `/teamwork` dispatch to a service with uncommitted files (exit code 5). The setup files of loopness alone do not stop a dispatch: the `delegate` skill tells what they are and how to send.
 - Then plan the next slice, write its scenarios and task files, and send each one when it can go.
 - An open question stops only the scenarios that need its answer. Write and send the other work.
 - Load the `delegate` skill now, and send: `loopness send <service> "/teamwork tasks/<bundle>/"` for each service.

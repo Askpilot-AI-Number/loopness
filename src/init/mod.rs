@@ -103,11 +103,46 @@ struct AnswerAgents {
 struct AnswerInit {
     /// The keys of the tools and the CLIs to install.
     install: Option<Vec<String>>,
-    /// The names of the services to make.
-    new_services: Option<Vec<String>>,
-    /// Make a GitHub repository for each new service.
+    /// The services to make.
+    new_services: Option<Vec<AnswerNewService>>,
+    /// Make a GitHub repository for each new service with no `github` of its own.
     github: Option<bool>,
     visibility: Option<Visibility>,
+}
+
+/// An item of `new_services`: only the name, or a table that can have its own GitHub answer.
+#[derive(Debug, Deserialize)]
+#[serde(
+    untagged,
+    deny_unknown_fields,
+    expecting = "give a name, or a table with `name` and `github` (\"no\", \"private\" or \"public\")"
+)]
+enum AnswerNewService {
+    Name(String),
+    Table {
+        name: String,
+        github: Option<GithubAnswer>,
+    },
+}
+
+/// The GitHub answer for 1 new service.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum GithubAnswer {
+    No,
+    Private,
+    Public,
+}
+
+impl GithubAnswer {
+    /// The repository that init makes, or None for no repository.
+    fn visibility(self) -> Option<Visibility> {
+        match self {
+            GithubAnswer::No => None,
+            GithubAnswer::Private => Some(Visibility::Private),
+            GithubAnswer::Public => Some(Visibility::Public),
+        }
+    }
 }
 
 /// A service that init makes: a new folder with `git init`, and maybe a GitHub repository.
@@ -859,25 +894,16 @@ fn services(
         }
         None => choose_services(root, project, current, docker, ask)?,
     };
-    let mut new_services = Vec::new();
-    // A person gives the new services in the form, so the answers have them.
-    if let Some(names) = &answers.init.new_services {
-        let visibility = answers.init.visibility.unwrap_or(Visibility::Private);
-        let github = answers.init.github.unwrap_or(false);
-        if github && !can_make_repository {
-            bail!(
-                "[init] github = true needs gh on the PATH, signed in to GitHub (`gh auth login`), and a GitHub owner"
-            );
-        }
-        for name in names {
-            ask.answered("New service?", name);
-            new_services.push(NewService {
-                name: name.clone(),
-                github: github.then_some(visibility),
-            });
-        }
+    let new_services = new_services(&answers.init);
+    let needs_gh = new_services.iter().find(|new| new.github.is_some());
+    if let Some(new) = needs_gh.filter(|_| !can_make_repository) {
+        bail!(
+            "the GitHub repository of the new service `{}` needs gh on the PATH, signed in to GitHub (`gh auth login`), and a GitHub owner",
+            new.name
+        );
     }
     for new in &new_services {
+        ask.answered("New service?", &new.name);
         if root.join(&new.name).exists() {
             bail!(
                 "the folder {} exists: give it as a service, not as a new service",
@@ -886,6 +912,26 @@ fn services(
         }
     }
     Ok((services, new_services))
+}
+
+/// The new services of the answers: a person gives them in the form or in an answers file. The keys
+/// `github` and `visibility` of `[init]` apply to each item with no GitHub answer of its own.
+fn new_services(init: &AnswerInit) -> Vec<NewService> {
+    let visibility = init.visibility.unwrap_or(Visibility::Private);
+    let default = init.github.unwrap_or(false).then_some(visibility);
+    let items = init.new_services.iter().flatten();
+    items
+        .map(|item| {
+            let (name, github) = match item {
+                AnswerNewService::Name(name) => (name, None),
+                AnswerNewService::Table { name, github } => (name, *github),
+            };
+            NewService {
+                name: name.clone(),
+                github: github.map_or(default, GithubAnswer::visibility),
+            }
+        })
+        .collect()
 }
 
 /// The services that a person can select: the current services, then the git folders that init finds.

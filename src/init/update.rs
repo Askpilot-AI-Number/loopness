@@ -87,8 +87,8 @@ pub fn print_plan(package: &Package, steps: &[Step]) {
 }
 
 /// Install the package: do the renames, then plan the sync again and apply it, then make the
-/// links. Write the lock file. A dispatch refuses a service with uncommitted files, so the end
-/// tells the person which services have new files.
+/// links. Write the lock file. The board sees the commit of a SHIP task only in a clean folder, so
+/// the end tells the person which services have new files.
 pub fn install(
     root: &Path,
     config: &Config,
@@ -148,7 +148,7 @@ pub fn install(
         line(
             "note",
             &format!(
-                "commit the new loopness files of {}: a /teamwork dispatch refuses a service with uncommitted files, and the board sees the commit of a SHIP task only in a clean folder",
+                "commit the new loopness files of {}: the board sees the commit of a SHIP task only in a clean folder",
                 services.join(", ")
             ),
         );

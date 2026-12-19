@@ -134,6 +134,17 @@ The registry `$XDG_CONFIG_HOME/loopness/projects.toml`, else `~/.config/loopness
 
 The answers file of `loopness init --answers FILE` has the keys of `loopness.toml` that the person gives, and an `[init]` table: `install` (the keys of the tools and CLIs to install), `new_services`, `github` and `visibility`.
 
+```toml
+[init]
+github = true            # optional: the default of each item with no `github` of its own
+visibility = "public"    # optional: `private` is the default
+new_services = [
+  "api",                                # uses `github` and `visibility`
+  { name = "web", github = "private" }, # its own answer: "no", "private" or "public"
+  { name = "jobs", github = "no" },
+]
+```
+
 `init` changes nothing before it checks its plan. The installs, the new folders, the GitHub repositories and the files are steps of the apply step. If `gh repo create` fails, `init` removes the new folder and writes no config.
 
 `.loopness/loopness.lock`. Loopness writes it at each sync. Git keeps it, so it has no absolute path. The paths are relative to the project root, with `/`, in path order. The hash is SHA-256.

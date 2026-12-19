@@ -30,7 +30,7 @@ At the first run of a project, the Architect runs `/loopness-init`. It reads you
   - lists the rules of the repository that are in conflict with the loop, and asks you about them;
   - writes the `local.md` files.
 - At the end it runs `loopness init --done`, so the next session does not start it again. The mark is in `.loopness/state/`, which git does not keep: a new clone runs `/loopness-init` 1 time again, and it changes only what is missing or wrong.
-- After `init`, `update` or `/loopness-init`, commit the new files of Loopness in each service repository: init and update name the services. A `/teamwork` dispatch refuses a service with uncommitted files, and the board sees the commit of a `SHIP` task only in a clean folder.
+- After `init`, `update` or `/loopness-init`, commit the new files of Loopness in each service repository: init and update name the services. These files alone do not stop the work: the Architect sends the task, and tells the agent that they are not part of it. Other uncommitted files stop a `/teamwork` dispatch. The board sees the commit of a `SHIP` task only in a clean folder.
 
 ## Try it on the sample project
 
