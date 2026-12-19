@@ -349,12 +349,17 @@ fn sc389_the_keys_of_the_form() {
     assert!(screen(&form, 80, 24).contains("question 3 of 5"));
     press(&mut form, RIGHT);
     assert!(screen(&form, 80, 24).contains("question 3 of 5"));
-    press(&mut form, &format!("{LEFT}{SHIFT_TAB}{LEFT}{LEFT}"));
+    press(&mut form, LEFT);
+    assert!(screen(&form, 80, 24).contains("question 2 of 5"));
+    press(&mut form, SHIFT_TAB);
     let text = screen(&form, 80, 24);
     assert!(
         text.contains("question 1 of 5") && text.contains("❯ shop▏"),
         "{text}"
     );
+    // The first question has no question before it.
+    press(&mut form, LEFT);
+    assert!(screen(&form, 80, 24).contains("question 1 of 5"));
     press(&mut form, &format!("{RIGHT}\t"));
     let text = screen(&form, 80, 24);
     assert!(
