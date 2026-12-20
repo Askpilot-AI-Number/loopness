@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.3.2 — 2026-12-20
 
 - The commands that only Loopness and its agents use are not for a person now. A person who types one gets an error, and the command changes nothing. The help and the documents show only the commands of a person, and the command reference has them in 2 groups: the main commands and the helper commands (SC404 to SC421).
 - After the update, stop each session that runs with `loopness --stop`, and start it again with `loopness`. The cause: a session from before the update starts the new program in the old way, and the new program refuses it. Then the buttons of the title lines and the clicks on a service in the board do not work.
