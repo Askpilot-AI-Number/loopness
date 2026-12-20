@@ -355,6 +355,33 @@ mod unix {
             }
         }
 
+        /// Wait until the screen shows the frame of the board pane of `session` at its size: the
+        /// version row is its last row, and the first service is 2 rows below `SERVICES`. After a new
+        /// size, tmux shows the old frame in more rows until the board draws again (tmux 3.7c), and
+        /// the board drops each click in that time (SC335).
+        pub fn settled(&self, server: &TmuxServer, session: &str) {
+            let panes = server.tmux.panes(session, &["@loopness-board"]).unwrap();
+            let board = panes
+                .iter()
+                .find(|pane| pane.options[0] == "1")
+                .expect("the board pane");
+            let start = Instant::now();
+            loop {
+                let version = self.find_in("loopness v", "loopness v").1;
+                let title = self.find_in("SERVICES", "SERVICES").1;
+                let first = self.find_in("▇ ", "▇").1;
+                if version == board.top + board.height && first == title + 2 {
+                    return;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "{}",
+                    self.screen()
+                );
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+
         /// Click the middle of the first `text` in a row that has `marker`.
         pub fn click_text(&self, marker: &str, text: &str) {
             let (x, y) = self.find_in(marker, text);

@@ -188,6 +188,13 @@ fn commands(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Each pane of the server with its place, its size, and 1 for the active pane. The default text of
+/// `list-panes` also has the history size, and the board pane changes it when it draws.
+fn panes(server: &TmuxServer) -> String {
+    let format = "#{session_name}:#{window_index}.#{pane_index} #{pane_id} #{pane_width}x#{pane_height} #{pane_active}";
+    server.raw(&["list-panes", "-a", "-F", format])
+}
+
 /// The commands that `loopness --help` shows to a person.
 const PERSON_COMMANDS: [&str; 15] = [
     "doctor",
@@ -210,7 +217,7 @@ const PERSON_COMMANDS: [&str; 15] = [
 #[test]
 fn sc404_a_person_types_a_program_command() {
     let (sandbox, server) = session(&["api"]);
-    let before = (log(&sandbox), server.raw(&["list-panes", "-a"]));
+    let before = (log(&sandbox), panes(&server));
 
     for (command, args) in PROGRAM_COMMANDS {
         for caller in ["", "architect"] {
@@ -219,7 +226,7 @@ fn sc404_a_person_types_a_program_command() {
         }
     }
 
-    assert_eq!((log(&sandbox), server.raw(&["list-panes", "-a"])), before);
+    assert_eq!((log(&sandbox), panes(&server)), before);
     // In a terminal, the error has the banner with the name of the command, as each error.
     let terminal = TmuxServer::new();
     let pane = sandbox.terminal(&terminal, "work/shop", &["board", "watch"]);
@@ -279,7 +286,7 @@ fn sc406_a_person_types_an_agent_command() {
     let state = || {
         (
             log(&sandbox),
-            server.raw(&["list-panes", "-a"]),
+            panes(&server),
             server.tmux.capture(&api).unwrap(),
         )
     };
@@ -352,6 +359,7 @@ fn sc409_a_click_in_the_board_opens_a_pane() {
         ),
     );
     let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
 
     terminal.click_text("▇ api", "api");
 
@@ -463,6 +471,7 @@ fn sc414_work_sync_events() {
     sandbox.git(TREE, &["reset", "--quiet", "--hard", "HEAD"]);
     let terminal = Terminal::attach(&server, "shop-fix", 200, 50);
     terminal.wait_for("tree/api");
+    terminal.settled(&server, "shop-fix");
     let board = server.raw(&[
         "list-panes",
         "-s",

@@ -1287,26 +1287,9 @@ mod sandbox {
         (sandbox, server)
     }
 
-    /// Wait until the screen shows the frame of the board pane at its size: the version row is its
-    /// last row, and the first service is 2 rows below `SERVICES`. After a new size, tmux shows
-    /// the old frame in more rows until the board draws again (tmux 3.7c).
+    /// Wait until the screen shows the frame of the board pane of `shop` at its size.
     fn settled(terminal: &Terminal, server: &TmuxServer) {
-        let board = board_pane(server).expect("the board pane");
-        let start = Instant::now();
-        loop {
-            let version = terminal.find_in("loopness v", "loopness v").1;
-            let title = terminal.find_in("SERVICES", "SERVICES").1;
-            let first = terminal.find_in("▇ ", "▇").1;
-            if version == board.top + board.height && first == title + 2 {
-                return;
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(10),
-                "{}",
-                terminal.screen()
-            );
-            sleep(Duration::from_millis(100));
-        }
+        terminal.settled(server, "shop");
     }
 
     fn run(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
