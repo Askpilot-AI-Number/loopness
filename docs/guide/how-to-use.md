@@ -164,6 +164,8 @@ You do 4 things. The agents do the rest.
 
    The board sees the commit, and marks the task as done.
 
+   With the ship way `ask` or `auto`, the agents do this step: the service opens a pull request, and the Architect merges it after the checks of GitHub. With `ask`, you say yes first. [The project](project.md#the-ship-way) tells how to set the way.
+
 [The loop](the-loop.md) explains each step, and [The board](board.md) explains each click.
 
 ## Work on more tasks at the same time

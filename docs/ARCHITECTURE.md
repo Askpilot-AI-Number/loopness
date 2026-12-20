@@ -192,6 +192,7 @@ The agents use these words in their messages. The commands and the skills read t
 | `FIXED` | a service agent | the reviewer | The findings are corrected. |
 | `REVIEW COMPLETE` | the reviewer | the Architect | The review is complete. The verdict is `SHIP` or `DO NOT SHIP`. |
 | `COMMITTED <service>: <commit> <subject>` | the board | the Architect | The person committed the work of a SHIP task. The task is done on the board. |
+| `PUSHED <service> — <URL of the pull request>` | a service agent | the Architect | After a ship dispatch (`/shiploop`), the service committed the work, pushed the branch and opened the pull request. |
 | `CHECKS PASSED <service>: pull request <n>, <k> checks. Board item <id>.` | the board | the Architect | Each check of the pull request ended with a success, a skip or a neutral result. |
 | `CHECKS FAILED <service>: pull request <n>: <check>, <check>. Board item <id>.` | the board | the Architect | Each check ended, and the named checks did not pass. |
 | `CHECKS NONE <service>: pull request <n> has no check. Board item <id>.` | the board | the Architect | The pull request has no check 120 seconds after the board saw its head commit for the first time. |

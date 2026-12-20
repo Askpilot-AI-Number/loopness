@@ -14,7 +14,7 @@ Each agent gets its rules and its skills in its own folder. Each supported CLI r
 
 ## The skills of the Architect
 
-The Architect has these skills: `product`, `delegate`, `communicate`, `discussion`, `loopness-init`, `clearall`, `pane-position` and `pane-save-grid`.
+The Architect has these skills: `product`, `delegate`, `shiploop`, `communicate`, `discussion`, `loopness-init`, `clearall`, `pane-position` and `pane-save-grid`.
 
 ### product: plan the work
 
@@ -29,9 +29,17 @@ The Architect has these skills: `product`, `delegate`, `communicate`, `discussio
 
 - It opens the pane of a service before the dispatch, and it sends `/teamwork tasks/<bundle>/` to each service with no question to you.
 - After `DONE`, it opens a reviewer and sends `/codereview` to it. The review of 1 service alone is usually the better default: the reviews run at the same time.
-- After `REVIEW COMPLETE`, it closes the reviewer. After `SHIP`, it sends `/clear` to the pane of each service of the review.
+- After `REVIEW COMPLETE`, it closes the reviewer. After `SHIP` with the ship way `person`, it sends `/clear` to the pane of each service of the review.
 - It keeps the board current at each event. It adds a line to the loop log for a step that no command sees.
 - It makes sure that each message arrived. It never presses Enter in the pane of an agent, and it never tells an agent to commit or push.
+
+### shiploop: the ship loop
+
+- It runs after `SHIP` when the ship way is `ask` or `auto` ([The project](project.md#the-ship-way)). With `ask`, it asks you 1 question for each service first.
+- It sends `/shiploop tasks/<bundle>/` to the service, and waits for `PUSHED` and the line of the board.
+- When each check passed, or the pull request has no check, it merges the pull request, and sends `/clear` to the service.
+- When a check failed, it sends a fix task and a new review, then the ship dispatch again. After 3 failed rounds, it asks you.
+- It never resolves a conflict, never merges in an other way and never starts a release.
 
 ### communicate: read the panes
 
@@ -57,7 +65,7 @@ The Architect has these skills: `product`, `delegate`, `communicate`, `discussio
 
 ## The skills of a service
 
-Each service has these skills: `teamwork`, `development-workflow`, `language-pack` (when the service has one), `communicate`, `discussion` and the 4 git skills.
+Each service has these skills: `teamwork`, `development-workflow`, `language-pack` (when the service has one), `communicate`, `discussion`, `shiploop` and the 4 git skills.
 
 ### teamwork: work from the Architect
 
@@ -78,7 +86,7 @@ This skill is the method for each change of code: a feature, a bug fix or a refa
 The rules of a dispatched session (work from the Architect or from `codereview`):
 
 - No person approves the plan. The agent writes it in `.communication.md` under `## Plan`, then builds at once. An open question stops the build: the agent reports `BLOCKED`.
-- Git is read-only. The person commits.
+- Git is read-only. The person commits. The 1 exception is the `shiploop` skill after a ship dispatch of the Architect.
 - Before each `DONE` and `FIXED` report, the agent runs the checks of its change and the mutation check.
 - The contract wins. If the agent finds that the contract is wrong, it reports the deviation, and the Architect changes the contract.
 
@@ -99,6 +107,14 @@ The rules of each change:
 
 - It sends `DONE` to the Architect and `FIXED` to the reviewer, and it makes sure that each message arrived.
 - It reads the pane of an other agent.
+
+### shiploop: commit, push, pull request
+
+- Only a ship dispatch of the Architect starts it. It is the only skill that writes git in a dispatched session.
+- It runs the checks of the service, commits the work in 1 commit, pushes a feature branch and opens 1 pull request into the target branch. Then it reports `PUSHED` to the Architect.
+- In a fix round, it commits on the same branch, and the pull request gets the new commit.
+- It never merges, never deletes a branch and never makes a tag.
+- `shiploop/local.md` can give the branch names and the checks before a commit of the repository.
 
 ### The git skills
 

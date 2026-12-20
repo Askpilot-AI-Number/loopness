@@ -150,6 +150,7 @@ Write a shared contract in `CONTRACT.md` of the bundle. It wins over each other 
 - **The time of the review is your decision.** The review of 1 service alone is correct, and it is usually the better default: the reviews run in parallel. Wait for the rest of the bundle only when the services depend on each other, so a review of 1 part alone gives only noise about the missing part. For a partial review, name the scope, so `codereview` does not report a missing part as a defect.
 - **A fix round goes to `codereview`, not to you.** The services report FIXED to `codereview`. `codereview` reports REVIEW COMPLETE to you 1 time. A FIXED report to you is a mistake: tell the service to send it to `codereview`.
 - Make sure that the integration points agree, for example that the event name of the sender is the event name of the receiver.
+- **After SHIP, read the line `ship:` of `loopness info`.** With `person`, tell the person that the work is ready to commit. With `ask` or `auto`, load the `shiploop` skill: it runs the commit, the pull request, the checks and the merge.
 
 ## The principles of a plan
 

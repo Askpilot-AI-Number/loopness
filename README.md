@@ -113,6 +113,8 @@ Then the total is 34.90 EUR
 
 **7. You commit.** You look at the result, and you commit it. An agent never commits work that the Architect sent. The board sees your commit, and it marks the task as done.
 
+The key `ship` of `[git]` in `loopness.toml` can give this step to the agents. With `ask`, the Architect asks you after `SHIP`. With `auto`, it does not ask. Then the service opens a pull request, and the Architect merges it after the checks of GitHub. With `person`, the default, you commit. [The project](docs/guide/project.md#the-ship-way) tells more.
+
 ```
  you ── request ──▶ ARCHITECT ── task ──▶ SERVICE AGENTS
                         ▲                       │
@@ -139,6 +141,7 @@ Loopness installs the skills of each role into the folder of each agent. Their t
 |---|---|
 | `product` | Plans a feature, a fix or a change with you. It finds the services and the contract, and it writes the scenarios and 1 task file for each service. You approve the plan. |
 | `delegate` | Sends the work. It opens the service panes, sends `/teamwork` to each service, opens a reviewer after `DONE` and keeps the board current. It makes sure that each message arrived. |
+| `shiploop` | After `SHIP`, with the ship way `ask` or `auto`: the commit, the pull request, the GitHub checks, the fix rounds and the merge. |
 | `communicate` | Reads the pane of an agent, and finds why a message did not arrive. |
 | `discussion` | Talks with you about the project, and changes no file. |
 | `loopness-init` | The first-run setup: the language, the check commands and the `local.md` files of each service. |
@@ -153,6 +156,7 @@ Loopness installs the skills of each role into the folder of each agent. Their t
 | `language-pack` | The check commands, the test names, the mutation check and the traps of the language, when the service has a pack. |
 | `communicate` | Sends `DONE` to the Architect and `FIXED` to the reviewer. |
 | `discussion` | Talks with you about the project, and changes no file. |
+| `shiploop` | After a ship dispatch of the Architect: the checks, 1 commit, the push and 1 pull request. It never merges. |
 | `gitpush`, `gitbranchpush`, `gitpr`, `gitbranchpr` | Commit, push, open a pull request and release. They work only when you ask, in a standalone session, for example after `/clear`. |
 
 **The reviewer** checks the change of 1 service, or of services that depend on each other.

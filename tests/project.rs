@@ -463,7 +463,14 @@ fn sc455_init_and_update_keep_the_key_ship() {
     let (output, error, code) = run(&sandbox, "work", &["init", "--answers", &answers]);
 
     assert_eq!(code, 0, "{error}");
-    assert!(!output.contains("ship"), "{output}");
+    // The only lines that name `ship` are the files of the skill `shiploop`: no question.
+    assert!(
+        output
+            .lines()
+            .filter(|line| line.contains("ship"))
+            .all(|line| line.contains("skills/shiploop/")),
+        "{output}"
+    );
     assert!(read(&path).contains(line), "{}", read(&path));
     assert!(read(&path).contains("flow = \"trunk\""));
     let (_, error, code) = run(&sandbox, "work", &["update"]);
