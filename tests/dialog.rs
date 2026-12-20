@@ -854,8 +854,8 @@ fn sc162_the_frame_of_the_model_popup() {
         strip(&frame.rows[10]),
         "     Claude Code           Codex            Wide CLI          Grok Build"
     );
-    // A popup of 50 cells: the buttons of a row get fewer cells, so that the row fits. The note
-    // takes 2 rows.
+    // A popup of 50 cells: the CLI buttons get fewer cells, so that their row fits. The effort row
+    // wraps. The note takes 2 rows.
     let frame = view.frame(50, 24);
     assert_eq!(
         row_areas(&frame, 1000),
@@ -873,11 +873,11 @@ fn sc162_the_frame_of_the_model_popup() {
     assert_eq!(
         row_areas(&frame, 3000),
         [
-            (3, 9, 18, 18),
-            (12, 18, 18, 18),
-            (21, 27, 18, 18),
-            (30, 36, 18, 18),
-            (39, 45, 18, 18)
+            (3, 12, 18, 18),
+            (15, 24, 18, 18),
+            (27, 36, 18, 18),
+            (39, 48, 18, 18),
+            (3, 12, 19, 19)
         ]
     );
 }
@@ -1247,6 +1247,175 @@ fn sc431_the_model_row_wraps() {
     assert_eq!(check(&view.frame(164, 30), 164), [9]);
     view.answer(&click_label(&frame, "Codex"), &frame.areas);
     assert_eq!(view.size(100), (width, height));
+}
+
+const LONG_EFFORTS: [&str; 7] = [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent",
+];
+
+/// The popup data with 2 CLIs: Claude Code with a model that has the efforts `efforts` and a model
+/// with 2 short efforts, and Codex with 1 model that has 3 short efforts.
+fn effort_choice(efforts: &[&str]) -> loopness::ui::model::ModelChoice {
+    let mut data = model_choice("claude-opus-5-5", "high", false);
+    data.clis.truncate(2);
+    data.clis[0].models.remove(1);
+    data.clis[0].models[0].efforts = efforts.iter().map(|e| e.to_string()).collect();
+    data
+}
+
+/// The label and the area of each effort button of the frame. The label is the text in the cells
+/// of the area.
+fn effort_buttons(frame: &Frame) -> Vec<(String, Area)> {
+    let efforts = frame
+        .areas
+        .iter()
+        .filter(|(code, _)| (3000..4000).contains(code));
+    efforts
+        .map(|(_, area)| {
+            let (left, right, top, _) = *area;
+            let row = strip(&frame.rows[top - 1]);
+            let cells = row.chars().skip(left - 1).take(right - left + 1);
+            (cells.collect::<String>().trim().to_string(), *area)
+        })
+        .collect()
+}
+
+/// `labels` with `areas`, in the form of `effort_buttons`.
+fn labeled(labels: &[&str], areas: &[Area]) -> Vec<(String, Area)> {
+    assert_eq!(labels.len(), areas.len());
+    let labels = labels.iter().map(|label| label.to_string());
+    labels.zip(areas.iter().copied()).collect()
+}
+
+#[test]
+fn sc435_an_effort_button_shows_its_full_label() {
+    use loopness::ui::model::ModelView;
+    let view = ModelView::new(effort_choice(&LONG_EFFORTS));
+
+    let frame = view.frame(100, 23);
+
+    let areas = [
+        (3, 14, 17, 17),
+        (17, 28, 17, 17),
+        (31, 42, 17, 17),
+        (45, 56, 17, 17),
+        (59, 70, 17, 17),
+        (73, 84, 17, 17),
+        (87, 98, 17, 17),
+    ];
+    assert_eq!(effort_buttons(&frame), labeled(&LONG_EFFORTS, &areas));
+    // The popup asks tmux for the cells of this row, and 1 cell less wraps the row.
+    assert_eq!(view.size(1000), (100, 23));
+    assert_eq!(view.size(99).1, 24);
+}
+
+#[test]
+fn sc436_the_effort_row_wraps() {
+    use loopness::ui::model::ModelView;
+    use loopness::ui::reviewers::{ReviewerChoice, ReviewersChoice, ReviewersView};
+    let short = &LONG_EFFORTS[..5];
+    // The areas of 5 buttons, then 2, from the column `left` and the row `top`.
+    let wrapped = |left: usize, top: usize| {
+        let area = |index: usize| {
+            let (left, top) = (left + index % 5 * 14, top + index / 5);
+            (left, left + 11, top, top)
+        };
+        labeled(&LONG_EFFORTS, &(0..7).map(area).collect::<Vec<_>>())
+    };
+
+    let mut view = ModelView::new(effort_choice(&LONG_EFFORTS));
+    let frame = view.frame(78, 24);
+    assert_eq!(effort_buttons(&frame), wrapped(6, 17));
+    for (_, area) in &frame.areas {
+        assert!(inside(area, 78, 24), "{area:?}");
+    }
+    let (width, height) = view.size(78);
+    assert_eq!((width, height), (72, 24));
+    assert_eq!(
+        effort_buttons(&view.frame(width, height)),
+        wrapped(3, 17),
+        "the popup with its own size"
+    );
+    assert_eq!(height, ModelView::new(effort_choice(short)).size(78).1 + 1);
+    // A click on a button of the second row selects its effort, and only this button is orange.
+    view.answer(&click_label(&frame, "persistent"), &frame.areas);
+    assert_eq!(view.selection().effort, "persistent");
+    let shown = view.frame(78, 24);
+    for label in LONG_EFFORTS {
+        let orange = style_of(&shown, &format!(" {label} ")) == ORANGE;
+        assert_eq!(orange, label == "persistent", "{label}");
+    }
+    // The popup keeps its height with a model and with a CLI that have 1 effort row.
+    for (label, model) in [("Haiku 5.5", "claude-haiku-5-5"), ("Codex", "gpt-5.5")] {
+        view.answer(&click_label(&frame, label), &frame.areas);
+        assert_eq!(view.selection().model, model);
+        assert_eq!(view.size(78), (width, height), "{label}");
+    }
+    // 5 models are 2 model rows. With the 2 effort rows, the popup has 2 rows more than the 23 rows
+    // of 1 model row and 1 effort row, also with the selection Codex, which has 1 and 1.
+    let mut data = effort_choice(&LONG_EFFORTS);
+    let model = data.clis[0].models[1].clone();
+    data.clis[0].models.resize(5, model);
+    let mut view = ModelView::new(data);
+    assert_eq!(view.size(78), (72, 25));
+    let frame = view.frame(72, 25);
+    view.answer(&click_label(&frame, "Codex"), &frame.areas);
+    assert_eq!(view.selection().cli, "codex");
+    assert_eq!(view.size(78), (72, 25));
+
+    let reviewers = |efforts: &[&str]| {
+        let reviewer = |key: &str| ReviewerChoice {
+            key: key.to_string(),
+            title: key.to_string(),
+            model: effort_choice(efforts),
+        };
+        ReviewersView::new(ReviewersChoice {
+            reviewers: vec![reviewer("Lead"), reviewer("Tests")],
+            result: "result.json".into(),
+        })
+    };
+    let mut view = reviewers(&LONG_EFFORTS);
+    let (width, height) = view.size(78);
+    assert_eq!(width, 72);
+    assert_eq!(height, reviewers(short).size(78).1 + 1);
+    let frame = view.frame(width, height);
+    let top = effort_buttons(&frame)[0].1.2;
+    assert_eq!(effort_buttons(&frame), wrapped(3, top));
+    view.answer(&click_label(&frame, "Codex"), &frame.areas);
+    assert_eq!(view.size(78), (width, height));
+}
+
+#[test]
+fn sc437_a_row_of_short_efforts_keeps_its_buttons() {
+    use loopness::ui::model::ModelView;
+    let short = &LONG_EFFORTS[..5];
+    let row = |top: usize| {
+        [
+            (3, 12, top, top),
+            (15, 24, top, top),
+            (27, 36, top, top),
+            (39, 48, top, top),
+            (3, 12, top + 1, top + 1),
+        ]
+    };
+
+    let view = ModelView::new(effort_choice(&short[..3]));
+    let (width, height) = view.size(1000);
+    let sizes: Vec<usize> = effort_buttons(&view.frame(width, height))
+        .iter()
+        .map(|(_, (left, right, _, _))| right - left + 1)
+        .collect();
+    assert_eq!(sizes, [10, 10, 10]);
+
+    // In 50 cells, the note takes 2 rows.
+    let frame = ModelView::new(effort_choice(short)).frame(50, 25);
+    assert_eq!(effort_buttons(&frame), labeled(short, &row(18)));
 }
 
 /// SC339 of `docs/scenarios/board.md`: input with no answer in the model and reviewers popups.

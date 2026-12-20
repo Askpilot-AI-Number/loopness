@@ -263,32 +263,36 @@ impl ModelView {
         let mut widest = row_width(self.data.clis.len(), CLI_WIDTH, width);
         for cli in &self.data.clis {
             let size = model_width(&cli.models);
-            let count = cli.models.len().min(models_in_row(size, width));
+            let count = cli.models.len().min(fit_in_row(size, width));
             widest = widest.max(row_width(count, size, width));
             for model in &cli.models {
-                widest = widest.max(row_width(model.efforts.len(), EFFORT_WIDTH, width));
+                let size = effort_width(&model.efforts);
+                let count = model.efforts.len().min(fit_in_row(size, width));
+                widest = widest.max(row_width(count, size, width));
             }
         }
         widest
     }
 
-    /// The number of the model rows in a popup of `width`: of the selected CLI, and the most of a
-    /// CLI.
-    pub(crate) fn model_rows(&self, width: usize) -> (usize, usize) {
-        let rows = |cli: &CliChoice| {
-            let in_row = models_in_row(model_width(&cli.models), width);
-            cli.models.len().max(1).div_ceil(in_row)
+    /// The number of the model rows and the effort rows in a popup of `width`: of the selection,
+    /// and the most of a model.
+    pub(crate) fn choice_rows(&self, width: usize) -> (usize, usize) {
+        let rows = |models: &[ModelEntry], efforts: &[String]| {
+            row_count(models.len(), model_width(models), width)
+                + row_count(efforts.len(), effort_width(efforts), width)
         };
-        let now = self.data.clis.get(self.cli).map_or(1, rows);
-        (now, self.data.clis.iter().map(rows).max().unwrap_or(1))
+        let now = rows(self.models(), self.efforts());
+        let clis = self.data.clis.iter().map(|cli| &cli.models);
+        let all = clis.flat_map(|models| models.iter().map(|model| rows(models, &model.efforts)));
+        (now, all.max().unwrap_or(now))
     }
 
     /// The width and the height that the popup needs, in the border of tmux. The popup can have
-    /// `room` cells in a row. The height has space for the model rows of each CLI.
+    /// `room` cells in a row. The height has space for the rows of each CLI and model.
     pub fn size(&self, room: usize) -> (usize, usize) {
         let width = WIDTH.max(self.widest(room) + 4).min(room);
         let (rows, _) = self.body(width);
-        let (now, most) = self.model_rows(width);
+        let (now, most) = self.choice_rows(width);
         (
             width,
             rows.len() + most - now + crate::ui::dialog::FOOTER_ROWS,
@@ -322,8 +326,8 @@ impl ModelView {
     }
 
     /// The rows of the CLIs, the models and the efforts, each with its title, from the column
-    /// `left`, at the end of `rows`. The models that do not fit in 1 row continue on the next row.
-    /// The result is the area of each button.
+    /// `left`, at the end of `rows`. The models and the efforts that do not fit in 1 row continue
+    /// on the next row. The result is the area of each button.
     pub(crate) fn button_rows(
         &self,
         width: usize,
@@ -335,7 +339,8 @@ impl ModelView {
         let grey: Vec<bool> = self.data.clis.iter().map(|c| !c.installed).collect();
         let models: Vec<&str> = self.models().iter().map(|m| m.label.as_str()).collect();
         let efforts: Vec<&str> = self.efforts().iter().map(String::as_str).collect();
-        let size = model_width(self.models());
+        let model_size = model_width(self.models());
+        let effort_size = effort_width(self.efforts());
         for (title, labels, selected, size, in_row, base, off) in [
             (
                 "AI agent CLI",
@@ -350,8 +355,8 @@ impl ModelView {
                 "Model",
                 &models,
                 self.model,
-                size,
-                models_in_row(size, width),
+                model_size,
+                fit_in_row(model_size, width),
                 MODEL_AREA,
                 &[][..],
             ),
@@ -359,8 +364,8 @@ impl ModelView {
                 "Effort",
                 &efforts,
                 self.effort,
-                EFFORT_WIDTH,
-                usize::MAX,
+                effort_size,
+                fit_in_row(effort_size, width),
                 EFFORT_AREA,
                 &[][..],
             ),
@@ -441,8 +446,20 @@ fn model_width(models: &[ModelEntry]) -> usize {
     (labels.max().unwrap_or(0) + 3).max(MODEL_WIDTH)
 }
 
-/// The number of model buttons of `size` cells that fit in 1 row of a popup of `width`: 1 or more.
-fn models_in_row(size: usize, width: usize) -> usize {
+/// The width of the effort buttons of a model: the longest label and 2 cells, or more.
+fn effort_width(efforts: &[String]) -> usize {
+    let labels = efforts.iter().map(|effort| effort.chars().count());
+    (labels.max().unwrap_or(0) + 2).max(EFFORT_WIDTH)
+}
+
+/// The number of rows of `count` buttons of `size` cells in a popup of `width`. A row with no
+/// button is 1 row.
+fn row_count(count: usize, size: usize, width: usize) -> usize {
+    count.max(1).div_ceil(fit_in_row(size, width))
+}
+
+/// The number of buttons of `size` cells that fit in 1 row of a popup of `width`: 1 or more.
+fn fit_in_row(size: usize, width: usize) -> usize {
     ((width.saturating_sub(4) + GAP) / (size + GAP)).max(1)
 }
 
