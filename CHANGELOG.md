@@ -2,6 +2,13 @@
 
 ## Not released
 
+- The ship loop: the agents can commit and merge the `SHIP` work through a pull request. The new key `ship` of `[git]` in `loopness.toml` selects the way: `person` (you commit, the default and the way of before), `ask` (the Architect asks you after `SHIP`) or `auto`. The loop needs GitHub and `gh` (SC438, SC455).
+- The Architect sends `/shiploop tasks/<bundle>/` to the service. The service runs its checks, commits, pushes a feature branch, opens 1 pull request and reports `PUSHED`. `loopness send` types this message only from the Architect, with `ask` or `auto`, outside a work, for a service with its own repository and a `SHIP` task (SC439 to SC445, SC462).
+- `loopness send` and `loopness broadcast` refuse `/gitpush`, `/gitbranchpush`, `/gitpr` and `/gitbranchpr` from an agent, with each value of `ship`: only a person starts these skills. The new exit code 7 tells that the ship rules refused a message (SC443, SC459).
+- The board has the new yellow status `pull request`. The board reads the pull request of such a task, and it tells the Architect when the checks passed, when a check failed, when the pull request has no check, and when you merged it (SC446 to SC451, SC457, SC458, SC460, SC463, SC464).
+- `loopness pr status` and `loopness pr merge` are the commands of the Architect for the pull request of a service. `pr merge` merges with a merge commit, and it refuses when a check failed or still runs (SC452 to SC456, SC461, SC465).
+- The new skill `shiploop` of the Architect runs the loop: the question of `ask`, the fix rounds after a failed check (3 rounds at the most), and the merge. The new skill `shiploop` of a service does the git steps. The instruction files, `delegate`, `product`, `development-workflow` and `loopness-init` name the 3 ways (SC183, SC466).
+- The Architect runs `loopness pr` with no question in Claude Code and Codex (SC179).
 - The popup of the board shows the full name of each effort level, for example `persistent`. The effort row continues on the next row when its buttons do not fit. No effort name gets cut (SC435 to SC437).
 
 ## 0.3.3 — 2026-12-20

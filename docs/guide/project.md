@@ -65,6 +65,24 @@ my-project/
 
 init asks for your flow: 1 trunk branch, or an integration branch and a release branch. The git skills and the board use your branch names.
 
+## The ship way
+
+The key `ship` of `[git]` in `loopness.toml` tells who commits and merges the work after a review verdict `SHIP`:
+
+```toml
+[git]
+flow = "trunk"
+ship = "person"   # "person", "ask" or "auto". With no key: "person".
+```
+
+| Value | The way |
+|---|---|
+| `person` | You commit and merge. This is the default. |
+| `ask` | After `SHIP`, the Architect asks you. A "yes" starts the ship loop for that task. |
+| `auto` | After `SHIP`, the Architect starts the ship loop at once. |
+
+The ship loop is: commit, pull request, GitHub checks, fix tasks, merge. It needs GitHub and `gh`. It does not run in a work, or for a service that shares its repository with an other service. It never makes a tag or a release. [The loop](the-loop.md#the-ship-loop) tells each step.
+
 ## Docker
 
 Each service has an exec mode: `host`, `docker-exec` or `compose-run`. init finds a Dockerfile or a compose file and asks. If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. Loopness selects the correct place for each command.

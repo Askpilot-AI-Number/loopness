@@ -23,6 +23,12 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 
 - When you commit the work of a `SHIP` task, the board sees the commit, marks the task as done, and tells the Architect. The board does this check each 30 seconds.
 
+## The pull request of a task
+
+- With the ship way `ask` or `auto`, a `SHIP` task gets the yellow status `pull request` when the Architect sends the ship dispatch. It stays in the `READY` section.
+- The board reads the pull request of each such task, 1 time in 30 seconds at the most. It tells the Architect when the checks passed, when a check failed, when the pull request has no check after 120 seconds, and when you merged it.
+- A commit does not end such a task. Only the merge of the Architect ends it.
+
 ## The board of a work
 
 A work has its own board, with a row for each worktree. [Works](works.md#the-board-of-a-work) tells more.

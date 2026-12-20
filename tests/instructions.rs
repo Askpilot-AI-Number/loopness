@@ -281,6 +281,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "Bash(loopness reviewer *)",
         "Bash(loopness pack show *)",
         "Bash(loopness release status *)",
+        "Bash(loopness pr *)",
     ] {
         assert!(architect.iter().any(|r| r == rule), "{rule}: {architect:?}");
     }
@@ -312,6 +313,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "loopness pane open",
         "loopness reviewer",
         "loopness release",
+        "loopness pr ",
     ] {
         assert!(
             !api.iter().any(|rule| rule.contains(command)),
@@ -372,6 +374,69 @@ fn sc261_the_crap_rules_in_the_skills() {
             .find(|line| line.starts_with("| `coverage` |"))
             .unwrap_or_else(|| panic!("{path} has a coverage row"));
         assert!(row.contains("coverage_report"), "{path}: {row}");
+    }
+}
+
+#[test]
+fn sc466_the_ship_loop_in_the_skills() {
+    let has = |path: &str, texts: &[&str]| {
+        let text = asset(path);
+        for part in texts {
+            assert!(text.contains(part), "{path} has `{part}`");
+        }
+    };
+    assert!(architect_skills().iter().any(|skill| skill == "shiploop"));
+    assert!(skills_of("service").iter().any(|skill| skill == "shiploop"));
+    let board = [
+        "CHECKS PASSED <service>: pull request <n>, <k> checks. Board item <id>.",
+        "CHECKS FAILED <service>: pull request <n>: <check>, <check>. Board item <id>.",
+        "CHECKS NONE <service>: pull request <n> has no check. Board item <id>.",
+        "MERGED <service>: pull request <n>, not by the loop. Board item <id>.",
+    ];
+    let pushed = "PUSHED <service> — <URL of the pull request>";
+    has(
+        "skills/architect/shiploop/SKILL.md",
+        &[
+            "loopness send <service> \"/shiploop tasks/<bundle>/\"",
+            "| 7 |",
+            "loopness pr status <service>",
+            "loopness pr merge <service>",
+            "loopness board set <id> pr",
+            pushed,
+        ],
+    );
+    has("skills/architect/shiploop/SKILL.md", &board);
+    has(
+        "skills/architect/delegate/SKILL.md",
+        &["| 7 |", "`pr`", "`shiploop`"],
+    );
+    has("skills/architect/delegate/SKILL.md", &board);
+    has(
+        "skills/service/shiploop/SKILL.md",
+        &[
+            "gh auth status",
+            pushed,
+            "`git switch -c`",
+            "`git add`",
+            "`git commit`",
+            "`git push -u origin <branch>`",
+            "`git push`",
+            "`git fetch`",
+            "Never merge.",
+            "git status --short --untracked-files=all",
+            "looks like a secret",
+            "make no commit, and report `BLOCKED` with the file names",
+        ],
+    );
+    let service = asset("skills/service/shiploop/SKILL.md");
+    assert!(
+        !service
+            .lines()
+            .any(|line| line.trim_start().starts_with("gh pr merge")),
+        "the service skill runs no merge"
+    );
+    for (path, text) in instruction_assets() {
+        assert!(!text.contains("$shiploop"), "{path} has `$shiploop`");
     }
 }
 
@@ -835,6 +900,7 @@ mod sandbox {
                 "gitbranchpush",
                 "gitpr",
                 "gitpush",
+                "shiploop",
                 "teamwork"
             ]
         );

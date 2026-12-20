@@ -35,7 +35,7 @@ Each agent runs in its own tmux pane, in its own folder, with its own rules and 
 5. The Architect opens a reviewer for the change. The reviewer starts the tool checks first, then it reads the change.
 6. The reviewer sends its findings to the service agents. They correct them and report `FIXED`. This step repeats until the reviewer has no open finding.
 7. The reviewer reports `REVIEW COMPLETE` with a verdict: `SHIP` or `DO NOT SHIP`.
-8. You look at the result, and you commit it. An agent never commits work that the Architect sent.
+8. You look at the result, and you commit it. An agent never commits work that the Architect sent. With the ship way `ask` or `auto`, the ship loop does this step (next section).
 
 ## The talk and the plan
 
@@ -105,7 +105,20 @@ At the end, the reviewer reports `REVIEW COMPLETE` to the Architect 1 time, with
 
 ## The commit
 
-You look at the result, and you commit it. When you commit the work of a `SHIP` task, the board sees the commit, marks the task as done, and tells the Architect.
+With the ship way `person` (the default), you look at the result, and you commit it. When you commit the work of a `SHIP` task, the board sees the commit, marks the task as done, and tells the Architect.
+
+## The ship loop
+
+With the ship way `ask` or `auto` ([The project](project.md#the-ship-way)), the agents commit and merge the `SHIP` work:
+
+1. With `ask`, the Architect asks you first: "Ship `api`: commit, pull request, merge. Yes or no?" With `auto`, it does not ask.
+2. The Architect sends `/shiploop tasks/<bundle>/` to the service. The task gets the status `pull request` on the board.
+3. The service agent runs its checks, commits the work, pushes a feature branch and opens 1 pull request into the target branch. It reports `PUSHED` to the Architect.
+4. The board reads the checks of the pull request on GitHub, and tells the Architect the result.
+5. When each check passed, or the pull request has no check, the Architect merges the pull request. The pull request gets a merge commit, the branch goes away, and the folder of the service goes to the target branch. The task is done, or integrated in the integration flow.
+6. When a check failed, the Architect sends a fix task and a new review. After `SHIP`, the service commits on the same branch. After 3 failed rounds, the Architect asks you.
+
+A conflict stops the loop: the task goes to you. If you merge the pull request yourself, the Architect does the local steps only. Only you can start `gitpush`, `gitbranchpush`, `gitpr` and `gitbranchpr`: Loopness refuses them from an agent.
 
 ## The messages
 
@@ -121,3 +134,6 @@ Loopness never types into a pane that waits for a person. If an agent asks you a
 | `/teamwork` with a fix round | a reviewer | a service agent | Correct the findings of this fix round. |
 | `FIXED` | a service agent | the reviewer | The finding is corrected. |
 | `REVIEW COMPLETE` | a reviewer | the Architect | The review is complete: `SHIP` or `DO NOT SHIP`. |
+| `/shiploop tasks/<bundle>/` | the Architect | a service agent | Commit, push and open a pull request (the ship loop). |
+| `PUSHED <service> — <URL of the pull request>` | a service agent | the Architect | The pull request is open. |
+| `CHECKS PASSED`, `CHECKS FAILED`, `CHECKS NONE`, `MERGED` | the board | the Architect | The result of the checks of the pull request, or a merge by you. |

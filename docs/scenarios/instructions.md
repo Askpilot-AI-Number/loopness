@@ -1,7 +1,7 @@
 # Scenarios: the instruction files and the skills
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/instructions.rs`. SC178, SC179 and SC188 use no sandbox: they run on each system. The other tests run on Linux and macOS.
+The tests are in `tests/instructions.rs`. SC178, SC179, SC188 and SC466 use no sandbox: they run on each system. The other tests run on Linux and macOS.
 
 `loopness init` and `loopness update` install the instruction files and the skills into each agent folder: `.loopness/the-architect`, `.loopness/codereview` and the folder of each service. They use the lock rules of `docs/scenarios/assets.md`.
 
@@ -102,9 +102,9 @@ And no text has an absolute path
 
 Given the start command of Claude Code
 When Loopness makes the settings of the Architect
-Then `permissions.allow` has a rule for `loopness send`, `loopness board`, `loopness capture`, `loopness reviewer`, `loopness pack show` and `loopness release status`
+Then `permissions.allow` has a rule for `loopness send`, `loopness board`, `loopness capture`, `loopness reviewer`, `loopness pack show`, `loopness release status` and `loopness pr`
 And it has no rule for `loopness exec`, `loopness init`, `loopness update`, `loopness pack set` or `loopness pack on`
-And the settings of the service `api` have the rules for `loopness send`, `loopness capture`, `loopness gate`, `loopness review` and `loopness pack show`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open`, `loopness reviewer` or `loopness release`: only the Architect does these steps
+And the settings of the service `api` have the rules for `loopness send`, `loopness capture`, `loopness gate`, `loopness review` and `loopness pack show`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open`, `loopness reviewer`, `loopness release` or `loopness pr`: only the Architect does these steps
 
 ### SC180 — A service folder that is missing for a time
 
@@ -131,7 +131,7 @@ And it does not name `docs`
 
 Given a folder with the git repository `api`
 When a person runs `loopness init`
-Then `api/.claude/skills/` has the 8 skills of a service: `teamwork`, `development-workflow`, `communicate`, `discussion`, `gitpush`, `gitbranchpush`, `gitpr` and `gitbranchpr`
+Then `api/.claude/skills/` has the 9 skills of a service: `teamwork`, `development-workflow`, `communicate`, `discussion`, `shiploop`, `gitpush`, `gitbranchpush`, `gitpr` and `gitbranchpr`
 And `api/.agents/skills/teamwork/SKILL.md` can be read through the link, so `loopness send` changes `/teamwork` into the skill call of a CLI that reads `.agents/skills` (SC135)
 And `.loopness/the-architect/.claude/skills/` also has `discussion`
 And `.loopness/codereview/.claude/skills/` has no `discussion`
@@ -186,3 +186,14 @@ And `lead.md` reads the `crap` line of the gate, and `part-tests.md` has the no-
 And each pack and `pack-template.md` give the `coverage_report` of their `coverage` command
 And `loopness-init` sets `--coverage-report`
 
+
+### SC466 — The ship loop in the skills
+
+Given the skills and the blocks of the binary
+When the test reads them
+Then the Architect and a service each have the skill `shiploop`
+And the `shiploop` skill of the Architect has the values of the ship loop: `/shiploop`, the exit code 7, `loopness pr status`, `loopness pr merge`, `PUSHED <service> — <URL of the pull request>` and the 4 lines of the board
+And `delegate` has the exit code 7, the status `pr` and the 4 lines of the board
+And the `shiploop` skill of a service has `gh auth status`, `PUSHED <service> — <URL of the pull request>` and its 6 git write commands, and it does not merge
+And before the commit, the service skill reads `git status --short --untracked-files=all`: for a file that is not part of the work of the task, or that looks like a secret, it makes no commit, and it reports `BLOCKED` with the file names
+And no skill and no block has `$shiploop`: `loopness send` makes the skill call of the CLI of the recipient

@@ -81,6 +81,7 @@ loopness service set <service> --lint '<command>' --format '<command>' --types '
 - `development-workflow/local.md`: the test folders, the folder of the documents, the rules of the repository for code and tests.
 - `gitpr/local.md`: the form of the release title and the deploy flags of the title, when a CI workflow reads the title. Copy each flag and its effect from the workflow file.
 - `gitpush/local.md`: the branch names, when the repository uses names that are different from the git flow of the project.
+- `shiploop/local.md`: the branch names, and the checks before a commit, when the repository has checks that the service profile does not have.
 
 **d. A language with no curated pack.** If the service has a language but `loopness update` installed no `language-pack`, write `.claude/skills/language-pack/SKILL.md` of the service from `pack-template.md` in the folder of this skill. Fill in each part from the files of the repository. Tell the person to read it before the agents use it. The project owns this file.
 

@@ -81,11 +81,13 @@ loopness pane close <service>      # only when the person tells you
 **At the end of the work:**
 
 - Never close the pane of a service, also not a pane that you opened. The person uses the pane after the work, for example to commit.
-- After REVIEW COMPLETE with SHIP, send `/clear` to the pane of each service of that review, in the same turn: `loopness send <service> /clear`. Do not ask the person.
+- The line `ship:` of `loopness info` gives the way. Read it for each SHIP.
+- With `person`: after REVIEW COMPLETE with SHIP, send `/clear` to the pane of each service of that review, in the same turn: `loopness send <service> /clear`. Do not ask the person.
+- With `ask` or `auto`: the `shiploop` skill applies to SHIP. The service keeps its context until the merge: it writes the commit message from what it knows. Send `/clear` after `loopness pr merge` gave the exit code 0. With `ask`, a "no" of the person gives the rules of `person` for that task.
 - Do not send `/clear` to a service that has 1 more open task on the board (`build`, `review`, `fix` or `blocked`). Send it after the last task.
 - After DO NOT SHIP, send no `/clear`: the fix needs the context of the agent.
 - First make sure that the pane is idle: `loopness capture <service> 30`. If the agent still writes its notes, send `/clear` at the next event.
-- `/clear` changes no file. The work of the service is still in its folder, not committed. Give the number of the files to the person in your SHIP report: `git -C <folder> status --porcelain | wc -l`. If setup files of loopness are in it, the person commits them first (the section "The setup files of loopness").
+- With `person`, `/clear` changes no file. The work of the service is still in its folder, not committed. Give the number of the files to the person in your SHIP report: `git -C <folder> status --porcelain | wc -l`. If setup files of loopness are in it, the person commits them first (the section "The setup files of loopness").
 - **After SHIP of a bug fix,** add 1 `Check:` line to the SHIP report. Name a check that finds the same type of bug in the other code too: a lint rule, a hook, a gate check, a type or a test. Give its place and its cost in 1 sentence. If no check can do it, write `Check: none — <cause>`. Do not send the check as work with no "yes" of the person.
 
 ## The dispatch loop
@@ -96,7 +98,8 @@ Each service has the `development-workflow` skill with this protocol, and `coder
 2. Each service reports **DONE** to you, as plain text.
 3. You open a reviewer (`loopness reviewer open <service>`), and you send the review to it, with `/codereview` and no suffix. The time is your decision: as soon as the work of 1 service can be reviewed, or when the full bundle is in.
 4. The reviewer sends its findings to the services. They report **FIXED** to `codereview`, never to you. `loopness send` gives FIXED to the reviewer of the service.
-5. The reviewer reports **REVIEW COMPLETE** to you 1 time, with the verdict SHIP or DO NOT SHIP. Then you close the reviewer (`loopness reviewer close <name>`). After SHIP, you send `/clear` to the pane of each service of the review.
+5. The reviewer reports **REVIEW COMPLETE** to you 1 time, with the verdict SHIP or DO NOT SHIP. Then you close the reviewer (`loopness reviewer close <name>`). After SHIP with `person`, you send `/clear` to the pane of each service of the review.
+6. After SHIP with `ask` or `auto`, the `shiploop` skill runs the ship steps. With `ask`, the person says yes first. You send `/shiploop tasks/<bundle>/` to the service. The service commits, opens a pull request and reports **PUSHED**. The board sends the result of the checks. You merge with `loopness pr merge <service>`, then you send `/clear`. A check that fails gives a fix task with `/teamwork`, and a new review.
 
 **The review of 1 service alone is correct,** and it is usually the better default: it runs in parallel, and the full work ends sooner. Wait for the rest of the bundle only when the services depend on each other, so a review of 1 part alone gives only noise about the missing part. For a partial review, name the scope.
 
@@ -111,7 +114,11 @@ An agent never sends work to `codereview` itself. That is always your decision.
 
 ### Never tell an agent to commit or push
 
-Not in a dispatch, not in a follow-up, and not when the work is complete and the tests pass. The agents leave their changes uncommitted, and the person commits. If work is ready to commit, tell the person.
+Not in a dispatch, not in a follow-up, and not when the work is complete and the tests pass. The line `ship:` of `loopness info` gives the way:
+
+- `person`: the agents leave their changes uncommitted, and the person commits. If work is ready to commit, tell the person.
+- `ask` or `auto`: the ship dispatch of the `shiploop` skill is the only path to a commit. Never write "commit" or "push" in a different message.
+- With each way, never send `/gitpush`, `/gitbranchpush`, `/gitpr` or `/gitbranchpr`. Only a person starts these skills.
 
 ### Make sure that each message arrived
 
@@ -124,8 +131,9 @@ Not in a dispatch, not in a follow-up, and not when the work is complete and the
 | 2 | An error, for example `<agent>` has no pane. | Open the pane (`loopness pane open <agent>`), then send again. |
 | 3 | The text is still in the input line. | Run `loopness capture <agent> 30`. If your text is in the transcript and the input line is empty, the CLI took it: do nothing. If the text is still in the input line, tell the person. |
 | 4 | Nothing typed: the pane shows a dialog or a question, or its input line has text. | Do not press a key in that pane. Tell the person, or send again after the person answered. |
-| 5 | Nothing typed: a `/teamwork` dispatch to a service with uncommitted files. | Run `git -C <folder> status --porcelain -uall`. If each file is a setup file of loopness (the next section), send the same message again with `--allow-dirty`, with no question to the person. If 1 or more files are not setup files, check `git -C <folder> log`. If it is SHIP work, ask the person to commit it, and send again after the commit. For such files, use `--allow-dirty` only on the word of the person, or for a follow-up of the task that is in build now. |
+| 5 | Nothing typed: a `/teamwork` dispatch to a service with uncommitted files. | Run `git -C <folder> status --porcelain -uall`. If each file is a setup file of loopness (the next section), send the same message again with `--allow-dirty`, with no question to the person. If 1 or more files are not setup files, check `git -C <folder> log`. If it is SHIP work, ask the person to commit it, and send again after the commit. For such files, use `--allow-dirty` only on the word of the person, for a follow-up of the task that is in build now, or for the fix task of a `BLOCKED` report of the `shiploop` skill (its section 6). |
 | 6 | Nothing typed: the CLI of the pane ended. | `loopness pane open <agent>` starts it again. Then send again. |
+| 7 | Nothing typed: the ship rules refuse the message. The error gives the cause. | Read the cause, and tell the person. Do not send a different text. The causes: a `/shiploop` dispatch that does not meet the conditions of the `shiploop` skill, or a message that starts a git skill of the person (`/gitpush`, `/gitbranchpush`, `/gitpr`, `/gitbranchpr`). `loopness broadcast` also gives 7 for `/shiploop`. |
 
 **Never press Enter in the pane of an agent.** `send` types nothing while a dialog shows: an Enter in a dialog can approve a command for that agent. A pane that is still stuck after the checks of `send` usually shows such a dialog. Look at it with `loopness capture <agent> 30`.
 
@@ -198,13 +206,27 @@ loopness board pane open     # make the side pane, if it is not there
 | You sent the build | `add ... -s build`, or `set <id> build` |
 | The service reported DONE, and you sent the review | `set <id> review` |
 | `codereview` sent findings to the service | `set <id> fix` |
-| REVIEW COMPLETE with SHIP | `set <id> ship` (the person must commit) |
+| REVIEW COMPLETE with SHIP | `set <id> ship` (with `person`, the person must commit) |
+| The CLI took a ship dispatch (exit code 0) | Nothing. The tool sets each `ship` task of the service to `pr`. |
+| The CLI took a ship dispatch after the exit code 3 | `set <id> pr`. It has the conditions of a ship dispatch. |
+| `loopness pr merge` gave the exit code 0 | Nothing. The command sets the `pr` tasks of the service to `done` (trunk flow) or `integrated` (integration flow). |
 | REVIEW COMPLETE with DO NOT SHIP | `set <id> blocked -n "<cause>"` |
 | The person committed the SHIP work | Nothing. The board sees the commit, sets the task to `done` itself, and sends you `COMMITTED <service>: <commit> <subject>`. |
 | A decision or a step waits for the person | `add <service> "<what>" -s you`, or `set <id> you -n "<what>"`. After the answer, set the next status. |
 | Something stops a task | `set <id> blocked -n "<cause>"` |
 
-- The statuses: `you`, `blocked`, `fix`, `review`, `build`, `ship`, `integrated` (integrated, not released), `planned`, `done`.
+- The statuses: `you`, `blocked`, `fix`, `review`, `build`, `ship`, `pr` (pull request), `integrated` (integrated, not released), `planned`, `done`.
+- A task gets `pr` only from `ship`. A `pr` task does not go to `done` at a commit: only `loopness pr merge` ends it. `board add ... -s pr` gives an error.
+- The board reads the pull request of each `pr` task. It sends you 1 line for each event, 1 time for each head commit of the pull request. The `shiploop` skill tells what to do for each line:
+
+  ```
+  CHECKS PASSED <service>: pull request <n>, <k> checks. Board item <id>.
+  CHECKS FAILED <service>: pull request <n>: <check>, <check>. Board item <id>.
+  CHECKS NONE <service>: pull request <n> has no check. Board item <id>.
+  MERGED <service>: pull request <n>, not by the loop. Board item <id>.
+  ```
+
+  With more than 1 `pr` task of the service, the end of the line is `Board items <id>, <id>.`
 - Write the title and the description in plain words for the person. No secret, no token and no customer data on the board.
 - The board keeps the 3 newest done tasks. An older done task goes to the archive.
 - The service list at the bottom of the board pane shows the git state of each service. It comes from git, not from you. If it does not agree with the status of a task, the task is not current: correct it.

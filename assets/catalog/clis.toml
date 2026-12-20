@@ -185,6 +185,7 @@ allow_architect = [
   "Bash(loopness grid *)",
   "Bash(loopness reviewer *)",
   "Bash(loopness release status *)",
+  "Bash(loopness pr *)",
 ]
 [clis.capabilities]
 clear = "`/clear`"
@@ -294,6 +295,7 @@ allow_architect = [
   "loopness grid",
   "loopness reviewer",
   "loopness release status",
+  "loopness pr",
 ]
 [clis.capabilities]
 clear = "`/clear`"
