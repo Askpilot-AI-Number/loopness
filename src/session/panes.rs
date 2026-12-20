@@ -209,12 +209,20 @@ pub fn close(cwd: &Path, agent: &str, force: bool) -> Result<()> {
             "`{agent}` is a reviewer. `loopness reviewer close {agent}` closes it, with its lead and its parts."
         );
     }
-    result("ok", &close_pane(&project, &tmux, agent, force)?);
+    let help = format!("`loopness pane close {agent} --force` closes it.");
+    let busy = (!force).then_some(help.as_str());
+    result("ok", &close_pane(&project, &tmux, agent, busy)?);
     Ok(())
 }
 
-/// Close the pane of `agent`. The result tells the change.
-pub fn close_pane(project: &Project, tmux: &Tmux, agent: &str, force: bool) -> Result<String> {
+/// Close the pane of `agent`. The result tells the change. With `busy`, a pane that works now stays:
+/// the text tells the caller how to close it.
+pub fn close_pane(
+    project: &Project,
+    tmux: &Tmux,
+    agent: &str,
+    busy: Option<&str>,
+) -> Result<String> {
     if agent == "architect" {
         bail!("the pane of the Architect closes with the session: `loopness --stop` stops it");
     }
@@ -223,10 +231,11 @@ pub fn close_pane(project: &Project, tmux: &Tmux, agent: &str, force: bool) -> R
         bail!("`{agent}` has no pane");
     };
     // A dead pane works no more, also when its last state is busy.
-    if pane.options[1] == "busy" && !pane.dead && !force {
-        bail!(
-            "`{agent}` works now: its pane is busy. `loopness pane close {agent} --force` closes it."
-        );
+    if let Some(help) = busy
+        && pane.options[1] == "busy"
+        && !pane.dead
+    {
+        bail!("`{agent}` works now: its pane is busy. {help}");
     }
     let (text, width, height) = tmux.layout(&window)?;
     let after = layout::remove(layout::parse(&text)?, number(&pane.id));

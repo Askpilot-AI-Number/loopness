@@ -27,11 +27,12 @@ A session shows your agents in 1 tmux window, with a pane for each agent. The re
 
 - The buttons of a title line: red closes the pane, yellow makes it small, green makes it fill the window, blue moves it to a different position. The red button of the Architect closes the full session. A question comes first in a popup.
 - A right-click on a button shows what it does, in the last row of the board.
-- The buttons need tmux 3.7 or newer. With an older tmux, these commands do the same: `loopness pane close`, `pane minimize`, `pane zoom`, `position` and `--stop`.
+- The buttons need tmux 3.7 or newer. tmux 3.2 to 3.6 shows no buttons: tell the Architect to close, minimize, zoom or move a pane. `loopness --stop` closes the full session.
 
 ## The positions of the panes
 
-- `loopness position` moves a pane. `loopness grid save` saves your pane positions, and each new session then uses them.
+- The blue button moves a pane. In the Architect pane, the skill `/pane-position` moves a pane too.
+- The skill `/pane-save-grid` saves your pane positions, and each new session then uses them.
 
 ## More than 1 project
 

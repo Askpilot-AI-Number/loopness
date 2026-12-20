@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Sandbox, TmuxServer, wait_for, write};
+use common::{PROGRAM, Sandbox, TmuxServer, wait_for, write};
 use loopness::mux::{Mux, PaneId};
 use std::process::Output;
 use std::thread::sleep;
@@ -306,11 +306,13 @@ fn sc304_the_edges_of_the_session() {
     write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
     let server = TmuxServer::new();
     let run = |args: &[&str]| sandbox.session(&server, "work/shop", args);
+    let architect = |args: &[&str]| sandbox.session_as(&server, "work/shop", "architect", args);
+    let program = |args: &[&str]| sandbox.session_program(&server, "work/shop", args);
 
     // No session yet.
     let text = success(&run(&["--stop"]));
     assert!(text.contains("The session shop does not run."), "{text}");
-    let error = failure(&run(&["pane", "list"]));
+    let error = failure(&architect(&["pane", "list"]));
     assert!(
         error.contains("the session shop does not run. `loopness` starts it."),
         "{error}"
@@ -341,9 +343,15 @@ fn sc304_the_edges_of_the_session() {
     // The hidden command `first-run`: a CLI that is not in the catalog, a pane that is gone, and a
     // pane with no input line until the end of its time.
     success(&run(&["--no-attach"]));
-    let error = failure(&run(&["first-run", "--pane", "%0", "--cli", "nope"]));
+    let error = failure(&program(&["first-run", "--pane", "%0", "--cli", "nope"]));
     assert!(error.contains("no CLI `nope` in the catalog"), "{error}");
-    success(&run(&["first-run", "--pane", "%999", "--cli", "claude"]));
+    success(&program(&[
+        "first-run",
+        "--pane",
+        "%999",
+        "--cli",
+        "claude",
+    ]));
     let board = server
         .tmux
         .panes("shop", &["@loopness-board"])
@@ -359,6 +367,7 @@ fn sc304_the_edges_of_the_session() {
         .env("LOOPNESS_TMUX_SOCKET", &server.name)
         .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
         .env("LOOPNESS_FIRST_RUN_TIMEOUT", "1")
+        .env(PROGRAM.0, PROGRAM.1)
         .args(["first-run", "--pane", &board.0, "--cli", "claude"])
         .output()
         .unwrap();
@@ -371,15 +380,15 @@ fn sc304_the_edges_of_the_session() {
 
     // No Architect pane: a new pane gets its place, and with no agent pane, the pane commands
     // give an error.
-    success(&run(&["pane", "open", "api"]));
+    success(&architect(&["pane", "open", "api"]));
     server.raw(&["kill-pane", "-t", &pane_of(&server, "architect").0]);
-    let text = success(&run(&["pane", "open", "web"]));
+    let text = success(&architect(&["pane", "open", "web"]));
     assert!(text.contains("web: the pane is open"), "{text}");
     assert!(!text.contains("did not get its place"), "{text}");
     for agent in ["api", "web"] {
         server.raw(&["kill-pane", "-t", &pane_of(&server, agent).0]);
     }
-    let error = failure(&run(&["pane", "list"]));
+    let error = failure(&architect(&["pane", "list"]));
     assert!(
         error.contains("the session shop has no agent pane"),
         "{error}"
@@ -389,7 +398,7 @@ fn sc304_the_edges_of_the_session() {
     success(&run(&["--stop"]));
     success(&run(&["--no-attach"]));
     std::fs::remove_dir_all(sandbox.path("work/shop/api")).unwrap();
-    let error = failure(&run(&["pane", "open", "api"]));
+    let error = failure(&architect(&["pane", "open", "api"]));
     assert!(
         error.contains("the folder of `api` does not exist"),
         "{error}"

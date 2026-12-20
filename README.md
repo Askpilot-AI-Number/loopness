@@ -52,6 +52,10 @@ After that, run `loopness update` in the folder of a project: it brings the new 
   # answer the questions: the project name, your services, the AI agent CLI
 > loopness
   # the session opens: tell the Architect what you want to build
+> loopness --work add-login
+  # a second session for a second task: a work
+  # its agents change a git worktree of each repository, so your main folders do not change
+  # the worktrees are in .loopness/works/add-login/tree/, on the branch work/add-login
 ```
 
 **[How to use Loopness](docs/guide/how-to-use.md)** has the full procedure for each case, step by step:
@@ -125,7 +129,7 @@ Then the total is 34.90 EUR
 
 ## $\color{#ff00ff}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ The skills: the backbone of the loop
 
-Each agent step of the loop above follows a skill. A skill is a folder of instructions for 1 type of task. Each of the 5 CLIs reads it. Loopness gives the commands, for example `send`, `board`, `reviewer` and `gate`. The skills tell each agent when and how to use them.
+Each agent step of the loop above follows a skill. A skill is a folder of instructions for 1 type of task. Each of the 5 CLIs reads it. Loopness gives the agents the commands for the messages, the board, the reviewers and the gate. The skills tell each agent when and how to use them.
 
 Loopness installs the skills of each role into the folder of each agent. Their text is the same for each project and each language. Only `language-pack` changes with the language of the service. The rules of your project go into a `local.md` next to a skill, and `loopness update` never changes that file.
 
@@ -223,7 +227,7 @@ The reviewer does the 4 parts 1 at a time, or 4 hidden part agents do them at th
 | [The AI agent CLIs](docs/guide/clis.md) | The 5 CLIs, the models and the effort levels, the hooks and the allowed commands. |
 | [Skills and instruction files](docs/guide/skills.md) | Each skill of each role, `AGENTS.md`, the writing rule, the language packs and the service profile. |
 | [Optional packs](docs/guide/packs.md) | Sentry fix, LangSmith fix, Linear tasks and release status. |
-| [All CLI commands and options](docs/guide/commands.md) | Each `loopness` command with its arguments and options. |
+| [All CLI commands and options](docs/guide/commands.md) | Each `loopness` command that you use, with its arguments and options: the main commands and the helper commands. |
 
 ## $\color{#ff00ff}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ License
 

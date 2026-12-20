@@ -310,7 +310,7 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
             "box".to_string(),
             name.clone(),
         ],
-        env: project.environment(&tmux),
+        env: project.program_environment(&tmux),
     };
     let pane = panes::add(&tmux, &panes, &box_spec)?;
     tmux.set_pane_option(&pane, crate::agentcli::AGENT, &name)?;
@@ -435,7 +435,7 @@ pub fn close_in(cwd: &Path, name: &str, force: bool) -> Result<String> {
         && pane_of(&grid, name).is_some_and(|pane| is_box(&tmux, pane))
     {
         // The lead is gone, and its box stays: close the box.
-        panes::close_pane(&project, &tmux, name, true)?;
+        panes::close_pane(&project, &tmux, name, None)?;
         log::write(
             &project.state(),
             &format!("reviewer closed: {name} (its lead was gone)"),
@@ -507,13 +507,13 @@ fn close_all(project: &Project, tmux: &Tmux, lead: &PaneInfo, name: &str) -> Res
     if lead.window == window {
         // A reviewer pane of the window of the agents, as before the box (S8a): close the pane,
         // not the window of each agent.
-        panes::close_pane(project, tmux, name, true)?;
+        panes::close_pane(project, tmux, name, None)?;
         return Ok(());
     }
     tmux.kill_window(&lead.id)?;
     // A person can close the box by hand: then only the hidden windows close.
     if pane_of(&grid, name).is_some() {
-        panes::close_pane(project, tmux, name, true)?;
+        panes::close_pane(project, tmux, name, None)?;
     }
     Ok(())
 }
@@ -579,8 +579,8 @@ fn schedule(project: &Project, tmux: &Tmux, pane: &PaneInfo, name: &str) -> Resu
 /// Start `loopness ARGS` as a job of the tmux server, in the root of the project. A job of the
 /// server continues after this command ends, but it gets the environment of the server, not of
 /// this command (tmux 3.7c). So the command line of the job gives the loopness variables, `PATH`,
-/// `HOME`, `XDG_CONFIG_HOME` and the variables `extra`, as assignments of `sh`: the `PATH` of the
-/// server can have no `env` program. The output goes to `output`, or nowhere.
+/// `HOME`, `XDG_CONFIG_HOME`, the mark of a program command and the variables `extra`, as assignments
+/// of `sh`: the `PATH` of the server can have no `env` program. The output goes to `output`, or nowhere.
 ///
 /// tmux 3.7c expands the command as a format (`#S`, `#{...}`), so each `#` is doubled. A job that
 /// fails or prints shows its end in view mode in a pane, also in the pane of an other project, for
@@ -593,7 +593,7 @@ pub(crate) fn job(
     output: Option<&Path>,
 ) -> Result<()> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
-    let mut variables: Vec<(String, String)> = project.environment(tmux);
+    let mut variables: Vec<(String, String)> = project.program_environment(tmux);
     for variable in extra
         .iter()
         .copied()

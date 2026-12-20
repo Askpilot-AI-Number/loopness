@@ -227,7 +227,7 @@ Git does not keep the board and the loop log: they are in `.loopness/state/`.
 
    If you changed a file of Loopness, `update` asks what to do with it.
 3. Commit the changed files in each service.
-4. Stop the session with `loopness --stop`, and start it again with `loopness`. The agents read the new rules at their start.
+4. Stop each session that runs with `loopness --stop`, and start it again with `loopness`. The agents read the new rules at their start. In a session from before the update, the buttons of the title lines and the board can stop working: that session starts the new program in the old way.
 
 The last row of the board turns red when a new version is out.
 
@@ -241,9 +241,9 @@ Run `loopness doctor` in the folder of the project first. It checks the tools an
 | `no project: no .loopness/loopness.toml in …` | Go to the folder of the project, or use `loopness --project NAME`. For a new project, run `loopness init`. |
 | `` `api` has 3 uncommitted files `` | The agent gets no task before you commit, or stash, the files in the folder of `api`. If all of them are setup files of Loopness, do nothing: the Architect sends the task again itself. |
 | The cell of an agent is red in the board. | The agent waits for you. Click its row, and answer in its pane. |
-| The pane of a service is not there. | Click the service in the board, or run `loopness pane open api`. |
-| You closed the board. | Run `loopness board pane open`. |
-| The title lines have no buttons. | The buttons need tmux 3.7 or newer. The commands work with each tmux from 3.2. |
+| The pane of a service is not there. | Click the service in the board, or tell the Architect to open it. |
+| You closed the board. | Tell the Architect to open the board. |
+| The title lines have no buttons. | The buttons need tmux 3.7 or newer. With an older tmux, tell the Architect to close, minimize, zoom or move a pane. |
 | The agents do not know the last change of the rules. | Run `loopness update`, then stop the session and start it again. |
 
 To remove Loopness, see [Uninstall](install.md#uninstall).

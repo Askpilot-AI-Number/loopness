@@ -145,7 +145,7 @@ fn sc350_the_errors_and_notes_of_init() {
         String::from_utf8_lossy(&output.stderr)
     );
     write(&sandbox.path("work/.loopness/state"), "a file\n");
-    let output = sandbox.loopness("work", &["init", "--done"]);
+    let output = sandbox.loopness_as("work", "architect", &["init", "--done"]);
     assert!(!output.status.success());
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("cannot make the folder"),

@@ -820,12 +820,7 @@ fn sc208_the_lead_in_a_hidden_window() {
         &["focus", "codereview-api"],
     ));
     assert_eq!(active_window(&server), "codereview-api");
-    success(&run(
-        &sandbox,
-        &server,
-        "",
-        &["button", "back", &lead.0, ""],
-    ));
+    success(&sandbox.session_program(&server, "work/shop", &["button", "back", &lead.0, ""]));
     assert_eq!(active_window(&server), "agents");
     let review_box = box_of(&server, "codereview-api").unwrap();
     assert_eq!(
@@ -2404,10 +2399,9 @@ fn sc333_the_review_box_in_the_session() {
     sandbox.link("sleep");
     let terminal = Terminal::attach(&server, "shop", 200, 50);
     // Outside a pane, the box does not start: its size would change the current pane of tmux.
-    let (_, error) = failure(&run(
-        &sandbox,
+    let (_, error) = failure(&sandbox.session_program(
         &server,
-        "codereview-api",
+        "work/shop",
         &["review", "box", "codereview-api"],
     ));
     assert!(error.contains("the review box runs in its pane"), "{error}");
@@ -2638,18 +2632,18 @@ fn sc305_the_edges_of_the_reviewers() {
         &lead.0,
         "@loopness-review-close",
     ]);
-    success(&architect(&[
-        "reviewer",
-        "close-when-idle",
-        "codereview-api",
-    ]));
+    success(&sandbox.session_program(
+        &server,
+        "work/shop",
+        &["reviewer", "close-when-idle", "codereview-api"],
+    ));
     assert!(try_pane(&server, "codereview-api").is_some());
     // The job of a reviewer with no pane ends.
-    success(&architect(&[
-        "reviewer",
-        "close-when-idle",
-        "codereview-gone",
-    ]));
+    success(&sandbox.session_program(
+        &server,
+        "work/shop",
+        &["reviewer", "close-when-idle", "codereview-gone"],
+    ));
 
     // A REVIEW COMPLETE from an agent with a pane that is not a reviewer marks nothing.
     open(&sandbox, &server, &["web"]);

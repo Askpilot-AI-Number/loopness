@@ -164,7 +164,7 @@ And the folder of the skill `loopness-init` has `pack-template.md`, with the sam
 ### SC189 — The end of /loopness-init
 
 Given a project with no `.loopness/state/initialized`
-When a person runs `loopness init --done`
+When the Architect runs `loopness init --done`
 Then `.loopness/state/initialized` exists, and the output says that the next session does not type `/loopness-init`
 And in a folder with no project, the command fails with the exit code 2
 

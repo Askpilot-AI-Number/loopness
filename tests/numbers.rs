@@ -223,6 +223,7 @@ fn sc327_the_edges_of_the_task_index() {
     let index = |root: &std::path::Path| {
         Command::new(env!("CARGO_BIN_EXE_loopness"))
             .current_dir(root)
+            .env("LOOPNESS_AGENT", "architect")
             .args(["review", "index"])
             .output()
             .unwrap()

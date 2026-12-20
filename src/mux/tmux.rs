@@ -4,6 +4,7 @@
 //! The flags were checked with tmux 3.7c on 2026-12-11.
 
 use super::{Mux, PaneId, PaneInfo, PaneOption, PaneSpec, Scope};
+use crate::access::{ENV_PROGRAM, MARK};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -414,8 +415,10 @@ impl Mux for Tmux {
         // `-E` closes the popup when its command ends, and tmux then ends with the exit code of
         // the command. `-b rounded`, `-s` and `-S` came in tmux 3.3 (checked with tmux 3.7c).
         // A command of more than 1 argument runs with no shell: tmux runs 1 string with the
-        // default shell of the person (`cmd-display-menu.c` of tmux 3.7c).
+        // default shell of the person (`cmd-display-menu.c` of tmux 3.7c). `-e` (tmux 3.3) gives
+        // the mark to the program of the popup only (checked with tmux 3.7c).
         let (width, height) = (width.to_string(), height.to_string());
+        let mark = format!("{ENV_PROGRAM}={MARK}");
         let mut args = vec![
             "display-popup",
             "-c",
@@ -435,6 +438,8 @@ impl Mux for Tmux {
             "bg=#000000,fg=colour231",
             "-S",
             "fg=colour231",
+            "-e",
+            &mark,
         ];
         args.extend(command);
         let output = self.run(&args)?;

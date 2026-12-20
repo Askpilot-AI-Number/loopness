@@ -253,7 +253,7 @@ And `--since` with a later date gives no review, and `--json` gives the same dat
 ### SC225 — The task index
 
 Given the task folders `2026-12-10-api-filters` (a task file `api.md` with a High row and a Medium row, the same High row again in `review.md`, and `Verdict: SHIP`) and `2026-12-11-web-login` (no finding)
-When a person runs `loopness review index`
+When an agent runs `loopness review index`
 Then `tasks/INDEX.md` has 2 lines, the newest first: `2026-12-11 | web | login | — | — |` and `2026-12-10 | api | filters | 1H 1M | SHIP |`
 And a folder with no name after the date, `2026-12-13-`, is not in the index
 And `loopness reviewer close` writes the index too
@@ -292,7 +292,7 @@ And a report text with `Verdict: DO NOT SHIP` gives that verdict, and a differen
 ### SC327 — The edges of the task index
 
 Given a project with the services `api` and `api-v2`
-When the person runs `loopness review index`
+When an agent runs `loopness review index`
 Then a task folder with no task file of a service gets the longest service at the start of its name
 And the topic has no `-review` at its end
 And a task folder whose name has no service gets no service

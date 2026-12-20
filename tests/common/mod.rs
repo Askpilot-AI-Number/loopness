@@ -7,6 +7,9 @@
 use std::fs;
 use std::path::Path;
 
+/// The mark of a command that a program of Loopness starts (`docs/scenarios/access.md`).
+pub const PROGRAM: (&str, &str) = ("LOOPNESS_PROGRAM", "1");
+
 /// The empty row above the banner, and the 5 rows of the banner (SC400).
 pub const BANNER: &str = "
   ▄▄▄      ▄▄▄      ▄▄▄      ▄▖
@@ -55,7 +58,7 @@ pub use unix::*;
 
 #[cfg(unix)]
 mod unix {
-    use super::write;
+    use super::{PROGRAM, write};
     use loopness::detect::program;
     use loopness::mux::{Mux, PaneId, Tmux};
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -498,7 +501,13 @@ esac"#;
 
         /// Run loopness with `args` in `folder` of the sandbox, with no terminal.
         pub fn loopness(&self, folder: &str, args: &[&str]) -> Output {
+            self.loopness_as(folder, "", args)
+        }
+
+        /// `loopness` as the agent `agent`. An empty agent is a person.
+        pub fn loopness_as(&self, folder: &str, agent: &str, args: &[&str]) -> Output {
             self.command(env!("CARGO_BIN_EXE_loopness"))
+                .env("LOOPNESS_AGENT", agent)
                 .current_dir(self.path(folder))
                 .args(args)
                 .stdin(Stdio::null())
@@ -644,11 +653,24 @@ esac"#;
             agent: &str,
             args: &[&str],
         ) -> Output {
-            let mut command = self.command(env!("CARGO_BIN_EXE_loopness"));
-            if !agent.is_empty() {
-                command.env("LOOPNESS_AGENT", agent);
-            }
-            command
+            self.session_with(server, folder, ("LOOPNESS_AGENT", agent), args)
+        }
+
+        /// Run loopness as a program of Loopness (`docs/scenarios/access.md`), with `args` in
+        /// `folder`, on the private tmux server `server`.
+        pub fn session_program(&self, server: &TmuxServer, folder: &str, args: &[&str]) -> Output {
+            self.session_with(server, folder, PROGRAM, args)
+        }
+
+        fn session_with(
+            &self,
+            server: &TmuxServer,
+            folder: &str,
+            (name, value): (&str, &str),
+            args: &[&str],
+        ) -> Output {
+            self.command(env!("CARGO_BIN_EXE_loopness"))
+                .env(name, value)
                 .current_dir(self.path(folder))
                 .env("LOOPNESS_TMUX_SOCKET", &server.name)
                 .env("LOOPNESS_TMUX_CONFIG", "/dev/null")

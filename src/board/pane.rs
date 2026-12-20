@@ -5,6 +5,7 @@
 //! messages and `pane list` do not see it. Its program draws the task list and the service list,
 //! and it reads the mouse: the wheel, a click on a service, a click on the close cell of a task.
 
+use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::label::pane_label;
 use crate::agentcli::{AGENT, TITLE, WAITING, model};
 use crate::board::frame::{self, Cell, GitLine, ServiceRow, Services};
@@ -57,7 +58,8 @@ const VERSION_PERIOD: Duration = Duration::from_secs(600);
 pub const TOOLTIP: &str = "@loopness-tooltip";
 const TITLE_TOOLTIP_TIME: Duration = Duration::from_secs(8);
 
-/// The program of the board pane, with the environment of the loopness server.
+/// The program of the board pane, with the environment of the loopness server and the mark of a
+/// program command.
 fn spec(tmux: &Tmux, project: &Project) -> Result<PaneSpec> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     Ok(PaneSpec {
@@ -67,7 +69,7 @@ fn spec(tmux: &Tmux, project: &Project) -> Result<PaneSpec> {
             "board".to_string(),
             "watch".to_string(),
         ],
-        env: project.environment(tmux),
+        env: project.program_environment(tmux),
     })
 }
 
@@ -866,6 +868,7 @@ impl Watch {
                 .args(["pane", "open", &key])
                 .current_dir(&self.project.root)
                 .env_remove(crate::agentcli::ENV_AGENT)
+                .env(ENV_PROGRAM, MARK)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
@@ -877,7 +880,7 @@ impl Watch {
                 self.fast_until = Some(Instant::now() + FAST_PERIOD);
                 self.state_at = None;
             }
-            Err(error) => self.tell(format!("{key}: cannot start loopness pane open: {error}")),
+            Err(error) => self.tell(format!("{key}: cannot start loopness: {error}")),
         }
     }
 

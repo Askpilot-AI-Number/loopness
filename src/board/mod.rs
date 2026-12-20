@@ -711,7 +711,7 @@ fn tell_architect(project: &Project, text: &str) -> Result<()> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .context("cannot start loopness send")?;
+        .context("cannot start loopness")?;
     // The board pane runs for days: a thread collects the end of the process, so no zombie stays.
     std::thread::spawn(move || child.wait());
     Ok(())

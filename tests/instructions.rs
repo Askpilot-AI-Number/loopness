@@ -145,6 +145,8 @@ fn sc178_the_installed_text_is_complete() {
             let output = Command::new(env!("CARGO_BIN_EXE_loopness"))
                 .args(&words)
                 .arg("--help")
+                // The agents read the skills.
+                .env("LOOPNESS_AGENT", "architect")
                 .output()
                 .unwrap();
             assert!(
@@ -995,14 +997,14 @@ mod sandbox {
         let mark = sandbox.path("work/.loopness/state/initialized");
         assert!(!mark.exists());
 
-        let output = sandbox.loopness("work", &["init", "--done"]);
+        let output = sandbox.loopness_as("work", "architect", &["init", "--done"]);
 
         assert!(output.status.success());
         assert!(mark.is_file());
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains("does not type /loopness-init"), "{text}");
         fs::create_dir_all(sandbox.path("elsewhere")).unwrap();
-        let output = sandbox.loopness("elsewhere", &["init", "--done"]);
+        let output = sandbox.loopness_as("elsewhere", "architect", &["init", "--done"]);
         assert_eq!(output.status.code(), Some(2));
     }
 }

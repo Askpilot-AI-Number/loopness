@@ -17,6 +17,7 @@
 //! The lead uses no context while it waits: it gets 1 message. The part panes stay open until
 //! `reviewer close`, so the lead can send a part a fix to check again (RE-CHECK).
 
+use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::start::start_command;
 use crate::agentcli::{AGENT, STATE, TITLE};
 use crate::catalog;
@@ -754,6 +755,7 @@ impl Runner {
                     .args(["gate", &name, "--base", &base, "--out"])
                     .arg(&out)
                     .env(ENV_GATE_STOP, &stop)
+                    .env(ENV_PROGRAM, MARK)
                     .current_dir(&root)
                     .stdin(Stdio::null())
                     .output()

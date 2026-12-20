@@ -22,5 +22,5 @@ loopness pack show sentry                            # the values; the skills re
 - You do not need to set the values first. At the first use, the Architect asks you for each missing value and writes it with `loopness pack set`.
 - `loopness update` installs the skills of each pack that is on, and removes the skills of a pack that you turn off.
 - The packs of Sentry, LangSmith and Linear use the MCP server of the vendor. Add it to the CLI of the Architect (and of the services of the pack). `loopness pack show sentry` gives the URL of the Sentry server.
-- `loopness release status` collects the data of the release status for each service. In the integration flow, it lists the commits of `origin/<integration>` that `origin/<release>` does not have. In the trunk flow, it lists the commits of `origin/<release>` after the newest version tag `vX.Y.Z`.
+- With the pack `release-status`, the Architect collects the data of each service: ask it what waits for a release. In the integration flow, the data is the commits of `origin/<integration>` that `origin/<release>` does not have. In the trunk flow, the data is the commits of `origin/<release>` after the newest version tag `vX.Y.Z`.
 - The rules of your project, for example the flags of a deploy or the form of a Linear issue, go into a `local.md` next to the skill. `loopness update` does not change it.

@@ -6,7 +6,7 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 
 ## The rows
 
-- The task list: each task with its service and its status, from "planned" to "done". The Architect keeps it with `loopness board`. A click on the red cell of a task removes it, after a question.
+- The task list: each task with its service and its status, from "planned" to "done". The Architect keeps it current. A click on the red cell of a task removes it, after a question.
 - The service list: 1 row for each service. The cell before the name is green when the service has a pane, red when its pane waits for you, and dark gray with no pane.
 - The git columns of each service come from your git flow: the commits that are not on the remote, the commits that are not released, and the number of uncommitted files. The board fetches each repository each 2 minutes. The fetch changes only the `origin/...` refs, never your branches or your files.
 - The row below the mouse pointer is dark gray, and the last row tells what the button below the pointer does.
@@ -21,8 +21,7 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 
 ## The commit of a task
 
-- When you commit the work of a `SHIP` task, the board sees the commit, marks the task as done, and tells the Architect.
-- `loopness board check` looks for the commit of each `SHIP` task now.
+- When you commit the work of a `SHIP` task, the board sees the commit, marks the task as done, and tells the Architect. The board does this check each 30 seconds.
 
 ## The board of a work
 

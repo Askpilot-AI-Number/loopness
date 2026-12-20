@@ -109,7 +109,7 @@ You look at the result, and you commit it. When you commit the work of a `SHIP` 
 
 ## The messages
 
-The agents send work and reports to each other with `loopness send`. Loopness makes sure that the CLI of the other pane took each message. The exit code tells the result.
+The agents send work and reports to each other. Loopness makes sure that the CLI of the other pane took each message, and it tells the result to the sender.
 
 Loopness never types into a pane that waits for a person. If an agent asks you a question, its cell in the board turns red. Answer it in its pane.
 

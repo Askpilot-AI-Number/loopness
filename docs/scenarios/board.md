@@ -76,7 +76,7 @@ And the next task after the clear gets the next ID, not `B1`
 ### SC149 — The board as text
 
 Given tasks in each section
-When a person runs `loopness board list`
+When the Architect runs `loopness board list`
 Then the first row is `BOARD <n> open` with the time, and the sections come in the order of the table, with DONE
 And `loopness board list --json` gives the board file
 And `loopness board show` gives the board with no DONE section, and the service list with the git columns
@@ -277,7 +277,7 @@ And with no board pane, the message line of the client shows the tooltip
 ### SC169 — The version check
 
 Given a releases repository with the tag `v99.0.0`, and the installed version 0.1.0
-When a person runs `loopness board show` with `LOOPNESS_RELEASES` set to that repository
+When the Architect runs `loopness board show` with `LOOPNESS_RELEASES` set to that repository
 Then the last row is `loopness v0.1.0  new version v99.0.0`, white on red in a terminal
 And a repository with only older tags or with a tag that is not `vX.Y.Z`, a repository that fails, or `LOOPNESS_VERSION_CHECK=0` gives the row `loopness v0.1.0`
 And with no value in `LOOPNESS_RELEASES`, the check asks the Loopness repository on GitHub
@@ -428,7 +428,7 @@ Then the second column has the state of the release branch: the work of the serv
 ### SC314 — The edges of the board pane commands
 
 Given a session with the board pane
-When a person runs `board pane open`, `board pane close` and `board show` at their limits
+When the Architect runs `board pane open`, `board pane close` and `board show` at their limits
 Then `board pane open` tells that the board is open already
 And when the program of the board ended, `board pane open` starts it again
 And `board show` shows the open pane of `api` while the session runs
@@ -468,7 +468,7 @@ And when `pane open` from the board ends with no error text, the board tells tha
 
 Given a board pane that runs a program of Loopness that an update removed
 When a person clicks a service with no pane
-Then the board tells that it cannot start `loopness pane open`
+Then the board tells that it cannot start loopness
 
 ### SC319 — The answers of the popups
 

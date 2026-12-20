@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Sandbox, write};
+use common::{PROGRAM, Sandbox, write};
 use std::process::Output;
 
 /// The project `shop` with the services `api` (host), `worker` (docker-exec, container `jobs`)
@@ -24,17 +24,9 @@ fn project() -> Sandbox {
     sandbox
 }
 
-/// Run loopness as the agent `agent` (an empty agent is a person) in the folder.
+/// Run loopness as the agent `agent` in the folder.
 fn exec(sandbox: &Sandbox, folder: &str, agent: &str, args: &[&str]) -> Output {
-    let mut command = sandbox.command(env!("CARGO_BIN_EXE_loopness"));
-    if !agent.is_empty() {
-        command.env("LOOPNESS_AGENT", agent);
-    }
-    command
-        .current_dir(sandbox.path(folder))
-        .args(args)
-        .output()
-        .expect("run loopness")
+    sandbox.loopness_as(folder, agent, args)
 }
 
 fn text(output: &Output) -> (i32, String, String) {
@@ -65,7 +57,7 @@ fn sc141_a_command_on_the_computer() {
     let (code, out, _) = text(&exec(
         &sandbox,
         "work/shop",
-        "",
+        "architect",
         &["exec", "--agent", "api", "sh", "-c", "pwd"],
     ));
     assert_eq!(
@@ -81,14 +73,14 @@ fn sc142_a_command_in_docker() {
     let (code, _, error) = text(&exec(
         &sandbox,
         "work/shop",
-        "",
+        "architect",
         &["exec", "--agent", "worker", "pytest", "-q"],
     ));
     assert_eq!(code, 5, "{error}");
     let (code, _, error) = text(&exec(
         &sandbox,
         "work/shop",
-        "",
+        "architect",
         &["exec", "--agent", "web", "npm", "test"],
     ));
     assert_eq!(code, 5, "{error}");
@@ -107,7 +99,7 @@ fn sc142_a_command_in_docker() {
     let (code, out, _) = text(&exec(
         &sandbox,
         "work/shop",
-        "",
+        "architect",
         &["exec", "--print", "--agent", "web", "npm", "test"],
     ));
     assert_eq!(code, 0);
@@ -132,18 +124,26 @@ fn sc143_no_service() {
     assert_eq!(code, 2);
     assert!(error.contains("--agent"), "{error}");
 
-    let (code, _, error) = text(&exec(&sandbox, "work/shop", "", &["exec", "make", "test"]));
-    assert_eq!(code, 2);
-    assert!(error.contains("--agent"), "{error}");
-
     let (code, _, error) = text(&exec(
         &sandbox,
         "work/shop",
-        "",
+        "architect",
         &["exec", "--agent", "nothing", "make", "test"],
     ));
     assert_eq!(code, 2);
     assert!(error.contains("api, worker, web"), "{error}");
+
+    // A program of Loopness with no agent name.
+    let output = sandbox
+        .command(env!("CARGO_BIN_EXE_loopness"))
+        .env(PROGRAM.0, PROGRAM.1)
+        .current_dir(sandbox.path("work/shop"))
+        .args(["exec", "make", "test"])
+        .output()
+        .expect("run loopness");
+    let (code, _, error) = text(&output);
+    assert_eq!(code, 2);
+    assert!(error.contains("no service"), "{error}");
 }
 
 #[test]

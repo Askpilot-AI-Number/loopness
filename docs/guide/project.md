@@ -29,7 +29,7 @@ At the first run of a project, the Architect runs `/loopness-init`. It reads you
   - finds and tests the check commands;
   - lists the rules of the repository that are in conflict with the loop, and asks you about them;
   - writes the `local.md` files.
-- At the end it runs `loopness init --done`, so the next session does not start it again. The mark is in `.loopness/state/`, which git does not keep: a new clone runs `/loopness-init` 1 time again, and it changes only what is missing or wrong.
+- At the end it records that it is complete, so the next session does not start it again. The mark is in `.loopness/state/`, which git does not keep: a new clone runs `/loopness-init` 1 time again, and it changes only what is missing or wrong.
 - After `init`, `update` or `/loopness-init`, commit the new files of Loopness in each service repository: init and update name the services. These files alone do not stop the work: the Architect sends the task, and tells the agent that they are not part of it. Other uncommitted files stop a `/teamwork` dispatch. The board sees the commit of a `SHIP` task only in a clean folder.
 
 ## Try it on the sample project
@@ -67,4 +67,4 @@ init asks for your flow: 1 trunk branch, or an integration branch and a release 
 
 ## Docker
 
-Each service has an exec mode: `host`, `docker-exec` or `compose-run`. init finds a Dockerfile or a compose file and asks. If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. `loopness exec COMMAND` runs a command for a service in the correct place.
+Each service has an exec mode: `host`, `docker-exec` or `compose-run`. init finds a Dockerfile or a compose file and asks. If a service uses Docker, the agents run its commands in the container. If not, they run them on your computer. Loopness selects the correct place for each command.

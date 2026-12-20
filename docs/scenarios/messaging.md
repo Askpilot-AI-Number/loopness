@@ -78,7 +78,7 @@ And the loop log line names `web`: `architect → all: Stop now (NOT sent to web
 ### SC137 — Capture and focus
 
 Given the pane of `api` has 300 lines of output
-When a person runs `loopness capture api 50`
+When the Architect runs `loopness capture api 50`
 Then the output has the last lines of the pane, and nothing is typed into the pane
 And `loopness focus api` makes the pane of `api` the active pane
 
@@ -88,6 +88,7 @@ Given a project
 When the session starts, the pane of `api` opens, a message goes to `api`, `loopness log "plan started"` runs, the pane of `api` closes, and the session stops
 Then the loop log has 1 line for each of these steps, in this order
 And `loopness log` prints the lines with the local time
+And a line of a program of Loopness with no agent name has the sender `a person`
 
 ### SC139 — The popup of the loop log
 
@@ -122,7 +123,7 @@ And the exit code of each send is 0
 In the loop of S11b, the sandbox of Codex blocked the tmux server, and `loopness send` said "the session sample does not run". So Codex did not ask the person to run the command outside the sandbox. tmux 3.7c gives "error connecting to <socket> (Operation not permitted)" for a blocked socket, and "(No such file or directory)" when no server runs.
 
 Given a project, and a `tmux` that gives "error connecting to /tmp/tmux-1/loopness (Operation not permitted)"
-When a person runs `loopness send architect "hi"`
+When the Architect runs `loopness send architect "hi"`
 Then the send fails with the exit code 2, and the error has the text of tmux and tells that a sandbox can block the tmux server
 And the error does not say that the session does not run
 

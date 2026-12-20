@@ -1,6 +1,7 @@
 use anyhow::Result;
 use clap::error::ErrorKind;
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
+use loopness::access;
 use loopness::assets::sync::Decision;
 use loopness::cli::{
     BoardAction, BoardPaneAction, Cli, Command, GridAction, LoopCommand, MessageCommand,
@@ -10,6 +11,7 @@ use loopness::cli::{
 #[cfg(not(windows))]
 use loopness::selfupdate::run as self_update;
 use loopness::{init, output, project};
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -18,21 +20,29 @@ fn main() -> ExitCode {
     loopness::coverage::save_on_signal();
     // The fast path: the AI agent CLIs run `hook` and `statusline` on each tool call. They get no
     // parse of the full command line and no load of the project config (rule 11).
-    let mut args = std::env::args();
-    match args.nth(1).as_deref() {
-        Some("hook") => {
-            loopness::agentcli::hook::run(args.next().as_deref());
-            return ExitCode::SUCCESS;
-        }
+    let mut args = words();
+    match args.next().as_deref() {
+        Some("hook") => return fast("hook", loopness::agentcli::hook::run, args.next()),
         Some("statusline") => {
-            loopness::agentcli::statusline::run(args.next().as_deref());
-            return ExitCode::SUCCESS;
+            return fast(
+                "statusline",
+                loopness::agentcli::statusline::run,
+                args.next(),
+            );
         }
         _ => {}
     }
-    let matches = match Cli::command().try_get_matches() {
+    let caller = access::caller();
+    let words: Vec<String> = words().collect();
+    if let Some(command) = access::refused(caller, &words) {
+        return refuse(&command);
+    }
+    let matches = match access::command(caller).try_get_matches() {
         Ok(matches) => matches,
-        Err(error) => return usage(&error),
+        Err(mut error) => {
+            access::clean(caller, &words, &mut error);
+            return usage(&error);
+        }
     };
     if let Some(title) = title(&matches) {
         output::start(&title);
@@ -64,6 +74,33 @@ fn main() -> ExitCode {
     });
     output::finish();
     ExitCode::from(code)
+}
+
+/// The arguments as text, for the check of the command. An argument can have bytes that are not UTF-8,
+/// for example a path on Linux: each wrong byte is a replacement character. clap reads the original
+/// arguments.
+fn words() -> impl Iterator<Item = String> {
+    std::env::args_os()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+}
+
+/// Run a command of the fast path for the CLI `cli`. The CLI gives the event on a pipe. With a
+/// terminal as the input, a person typed the command: the read of the input does not end there.
+fn fast(command: &str, run: fn(Option<&str>), cli: Option<String>) -> ExitCode {
+    if std::io::stdin().is_terminal() {
+        return refuse(command);
+    }
+    run(cli.as_deref());
+    ExitCode::SUCCESS
+}
+
+/// Print the error of the internal command `command`. The result is the exit code of an error.
+fn refuse(command: &str) -> ExitCode {
+    output::start(command);
+    output::error("fail", &access::error(command));
+    output::finish();
+    ExitCode::from(2)
 }
 
 /// Print the help, the version, or an error of the arguments. The result is the exit code of clap:

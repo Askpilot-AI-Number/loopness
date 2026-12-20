@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Mode, Sandbox, Terminal, TmuxServer, write};
+use common::{Mode, PROGRAM, Sandbox, Terminal, TmuxServer, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use std::process::{Command, Output};
@@ -54,7 +54,7 @@ fn session(services: &[&str], width: usize, height: usize) -> (Sandbox, TmuxServ
 }
 
 fn loopness(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
-    sandbox.session(server, "work/shop", args)
+    sandbox.session_as(server, "work/shop", "architect", args)
 }
 
 /// The left edge, the title row, the width and the height of the pane of `agent`.
@@ -520,7 +520,9 @@ fn sc128_the_program_of_a_popup() {
     let popup = r#"{"kind":"question","question":"Close api?","detail":""}"#;
     let data: String = popup.bytes().map(|byte| format!("{byte:02x}")).collect();
     let script = format!(
-        "stty -a > before; '{}' popup {data}; echo $? > code; stty -a > after; sleep 60",
+        "stty -a > before; {}={} '{}' popup {data}; echo $? > code; stty -a > after; sleep 60",
+        PROGRAM.0,
+        PROGRAM.1,
         env!("CARGO_BIN_EXE_loopness")
     );
     let dir = folder.path().to_string_lossy().into_owned();
@@ -586,9 +588,9 @@ fn sc343_the_other_answers_and_tooltips_of_the_buttons() {
     let client = client.trim().to_string();
     let api = pane_id(&server, "api");
     let hidden = |command: &str, action: &str, pane: &PaneId| {
-        success(&loopness(
-            &sandbox,
+        success(&sandbox.session_program(
             &server,
+            "work/shop",
             &[command, action, &pane.0, &client],
         ));
     };
@@ -602,6 +604,7 @@ fn sc343_the_other_answers_and_tooltips_of_the_buttons() {
             .env("LOOPNESS_TMUX_SOCKET", &server.name)
             .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
             .env("TMPDIR", temporary)
+            .env(PROGRAM.0, PROGRAM.1)
             .args(["button", action, &pane.0, &client])
             .stdin(std::process::Stdio::null())
             .spawn()

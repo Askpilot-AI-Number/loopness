@@ -315,6 +315,7 @@ mod unix {
         let mut command = sandbox.command(env!("CARGO_BIN_EXE_loopness"));
         command
             .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_AGENT", "codereview-api")
             .arg("gate")
             .args(args);
         for (key, value) in env {

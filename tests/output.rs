@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{BANNER, Sandbox, TmuxServer, read, wait_for, write};
+use common::{BANNER, PROGRAM, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::mux::{Mux, PaneId};
 use loopness::output;
 
@@ -54,6 +54,19 @@ fn run_wide(
 /// `run_wide` with 100 columns and true color.
 fn run(sandbox: &Sandbox, folder: &str, args: &[&str]) -> (String, String) {
     run_wide(sandbox, folder, 100, &["COLORTERM=truecolor"], args)
+}
+
+/// `run_wide` with the mark of a program of Loopness: it can run each command, also in a terminal.
+fn run_program(sandbox: &Sandbox, width: usize, args: &[&str]) -> (String, String) {
+    let mark = format!("{}={}", PROGRAM.0, PROGRAM.1);
+    run_wide(sandbox, "work/shop", width, &[&mark], args)
+}
+
+/// The output of `loopness ARGS` as an agent in the project `shop`.
+fn agent(sandbox: &Sandbox, args: &[&str]) -> String {
+    let output = sandbox.loopness_as("work/shop", "architect", args);
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
 /// The output of `loopness ARGS` with a pipe.
@@ -289,12 +302,12 @@ fn sc380_the_output_below_the_banner() {
     // The task list has the width of the terminal, and an empty line before each part.
     for (title, status) in [("One", "planned"), ("Two", "done")] {
         let args = ["board", "add", "api", title, "-s", status];
-        assert!(sandbox.loopness("work/shop", &args).status.success());
+        agent(&sandbox, &args);
     }
-    let plain = piped(&sandbox, "work/shop", &["board", "list"]);
+    let plain = agent(&sandbox, &["board", "list"]);
     assert!(plain.contains("\n\n"), "{plain}");
     assert_eq!(plain.lines().next().unwrap().chars().count(), 99, "{plain}");
-    let text = narrow(&["board", "list"]);
+    let text = run_program(&sandbox, 60, &["board", "list"]).0;
     let list = text.strip_prefix(&banner_small("board list")).expect(&text);
     assert_eq!(list.lines().next().unwrap().chars().count(), 59, "{text}");
     assert_eq!(
@@ -302,7 +315,7 @@ fn sc380_the_output_below_the_banner() {
         plain.matches("\n\n").count() + 1,
         "{text}"
     );
-    let (text, _) = run(&sandbox, "work/shop", &["board", "show"]);
+    let (text, _) = run_program(&sandbox, 100, &["board", "show"]);
     assert!(
         text.ends_with(&format!("v{}\n\nexit=0", loopness::VERSION)),
         "{text}"
@@ -319,19 +332,19 @@ fn sc381_the_output_that_is_data() {
         &["exec", "--agent", "api", "--print", "true"],
     ];
     for args in commands {
-        let plain = piped(&sandbox, "work/shop", args);
+        let plain = agent(&sandbox, args);
         assert!(!plain.is_empty(), "{args:?}");
-        let (text, colors) = run_wide(&sandbox, "work/shop", 400, &[], args);
+        let (text, colors) = run_program(&sandbox, 400, args);
         assert_eq!(text, format!("{plain}exit=0"), "{args:?}");
         assert_eq!(colors, text, "{args:?}");
     }
-    // The same command with no `--json` is for a person.
-    let (text, _) = run(&sandbox, "work/shop", &["board", "list"]);
+    // The same command with no `--json` has the banner.
+    let (text, _) = run_program(&sandbox, 100, &["board", "list"]);
     assert!(text.starts_with(&banner("board list")), "{text}");
     // `capture` and the events of a sync: here, only their error.
     let data: [&[&str]; 2] = [&["capture", "api"], &["work", "sync", "x", "--events"]];
     for args in data {
-        let (text, _) = run(&sandbox, "work/shop", args);
+        let (text, _) = run_program(&sandbox, 100, args);
         assert!(!text.contains("█"), "{args:?}: {text}");
     }
 }
@@ -351,7 +364,7 @@ fn sc382_the_help_and_the_version() {
     );
     for (args, usage) in [
         (vec!["--help"], "\n  Usage: loopness"),
-        (vec!["board", "--help"], "\n  Usage: loopness board"),
+        (vec!["service", "--help"], "\n  Usage: loopness service"),
     ] {
         let (text, colors) = run(&sandbox, "work", &args);
         assert!(text.starts_with(&banner("help")), "{text}");
@@ -366,7 +379,7 @@ fn sc382_the_help_and_the_version() {
     assert!(text.starts_with(&start), "{text}");
     assert!(text.ends_with("\n\nexit=2"), "{text}");
     assert!(colors.contains("error:\x1b["), "{colors}");
-    let (text, _) = run(&sandbox, "work", &["board"]);
+    let (text, _) = run(&sandbox, "work", &["service"]);
     assert!(text.starts_with(&banner("help")), "{text}");
     assert!(text.ends_with("\n\nexit=2"), "{text}");
     // With no color, and with the error output in a file.
@@ -448,12 +461,16 @@ fn sc383_the_start_of_a_session() {
 
     // The text of a pane is data: the same text as with a pipe (SC381).
     let session = |args: &[&str]| {
-        let output = sandbox.session(&server, "work/shop", args);
+        let output = sandbox.session_as(&server, "work/shop", "architect", args);
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
     let plain = session(&["capture", "architect"]);
     assert!(plain.contains("agent=architect"), "{plain}");
-    let (terminal, pane) = start("work/shop", &["capture", "architect"]);
+    let mut program = env.to_vec();
+    program.push(format!("{}={}", PROGRAM.0, PROGRAM.1));
+    let terminal = TmuxServer::new();
+    let capture = ["capture", "architect"];
+    let pane = sandbox.terminal_with(&terminal, "work/shop", &program, &capture);
     wait_for(&terminal.tmux, &pane, "exit=0");
     let text = rows(&terminal, &pane, false);
     assert!(text.contains("agent=architect"), "{text}");

@@ -11,6 +11,7 @@ pub mod position;
 pub mod reviewer;
 pub mod work;
 
+use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::label::pane_label;
 use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
 use crate::agentcli::start::start_command;
@@ -107,6 +108,13 @@ impl Project {
         env
     }
 
+    /// `environment`, and the mark of a command that only a program of Loopness starts.
+    pub fn program_environment(&self, tmux: &Tmux) -> Vec<(String, String)> {
+        let mut env = self.environment(tmux);
+        env.push((ENV_PROGRAM.to_string(), MARK.to_string()));
+        env
+    }
+
     /// True when the service `service` has its folder in the session: always in the main session,
     /// and in a work when its folder is in a worktree of the work.
     pub fn has(&self, service: &config::Service) -> bool {
@@ -120,7 +128,7 @@ impl Project {
     pub fn service_folder(&self, service: &config::Service) -> Result<PathBuf> {
         if !self.has(service) {
             bail!(
-                "the work {} has no worktree of {}. `loopness pane open {}` adds it.",
+                "the work {} has no worktree of {}. Click {} in the board of the work, or tell the Architect: the worktree comes with the pane.",
                 self.work.as_deref().unwrap_or_default(),
                 service.name,
                 service.name
@@ -409,7 +417,7 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
         output::error(
             "note",
             &format!(
-                "the board pane did not open ({error:#}). `loopness board pane open` opens it."
+                "the board pane did not open ({error:#}). Tell the Architect to open the board."
             ),
         );
     }
@@ -417,7 +425,7 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
     if project.work.is_none() && !project.root.join(INITIALIZED).is_file() {
         let program = std::env::current_exe().context("cannot find the loopness program")?;
         let command = format!(
-            "{} first-run --pane {} --cli {}",
+            "{ENV_PROGRAM}={MARK} {} first-run --pane {} --cli {}",
             shell_quote(&program.to_string_lossy()),
             pane.0,
             shell_quote(&cli.key)
