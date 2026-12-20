@@ -66,7 +66,7 @@ Given the session `shop-fix` of the work `fix` with no worktree
 When the Architect of the work runs `loopness pane open api`
 Then the work gets the worktree of `api`, and the pane of `api` starts in `.loopness/works/fix/tree/api`
 And `loopness where api` in the work gives that folder
-And `loopness where web` in the work fails with the exit code 2: "the work fix has no worktree of web. `loopness pane open web` adds it."
+And `loopness where web` in the work fails with the exit code 2: "the work fix has no worktree of web. Click web in the board of the work, or tell the Architect: the worktree comes with the pane."
 And `loopness info` in the work shows `work: fix` and the worktree folder of `api`
 
 ### SC231 — The state of a work
@@ -82,7 +82,7 @@ And the event `opened` of a reviewer of the work has `"work":"fix"` in `.loopnes
 ### SC232 — exec and the gate in a work
 
 Given the work `fix` with the services `api` (`host`), `web` (`compose-run`) and `jobs` (`docker-exec`, container `jobs-1`)
-When the agent `api` of the work runs `loopness exec pwd`, and a person runs `loopness exec --agent web --print npm test` and `loopness exec --agent jobs --print pytest` in the work
+When the agent `api` of the work runs `loopness exec pwd`, and the Architect runs `loopness exec --agent web --print npm test` and `loopness exec --agent jobs --print pytest` in the work
 Then `pwd` prints the worktree folder of `api`
 And the command of `web` runs in its worktree folder
 And `docker inspect` gives the compose project `shop`, the service `jobs`, the working folder and the compose file of the main folder of `jobs`
@@ -166,7 +166,7 @@ And `loopness work open root site` then names only `AGENTS.md`: `api/AGENTS.md` 
 ### SC242 — A job of the main session while a work runs
 
 Given the reviewer `codereview-api` of the main session is busy, and the session `shop-fix` of a work runs
-When a person runs `loopness reviewer close codereview-api` in the project, and the reviewer gets idle
+When the Architect runs `loopness reviewer close codereview-api` in the project, and the reviewer gets idle
 Then the job of the scheduled close closes the reviewer of the main session
 
 ### SC243 — A session of a different project
@@ -319,7 +319,7 @@ And the work is complete: the worktree has the files of the agents, and the loop
 ### SC361 — The errors of a Docker command on a worktree
 
 Given the work `fix` with the service `jobs` in the exec mode `docker-exec`
-When a person runs `loopness exec --agent jobs --print pytest` in the work
+When the Architect runs `loopness exec --agent jobs --print pytest` in the work
 Then a container that docker cannot read gives `cannot read the container` with the error of docker
 And a container with too few labels gives `docker inspect gave no labels`
 And a compose folder that is not in the repository of the service gives an error with the 2 paths

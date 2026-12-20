@@ -18,17 +18,17 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 
 ## The reviewer
 
-- Each review gets a new reviewer with a clean context: `loopness reviewer open api` opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
+- Each review gets a new reviewer with a clean context: for a review of `api`, the Architect opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
 - The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again. A click on the gate row shows the report of the gate in a popup.
 - The service agent reports `FIXED` to `codereview`, and Loopness gives it to the reviewer of that service.
-- After `REVIEW COMPLETE`, the Architect closes the reviewer: `loopness reviewer close codereview-api`. If the reviewer still works, it closes when it is idle.
+- After `REVIEW COMPLETE`, the Architect closes the reviewer. If the reviewer still works, it closes when it is idle.
 
 ## The gate
 
-- The gate runs first, with no AI: `loopness gate api` runs the lint, format, type and test commands of the service, at the same time. A problem counts only on a line that the change adds or changes, so the old problems of a repository do not stop a review. A red gate goes back to the service agent before the rest of the review.
+- The gate runs first, with no AI. It runs the lint, format, type and test commands of the service, at the same time. A problem counts only on a line that the change adds or changes, so the old problems of a repository do not stop a review. A red gate goes back to the service agent before the rest of the review.
 - The commands come from the service profile of the service: [Skills and instruction files](skills.md#the-service-profile) tells how to set them.
 - The CRAP check of the gate gives each changed function a score: CRAP = CC² × (1 − coverage)³ + CC. CC is the cyclomatic complexity, from tree-sitter, for Python, TypeScript, JavaScript, Rust, Go and Java. The coverage comes from the report of the `coverage` command: LCOV, Cobertura XML, JaCoCo XML or the Go profile. A function above `[crap] limit` (the default is 10) gets the mark `!` in the table of `gate.md`. The check never makes the gate red: the reviewer applies the rules. A function with CC above the limit must not be new, and its CC must not grow.
-- `loopness gate SERVICE` gives exit 0 for green, 3 for red (a problem on a changed line, or a test that fails) and 4 for incomplete (a tool stopped). `--out DIR` writes `gate.md` and `gate.json`.
+- The gate is green, red (a problem on a changed line, or a test that fails) or incomplete (a tool stopped). Its report is `gate.md` in the folder of the review.
 
 ## Solo mode and parts mode
 
@@ -41,4 +41,4 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 - Each finding has a location, a failure scenario, the evidence and a severity level.
 - The review ends with `SHIP` or `DO NOT SHIP`.
 - `loopness review numbers` shows the numbers of each review: the minutes to `REVIEW COMPLETE`, the fix rounds, the findings and the verdict. They come from the events that Loopness records in `.loopness/state/reviews.jsonl`.
-- `tasks/INDEX.md` of the codereview folder has 1 line for each past review. A reviewer reads it before it sets a severity. `loopness reviewer close` writes it again.
+- `tasks/INDEX.md` of the codereview folder has 1 line for each past review. A reviewer reads it before it sets a severity. Loopness writes it again when a reviewer closes.

@@ -31,11 +31,11 @@ The Architect has these skills: `product`, `delegate`, `communicate`, `discussio
 - After `DONE`, it opens a reviewer and sends `/codereview` to it. The review of 1 service alone is usually the better default: the reviews run at the same time.
 - After `REVIEW COMPLETE`, it closes the reviewer. After `SHIP`, it sends `/clear` to the pane of each service of the review.
 - It keeps the board current at each event. It adds a line to the loop log for a step that no command sees.
-- It acts on the exit code of each `loopness send`. It never presses Enter in the pane of an agent, and it never tells an agent to commit or push.
+- It makes sure that each message arrived. It never presses Enter in the pane of an agent, and it never tells an agent to commit or push.
 
 ### communicate: read the panes
 
-- It reads the screen of an agent with `loopness capture`, with no change of the active pane.
+- It reads the screen of an agent, with no change of the active pane.
 - It finds the cause when a message did not arrive, and the folder of an agent.
 
 ### discussion: talk, change nothing
@@ -97,8 +97,8 @@ The rules of each change:
 
 ### communicate: talk to the other agents
 
-- It sends `DONE` to the Architect and `FIXED` to the reviewer with `loopness send`, and it acts on the exit code.
-- It reads the pane of an other agent with `loopness capture`.
+- It sends `DONE` to the Architect and `FIXED` to the reviewer, and it makes sure that each message arrived.
+- It reads the pane of an other agent.
 
 ### The git skills
 
@@ -115,7 +115,7 @@ The reviewer has 2 skills: `codereview` and `communicate`.
 
 ### codereview: review a change
 
-- `loopness review start` selects solo mode or parts mode. In solo mode, the lead reviewer starts the gate and does the 4 parts 1 at a time: correctness, scenarios, tests, and security and rules. In parts mode, the gate and 4 part sessions run at the same time.
+- Loopness selects solo mode or parts mode from the config and the size of the change. In solo mode, the lead reviewer starts the gate and does the 4 parts 1 at a time: correctness, scenarios, tests, and security and rules. In parts mode, the gate and 4 part sessions run at the same time.
 - Plan verification comes first: the task file, the plan of the service and the diff must agree.
 - Each finding has a severity: Critical, High, Medium, Low or Nitpick. A finding of Medium or higher goes to the service as a fix round. A Low finding goes with other fixes, or it stays in the review text. A Nitpick always stays in the review text.
 - A list of what is not a finding keeps the noise low. Examples: a style preference, or a refactor of code that the change does not touch.
@@ -125,8 +125,8 @@ The reviewer has 2 skills: `codereview` and `communicate`.
 
 ### communicate: send the findings
 
-- It sends each fix round to the service, and the verdict to the Architect, with `loopness send`.
-- It reads the pane of an other agent with `loopness capture`.
+- It sends each fix round to the service, and the verdict to the Architect.
+- It reads the pane of an other agent.
 
 ## The skills of the optional packs
 
@@ -172,7 +172,7 @@ Loopness finds the main language of each repository, and it installs a language 
 
 ## The service profile
 
-The commands of the checks of each service are in its table of `loopness.toml`. The agent runs them with `loopness exec` before each report, the review gate runs them, and `loopness info` shows them.
+The commands of the checks of each service are in its table of `loopness.toml`. The agent runs them before each report, the review gate runs them, and `loopness info` shows them.
 
 ```toml
 [[services]]
@@ -189,4 +189,4 @@ coverage_report = "lcov.info"
 
 `loopness service set api --tests "cargo test" --lint "cargo clippy"` sets them. An empty value removes a command. Write the checks as a `[services.checks]` table, as above: `service set` and `init` refuse to change a table in 1 line, for example `checks = { lint = "cargo clippy" }`. The keys are `lint`, `format` (a check that changes no file), `types`, `tests` and `coverage`, and `coverage_report`: the file that the `coverage` command writes, from the folder where it runs. With `coverage` and `coverage_report`, the gate runs the `coverage` command in place of the `tests` command, so the suite runs 1 time, and the CRAP check reads the report.
 
-Each command is a line for `sh -c`. The agent runs it with `loopness exec sh -c '<command>'`, in the place where the service runs its commands. `loopness exec` runs each command, so your CLI asks you before each run. If you allow `loopness exec` in the settings of your CLI, an agent can run each command with no question, not only the checks. Allow it only when you accept this risk.
+Each command is a line for `sh -c`. The agent runs each check command through Loopness, in the place where the service runs its commands. Your CLI asks you before each run. If you allow this Loopness command in the settings of your CLI, an agent can run each command with no question, not only the checks. Allow it only when you accept this risk.

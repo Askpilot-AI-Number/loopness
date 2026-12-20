@@ -13,6 +13,7 @@ pub mod reviewers;
 pub mod sync;
 pub mod worktree;
 
+use crate::access::{ENV_PROGRAM, MARK};
 use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
 use anyhow::{Context, Result, bail};
@@ -314,6 +315,7 @@ fn loopness_command(root: &Path, env: &[(String, String)], args: &[&str]) -> Res
         .args(args)
         .current_dir(root)
         .envs(env.iter().map(|(key, value)| (key, value)))
+        .env(ENV_PROGRAM, MARK)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

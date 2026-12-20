@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Mode, Sandbox, TmuxServer, read, set_mode, wait_for, write};
+use common::{Mode, PROGRAM, Sandbox, TmuxServer, read, set_mode, wait_for, write};
 use loopness::mux::PaneId;
 use std::path::PathBuf;
 use std::process::{Output, Stdio};
@@ -136,6 +136,11 @@ fn run_in(
 /// Run loopness as a person in the project folder, in the main session.
 fn run(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
     run_in(sandbox, server, "work/shop", "", "", args)
+}
+
+/// `loopness work sync WORK --events`, as the sync popup runs it.
+fn events(sandbox: &Sandbox, server: &TmuxServer, work: &str) -> Output {
+    sandbox.session_program(server, "work/shop", &["work", "sync", work, "--events"])
 }
 
 /// Run loopness as the Architect of the work `fix`.
@@ -477,7 +482,7 @@ fn sc230_a_service_pane_in_a_work() {
     let (code, text) = failure(&in_work(&sandbox, &server, &["where", "web"]));
     assert_eq!(code, 2);
     assert!(
-        text.contains("the work fix has no worktree of web. `loopness pane open web` adds it."),
+        text.contains("the work fix has no worktree of web. Click web in the board of the work, or tell the Architect"),
         "{text}"
     );
     let info = success(&in_work(&sandbox, &server, &["info"]));
@@ -538,7 +543,7 @@ fn sc231_the_state_of_a_work() {
     assert_eq!(opened["event"], "opened");
     assert_eq!(opened["work"], "fix");
     // The commit check from the worktree folder, with no LOOPNESS_WORK: the folder gives the work.
-    let from_tree = |args: &[&str]| run_in(&sandbox, &server, &tree("api"), "", "", args);
+    let from_tree = |args: &[&str]| run_in(&sandbox, &server, &tree("api"), "", "architect", args);
     success(&from_tree(&["board", "set", "B1", "ship"]));
     commit(&sandbox, &tree("api"), "fix.txt");
     success(&from_tree(&["board", "check"]));
@@ -608,7 +613,8 @@ fn sc232_exec_and_the_gate_in_a_work() {
         &server,
         &["work", "open", "fix", "api", "web", "jobs", "old"],
     ));
-    let person = |args: &[&str]| run_in(&sandbox, &server, "work/shop", "fix", "", args);
+    let architect =
+        |args: &[&str]| run_in(&sandbox, &server, "work/shop", "fix", "architect", args);
 
     let folder = success(&run_in(
         &sandbox,
@@ -618,10 +624,12 @@ fn sc232_exec_and_the_gate_in_a_work() {
         "api",
         &["exec", "sh", "-c", "pwd"],
     ));
-    let web = success(&person(&[
+    let web = success(&architect(&[
         "exec", "--agent", "web", "--print", "npm", "test",
     ]));
-    let jobs = success(&person(&["exec", "--agent", "jobs", "--print", "pytest"]));
+    let jobs = success(&architect(&[
+        "exec", "--agent", "jobs", "--print", "pytest",
+    ]));
 
     assert_eq!(folder.trim(), sandbox.real(&tree("api")).to_string_lossy());
     assert!(
@@ -649,7 +657,7 @@ fn sc232_exec_and_the_gate_in_a_work() {
     );
     // The gate runs a check only for a changed file.
     write(&sandbox.path(&tree("api/README.md")), "changed\n");
-    let report = success(&person(&["gate", "api", "--json"]));
+    let report = success(&architect(&["gate", "api", "--json"]));
     let report: serde_json::Value = serde_json::from_str(&report).unwrap();
     assert_eq!(
         report["folder"],
@@ -660,7 +668,7 @@ fn sc232_exec_and_the_gate_in_a_work() {
         sandbox.real(&tree("api")).to_string_lossy()
     );
     assert!(!sandbox.path("work/shop/api/.lint-folder").exists());
-    let (code, text) = failure(&person(&["exec", "--agent", "old", "--print", "pytest"]));
+    let (code, text) = failure(&architect(&["exec", "--agent", "old", "--print", "pytest"]));
     assert_eq!(code, 2);
     assert!(text.contains("compose-run"), "{text}");
 }
@@ -1046,7 +1054,7 @@ fn sc242_a_job_of_the_main_session_while_a_work_runs() {
     }
 }
 
-/// `loopness reviewer close codereview-api` as a person in the main session, with a short step of
+/// `loopness reviewer close codereview-api` as the Architect of the main session, with a short step of
 /// the scheduled close.
 fn run_with_step(sandbox: &Sandbox, server: &TmuxServer) -> String {
     let output = sandbox
@@ -1055,6 +1063,7 @@ fn run_with_step(sandbox: &Sandbox, server: &TmuxServer) -> String {
         .env("LOOPNESS_TMUX_SOCKET", &server.name)
         .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
         .env("LOOPNESS_REVIEW_CLOSE_STEP", "0.2")
+        .env("LOOPNESS_AGENT", "architect")
         .args(["reviewer", "close", "codereview-api"])
         .stdin(Stdio::null())
         .output()
@@ -1190,11 +1199,7 @@ fn sc248_the_events_of_a_sync() {
     success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
     push_upstream(&sandbox, "api", "one.txt");
 
-    let output = success(&run(
-        &sandbox,
-        &server,
-        &["work", "sync", "fix", "--events"],
-    ));
+    let output = success(&events(&sandbox, &server, "fix"));
 
     let events: Vec<serde_json::Value> = output
         .lines()
@@ -1457,6 +1462,7 @@ fn sc254_a_fetch_that_waits() {
         .env("LOOPNESS_TMUX_SOCKET", &server.name)
         .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
         .env("LOOPNESS_FETCH_TIMEOUT", "2")
+        .env(PROGRAM.0, PROGRAM.1)
         .args(["work", "sync", "fix", "--events"])
         .stdin(Stdio::null())
         .output()
@@ -1738,20 +1744,12 @@ fn sc308_the_edges_of_close_remove_and_sync() {
         "the work fix has no worktree of web",
     );
     refuses(&["work", "sync", "nope"], "no work `nope`");
-    let (code, output) = failure(&run(
-        &sandbox,
-        &server,
-        &["work", "sync", "nope", "--events"],
-    ));
+    let (code, output) = failure(&events(&sandbox, &server, "nope"));
     assert_eq!(code, 1, "{output}");
     assert!(output.contains("no work `nope`"), "{output}");
 
     // The worktree has the base already.
-    let output = success(&run(
-        &sandbox,
-        &server,
-        &["work", "sync", "fix", "--events"],
-    ));
+    let output = success(&events(&sandbox, &server, "fix"));
     assert!(output.contains("no new commits on origin/main"), "{output}");
     assert!(
         output.contains("HEAD = origin/main · no new commits"),
@@ -1771,10 +1769,7 @@ fn sc308_the_edges_of_close_remove_and_sync() {
         "case \"$*\" in *show-current*) '{}' \"$@\"; s=$?; /bin/rm -f \"$0\"; exit $s;; esac",
         real.display()
     ));
-    let output = String::from_utf8_lossy(
-        &run(&sandbox, &server, &["work", "sync", "fix", "--events"]).stdout,
-    )
-    .into_owned();
+    let output = String::from_utf8_lossy(&events(&sandbox, &server, "fix").stdout).into_owned();
     assert!(output.contains("cannot start git"), "{output}");
     sandbox.link("git");
     // The integration flow: the base is the integration branch.
@@ -1787,10 +1782,7 @@ fn sc308_the_edges_of_close_remove_and_sync() {
             "flow = \"integration\"\nintegration = \"develop\"",
         ),
     );
-    let output = String::from_utf8_lossy(
-        &run(&sandbox, &server, &["work", "sync", "fix", "--events"]).stdout,
-    )
-    .into_owned();
+    let output = String::from_utf8_lossy(&events(&sandbox, &server, "fix").stdout).into_owned();
     assert!(output.contains("origin/develop"), "{output}");
     write(&path, &config);
 
@@ -1920,6 +1912,7 @@ fn sc313_the_ssh_command_and_the_stop_of_a_fetch() {
             .env("LOOPNESS_TMUX_SOCKET", &server.name)
             .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
             .env("LOOPNESS_FETCH_TIMEOUT", "2")
+            .env(PROGRAM.0, PROGRAM.1)
             .args(["work", "sync", "fix", "--events"])
             .stdin(Stdio::null());
         for (key, value) in env {
@@ -2166,7 +2159,7 @@ fn sc361_the_errors_of_a_docker_command_on_a_worktree() {
             &server,
             "work/shop",
             "fix",
-            "",
+            "architect",
             &["exec", "--agent", "jobs", "--print", "pytest"],
         );
         assert!(!output.status.success());

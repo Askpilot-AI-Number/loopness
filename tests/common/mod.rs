@@ -7,6 +7,9 @@
 use std::fs;
 use std::path::Path;
 
+/// The mark of a command that a program of Loopness starts (`docs/scenarios/access.md`).
+pub const PROGRAM: (&str, &str) = ("LOOPNESS_PROGRAM", "1");
+
 /// The empty row above the banner, and the 5 rows of the banner (SC400).
 pub const BANNER: &str = "
   ▄▄▄      ▄▄▄      ▄▄▄      ▄▖
@@ -55,7 +58,7 @@ pub use unix::*;
 
 #[cfg(unix)]
 mod unix {
-    use super::write;
+    use super::{PROGRAM, write};
     use loopness::detect::program;
     use loopness::mux::{Mux, PaneId, Tmux};
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -352,6 +355,33 @@ mod unix {
             }
         }
 
+        /// Wait until the screen shows the frame of the board pane of `session` at its size: the
+        /// version row is its last row, and the first service is 2 rows below `SERVICES`. After a new
+        /// size, tmux shows the old frame in more rows until the board draws again (tmux 3.7c), and
+        /// the board drops each click in that time (SC335).
+        pub fn settled(&self, server: &TmuxServer, session: &str) {
+            let panes = server.tmux.panes(session, &["@loopness-board"]).unwrap();
+            let board = panes
+                .iter()
+                .find(|pane| pane.options[0] == "1")
+                .expect("the board pane");
+            let start = Instant::now();
+            loop {
+                let version = self.find_in("loopness v", "loopness v").1;
+                let title = self.find_in("SERVICES", "SERVICES").1;
+                let first = self.find_in("▇ ", "▇").1;
+                if version == board.top + board.height && first == title + 2 {
+                    return;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "{}",
+                    self.screen()
+                );
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+
         /// Click the middle of the first `text` in a row that has `marker`.
         pub fn click_text(&self, marker: &str, text: &str) {
             let (x, y) = self.find_in(marker, text);
@@ -498,7 +528,13 @@ esac"#;
 
         /// Run loopness with `args` in `folder` of the sandbox, with no terminal.
         pub fn loopness(&self, folder: &str, args: &[&str]) -> Output {
+            self.loopness_as(folder, "", args)
+        }
+
+        /// `loopness` as the agent `agent`. An empty agent is a person.
+        pub fn loopness_as(&self, folder: &str, agent: &str, args: &[&str]) -> Output {
             self.command(env!("CARGO_BIN_EXE_loopness"))
+                .env("LOOPNESS_AGENT", agent)
                 .current_dir(self.path(folder))
                 .args(args)
                 .stdin(Stdio::null())
@@ -644,11 +680,24 @@ esac"#;
             agent: &str,
             args: &[&str],
         ) -> Output {
-            let mut command = self.command(env!("CARGO_BIN_EXE_loopness"));
-            if !agent.is_empty() {
-                command.env("LOOPNESS_AGENT", agent);
-            }
-            command
+            self.session_with(server, folder, ("LOOPNESS_AGENT", agent), args)
+        }
+
+        /// Run loopness as a program of Loopness (`docs/scenarios/access.md`), with `args` in
+        /// `folder`, on the private tmux server `server`.
+        pub fn session_program(&self, server: &TmuxServer, folder: &str, args: &[&str]) -> Output {
+            self.session_with(server, folder, PROGRAM, args)
+        }
+
+        fn session_with(
+            &self,
+            server: &TmuxServer,
+            folder: &str,
+            (name, value): (&str, &str),
+            args: &[&str],
+        ) -> Output {
+            self.command(env!("CARGO_BIN_EXE_loopness"))
+                .env(name, value)
                 .current_dir(self.path(folder))
                 .env("LOOPNESS_TMUX_SOCKET", &server.name)
                 .env("LOOPNESS_TMUX_CONFIG", "/dev/null")

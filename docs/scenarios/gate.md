@@ -33,7 +33,7 @@ The tests are in `tests/gate.rs`. SC200 runs on each system. The other tests run
 ### SC198 — A green gate
 
 Given the service `api` with a committed file `old.py` and a changed file `calc.py`, the lint command that reports `old.py:2:1: E1 old problem` with exit 1, and a tests command that passes
-When the person runs `loopness gate api`
+When the reviewer runs `loopness gate api`
 Then the exit code is 0, and the report says `GREEN`
 And lint is `pass` with 1 location in other files, and the tests are `pass`
 And the list "other files" has `old.py:2: E1 old problem`
@@ -42,7 +42,7 @@ And the list "other files" has `old.py:2: E1 old problem`
 
 Given the service `api` with a change of line 3 of `calc.py`, a move of `old.py` to `pkg/old.py` with no other change, and a change of lines 1 and 5 of `notes.txt`, where the new line 1 is `++ counter`
 And the lint command reports `calc.py:3:1: E1 new problem`, `calc.py:1:1: E2 near problem`, `pkg/old.py:2:1: E3 moved problem` and `notes.txt:5:1: E4 line five`
-When the person runs `loopness gate api`
+When the reviewer runs `loopness gate api`
 Then the exit code is 3, and the report says `RED`
 And the findings of lint have `calc.py:3: E1 new problem` and `notes.txt:5: E4 line five`: the file, the line, and the text of the output line without the location at its start
 And `calc.py:1` is in the list for the reviewer, not in the findings
@@ -71,21 +71,21 @@ And a location after a first word that is not `-->` gets the full line as its te
 ### SC201 — A file with no line
 
 Given the service `api` with a change of `calc.py` and a new file `new.py`, and the format command that prints `[warn] calc.py` and `[warn] new.py` with exit 1
-When the person runs `loopness gate api`
+When the reviewer runs `loopness gate api`
 Then the exit code is 3: `new.py` is a finding of format
 And `calc.py` is in the list for the reviewer
 
 ### SC202 — The tests fail
 
 Given the service `api` with a change, and the tests command that prints 50 lines, then `1 failed, 4 passed`, with exit 1
-When the person runs `loopness gate api`
+When the reviewer runs `loopness gate api`
 Then the exit code is 3, and tests is `fail` with the summary `1 failed, 4 passed`
 And the report has the last 40 lines of the output
 
 ### SC203 — An incomplete gate
 
 Given the service `api` with a change, the types command that prints `internal error` with exit 2, and the lint command `nosuchtool .`
-When the person runs `loopness gate api`
+When the reviewer runs `loopness gate api`
 Then the exit code is 4, and the report says `INCOMPLETE`
 And types is `error`, and lint is `missing`
 And a types command that a signal stops is `error`: "the tool stopped with exit -1"
@@ -98,7 +98,7 @@ And so `6 passed`, which the process of its own group prints 0.5 seconds after t
 ### SC204 — Skip
 
 Given the service `api` with no format command and with no change
-When the person runs `loopness gate api`
+When the reviewer runs `loopness gate api`
 Then format is `skip`: no command, and lint and types are `skip`: no changed file
 And the tests run
 And `--only tests` runs only the tests, and `--only nothing` fails with the exit code 2 and names the checks
@@ -107,7 +107,7 @@ And when the change only deletes a file, lint runs
 ### SC205 — The report files and the base
 
 Given the service `api` with 2 commits, and a lint command of 0.3 seconds with a problem on a line that the last commit changed
-When the person runs `loopness gate api --base HEAD~1 --out DIR`
+When the reviewer runs `loopness gate api --base HEAD~1 --out DIR`
 Then the exit code is 3, and the output is 1 line with the verdict and the path of `DIR/gate.md`
 And `DIR/gate.md` has the report, and `DIR/gate.json` has the verdict, the changed files and each check
 And `DIR/gate.json` has the time of each check in seconds with 1 decimal: 0.3 or more for lint
@@ -117,14 +117,14 @@ And with a base branch that changed `old.py` after the start of the work, `--bas
 ### SC206 — The exec mode
 
 Given the service `worker` with `exec = "docker-exec"` and `container = "jobs"`, a fake `docker` program, and a change of `calc.py`
-When the person runs `loopness gate worker`
+When the reviewer runs `loopness gate worker`
 Then docker gets `exec jobs sh -c` with the command of each check
 And the location `/srv/app/calc.py:2:1` of the container matches the changed line 2 of `calc.py`
 
 ### SC207 — The gate cannot run
 
 Given a project with the services `api`, `docs` with no git repository, and `worker` with a container that does not run
-When the person runs `loopness gate nothing`, `loopness gate docs` and `loopness gate worker`
+When the reviewer runs `loopness gate nothing`, `loopness gate docs` and `loopness gate worker`
 Then each run fails with the exit code 2
 And the errors name the services, the folder with no git repository, and the container that does not run
 
@@ -190,7 +190,7 @@ And a report of an unknown format is an error with its first line, and a report 
 
 Given the service `api` with the commands `tests` and `coverage`, and `coverage_report = "coverage.xml"`, where `coverage` writes a Cobertura report
 And a change that adds the function `risky` with CC 6 and no coverage, adds 1 `if` to the function `grade`, changes a line of `same` with no change of its CC, and removes 1 `if` from `keep`, where the report has no line of `same` and `keep`
-When the person runs `loopness gate api --out DIR`
+When the reviewer runs `loopness gate api --out DIR`
 Then the exit code is 0, and the report says `GREEN`: `crap` never makes the gate red
 And `crap` is `pass`, and the tests check ran the `coverage` command, not the `tests` command
 And `DIR/gate.md` has the table in this order: `risky` with the mark `!` and `new`, `grade` with `+1`, then the `n/a` rows "no coverage lines" `keep` with `-1` and `same` with `0`, and the summary line
@@ -203,7 +203,7 @@ And when the setter gets 1 more `if`, its ΔCC is `+1`: it compares with the set
 
 Given the service `api` with `app/calc.py` and `scripts/calc.py`, where the report of coverage.py with `--cov=app` lists `app/calc.py` as `calc.py` in the `<source>` folder `app`
 And a change of `app/calc.py`, of the test file `app/tests/test_calc.py` and of `scripts/tool.py`, and a new file `app/extra.py` that the report does not list
-When the person runs `loopness gate api`
+When the reviewer runs `loopness gate api`
 Then `app/calc.py` has rows, and the test file has no row
 And `app/extra.py` has an `n/a` row with "not in the coverage report"
 And `scripts/tool.py` has no row: no file of the report is in a folder above it
@@ -239,7 +239,7 @@ And `loopness info` shows the coverage report of `api` and the CRAP limit
 In the loop of S11b, the sandbox of Codex blocked Docker, and `loopness gate` said that the container does not run. Docker 29.8.0 gives "permission denied while trying to connect to the docker API at <socket>" for a blocked socket, and "no such object: <name>" for a container that does not exist.
 
 Given the service `worker` with `exec = "docker-exec"` and `container = "jobs"`, and a `docker` that gives "permission denied while trying to connect to the docker API at unix:///srv/docker.sock"
-When the person runs `loopness gate worker`
+When the reviewer runs `loopness gate worker`
 Then the gate fails with the exit code 2, and the error has the text of docker
 And the error does not say that the container does not run
 And with a `docker` that gives "Error: no such object: jobs", the error says that the container `jobs` of `worker` does not run
@@ -281,7 +281,7 @@ And a changed file that is not UTF-8 gets no CRAP row
 ### SC324 — The edges of the gate command
 
 Given the service `api` with a `lint` command
-When the person runs `loopness gate api` at its limits
+When the reviewer runs `loopness gate api` at its limits
 Then a change of a file with no newline at its end gives its new lines
 And the same finding 2 times shows 1 time
 And the report keeps 300 characters of a text: 2 findings whose texts differ after them show 1 time

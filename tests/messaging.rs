@@ -55,7 +55,7 @@ fn session(services: &[&str], files: &[&str]) -> (Sandbox, TmuxServer) {
 fn open(sandbox: &Sandbox, server: &TmuxServer, agents: &[&str]) {
     let mut args = vec!["pane", "open"];
     args.extend(agents);
-    success(&sandbox.session(server, "work/shop", &args));
+    success(&sandbox.session_as(server, "work/shop", "architect", &args));
     for agent in agents {
         wait_for(
             &server.tmux,
@@ -172,7 +172,12 @@ fn sc131_the_text_stays_in_the_input_line() {
 #[test]
 fn sc132_the_pane_waits_for_a_person() {
     let (sandbox, server) = session(&["api", "web"], &["api/.fake-dialog", "web/.fake-quiet"]);
-    success(&sandbox.session(&server, "work/shop", &["pane", "open", "api", "web"]));
+    success(&sandbox.session_as(
+        &server,
+        "work/shop",
+        "architect",
+        &["pane", "open", "api", "web"],
+    ));
     wait_for(&server.tmux, &pane(&server, "api"), "enter to confirm");
     wait_for(&server.tmux, &pane(&server, "web"), "agent=web");
 
@@ -279,7 +284,7 @@ fn sc133_a_dispatch_to_a_service_with_uncommitted_files() {
     write(&sandbox.path("work/shop/api/new.txt"), "a change\n");
     let server = TmuxServer::new();
     success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
-    success(&sandbox.session(&server, "work/shop", &["pane", "open", "app"]));
+    success(&sandbox.session_as(&server, "work/shop", "architect", &["pane", "open", "app"]));
     wait_for(&server.tmux, &pane(&server, "app"), "agent=app");
     let output = architect(&sandbox, &server, &["send", "app", "/teamwork task-2"]);
     assert_eq!(code(&output).0, 0, "{}", code(&output).1);
@@ -334,7 +339,12 @@ fn sc135_the_skill_call_of_the_recipient() {
 #[test]
 fn sc136_broadcast() {
     let (sandbox, server) = session(&["api", "web"], &["web/.fake-dialog"]);
-    success(&sandbox.session(&server, "work/shop", &["pane", "open", "api", "web"]));
+    success(&sandbox.session_as(
+        &server,
+        "work/shop",
+        "architect",
+        &["pane", "open", "api", "web"],
+    ));
     wait_for(&server.tmux, &pane(&server, "api"), "agent=api");
     wait_for(&server.tmux, &pane(&server, "web"), "enter to confirm");
 
@@ -367,7 +377,8 @@ fn sc137_capture_and_focus() {
     wait_for(&server.tmux, &pane(&server, "api"), "got: /lines 300");
     let before = input(&sandbox, "api");
 
-    let text = success(&sandbox.session(&server, "work/shop", &["capture", "api", "50"]));
+    let text =
+        success(&sandbox.session_as(&server, "work/shop", "architect", &["capture", "api", "50"]));
 
     assert!(text.lines().count() <= 50, "{text}");
     assert!(text.contains("row 300"), "{text}");
@@ -383,9 +394,9 @@ fn sc137_capture_and_focus() {
             "#{pane_active}",
         ]) == "1"
     };
-    success(&sandbox.session(&server, "work/shop", &["focus", "architect"]));
+    success(&sandbox.session_as(&server, "work/shop", "architect", &["focus", "architect"]));
     assert!(active("architect"));
-    success(&sandbox.session(&server, "work/shop", &["focus", "api"]));
+    success(&sandbox.session_as(&server, "work/shop", "architect", &["focus", "api"]));
     assert!(active("api") && !active("architect"));
 }
 
@@ -393,9 +404,16 @@ fn sc137_capture_and_focus() {
 fn sc138_the_loop_log() {
     let (sandbox, server) = session(&["api"], &[]);
     open(&sandbox, &server, &["api"]);
-    success(&sandbox.session(&server, "work/shop", &["send", "api", "hello"]));
-    success(&sandbox.session(&server, "work/shop", &["log", "plan", "started"]));
-    success(&sandbox.session(&server, "work/shop", &["pane", "close", "api"]));
+    success(&sandbox.session_as(&server, "work/shop", "architect", &["send", "api", "hello"]));
+    success(&sandbox.session_as(
+        &server,
+        "work/shop",
+        "architect",
+        &["log", "plan", "started"],
+    ));
+    // A program of Loopness with no agent name.
+    success(&sandbox.session_program(&server, "work/shop", &["log", "a", "note"]));
+    success(&sandbox.session_as(&server, "work/shop", "architect", &["pane", "close", "api"]));
     success(&sandbox.session(&server, "work/shop", &["--stop"]));
 
     assert_eq!(
@@ -403,8 +421,9 @@ fn sc138_the_loop_log() {
         [
             "the session shop started",
             "api: the pane opened",
-            "a person → api: hello",
-            "a person: plan started",
+            "architect → api: hello",
+            "architect: plan started",
+            "a person: a note",
             "api: the pane closed",
             "the session shop stopped",
         ]
@@ -461,8 +480,13 @@ fn sc139_the_popup_of_the_loop_log() {
         let popup = scope.spawn(|| sandbox.session(&server, "work/shop", &["log", "--popup"]));
         terminal.wait_for("LOOP LOG");
         terminal.wait_for("the session shop started");
-        success(&sandbox.session(&server, "work/shop", &["log", "a", "new", "line"]));
-        terminal.wait_for("a person: a new line");
+        success(&sandbox.session_as(
+            &server,
+            "work/shop",
+            "architect",
+            &["log", "a", "new", "line"],
+        ));
+        terminal.wait_for("architect: a new line");
         terminal.keys(&["Escape"]);
         sleep(Duration::from_millis(500));
         assert!(
@@ -488,7 +512,7 @@ fn sc278_a_sandbox_blocks_the_tmux_server() {
          esac",
     );
 
-    let output = sandbox.loopness("work/shop", &["send", "architect", "hi"]);
+    let output = sandbox.loopness_as("work/shop", "architect", &["send", "architect", "hi"]);
 
     let (exit, error) = code(&output);
     assert_eq!(exit, 2, "{error}");
@@ -650,7 +674,7 @@ fn sc358_the_edges_of_the_loop_log() {
     assert_eq!(success(&sandbox.loopness("work/shop", &["log"])), "");
     // A log that loopness cannot open: the line goes, and the command works.
     std::fs::create_dir_all(&log).unwrap();
-    success(&sandbox.loopness("work/shop", &["log", "plan"]));
+    success(&sandbox.loopness_as("work/shop", "architect", &["log", "plan"]));
     assert!(log.is_dir());
     std::fs::remove_dir(&log).unwrap();
     // The offset of `date`, and a `date` that gives no offset: the time stays in UTC.

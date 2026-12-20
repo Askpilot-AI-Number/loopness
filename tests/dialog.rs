@@ -1653,6 +1653,7 @@ fn sc341_a_popup_whose_terminal_goes_away() {
         std::fs::write(&data, json).unwrap();
         errors.borrow_mut().push(error.clone());
         Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .env(common::PROGRAM.0, common::PROGRAM.1)
             .arg("popup")
             .arg(format!("@{}", data.display()))
             .env("HOME", folder.path())
@@ -1869,6 +1870,7 @@ fn sc341_a_popup_whose_terminal_goes_away() {
 fn sc342_the_data_of_a_popup_that_is_not_valid() {
     let popup = |data: &str| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .env(common::PROGRAM.0, common::PROGRAM.1)
             .args(["popup", data])
             .output()
             .unwrap();

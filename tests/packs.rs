@@ -138,14 +138,14 @@ mod unix {
 
     /// Run loopness in the project `shop`; it must succeed.
     fn ok(sandbox: &Sandbox, args: &[&str]) -> String {
-        let (code, out, error) = text(&sandbox.loopness("work/shop", args));
+        let (code, out, error) = text(&sandbox.loopness_as("work/shop", "architect", args));
         assert_eq!(code, 0, "{args:?}\n{out}\n{error}");
         out
     }
 
     /// Run loopness in the project `shop`; it must fail with the exit code 2. The error text.
     fn fails(sandbox: &Sandbox, args: &[&str]) -> String {
-        let (code, out, error) = text(&sandbox.loopness("work/shop", args));
+        let (code, out, error) = text(&sandbox.loopness_as("work/shop", "architect", args));
         assert_eq!(code, 2, "{args:?}\n{out}\n{error}");
         error
     }
@@ -550,6 +550,7 @@ mod unix {
                 .command(env!("CARGO_BIN_EXE_loopness"))
                 .current_dir(sandbox.path("work/shop"))
                 .env("LOOPNESS_FETCH_TIMEOUT", "1")
+                .env("LOOPNESS_AGENT", "architect")
                 .args(["release", "status"])
                 .output()
                 .unwrap(),

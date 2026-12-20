@@ -28,7 +28,12 @@ fn session(services: &[&str]) -> (Sandbox, TmuxServer) {
     write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
     let server = TmuxServer::new();
     success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
-    success(&sandbox.session(&server, "work/shop", &["board", "pane", "close"]));
+    success(&sandbox.session_as(
+        &server,
+        "work/shop",
+        "architect",
+        &["board", "pane", "close"],
+    ));
     server.raw(&[
         "resize-window",
         "-t",
@@ -42,7 +47,7 @@ fn session(services: &[&str]) -> (Sandbox, TmuxServer) {
 }
 
 fn loopness(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
-    sandbox.session(server, "work/shop", args)
+    sandbox.session_as(server, "work/shop", "architect", args)
 }
 
 fn pane_of(server: &TmuxServer, agent: &str) -> PaneId {

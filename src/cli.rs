@@ -150,7 +150,7 @@ pub enum SessionCommand {
         #[command(subcommand)]
         action: ReviewerAction,
     },
-    /// Select the mode of a review, and run parts mode: the gate and 4 part sessions at the same time.
+    /// Show the numbers of the reviews. The agents also run their reviews with it.
     Review {
         #[command(subcommand)]
         action: ReviewAction,
@@ -210,7 +210,7 @@ pub enum MessageCommand {
         #[command(subcommand)]
         action: BoardAction,
     },
-    /// Print the loop log, add a line to it, or show it in a popup.
+    /// Print the loop log, or show it in a popup.
     Log {
         /// Show the log in a popup in the terminal of the session.
         #[arg(long)]
@@ -478,7 +478,7 @@ pub enum WorkAction {
     Open {
         /// The name of the work: lower case letters, digits, `-` and `_`.
         name: String,
-        /// The services. `loopness pane open SERVICE` in the work adds a service later.
+        /// The services. A click on a service in the board of the work adds it later.
         services: Vec<String>,
     },
     /// Stop the session of the work, and remove each worktree that holds no work.
@@ -494,7 +494,7 @@ pub enum WorkAction {
         #[arg(long)]
         merge: bool,
         /// Print 1 JSON line for each event of the sync: the sync popup of the board reads them.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         events: bool,
     },
     /// List the works, their sessions and their worktrees.

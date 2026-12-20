@@ -44,17 +44,19 @@ And no word of such a line breaks, and an empty line stays empty
 
 ### SC381 — The output that is data
 
+A person cannot run these commands (`docs/scenarios/access.md`). A program of Loopness can run them in a terminal.
+
 Given a project, and a terminal
-When a person runs `loopness board list --json`, `loopness exec` or `loopness capture`
+When a program of Loopness runs `loopness board list --json`, `loopness exec` or `loopness capture`
 Then the output has no banner: it is the same text as with a pipe
 
 ### SC382 — The help, the version and a wrong command
 
 Given a terminal
-When a person runs `loopness --help`, `loopness board --help` or `loopness --version`
+When a person runs `loopness --help`, `loopness service --help` or `loopness --version`
 Then the output has the banner, then the help or the version
 And the exit code is 0
-And a command that does not exist, and `loopness board` with no action, have the banner too, and the exit code is 2
+And a command that does not exist, and `loopness service` with no action, have the banner too, and the exit code is 2
 
 ### SC383 — The start of a session
 

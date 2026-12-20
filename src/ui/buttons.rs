@@ -6,6 +6,7 @@
 //! server, so it finds the same server (checked with tmux 3.7c). It always ends with exit code 0:
 //! tmux shows each other exit code as a box over the pane. A refusal shows in a popup.
 
+use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::{AGENT, STATE};
 use crate::config;
 use crate::messaging::log;
@@ -144,8 +145,9 @@ pub fn bind(tmux: &Tmux) -> Result<()> {
     let program = shell_quote(&program.to_string_lossy());
     for action in ACTIONS {
         for (key, command) in [("MouseDown1", "button"), ("MouseDown3", "tooltip")] {
+            // The mark of a program command, as an assignment of `sh` (checked with tmux 3.7c).
             let line = format!(
-                "{program} {command} {} '#{{pane_id}}' '#{{client_name}}'",
+                "{ENV_PROGRAM}={MARK} {program} {command} {} '#{{pane_id}}' '#{{client_name}}'",
                 action.name()
             );
             tmux.bind_mouse(&format!("{key}Control{}", action.control()), &line)?;
@@ -320,7 +322,9 @@ fn close_agent(
     }
     let root = PathBuf::from(root);
     let project = Project::new(root.clone(), config::load(&root)?, work);
-    let message = panes::close_pane(&project, tmux, agent, busy)?;
+    // The agent can start its work while the question is open.
+    let again = "Click the close button again to stop its work.";
+    let message = panes::close_pane(&project, tmux, agent, (!busy).then_some(again))?;
     tmux.message(client, &message)
 }
 

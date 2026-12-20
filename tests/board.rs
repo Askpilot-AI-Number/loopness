@@ -787,7 +787,9 @@ fn sc372_the_time_of_the_next_pass() {
 #[cfg(unix)]
 mod sandbox {
     use super::common;
-    use common::{Mode, Sandbox, Terminal, TmuxServer, profile_variable, read, wait_for, write};
+    use common::{
+        Mode, PROGRAM, Sandbox, Terminal, TmuxServer, profile_variable, read, wait_for, write,
+    };
     use loopness::board::frame::{self, Cell, ServiceRow, Services, Tasks};
     use loopness::board::git::{self, State};
     use loopness::board::{Board, Status};
@@ -832,7 +834,7 @@ mod sandbox {
     fn board(sandbox: &Sandbox, args: &[&str]) -> Output {
         let mut all = vec!["board"];
         all.extend(args);
-        sandbox.loopness("work/shop", &all)
+        sandbox.loopness_as("work/shop", "architect", &all)
     }
 
     fn file(sandbox: &Sandbox) -> Board {
@@ -895,6 +897,7 @@ mod sandbox {
                 sandbox
                     .command(env!("CARGO_BIN_EXE_loopness"))
                     .current_dir(sandbox.path("work/shop"))
+                    .env("LOOPNESS_AGENT", "architect")
                     .args(["board", "add", "api", &format!("Parallel {number}")])
                     .stdout(std::process::Stdio::null())
                     .spawn()
@@ -1195,7 +1198,7 @@ mod sandbox {
             api,
             &["remote", "set-url", "origin", "ssh://git.invalid/api.git"],
         );
-        success(&sandbox.loopness("work/shop", &["board", "show"]));
+        success(&board(&sandbox, &["show"]));
         let calls = sandbox.calls("ssh");
         assert!(!calls.is_empty(), "git ran ssh");
         assert!(
@@ -1284,30 +1287,13 @@ mod sandbox {
         (sandbox, server)
     }
 
-    /// Wait until the screen shows the frame of the board pane at its size: the version row is its
-    /// last row, and the first service is 2 rows below `SERVICES`. After a new size, tmux shows
-    /// the old frame in more rows until the board draws again (tmux 3.7c).
+    /// Wait until the screen shows the frame of the board pane of `shop` at its size.
     fn settled(terminal: &Terminal, server: &TmuxServer) {
-        let board = board_pane(server).expect("the board pane");
-        let start = Instant::now();
-        loop {
-            let version = terminal.find_in("loopness v", "loopness v").1;
-            let title = terminal.find_in("SERVICES", "SERVICES").1;
-            let first = terminal.find_in("▇ ", "▇").1;
-            if version == board.top + board.height && first == title + 2 {
-                return;
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(10),
-                "{}",
-                terminal.screen()
-            );
-            sleep(Duration::from_millis(100));
-        }
+        terminal.settled(server, "shop");
     }
 
     fn run(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
-        sandbox.session(server, "work/shop", args)
+        sandbox.session_as(server, "work/shop", "architect", args)
     }
 
     /// The panes of the session with their agent, their board mark and their title.
@@ -1490,7 +1476,8 @@ mod sandbox {
         );
         let list = success(&run(&sandbox, &server, &["pane", "list"]));
         assert!(!list.contains(&board.id.0), "{list}");
-        let output = run(&sandbox, &server, &["broadcast", "hello"]);
+        // The broadcast of `web` goes to the Architect, and the board is not an agent.
+        let output = sandbox.session_as(&server, "work/shop", "web", &["broadcast", "hello"]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         assert!(output.stderr.is_empty(), "{output:?}");
 
@@ -1947,6 +1934,7 @@ mod sandbox {
         let output = sandbox
             .command(env!("CARGO_BIN_EXE_loopness"))
             .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_AGENT", "architect")
             .args(["board", "show"])
             .env("LOOPNESS_VERSION_CHECK", check)
             .env("LOOPNESS_RELEASES", releases)
@@ -2177,6 +2165,7 @@ mod sandbox {
         let output = sandbox
             .command(&copy)
             .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_AGENT", "architect")
             .args(["board", "check"])
             .output()
             .unwrap();
@@ -2225,6 +2214,7 @@ mod sandbox {
             .command(env!("CARGO_BIN_EXE_loopness"))
             .current_dir(sandbox.path("work/shop"))
             .env("LOOPNESS_WORK", "fix")
+            .env("LOOPNESS_AGENT", "architect")
             .args(["board", "check"])
             .output()
             .unwrap();
@@ -2609,11 +2599,7 @@ mod sandbox {
 
         board_input(&server, &board, &press(3, api));
 
-        wait_for(
-            &server.tmux,
-            &board.id,
-            "api: cannot start loopness pane open",
-        );
+        wait_for(&server.tmux, &board.id, "api: cannot start loopness: ");
     }
 
     #[test]
@@ -2841,6 +2827,7 @@ mod sandbox {
         let mut child = sandbox
             .command(env!("CARGO_BIN_EXE_loopness"))
             .current_dir(sandbox.path("work/shop"))
+            .env(PROGRAM.0, PROGRAM.1)
             .args(["board", "watch"])
             .stdin(std::fs::File::open(tty.trim()).unwrap())
             .stdout(writer)

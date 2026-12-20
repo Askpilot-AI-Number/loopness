@@ -733,7 +733,7 @@ pub fn remove(project: &Project, name: &str, service: &str) -> Result<u8> {
             if crate::session::panes::pane_of(&panes, agent).is_some() {
                 say!(
                     "{}",
-                    crate::session::panes::close_pane(&work, tmux, agent, true)?
+                    crate::session::panes::close_pane(&work, tmux, agent, None)?
                 );
             }
         }

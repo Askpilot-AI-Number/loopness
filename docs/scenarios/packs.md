@@ -81,7 +81,7 @@ Given the project `shop` with the integration flow (`develop`, `main`) and 3 ser
 - `jobs`, whose `origin` is gone.
 - `lite`, a shallow clone of the `origin` of `api` (`--depth 1 --no-single-branch`).
 
-When the person runs `loopness release status`
+When the Architect runs `loopness release status`
 Then the part of `api` has `STATUS: pending`, `RANGE: origin/main..origin/develop`, `COMMITS (no merges): 3` and `FILES CHANGED: 5 (runtime: 3, other: 2)`
 And it lists the subjects of the commits, the merged pull request with its text, the runtime files by their first 2 folders, and the signals `BUILD/DEPS: package.json` and `MIGRATION: app/migrations/0002_add.py`
 And the part of `web` has `STATUS: up to date`
@@ -92,7 +92,7 @@ And with `[packs.release-status] services = ["api"]`, the output has only `api`
 ### SC269 — The release status in the trunk flow
 
 Given the project `shop` with the trunk flow (`main`), the service `api` whose `origin` has the tags `v1.9.0`, `v1.10.0` and `v1.11.0-rc1` from an other clone, where `main` has 1 commit after `v1.10.0`, and the service `web` with no version tag
-When the person runs `loopness release status`
+When the Architect runs `loopness release status`
 Then the part of `api` has `STATUS: pending` and `RANGE: v1.10.0..origin/main`, with 1 commit: `v1.10.0` is newer than `v1.9.0`, and `v1.11.0-rc1` is not a version tag
 And the part of `web` has `STATUS: no version tag`
 
@@ -111,7 +111,7 @@ And no skill has a template token of the devkit (`{{devkit:`)
 Given the project `shop` with the integration flow and the services `api` (`mono/api`) and `web` (`mono/web`) in 1 repository
 And an other clone pushed 1 commit of `api` and 1 merged pull request (#9) of `web` to `develop`, so the 2 services need new refs
 And an other fetch holds the lock of `refs/remotes/origin/develop` for 1 second
-When the person runs `loopness release status`
+When the Architect runs `loopness release status`
 Then no part has `fetch failed`: the repository fetches 1 time, and it tries again after the lock
 And the part of `api` has 1 commit, `Change the api`, and no merged pull request
 And the part of `web` has 1 commit, `Change the web`, and the merged pull request #9 with its text
@@ -120,7 +120,7 @@ And the part of `web` has 1 commit, `Change the web`, and the merged pull reques
 
 Given the project `shop` whose root is the repository of the service `site` (path `.`), with the trunk flow and the tag `v1.0.0`
 And a commit after the tag that changes only `.loopness/loopness.toml`
-When the person runs `loopness release status`
+When the Architect runs `loopness release status`
 Then the part of `site` has `STATUS: up to date` and `RANGE: v1.0.0..origin/main`: the files of Loopness are not a change of the service
 
 ### SC348 — The edges of the packs
@@ -144,7 +144,7 @@ And `pack set langsmith services` with no value shows `services is not set`
 Given the project `shop` with the integration flow and the services `api`, `web`, `jobs` and `lite`
 And `api` and `web` fetch only 1 branch, as a clone with `--single-branch`
 And `jobs` has no folder, and `lite` has no git repository
-When the person runs `loopness release status`
+When the Architect runs `loopness release status`
 Then the part of `api` has `STATUS: no origin/develop`, and the part of `web` has `STATUS: no origin/main`
 And the part of `jobs` has `STATUS: no folder`, and the part of `lite` has `STATUS: not a git repository`
 And with `LOOPNESS_FETCH_TIMEOUT=1`, a fetch that gives no answer in 1 second gives `STATUS: fetch failed: no answer in 1 seconds`
