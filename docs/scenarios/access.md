@@ -5,7 +5,7 @@ Some commands are only for the agents and for the programs of Loopness. `src/acc
 | Class | Commands | Who can run them |
 |---|---|---|
 | Person | `loopness` and its options, `doctor`, `init` (`--answers`, `--dry-run`), `update`, `diff`, `projects`, `self-update`, `service *`, `pack *`, `info`, `model`, `where`, `review numbers`, `log` (print, `--popup`), `work *` | Each caller |
-| Agent | `send`, `broadcast`, `capture`, `focus`, `reviewer open\|list\|close`, `review start\|wait-gate\|status\|stop\|index`, `board *` (but not `board watch`), `pane *`, `position`, `grid *`, `release status`, `gate`, `exec`, `log TEXT`, `init --done` | An agent, or a program of Loopness |
+| Agent | `send`, `broadcast`, `capture`, `focus`, `reviewer open\|list\|close`, `review start\|wait-gate\|status\|stop\|index`, `board *` (but not `board watch`), `pane *`, `position`, `grid *`, `release status`, `gate`, `exec`, `pr status\|merge`, `log TEXT`, `init --done` | An agent, or a program of Loopness |
 | Program | `button`, `tooltip`, `popup`, `first-run`, `board watch`, `reviewer close-when-idle`, `review run`, `review box`, `work sync --events`, `hook`, `statusline` | A program of Loopness |
 
 - **An agent** has a value in `LOOPNESS_AGENT`. An empty value is a person.

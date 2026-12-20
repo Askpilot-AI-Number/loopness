@@ -175,7 +175,8 @@ pub enum MessageCommand {
     /// Exit codes: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed:
     /// the pane waits for a person or its input line has text, 5 = nothing typed: a /teamwork
     /// message to a service with
-    /// uncommitted files, 6 = nothing typed: the CLI of the pane ended, 2 = an error.
+    /// uncommitted files, 6 = nothing typed: the CLI of the pane ended, 7 = nothing typed: the
+    /// ship rules refuse the message, 2 = an error.
     Send {
         /// Send a /teamwork message also when the service has uncommitted files.
         #[arg(long)]
@@ -187,6 +188,9 @@ pub enum MessageCommand {
         text: Vec<String>,
     },
     /// Send a message to each agent pane except your own.
+    ///
+    /// Exit codes: 0 = submitted, 3 = a text is still in an input line, 4 = a pane got no text, 7 =
+    /// nothing typed: the ship rules refuse the message, 2 = an error.
     Broadcast {
         /// The message.
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
@@ -209,6 +213,11 @@ pub enum MessageCommand {
     Board {
         #[command(subcommand)]
         action: BoardAction,
+    },
+    /// Show or merge the pull request of a service in the ship loop.
+    Pr {
+        #[command(subcommand)]
+        action: PrAction,
     },
     /// Print the loop log, or show it in a popup.
     Log {
@@ -289,6 +298,24 @@ pub enum LoopCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum PrAction {
+    /// Show the pull request of the branch of a service: its head commit, its checks, and if GitHub
+    /// can merge it.
+    Status {
+        /// The service. The default is each service with a task of the status `pr`.
+        service: Option<String>,
+    },
+    /// Merge the pull request of a service, and end its tasks of the status `pr`. Only the Architect
+    /// runs it.
+    ///
+    /// Exit codes: 0 = merged, 2 = the command refused or failed. A second run is safe.
+    Merge {
+        /// The service.
+        service: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum BoardAction {
     /// Add a task. The output is its ID.
     Add {
@@ -306,7 +333,8 @@ pub enum BoardAction {
         #[arg(short, long)]
         note: Option<String>,
     },
-    /// Change the status of a task.
+    /// Change the status of a task. Only a task with the status `ship` can get `pr`, with the
+    /// conditions of a ship dispatch.
     Set {
         id: String,
         #[arg(value_enum)]

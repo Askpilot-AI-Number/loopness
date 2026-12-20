@@ -9,7 +9,7 @@ use crate::agentcli::PROMPTS;
 use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
 use crate::catalog::{self, Cli, Clis};
 use crate::lockfile::LockFile;
-use crate::messaging::log;
+use crate::messaging::{log, ship};
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::output::error;
 use crate::say;
@@ -24,6 +24,7 @@ pub const PENDING: u8 = 3;
 pub const WAITS: u8 = 4;
 pub const DIRTY: u8 = 5;
 pub const NO_CLI: u8 = 6;
+pub const REFUSED: u8 = 7;
 
 /// The markers of a bracketed paste. They keep a long text in 1 piece, and an inner newline does
 /// not submit the first part alone.
@@ -250,6 +251,9 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
         .then(|| reviewer::reviewer_for(&tmux, &panes, &sender))
         .flatten();
     let agent = routed.as_deref().unwrap_or(agent);
+    if let Some(cause) = ship::refusal(&project, &clis, &sender, agent, &text)? {
+        return Ok(refused(&project, &sender, agent, &text, &cause));
+    }
     let pane = pane(&panes, agent)?;
     let cli = cli_of(&clis, pane)?;
     let not_sent = |note: &str| log::message(&project.state(), &sender, agent, &text, note);
@@ -297,9 +301,17 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
         }
         reviewer::record_message(&project, &tmux, pane, &text);
     }
-    Ok(delivery_code(
-        &project, &sender, agent, &text, results[0], rounds,
-    ))
+    let code = delivery_code(&project, &sender, agent, &text, results[0], rounds);
+    ship::after(&project, &clis, agent, &text, code)?;
+    Ok(code)
+}
+
+/// The exit code when the ship rules refuse the message, after its error and its line in the loop log.
+fn refused(project: &Project, sender: &str, recipient: &str, text: &str, cause: &str) -> u8 {
+    let note = format!("(NOT sent: {cause})");
+    log::message(&project.state(), sender, recipient, text, &note);
+    error("fail", &format!("nothing was typed: {cause}."));
+    REFUSED
 }
 
 /// The exit code when the pane of `agent` cannot get the text, after its error and its line in
@@ -392,6 +404,9 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
     let text = words.join(" ");
     let sender = log::sender();
     let clis = catalog::clis()?;
+    if let Some(cause) = ship::broadcast_refusal(&clis, &text) {
+        return Ok(refused(&project, &sender, "all", &text, &cause));
+    }
     let panes = named_panes(&tmux, project.session())?;
     let targets: Vec<&PaneInfo> = panes
         .iter()
@@ -423,6 +438,12 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
         tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
     }
     let (failed, unknown) = submit_ready(&tmux, &ready)?;
+    Ok(broadcast_code(&failed, &unknown, &skipped))
+}
+
+/// The exit code of a broadcast, after its errors: the agents whose text did not submit, the agents
+/// with no input line to check, and the agents that got no text.
+fn broadcast_code(failed: &[&str], unknown: &[&str], skipped: &[&str]) -> u8 {
     if !unknown.is_empty() {
         error(
             "note",
@@ -449,9 +470,9 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
                 failed.join(", ")
             ),
         );
-        return Ok(PENDING);
+        return PENDING;
     }
-    Ok(if skipped.is_empty() { 0 } else { WAITS })
+    if skipped.is_empty() { 0 } else { WAITS }
 }
 
 /// Push Enter in each pane of `ready`. The result is the agents whose text did not submit, then

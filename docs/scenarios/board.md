@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -11,6 +11,7 @@ The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166,
 |---|---|---|---|
 | DONE | `done` | done | green |
 | READY | `integrated` | integrated, not released | yellow |
+| READY | `pr` | pull request | yellow |
 | READY | `ship` | SHIP, commit | yellow |
 | IN WORK | `build` | in build | yellow |
 | IN WORK | `review` | in review | yellow |
@@ -611,3 +612,97 @@ Given a model with the efforts `low`, `medium` and `high`
 When the popup draws its frame
 Then each effort button has 10 cells
 And in a popup of 50 cells, the efforts `low`, `medium`, `high`, `xhigh` and `max` are in 2 rows: 4 buttons of 10 cells, then 1
+
+### SC446 — The commit of a `pr` task
+
+On 2026-12-20, the board set a task to `done` at the commit, and its pull request was still open.
+
+Given B1 of `api` with the status `pr`
+When the agent of `api` commits its work on the branch `feat/x`
+Then B1 keeps the status `pr`, and the Architect gets no `COMMITTED` message
+
+### SC447 — The checks of a pull request pass
+
+Given B1 of `api` with the status `pr`, the branch `feat/x` with the open pull request 12, and 3 checks that run
+When the 3 checks end: 2 with success, and 1 skipped
+Then the Architect gets 1 message: `CHECKS PASSED api: pull request 12, 3 checks. Board item B1.`
+And the loop log has 1 line for it
+And while a check runs, and while the branch has no pull request, the Architect gets no message
+And the next reads of the same head commit send no second message, also after a new start of the board pane
+
+### SC448 — A check of a pull request fails
+
+Given the state of SC447
+When the checks end: `tests` with a failure, and `lint` with success
+Then the Architect gets 1 message: `CHECKS FAILED api: pull request 12: tests. Board item B1.`
+And after a new head commit whose 2 checks pass, the Architect gets `CHECKS PASSED api: pull request 12, 2 checks. Board item B1.`
+
+### SC449 — A pull request with no check
+
+GitHub makes the checks some seconds after the push, and a repository with no CI has no check.
+
+Given B1 with the status `pr`, and the open pull request 12 with 0 checks
+When 120 seconds pass after the board saw its head commit for the first time
+Then the Architect gets 1 message: `CHECKS NONE api: pull request 12 has no check. Board item B1.`
+And before the 120 seconds, the Architect gets no message
+And when a check comes in that time, SC447 or SC448 applies
+
+### SC450 — A pull request that a person merged
+
+Given B1 with the status `pr`, and a person merged the pull request 12 on GitHub
+When the board reads the pull request
+Then the Architect gets 1 message: `MERGED api: pull request 12, not by the loop. Board item B1.`
+And B1 keeps the status `pr` until `loopness pr merge api` runs (SC452)
+
+### SC451 — `gh` gives an error
+
+Given B1 with the status `pr`, and `gh` gives an error for each call
+When the board reads the pull request 3 times
+Then the loop log has 1 line with the cause, the Architect gets no message, and the board pane continues
+
+### SC457 — The edges of the watch of the pull requests
+
+Given the tasks B1 and B2 of `api`, and B3 of `web`, with the status `pr`
+When the board reads the pull requests
+Then the Architect gets 1 message with 1 line for each service, and the line of `api` ends with `Board items B1, B2.`
+And when `api` has a pull request and `web` has none, the Architect gets only the line of `api`
+And a pull request that a person closed with no merge gives no message
+And a folder on a branch of the git flow has no pull request for the board: `gh` gets no call
+And a pull request from a fork with the same branch name does not count
+And a pull request that cannot have the work of a task gives no message for that task: its head commit is a commit before the HEAD at the status `ship`, or it is that HEAD and the folder had uncommitted files at that time
+And the merge by a person of a pull request that has the work gives `MERGED`, also when the board did not see the pull request before
+And a service that the config does not have, a folder that git cannot read, and a computer with no `gh` give 1 loop log line for each task
+
+### SC458 — The status `pr` on the board
+
+Given a task of `api` with the status `pr`
+When the board draws its frame
+Then the task is in the section `READY`, between `integrated` and `ship`, in yellow, with the label `pull request`
+
+### SC460 — The status `pr` by hand
+
+A task gets `pr` only from `ship`. The command is for a ship dispatch that the CLI took after `send` gave the exit code 3.
+
+Given `ship = "auto"`, and B1 of `api` with the status `review`
+When the Architect runs `loopness board set B1 pr`
+Then the exit code is 2, B1 keeps the status `review`, and the error says that only a task with the status `ship` can get `pr`
+And `loopness board add api "x" -s pr` gives the exit code 2, and the board gets no task
+And with B1 in the status `ship`, `loopness board set B1 pr` of the Architect gives B1 the status `pr`, when the 5 conditions of a ship dispatch are true
+And it gives the exit code 2 with `ship = "person"`, for the agent `api`, in a work, and for a service that shares its repository
+
+### SC463 — The watch in the integration flow
+
+In the trunk flow, the target branch is the release branch. In the integration flow, they are 2 branches.
+
+Given the integration flow with the integration branch `develop` and the release branch `main`, and B1 of `api` with the status `pr`
+And the folder of `api` is on `develop`, and `gh` has an open pull request with the head `develop`
+When the board reads the pull requests
+Then `gh` gets no call for `api`, and the Architect gets no message
+And with the folder on `main`, and a pull request with the head `main`, the result is the same
+
+### SC464 — The default time between 2 reads
+
+Given an environment with no `LOOPNESS_PR_PERIOD`
+When the board gets the time between 2 reads of a pull request
+Then the time is 30 seconds
+And with `LOOPNESS_PR_PERIOD=1`, the time is 1 second

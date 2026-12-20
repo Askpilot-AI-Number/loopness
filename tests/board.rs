@@ -22,7 +22,10 @@ fn item(id: &str, service: &str, title: &str, status: Status) -> Item {
         updated: "2026-12-12T10:00:00Z".to_string(),
         ship_sha: None,
         ship_at: None,
+        ship_open: false,
         commit_problem: None,
+        pull: None,
+        pull_problem: None,
     }
 }
 
@@ -153,6 +156,33 @@ fn sc150_the_frame_of_the_task_list() {
     let (shown, scroll) = frame::scroll_view(&numbers, 10, 99, 60, false);
     assert_eq!(scroll, 21, "the scroll position stays in its limits");
     assert_eq!(shown[9], " lines: 21 above, 0 below");
+}
+
+#[test]
+fn sc458_the_frame_of_a_pr_task() {
+    let mut board = full_board();
+    board.items.push(item("B9", "api", "Pay", Status::Pr));
+    let options = Tasks {
+        width: 60,
+        color: true,
+        done: false,
+        head: None,
+        closes: false,
+    };
+
+    let (lines, _) = frame::tasks(&board, &[], &options);
+
+    let plain: Vec<String> = lines.iter().map(|line| strip(line)).collect();
+    assert_eq!(plain[0], " READY (3)");
+    let at = |id: &str| plain.iter().position(|line| line.starts_with(id)).unwrap();
+    // B3 is integrated, and B2 is a ship task.
+    assert!(
+        at(" B3 ") < at(" B9 ") && at(" B9 ") < at(" B2 "),
+        "{plain:#?}"
+    );
+    assert!(plain[at(" B9 ")].contains("pull request"), "{plain:#?}");
+    let color = |id: &str| lines[at(id)].split(id.trim()).next().unwrap().to_string();
+    assert_eq!(color(" B9 "), color(" B2 "), "the yellow of a ship task");
 }
 
 #[test]

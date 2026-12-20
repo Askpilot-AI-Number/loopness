@@ -163,6 +163,39 @@ pub struct Git {
     pub release: String,
     /// The branch that gets the work before a release. Only in the integration flow.
     pub integration: Option<String>,
+    /// Who ships the work after a review verdict SHIP (`docs/scenarios/ship.md`).
+    #[serde(default)]
+    pub ship: Ship,
+}
+
+impl Git {
+    /// The branch that gets a pull request of the work: the integration branch, else the release
+    /// branch.
+    pub fn target(&self) -> &str {
+        self.integration.as_deref().unwrap_or(&self.release)
+    }
+}
+
+/// The way of the work after a review verdict SHIP. For loopness, `ask` and `auto` are the same: the
+/// question of `ask` is a rule of the Architect.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ship {
+    /// The person commits and merges.
+    #[default]
+    Person,
+    Ask,
+    Auto,
+}
+
+impl Ship {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Ship::Person => "person",
+            Ship::Ask => "ask",
+            Ship::Auto => "auto",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

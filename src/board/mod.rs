@@ -8,11 +8,12 @@
 pub mod frame;
 pub mod git;
 pub mod pane;
+pub mod pull;
 pub mod version;
 
 use crate::config::Config;
 use crate::lockfile::LockFile;
-use crate::messaging::log;
+use crate::messaging::{log, ship};
 use crate::output::{columns, result};
 use crate::say;
 use crate::session::{self, Project};
@@ -39,6 +40,8 @@ const DONE_KEPT: usize = 3;
 pub enum Status {
     Done,
     Integrated,
+    /// The pull request is open: only `loopness pr merge` ends the task.
+    Pr,
     Ship,
     Build,
     Review,
@@ -61,6 +64,7 @@ impl Status {
         match self {
             Status::Done => "done",
             Status::Integrated => "integrated",
+            Status::Pr => "pr",
             Status::Ship => "ship",
             Status::Build => "build",
             Status::Review => "review",
@@ -75,6 +79,7 @@ impl Status {
         match self {
             Status::Done => "done",
             Status::Integrated => "integrated, not released",
+            Status::Pr => "pull request",
             Status::Ship => "SHIP, commit",
             Status::Build => "in build",
             Status::Review => "in review",
@@ -88,9 +93,12 @@ impl Status {
     pub fn tone(self) -> Tone {
         match self {
             Status::Done => Tone::Green,
-            Status::Integrated | Status::Ship | Status::Build | Status::Review | Status::Fix => {
-                Tone::Yellow
-            }
+            Status::Integrated
+            | Status::Pr
+            | Status::Ship
+            | Status::Build
+            | Status::Review
+            | Status::Fix => Tone::Yellow,
             Status::Planned | Status::Blocked | Status::You => Tone::Red,
         }
     }
@@ -99,7 +107,7 @@ impl Status {
 /// The sections of the board from the top: what is done, then what is nearest to done.
 pub const SECTIONS: [(&str, &[Status]); 6] = [
     ("DONE", &[Status::Done]),
-    ("READY", &[Status::Integrated, Status::Ship]),
+    ("READY", &[Status::Integrated, Status::Pr, Status::Ship]),
     ("IN WORK", &[Status::Build, Status::Review, Status::Fix]),
     ("PLANNED", &[Status::Planned]),
     ("BLOCKED", &[Status::Blocked]),
@@ -150,9 +158,18 @@ pub struct Item {
     /// The time of the status `ship`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ship_at: Option<String>,
+    /// The folder had uncommitted files at the status `ship`: the work was not in `ship_sha`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ship_open: bool,
     /// The cause when the commit check cannot read the folder. The loop log gets it 1 time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit_problem: Option<String>,
+    /// The pull request of the task, and what the board told about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<pull::Seen>,
+    /// The cause when the board cannot read the pull request. The loop log gets it 1 time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_problem: Option<String>,
 }
 
 /// The time now in UTC, ISO 8601.
@@ -316,6 +333,13 @@ fn record_ship(project: &Project, item: &mut Item) {
         .and_then(|folder| vcs::git::output(&folder, &["rev-parse", "HEAD"]))
         .map(|text| text.trim().to_string())
         .filter(|head| !head.is_empty());
+    item.ship_open = project
+        .config
+        .service(&item.service)
+        .and_then(|service| {
+            vcs::git::uncommitted(&project.code_root(), &project.config.services, service)
+        })
+        .is_some_and(|count| count > 0);
     item.ship_sha = head;
     item.ship_at = Some(now());
     item.commit_problem = None;
@@ -336,6 +360,9 @@ pub fn add(cwd: &Path, new: &NewItem) -> Result<()> {
     let project = project(cwd)?;
     let (state, config) = (project.state(), &project.config);
     check_service(config, new.service)?;
+    if new.status == Status::Pr {
+        bail!(ship::ONLY_FROM_SHIP);
+    }
     let item = change(&state, |board| {
         let stamp = now();
         let mut item = Item {
@@ -350,7 +377,10 @@ pub fn add(cwd: &Path, new: &NewItem) -> Result<()> {
             updated: stamp,
             ship_sha: None,
             ship_at: None,
+            ship_open: false,
             commit_problem: None,
+            pull: None,
+            pull_problem: None,
         };
         if item.status == Status::Ship {
             record_ship(&project, &mut item);
@@ -382,6 +412,10 @@ pub fn set(cwd: &Path, id: &str, status: Status, note: Option<&str>) -> Result<(
         let index = find(board, id)?;
         let item = &mut board.items[index];
         let before = item.status;
+        if status == Status::Pr {
+            ship::check_pr(&project, item)?;
+            item.pull_problem = None;
+        }
         item.status = status;
         if let Some(note) = note {
             item.note = note.to_string();

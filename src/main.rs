@@ -5,7 +5,7 @@ use loopness::access;
 use loopness::assets::sync::Decision;
 use loopness::cli::{
     BoardAction, BoardPaneAction, Cli, Command, GridAction, LoopCommand, MessageCommand,
-    OnConflict, PackAction, PaneAction, ProjectCommand, ReleaseAction, ReviewAction,
+    OnConflict, PackAction, PaneAction, PrAction, ProjectCommand, ReleaseAction, ReviewAction,
     ReviewerAction, ServiceAction, SessionCommand, SetupCommand, WorkAction,
 };
 #[cfg(not(windows))]
@@ -370,6 +370,7 @@ fn message_command(command: MessageCommand, cwd: &Path) -> Result<u8> {
         MessageCommand::Focus { agent } => loopness::messaging::send::focus(cwd, &agent)?,
         MessageCommand::Log { popup, text } => loopness::messaging::log::run(cwd, &text, popup)?,
         MessageCommand::Board { action } => board(action, cwd)?,
+        MessageCommand::Pr { action } => pr(action, cwd)?,
     }
     Ok(0)
 }
@@ -436,6 +437,14 @@ fn work(action: WorkAction, cwd: &Path) -> Result<u8> {
             events,
         } => work::sync(&project, &name, &services, merge, events),
         WorkAction::List => work::list(&project).map(|()| 0),
+    }
+}
+
+/// Run a `pr` command in the folder `cwd`.
+fn pr(action: PrAction, cwd: &Path) -> Result<()> {
+    match action {
+        PrAction::Status { service } => loopness::pull::status(cwd, service.as_deref()),
+        PrAction::Merge { service } => loopness::pull::merge(cwd, &service),
     }
 }
 

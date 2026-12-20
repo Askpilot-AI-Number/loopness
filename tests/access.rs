@@ -11,7 +11,7 @@ use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 /// Each agent command, with arguments that are correct.
-const AGENT_COMMANDS: [(&str, &[&str]); 31] = [
+const AGENT_COMMANDS: [(&str, &[&str]); 33] = [
     ("send", &["api", "hi"]),
     ("broadcast", &["hi"]),
     ("capture", &["api"]),
@@ -43,6 +43,8 @@ const AGENT_COMMANDS: [(&str, &[&str]); 31] = [
     ("release status", &[]),
     ("gate", &["api"]),
     ("exec", &["ls"]),
+    ("pr status", &[]),
+    ("pr merge", &["api"]),
 ];
 
 /// Each program command that has no own scenario, with arguments that are correct.
@@ -671,11 +673,11 @@ fn internal_names(text: &str) -> Vec<String> {
     let mut names: Vec<&str> = commands.map(|(command, _)| *command).collect();
     names.extend(["grid show", "grid apply", "grid undo", "hook", "statusline"]);
     // The groups that have only internal commands.
-    names.extend(["reviewer", "board", "pane", "grid", "release"]);
+    names.extend(["reviewer", "board", "pane", "grid", "release", "pr"]);
     let ends =
         |rest: &str| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_');
     for name in names {
-        let group = ["hook", "reviewer", "board", "pane", "grid", "release"].contains(&name);
+        let group = ["hook", "reviewer", "board", "pane", "grid", "release", "pr"].contains(&name);
         let mut forms = vec![format!("loopness {name}")];
         if !group {
             forms.push(format!("`{name}"));

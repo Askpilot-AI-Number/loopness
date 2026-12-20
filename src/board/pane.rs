@@ -334,6 +334,14 @@ fn watch_commits(project: Project) {
     }
 }
 
+/// The thread of the pull requests of the `pr` tasks.
+fn watch_pulls(project: Project) {
+    loop {
+        let _ = board::pull::round(&project);
+        std::thread::sleep(board::pull::period());
+    }
+}
+
 /// The thread of the version check: at the start of the pane, then each `VERSION_PERIOD`. A check
 /// that fails keeps the result from before.
 fn watch_version(store: Arc<Mutex<Option<String>>>) {
@@ -1163,6 +1171,14 @@ pub fn watch(cwd: &Path) -> Result<()> {
             project.work.clone(),
         );
         std::thread::spawn(move || watch_commits(project));
+    }
+    {
+        let project = Project::new(
+            project.root.clone(),
+            project.config.clone(),
+            project.work.clone(),
+        );
+        std::thread::spawn(move || watch_pulls(project));
     }
     let newer: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     {
