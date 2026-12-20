@@ -82,7 +82,7 @@ pub fn context(cli: Option<&str>) -> Option<(String, PaneId, Cli)> {
     let pane = env::var("TMUX_PANE")
         .ok()
         .filter(|pane| pane.starts_with('%'))?;
-    let entry = catalog::clis().ok()?.get(cli)?.clone();
+    let entry = catalog::clis_without_caches().ok()?.get(cli)?.clone();
     Some((input, PaneId(pane), entry))
 }
 

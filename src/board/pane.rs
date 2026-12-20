@@ -396,6 +396,9 @@ struct Watch {
     worktrees: Worktrees,
     project: Project,
     tmux: Tmux,
+    /// The CLI catalog at the start of the board, with no model cache.
+    catalog: Clis,
+    /// `catalog` with the model caches of the last read.
     clis: Clis,
     board: Board,
     cells: BTreeMap<String, (Cell, PaneId)>,
@@ -775,9 +778,12 @@ impl Watch {
         self.state_at = Some(Instant::now());
     }
 
-    /// Read the config again: `loopness model` or a person can change it while the pane runs. A
-    /// config that is not valid now keeps the config from before.
+    /// Read the config and the model caches again: `loopness model` or a person can change the config
+    /// while the pane runs, and a CLI can change the model list of the account. A config that is not
+    /// valid now keeps the config from before.
     fn read_config(&mut self) {
+        let home = config::registry::home();
+        self.clis = self.catalog.with_model_caches(home.as_deref());
         if let Ok(config) = config::load(&self.project.root) {
             self.runtimes = runtimes(&config, &self.clis);
             self.project.config = config;
@@ -1126,7 +1132,8 @@ impl Watch {
 /// `loopness board watch`: the program of the board pane.
 pub fn watch(cwd: &Path) -> Result<()> {
     let project = session::project(cwd, None)?;
-    let clis = catalog::clis()?;
+    let catalog = catalog::clis_without_caches()?;
+    let clis = catalog.with_model_caches(config::registry::home().as_deref());
     let tmux = Tmux::loopness();
     let saved = ui::stty(&["-g"])?;
     // No line mode, no echo, no signals and no flow control, as in a popup (`src/ui/mod.rs`).
@@ -1177,6 +1184,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
         runtimes: runtimes(&project.config, &clis),
         project,
         tmux,
+        catalog,
         clis,
         board: Board::default(),
         cells: BTreeMap::new(),

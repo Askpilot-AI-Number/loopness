@@ -68,7 +68,7 @@ pub fn show_text(tmux: &Tmux, client: &str, file: &Path, title: &str) -> Result<
 
 /// Show the CLI, model and effort popup, and wait. The selection after Save, or None.
 pub fn ask_model(tmux: &Tmux, client: &str, data: &ModelChoice) -> Result<Option<Selection>> {
-    let size = ModelView::new(data.clone()).size();
+    let size = ModelView::new(data.clone()).size(room(tmux, client)?);
     let _ = std::fs::remove_file(&data.result);
     let answer = open(
         tmux,
@@ -111,7 +111,7 @@ pub fn ask_reviewers(
     client: &str,
     data: &ReviewersChoice,
 ) -> Result<Option<BTreeMap<String, Selection>>> {
-    let size = ReviewersView::new(data.clone()).size();
+    let size = ReviewersView::new(data.clone()).size(room(tmux, client)?);
     let _ = std::fs::remove_file(&data.result);
     let answer = open(
         tmux,
@@ -130,6 +130,12 @@ pub fn ask_reviewers(
     Ok(Some(
         serde_json::from_str(&text).context("the selection of the popup is not valid")?,
     ))
+}
+
+/// The cells of a row of the widest popup on the screen of the client: the border of tmux takes 1
+/// cell at each side.
+fn room(tmux: &Tmux, client: &str) -> Result<usize> {
+    Ok(tmux.client_size(client)?.0.saturating_sub(2).max(1))
 }
 
 fn open(tmux: &Tmux, client: &str, data: &Data, size: (usize, usize)) -> Result<i32> {

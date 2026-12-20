@@ -125,11 +125,18 @@ impl ReviewersView {
             .unwrap_or(0)
     }
 
-    /// The width and the height that the popup needs, in the border of tmux.
-    pub fn size(&self) -> (usize, usize) {
-        let width = WIDTH.max(self.widest(usize::MAX / 2) + 4);
+    /// The width and the height that the popup needs, in the border of tmux. The popup can have
+    /// `room` cells in a row. The height has space for the model rows of each CLI and reviewer.
+    pub fn size(&self, room: usize) -> (usize, usize) {
+        let width = WIDTH.max(self.widest(room) + 4).min(room);
         let (rows, _) = self.body(width);
-        (width, rows.len() + crate::ui::dialog::FOOTER_ROWS)
+        let views = self.reviewers.iter().map(|(_, _, view)| view);
+        let most = views.map(|view| view.model_rows(width).1).max();
+        let (now, _) = self.reviewers[self.selected].2.model_rows(width);
+        (
+            width,
+            rows.len() + most.unwrap_or(now) - now + crate::ui::dialog::FOOTER_ROWS,
+        )
     }
 
     /// The rows above the footer, and the area of each button.

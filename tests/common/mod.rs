@@ -7,6 +7,30 @@
 use std::fs;
 use std::path::Path;
 
+/// A home folder that does not exist, for the process of the tests.
+pub const NO_HOME: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-home");
+
+/// The system runs this function before `main` of each test program, so before its first thread.
+/// `config::load`, `config::parse` and `catalog::clis` read the local CLI catalog and the model cache
+/// in the home folder: no test reads the files of the person.
+#[used]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__DATA,__mod_init_func")
+)]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+#[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
+static LEAVE_HOME: extern "C" fn() = {
+    extern "C" fn leave_home() {
+        // SAFETY: the process has only 1 thread before `main`.
+        unsafe {
+            std::env::set_var("HOME", NO_HOME);
+            std::env::remove_var("XDG_CONFIG_HOME");
+        }
+    }
+    leave_home
+};
+
 /// The mark of a command that a program of Loopness starts (`docs/scenarios/access.md`).
 pub const PROGRAM: (&str, &str) = ("LOOPNESS_PROGRAM", "1");
 
@@ -18,6 +42,23 @@ pub const BANNER: &str = "
   ███      ███      ███      █▙▄▄ ▜▙▄▟▛ ▜▙▄▟▛ █▙▄▟▛ █▌ ▐█ ▜▙▄▄▄ ▄▄▄▟▛ ▄▄▄▟▛
                                               █▌
 ";
+
+/// The model cache of Codex of the scenarios SC423 to SC434: the form of `~/.codex/models_cache.json`
+/// of Codex 0.179.0, with 1 key that Loopness does not read.
+pub const MODEL_CACHE: &str = r#"{
+  "client_version": "0.179.0",
+  "models": [
+    { "slug": "gpt-a", "display_name": "A", "visibility": "list", "priority": 2,
+      "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "high" }] },
+    { "slug": "gpt-b", "display_name": "B", "visibility": "list", "priority": 1,
+      "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "medium" }, { "effort": "max" }] },
+    { "slug": "gpt-c", "display_name": "C", "visibility": "hide", "priority": 3,
+      "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "medium" }] }
+  ]
+}"#;
+
+/// The path of the model cache of Codex in a home folder.
+pub const MODEL_CACHE_FILE: &str = ".codex/models_cache.json";
 
 /// Write `text` into `path`, and make its parent folders.
 pub fn write(path: &Path, text: &str) {

@@ -735,7 +735,7 @@ fn click_label(frame: &Frame, label: &str) -> Vec<u8> {
 fn sc162_the_frame_of_the_model_popup() {
     use loopness::ui::model::ModelView;
     let view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
 
     let frame = view.frame(width, height);
 
@@ -777,7 +777,7 @@ fn sc162_the_frame_of_the_model_popup() {
     }
 
     let view = ModelView::new(model_choice("claude-haiku-5-5", "low", false));
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
     let plain: Vec<String> = view
         .frame(width, height)
         .rows
@@ -793,7 +793,7 @@ fn sc162_the_frame_of_the_model_popup() {
     // A CLI with a model row that is wider than the CLI row: each button is in the popup, with
     // its full label.
     let mut view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
     let shown = view.frame(width, height);
     view.answer(&click_label(&shown, "Wide CLI"), &shown.areas);
     let shown = view.frame(width, height);
@@ -816,7 +816,7 @@ fn sc162_the_frame_of_the_model_popup() {
     // rows, and the 3 rows of buttons, each with its title and an empty row. Then 1 empty row and
     // the footer.
     let view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
-    assert_eq!(view.size(), (142, 23));
+    assert_eq!(view.size(1000), (142, 23));
     // Each button has its exact area, and the rows start at the left edge of the widest row.
     let frame = view.frame(142, 23);
     let row_areas = |frame: &Frame, base: i32| -> Vec<Area> {
@@ -891,7 +891,7 @@ fn sc163_the_answers_of_the_model_popup() {
         effort: effort.to_string(),
     };
     let mut view = ModelView::new(model_choice("claude-opus-5-5", "high", true));
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
     let frame = |view: &ModelView| view.frame(width, height);
 
     let click = click_label(&frame(&view), "Codex");
@@ -1003,7 +1003,7 @@ const ORANGE: &str = "\x1b[38;5;231;48;2;255;136;0;1";
 fn sc220_the_frame_of_the_reviewers_popup() {
     use loopness::ui::reviewers::ReviewersView;
     let view = ReviewersView::new(reviewers_choice());
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
 
     let frame = view.frame(width, height);
 
@@ -1055,6 +1055,200 @@ fn sc220_the_frame_of_the_reviewers_popup() {
     );
 }
 
+/// The catalog with the model cache `cache` of Codex, and a config with `api`, `web` and the
+/// reviewers on Codex: `api` and the lead use the hidden model, `web` and the tests part do not.
+fn account(cache: &str) -> (loopness::config::Config, loopness::catalog::Clis) {
+    let home = tempfile::TempDir::new().unwrap();
+    common::write(&home.path().join(common::MODEL_CACHE_FILE), cache);
+    let clis = loopness::catalog::clis_with(None).unwrap();
+    let clis = clis.with_model_caches(Some(home.path()));
+    let text = "schema = 1\n[project]\nname = \"shop\"\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\
+                [agents]\ncli = \"claude\"\n[agents.codereview]\ncli = \"claude\"\n\
+                [reviewers.parts.tests]\ncli = \"claude\"\n\
+                [[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\
+                [[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\n";
+    // `parse` checks the config with the catalog of the computer: set the models after it.
+    let mut config = loopness::config::parse(text, std::path::Path::new("loopness.toml")).unwrap();
+    let values = |model: &str| {
+        let text = |value: &str| Some(value.to_string());
+        (text("codex"), text(model), text("low"))
+    };
+    let api = &mut config.services[0];
+    (api.cli, api.model, api.effort) = values("gpt-c");
+    let web = &mut config.services[1];
+    (web.cli, web.model, web.effort) = values("gpt-a");
+    let lead = config.agents.codereview.as_mut().unwrap();
+    (lead.cli, lead.model, lead.effort) = values("gpt-c");
+    let tests = config.reviewers.parts.get_mut("tests").unwrap();
+    (tests.cli, tests.model, tests.effort) = values("gpt-a");
+    (config, clis)
+}
+
+#[test]
+fn sc427_the_popup_keeps_the_model_of_the_agent_now() {
+    use loopness::ui::model::{ModelView, Selection, choice};
+    let (config, clis) = account(common::MODEL_CACHE);
+    let popup = |agent: &str| {
+        let data = choice(&config, &clis, agent, false, "result.json".into()).unwrap();
+        let codex = data.clis.iter().find(|cli| cli.key == "codex").unwrap();
+        let models: Vec<String> = codex.models.iter().map(|m| m.id.clone()).collect();
+        (models, ModelView::new(data))
+    };
+
+    let (models, mut view) = popup("api");
+
+    assert_eq!(models, ["gpt-b", "gpt-a", "gpt-c"]);
+    let (width, height) = view.size(1000);
+    let frame = view.frame(width, height);
+    let row = frame.rows.iter().find(|row| row.contains("Gpt B")).unwrap();
+    let shown = strip(row);
+    assert_eq!(
+        shown.split_whitespace().collect::<Vec<_>>().join(" "),
+        "Gpt B Gpt A Gpt C"
+    );
+    let at = row.find("Gpt C").unwrap();
+    let start = row[..at].rfind("\x1b[").unwrap();
+    assert!(row[start..].starts_with(ORANGE), "{row:?}");
+    assert_eq!(view.answer(b"s", &frame.areas).0, Some(OK));
+    assert_eq!(
+        view.selection(),
+        Selection {
+            cli: "codex".to_string(),
+            model: "gpt-c".to_string(),
+            effort: "low".to_string(),
+        }
+    );
+    assert_eq!(popup("web").0, ["gpt-b", "gpt-a"]);
+    // The hidden model is the last button, also with a priority between 2 listed models.
+    let between = common::MODEL_CACHE.replace("\"priority\": 2", "\"priority\": 4");
+    let (config, clis) = account(&between);
+    let data = choice(&config, &clis, "api", false, "result.json".into()).unwrap();
+    let codex = data.clis.iter().find(|cli| cli.key == "codex").unwrap();
+    let models: Vec<&str> = codex.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(models, ["gpt-b", "gpt-a", "gpt-c"]);
+}
+
+#[test]
+fn sc433_a_part_does_not_follow_the_lead_to_a_model_that_it_does_not_have() {
+    use loopness::ui::reviewers::{ReviewersView, choice};
+    let (config, clis) = account(common::MODEL_CACHE);
+    let data = choice(&config, &clis, "result.json".into()).unwrap();
+    let mut view = ReviewersView::new(data);
+    let (width, height) = view.size(1000);
+    let mut click = |label: &str| {
+        let frame = view.frame(width, height);
+        view.answer(&click_label(&frame, label), &frame.areas);
+        let models = view.selections();
+        ["codereview", "codereview.security", "codereview.tests"]
+            .map(|key| models[key].model.clone())
+    };
+
+    assert_eq!(click("Gpt A"), ["gpt-a", "gpt-a", "gpt-a"]);
+    assert_eq!(click("Gpt C"), ["gpt-c", "gpt-c", "gpt-a"]);
+}
+
+/// The popup data with 2 CLIs: Claude Code with `count` models, each with a label of 13 characters,
+/// and Codex with 1 model.
+fn many_models(count: usize) -> loopness::ui::model::ModelChoice {
+    let mut data = model_choice("m1", "high", false);
+    data.clis.truncate(2);
+    let model = data.clis[0].models[0].clone();
+    data.clis[0].models = (1..=count)
+        .map(|number| loopness::ui::model::ModelEntry {
+            id: format!("m{number}"),
+            label: format!("Model Number{number}"),
+            ..model.clone()
+        })
+        .collect();
+    data
+}
+
+#[test]
+fn sc431_the_model_row_wraps() {
+    use loopness::ui::model::ModelView;
+    use loopness::ui::reviewers::{ReviewerChoice, ReviewersChoice, ReviewersView};
+    let reviewers = |count: usize| {
+        let reviewer = |key: &str| ReviewerChoice {
+            key: key.to_string(),
+            title: key.to_string(),
+            model: many_models(count),
+        };
+        ReviewersView::new(ReviewersChoice {
+            reviewers: vec![reviewer("Lead"), reviewer("Tests")],
+            result: "result.json".into(),
+        })
+    };
+    let areas = |frame: &Frame, base: i32| -> Vec<Area> {
+        let codes = base..base + 1000;
+        let found = frame.areas.iter().filter(|(code, _)| codes.contains(code));
+        found.map(|(_, area)| *area).collect()
+    };
+    // The model buttons of a frame of `width` cells, as 1 number of buttons for each row.
+    let check = |frame: &Frame, width: usize| -> Vec<usize> {
+        let models = areas(frame, 2000);
+        assert_eq!(models.len(), 9);
+        let top = models[0].2;
+        let mut rows: Vec<usize> = Vec::new();
+        for (index, (left, right, y, bottom)) in models.iter().enumerate() {
+            assert!(*right <= width && y == bottom && right - left == 15);
+            rows.resize(rows.len().max(y - top + 1), 0);
+            rows[y - top] += 1;
+            // The cells of the area have the full label of the button.
+            let cells: String = strip(&frame.rows[y - 1])
+                .chars()
+                .skip(left - 1)
+                .take(16)
+                .collect();
+            assert_eq!(cells.trim(), format!("Model Number{}", index + 1));
+        }
+        let effort = areas(frame, 3000)[0].2;
+        assert_eq!(effort, models[8].2 + 3, "a title and an empty row between");
+        rows
+    };
+
+    let mut view = ModelView::new(many_models(9));
+    let frame = view.frame(100, 30);
+    assert_eq!(check(&frame, 100), [5, 4]);
+    let (width, height) = view.size(100);
+    assert!(width <= 100);
+    assert_eq!(check(&view.frame(width, height), width), [5, 4]);
+    assert_eq!(height, ModelView::new(many_models(5)).size(100).1 + 1);
+    assert_eq!(view.size(164), (164, height - 1));
+    assert_eq!(view.size(163).1, height);
+    assert_eq!(check(&view.frame(164, 30), 164), [9]);
+    // A click on a button of the second row selects its model, and only this button is orange.
+    view.answer(&click_label(&frame, "Model Number7"), &frame.areas);
+    assert_eq!(view.selection().model, "m7");
+    let frame = view.frame(100, 30);
+    for number in 1..=9 {
+        let orange = style_of(&frame, &format!("Model Number{number}")) == ORANGE;
+        assert_eq!(orange, number == 7, "{number}");
+    }
+    // The height has space for the CLI with the most model rows, also when a different CLI is the
+    // selection.
+    view.answer(&click_label(&frame, "Codex"), &frame.areas);
+    assert_eq!(view.selection().cli, "codex");
+    assert_eq!(view.size(100), (width, height));
+    // A label of more than 24 characters is not cut.
+    let mut data = many_models(2);
+    data.clis[0].models[1].label = "A Model With A Very Long Label".to_string();
+    let frame = ModelView::new(data).frame(100, 30);
+    let long = |row: &String| strip(row).contains("A Model With A Very Long Label");
+    assert!(frame.rows.iter().any(long));
+
+    let mut view = reviewers(9);
+    let frame = view.frame(100, 30);
+    assert_eq!(check(&frame, 100), [5, 4]);
+    let (width, height) = view.size(100);
+    assert_eq!(check(&view.frame(width, height), width), [5, 4]);
+    assert_eq!(height, reviewers(5).size(100).1 + 1);
+    // In 164 cells, the note also takes 1 row and not 2.
+    assert_eq!(view.size(164), (164, height - 2));
+    assert_eq!(check(&view.frame(164, 30), 164), [9]);
+    view.answer(&click_label(&frame, "Codex"), &frame.areas);
+    assert_eq!(view.size(100), (width, height));
+}
+
 /// SC339 of `docs/scenarios/board.md`: input with no answer in the model and reviewers popups.
 #[test]
 fn sc339_input_with_no_answer() {
@@ -1064,14 +1258,14 @@ fn sc339_input_with_no_answer() {
     // The model popup: a key that is not `s` or `c` changes nothing.
     let mut view = ModelView::new(model_choice("claude-opus-5-5", "high", false));
     let before = view.selection();
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
     let frame = view.frame(width, height);
     assert_eq!(view.answer(b"x", &frame.areas).0, None);
     assert_eq!(view.selection(), before);
     // The reviewers popup: a press outside each area and a key that is not `s` or `c` change
     // nothing.
     let mut view = ReviewersView::new(reviewers_choice());
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
     let frame = view.frame(width, height);
     let before = view.selections();
     let outside = (1..=height)
@@ -1092,7 +1286,7 @@ fn sc221_the_answers_of_the_reviewers_popup() {
     use loopness::ui::model::Selection;
     use loopness::ui::reviewers::ReviewersView;
     let mut view = ReviewersView::new(reviewers_choice());
-    let (width, height) = view.size();
+    let (width, height) = view.size(1000);
     let frame = |view: &ReviewersView| view.frame(width, height);
 
     let click = click_label(&frame(&view), "Tests");

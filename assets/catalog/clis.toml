@@ -30,6 +30,22 @@
 #                   while the CLI works: `loopness send` then presses Enter again when the text stays
 #                   in the input line. The default is false.
 #
+# [clis.model_cache]  Optional. The file in which the CLI keeps the model list of the account of the
+#                   person. With 1 listed model or more in it, `init` and the popup of the board offer
+#                   its listed models, and each of its models is valid in loopness.toml, as each model
+#                   of `models`. With no usable file, the model list is `models`. A local entry with
+#                   `models` and no `model_cache` turns the cache of that CLI off.
+#   file            The path of the JSON file. `~` is the home folder of the person.
+#   models          The key of the list of the models.
+#   id              The key of the ID of a model.
+#   efforts         The key of the list of the efforts of a model.
+#   effort          Optional. The key of the name of an effort, when an effort is a table. With no
+#                   `effort`, an effort is a text.
+#   listed          Optional: [key, text]. The CLI lists a model when this key has this text. With no
+#                   `listed`, each model is listed.
+#   order           Optional. A number key: the models go from the low to the high number. With no
+#                   `order`, the models have the order of the file.
+#
 # [clis.start]      The start command. A template is a list of arguments with these parts:
 #                   <model>, <effort>, <name>, <folder>, <folder-toml> (the folder as a TOML string),
 #                   <settings> (the JSON of [clis.settings]), <hooks-toml> (the hooks of loopness
@@ -231,6 +247,15 @@ skill_call = "$<skill>"
 paste_wait_ms = [500, 500, 5000]
 [clis.install]
 script = "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+# Codex 0.179.0 (docs/cli-checks.md).
+[clis.model_cache]
+file = "~/.codex/models_cache.json"
+models = "models"
+id = "slug"
+efforts = "supported_reasoning_levels"
+effort = "effort"
+listed = ["visibility", "list"]
+order = "priority"
 [clis.start]
 model = ["-m", "<model>"]
 effort = ["-c", "model_reasoning_effort=\"<effort>\""]

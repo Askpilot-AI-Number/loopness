@@ -111,3 +111,19 @@ And the removal of a value of a pack with no table, or with no table on the path
 And a second change of a review part writes into the tables of the parts from before
 And a config that is not valid TOML gives an error: a person can change it while the board runs
 And a lock file, a config and a registry that Loopness cannot read, make or write give an error with the path
+
+### SC425 — A model of the account is valid
+
+Given the test cache of `docs/scenarios/catalog.md`, and a project with the service `api`
+When a person runs `loopness model api --cli codex --model gpt-a --effort high`
+Then the command writes these values into the table of `api`, with the exit code 0
+And `loopness model api --effort medium` gives an error that names `low` and `high`, and the config does not change
+And a model that is in the cache and in `models` of the catalog is in the model list 1 time, with the efforts of the cache
+
+### SC426 — A hidden model and a catalog model stay valid
+
+Given the test cache of `docs/scenarios/catalog.md`
+And a config with `api` on Codex with `gpt-c`, and `web` on Codex with `gpt-5.6-terra`
+When Loopness reads the config
+Then the read gives no error
+And `loopness model api` shows `gpt-c`, and `loopness model web` shows `gpt-5.6-terra`

@@ -57,6 +57,19 @@ The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMU
 | 2.1.346 on a new account shows a suggestion in dim text (SGR 2) in its empty input line: `Try "fix typecheck errors"` at the start, and the next message after a reply, for example `check billing progress`. The words change. So `dim_suggestions = true`: Loopness reads the screen with its attributes (`capture-pane -e`), and an input line with only dim text is empty. | live (S12b: a Linux container and a new macOS account; `capture-pane -e` gave `ESC[2mTry "fix typecheck errors"ESC[0m` and `ESC[2mcheck billing progressESC[0m`), program text |
 | 2.1.346 on a new account asks 1 time in each new agent folder whether you trust it. A trusted parent folder of your own account hides this question. | live (S12b) |
 
+## Codex 0.179.0
+
+The check of the model cache on 2026-12-20, with the installed version and with its source: the tag `rust-v0.179.0` of `github.com/openai/codex`.
+
+| Fact | Source |
+|---|---|
+| Codex keeps the models of the account in `models_cache.json` of its home folder (`~/.codex`). The file is a JSON table with `fetched_at`, `etag`, `client_version`, `identity` and the list `models`. | cache, `MODEL_CACHE_FILE` in `codex-rs/models-manager/src/manager.rs` |
+| A model has its ID in `slug`, its efforts in `supported_reasoning_levels` (a list of tables with the key `effort`), and the keys `visibility` and `priority`. | cache |
+| The model picker of Codex shows only the models with `visibility = "list"`. The account of the check has 13 models: 9 with `list` and 4 with `hide`. | cache, `show_in_picker` in `codex-rs/protocol/src/openai_models.rs` |
+| Codex puts the models in the order of `priority`, from low to high. | `remote_models.sort_by_key` in `codex-rs/models-manager/src/manager.rs` |
+| The efforts are different for each model: `gpt-6.3-astra` has low, medium, high, xhigh, max, ultra and persistent, and `gpt-6-luna` has low, medium, high, xhigh and max. | cache |
+| The cache hides `gpt-5.6-terra`, a model of the catalog of Loopness. | cache |
+
 ## Codex 0.172.0
 
 | Fact | Source |
