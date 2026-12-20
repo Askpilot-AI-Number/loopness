@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457 and SC460 are in `tests/ship.rs`.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -689,3 +689,20 @@ Then the exit code is 2, B1 keeps the status `review`, and the error says that o
 And `loopness board add api "x" -s pr` gives the exit code 2, and the board gets no task
 And with B1 in the status `ship`, `loopness board set B1 pr` of the Architect gives B1 the status `pr`, when the 5 conditions of a ship dispatch are true
 And it gives the exit code 2 with `ship = "person"`, for the agent `api`, in a work, and for a service that shares its repository
+
+### SC463 — The watch in the integration flow
+
+In the trunk flow, the target branch is the release branch. In the integration flow, they are 2 branches.
+
+Given the integration flow with the integration branch `develop` and the release branch `main`, and B1 of `api` with the status `pr`
+And the folder of `api` is on `develop`, and `gh` has an open pull request with the head `develop`
+When the board reads the pull requests
+Then `gh` gets no call for `api`, and the Architect gets no message
+And with the folder on `main`, and a pull request with the head `main`, the result is the same
+
+### SC464 — The default time between 2 reads
+
+Given an environment with no `LOOPNESS_PR_PERIOD`
+When the board gets the time between 2 reads of a pull request
+Then the time is 30 seconds
+And with `LOOPNESS_PR_PERIOD=1`, the time is 1 second

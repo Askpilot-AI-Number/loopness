@@ -14,7 +14,7 @@ The ship loop is: commit, pull request, GitHub checks, fix tasks, merge. The key
 For Loopness, `ask` and `auto` are the same: it cannot see a "yes" in the chat.
 
 - **The ship dispatch** is a message to a service whose first word is the skill call of `shiploop`, in the form of each CLI of the catalog: `/shiploop`, or `$shiploop` for Codex (SC462). SC439 to SC445 of `docs/scenarios/messaging.md` have its rules. A broadcast cannot have it (SC459). It sets the `ship` tasks of the service to `pr`. `loopness board set <id> pr` has the same conditions (SC460).
-- **The watch** of the board reads the pull request of each `pr` task, 1 time in 30 seconds at the most. SC446 to SC451 and SC457 of `docs/scenarios/board.md` have its messages.
+- **The watch** of the board reads the pull request of each `pr` task, 1 time in 30 seconds at the most. SC446 to SC451, SC457 and SC463 of `docs/scenarios/board.md` have its messages, and SC464 has its time.
 - **The target branch** is the integration branch of the git flow, else the release branch.
 - **The pull request of a service** is the pull request of the branch of its folder: the open one, else the newest. gh 2.100.0 gives it (checked on 2026-12-20).
 - `LOOPNESS_PR_PERIOD` gives a different time between 2 reads, and `LOOPNESS_PR_CHECKS_WAIT` gives a different time for a pull request with no check, in seconds. The tests use them.
@@ -71,3 +71,12 @@ Given the repository `backend` with the services `api` and `worker`, and a board
 When the Architect runs `loopness pr merge api`
 Then the exit code is 2, no merge runs, `gh` gets no call, the checkout does not change, and the error says that `api` and `worker` are in 1 repository
 And in the session of a work, the exit code is 2, and the error says that the ship loop does not run in a work
+
+### SC465 — The merge with the folder on an other branch
+
+Given the state of SC452, after the board read the pull request 12 of `feat/x`
+And the folder of `api` is on the branch `feat/y` at the same commit, and `feat/y` has no pull request
+When the Architect runs `loopness pr merge api`
+Then the exit code is 2, and `gh` gets no merge call
+And the error says that the branch `feat/y` of `api` has no pull request
+And B1 keeps the status `pr`

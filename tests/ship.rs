@@ -1,6 +1,6 @@
-//! The scenarios of `docs/scenarios/ship.md`, SC439 to SC445 of `messaging.md`, and SC446 to SC451
-//! and SC457 of `board.md`. The git repositories have a local bare repository as `origin`, and `gh`
-//! is a program of the test: no test goes to GitHub.
+//! The scenarios of `docs/scenarios/ship.md`, SC439 to SC445 of `messaging.md`, and SC446 to SC451,
+//! SC457, SC460, SC463 and SC464 of `board.md`. The git repositories have a local bare repository
+//! as `origin`, and `gh` is a program of the test: no test goes to GitHub.
 #![cfg(unix)]
 
 mod common;
@@ -9,7 +9,7 @@ use common::{Sandbox, TmuxServer, read, wait_for, write};
 use loopness::board::{Board, Status};
 use loopness::mux::{Mux, PaneId};
 use std::path::Path;
-use std::process::{Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -96,6 +96,17 @@ fn set_ship(sandbox: &Sandbox, ship: &str) {
         _ => text.replace("release = \"main\"\n", &key),
     };
     write(&path, &text);
+}
+
+/// Change the project to the integration flow, with the folder of `api` on the new branch `develop`.
+fn integration(sandbox: &Sandbox) {
+    let text = read(&sandbox.path(CONFIG)).replace(
+        "flow = \"trunk\"\n",
+        "flow = \"integration\"\nintegration = \"develop\"\n",
+    );
+    write(&sandbox.path(CONFIG), &text);
+    sandbox.git(API, &["switch", "--quiet", "-c", "develop"]);
+    sandbox.git(API, &["push", "--quiet", "-u", "origin", "develop"]);
 }
 
 /// Start the session of `shop` with the variables `env`: each pane gets them.
@@ -1084,19 +1095,67 @@ fn sc457_a_change_during_the_read() {
     });
 }
 
+#[test]
+fn sc463_the_watch_in_the_integration_flow() {
+    let sandbox = project(&["api", "web"], "ask");
+    fake_gh(&sandbox);
+    integration(&sandbox);
+    // `web` has no pull request. Its reads show that the board makes its rounds.
+    sandbox.git("work/shop/web", &["switch", "--quiet", "-c", "feat/x"]);
+    add_pr(&sandbox, "api", "Login");
+    add_pr(&sandbox, "web", "Cart");
+    // The same commit is the head of the 2 branches, and its checks passed: a read gives a message.
+    let head = git(&sandbox, API, &["rev-parse", "HEAD"]);
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    gh_file(&sandbox, "branch", "develop");
+    let _server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+
+    for branch in ["develop", "main"] {
+        sandbox.git(API, &["switch", "--quiet", branch]);
+        gh_file(&sandbox, "branch", branch);
+        next_reads(&sandbox);
+        let read = format!("pr list --head {branch} ");
+        let calls = sandbox.calls("gh");
+        assert!(
+            !calls.iter().any(|call| call.starts_with(&read)),
+            "a read of `{branch}`: {calls:?}"
+        );
+        assert_eq!(to_architect(&sandbox), "");
+    }
+}
+
+#[test]
+fn sc464_the_default_time_between_2_reads() {
+    // The test runs itself in a child process with the variable or with no variable: the other tests
+    // use the environment of this process at the same time.
+    const SECONDS: &str = "LOOPNESS_TEST_PERIOD_SECONDS";
+    if let Ok(seconds) = std::env::var(SECONDS) {
+        let period = loopness::board::pull::period();
+        assert_eq!(period, Duration::from_secs(seconds.parse().unwrap()));
+        return;
+    }
+    for (value, seconds) in [(None, "30"), (Some("1"), "1")] {
+        let mut child = Command::new(std::env::current_exe().expect("the test program"));
+        child
+            .args(["--exact", "sc464_the_default_time_between_2_reads"])
+            .env(SECONDS, seconds)
+            .env_remove("LOOPNESS_PR_PERIOD");
+        if let Some(value) = value {
+            child.env("LOOPNESS_PR_PERIOD", value);
+        }
+        let output = child.output().expect("run the test program");
+        let text = success(&output);
+        assert!(text.contains("1 passed"), "{text}");
+    }
+}
+
 /// The project with the branch `feat/x` of `api`, its open pull request 12 with a passed check, and
 /// B1 with the status `pr`. `gh pr merge` does what gh 2.100.0 does in a repository.
 fn mergeable(flow: &str) -> (Sandbox, Pull) {
     let sandbox = project(&["api"], "ask");
     fake_gh(&sandbox);
     if flow == "integration" {
-        let text = read(&sandbox.path(CONFIG)).replace(
-            "flow = \"trunk\"\n",
-            "flow = \"integration\"\nintegration = \"develop\"\n",
-        );
-        write(&sandbox.path(CONFIG), &text);
-        sandbox.git(API, &["switch", "--quiet", "-c", "develop"]);
-        sandbox.git(API, &["push", "--quiet", "-u", "origin", "develop"]);
+        integration(&sandbox);
     }
     let head = feature(&sandbox);
     add_pr(&sandbox, "api", "Login");
@@ -1455,6 +1514,28 @@ fn sc456_the_other_refusals_of_the_merge() {
     let text = read(&sandbox.path(CONFIG)).replace("name = \"api\"", "name = \"web\"");
     write(&sandbox.path(CONFIG), &text);
     refuses(&sandbox, "architect", "the project has no service api");
+}
+
+#[test]
+fn sc465_the_merge_with_the_folder_on_an_other_branch() {
+    let (sandbox, _) = mergeable("trunk");
+    let server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    told(
+        &sandbox,
+        "CHECKS PASSED api: pull request 12, 2 checks. Board item B1.",
+    );
+    drop(server);
+    let seen = saved(&sandbox).items[0].pull.clone();
+    assert_eq!(seen.expect("the read of the board").branch, "feat/x");
+
+    // The same commit: only the branch is different.
+    sandbox.git(API, &["switch", "--quiet", "-c", "feat/y"]);
+    refuses(
+        &sandbox,
+        "architect",
+        "the branch `feat/y` of `api` has no pull request",
+    );
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
 }
 
 #[test]
