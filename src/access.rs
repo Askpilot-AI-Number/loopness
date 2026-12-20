@@ -114,6 +114,7 @@ fn has_text(words: &[String]) -> bool {
 }
 
 /// The names of the command in `words`, true when it is a program command, and the words after it.
+/// A command of the fast path gives no words after it: no caller reads them.
 /// `help` before a name asks for the help of that command.
 fn path(words: &[String]) -> (Vec<&str>, bool, &[String]) {
     let mut command = Cli::command();
@@ -124,7 +125,7 @@ fn path(words: &[String]) -> (Vec<&str>, bool, &[String]) {
             continue;
         }
         if names.is_empty() && FAST.contains(&word.as_str()) {
-            return (vec![word], true, &words[index + 1..]);
+            return (vec![word], true, &[]);
         }
         let Some(next) = command.find_subcommand(word).cloned() else {
             return (names, hidden, &words[index..]);
