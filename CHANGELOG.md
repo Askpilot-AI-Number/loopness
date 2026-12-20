@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.3.3 — 2026-12-20
 
 - The popup of the board and `loopness init` offer the Codex models of your account. Loopness reads them from the file in which Codex keeps its model list (`~/.codex/models_cache.json`). Each model of that file is valid in `loopness.toml`, also a model that Codex hides. With no such file, Loopness uses the models of its catalog, as before (SC422 to SC430).
 - A `models` list for Codex in your own catalog file `~/.config/loopness/clis.toml` turns off the list of the account. Remove the list to use the models of your account.
