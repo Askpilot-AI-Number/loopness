@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released
+
+- The popup of the board shows the full name of each effort level, for example `persistent`. The effort row continues on the next row when its buttons do not fit. No effort name gets cut (SC435 to SC437).
+
 ## 0.3.3 — 2026-12-20
 
 - The popup of the board and `loopness init` offer the Codex models of your account. Loopness reads them from the file in which Codex keeps its model list (`~/.codex/models_cache.json`). Each model of that file is valid in `loopness.toml`, also a model that Codex hides. With no such file, Loopness uses the models of its catalog, as before (SC422 to SC430).

@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431 and SC433 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -210,7 +210,7 @@ And the rows of the CLIs, the models and the efforts show the selection in orang
 And the CLI that is not installed is grey
 And a CLI with a model row that is wider than the CLI row keeps each button in the popup, with its full label
 And the popup is 142 x 23 cells, and each button has its exact area, from the left edge of the widest row
-And in a popup of 50 cells, the buttons of a row get fewer cells, so that the row fits
+And in a popup of 50 cells, the CLI buttons get fewer cells, so that their row fits
 
 ### SC163 — The answers of the popup
 
@@ -586,3 +586,28 @@ Given the test cache of `docs/scenarios/catalog.md`, and a board whose popup off
 When the cache is not usable, and the person opens the popup of `api` and clicks Codex
 Then the model row has the models of the catalog, and no `gpt-b`
 And with a usable cache again, the model row has `gpt-b` again
+
+### SC435 — An effort button shows its full label
+
+Given a model with the efforts `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `persistent`
+When the popup draws its frame in 100 cells or more
+Then the effort row has 7 buttons in 1 row, and the last button shows `persistent`
+And each effort button of the row has 12 cells: the longest label and 2 cells
+And each button has its exact click area
+
+### SC436 — The effort row wraps
+
+Given the model of SC435
+When the popup draws its frame in 78 cells
+Then the effort buttons are in 2 rows: 5 buttons, then 2
+And each button shows its full label and has its exact click area
+And the popup asks tmux for 1 row more than with 1 effort row, also when a model or a CLI with 1 effort row is the selection
+And with 2 model rows and 2 effort rows, it asks for 2 rows more than with 1 and 1, also when a CLI with 1 and 1 is the selection
+And the reviewers popup shows the same rows
+
+### SC437 — A row of short efforts keeps its buttons
+
+Given a model with the efforts `low`, `medium` and `high`
+When the popup draws its frame
+Then each effort button has 10 cells
+And in a popup of 50 cells, the efforts `low`, `medium`, `high`, `xhigh` and `max` are in 2 rows: 4 buttons of 10 cells, then 1
