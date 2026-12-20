@@ -1,0 +1,1586 @@
+//! The scenarios of `docs/scenarios/ship.md`, SC439 to SC445 of `messaging.md`, and SC446 to SC451
+//! and SC457 of `board.md`. The git repositories have a local bare repository as `origin`, and `gh`
+//! is a program of the test: no test goes to GitHub.
+#![cfg(unix)]
+
+mod common;
+
+use common::{Sandbox, TmuxServer, read, wait_for, write};
+use loopness::board::{Board, Status};
+use loopness::mux::{Mux, PaneId};
+use std::path::Path;
+use std::process::{Output, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+const API: &str = "work/shop/api";
+const CONFIG: &str = "work/shop/.loopness/loopness.toml";
+const STATE: &str = "work/shop/.loopness/state";
+
+/// The exit code and the error output of a run.
+fn code(output: &Output) -> (i32, String) {
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn success(output: &Output) -> String {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// Wait up to 20 seconds until `done` is true.
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no {what}");
+        sleep(Duration::from_millis(50));
+    }
+}
+
+/// The output of git in `folder`.
+fn git(sandbox: &Sandbox, folder: &str, args: &[&str]) -> String {
+    let output = sandbox
+        .command(sandbox.path("bin/git"))
+        .current_dir(sandbox.path(folder))
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn commit(sandbox: &Sandbox, folder: &str, file: &str) {
+    write(&sandbox.path(&format!("{folder}/{file}")), "text\n");
+    sandbox.git(folder, &["add", "-A"]);
+    sandbox.git(folder, &["commit", "--quiet", "-m", file]);
+}
+
+/// Make `folder` a repository on `main` with 1 commit and a bare `origin`. git ignores the files of
+/// the fake CLI.
+fn repository(sandbox: &Sandbox, folder: &str, name: &str) {
+    sandbox.git(folder, &["init", "--quiet", "-b", "main"]);
+    write(&sandbox.path(&format!("{folder}/.gitignore")), ".fake-*\n");
+    commit(sandbox, folder, "start.txt");
+    let bare = format!("{name}.git");
+    sandbox.git("", &["init", "--quiet", "--bare", "-b", "main", &bare]);
+    let origin = sandbox.path(&bare).display().to_string();
+    sandbox.git(folder, &["remote", "add", "origin", &origin]);
+    sandbox.git(folder, &["push", "--quiet", "-u", "origin", "main"]);
+}
+
+/// The project `shop` with `services`, each with its own repository, and the key `ship`. An empty
+/// `ship` is no key.
+fn project(services: &[&str], ship: &str) -> Sandbox {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", services);
+    write(&sandbox.path(&format!("{STATE}/initialized")), "");
+    for service in services {
+        repository(&sandbox, &format!("work/shop/{service}"), service);
+    }
+    set_ship(&sandbox, ship);
+    sandbox
+}
+
+fn set_ship(sandbox: &Sandbox, ship: &str) {
+    let path = sandbox.path(CONFIG);
+    let text: String = read(&path)
+        .lines()
+        .filter(|line| !line.starts_with("ship = "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let key = format!("release = \"main\"\nship = \"{ship}\"\n");
+    let text = match ship {
+        "" => text,
+        _ => text.replace("release = \"main\"\n", &key),
+    };
+    write(&path, &text);
+}
+
+/// Start the session of `shop` with the variables `env`: each pane gets them.
+fn start(sandbox: &Sandbox, env: &[(&str, &str)]) -> TmuxServer {
+    start_program(sandbox, Path::new(env!("CARGO_BIN_EXE_loopness")), env)
+}
+
+/// `start` with the loopness program at `program`.
+fn start_program(sandbox: &Sandbox, program: &Path, env: &[(&str, &str)]) -> TmuxServer {
+    let server = TmuxServer::new();
+    let output = sandbox
+        .command(program)
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .envs(env.iter().copied())
+        .arg("--no-attach")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run loopness");
+    success(&output);
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop:agents",
+        "-x",
+        "200",
+        "-y",
+        "50",
+    ]);
+    server
+}
+
+fn architect(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
+    sandbox.session_as(server, "work/shop", "architect", args)
+}
+
+fn pane(server: &TmuxServer, option: &str, value: &str) -> PaneId {
+    let panes = server.tmux.panes("shop", &[option]).unwrap();
+    panes
+        .into_iter()
+        .find(|pane| pane.options[0] == value)
+        .unwrap_or_else(|| panic!("no pane with {option} = {value}"))
+        .id
+}
+
+/// Start the session with the pane of `api`, and with no board pane: its commit check does not run.
+fn send_session(sandbox: &Sandbox) -> TmuxServer {
+    let server = start(sandbox, &[]);
+    success(&architect(sandbox, &server, &["board", "pane", "close"]));
+    success(&architect(sandbox, &server, &["pane", "open", "api"]));
+    wait_for(
+        &server.tmux,
+        &pane(&server, "@loopness-agent", "api"),
+        "agent=api",
+    );
+    server
+}
+
+/// The text that the fake CLI in `folder` got.
+fn input(sandbox: &Sandbox, folder: &str) -> String {
+    std::fs::read_to_string(sandbox.path(&format!("{folder}/.fake-input"))).unwrap_or_default()
+}
+
+fn to_architect(sandbox: &Sandbox) -> String {
+    input(sandbox, "work/shop/.loopness/the-architect")
+}
+
+/// Run `loopness board ARGS` as the Architect, with no session.
+fn board(sandbox: &Sandbox, args: &[&str]) -> String {
+    let mut all = vec!["board"];
+    all.extend(args);
+    success(&sandbox.loopness_as("work/shop", "architect", &all))
+}
+
+/// Add a task of `service` with the status `pr`: only a `ship` task gets it.
+fn add_pr(sandbox: &Sandbox, service: &str, title: &str) {
+    let id = board(sandbox, &["add", service, title, "-s", "ship"]);
+    board(sandbox, &["set", id.trim(), "pr"]);
+}
+
+fn saved(sandbox: &Sandbox) -> Board {
+    loopness::board::load(&sandbox.path(STATE)).expect("a valid board")
+}
+
+fn statuses(sandbox: &Sandbox) -> Vec<Status> {
+    saved(sandbox).items.iter().map(|i| i.status).collect()
+}
+
+fn log(sandbox: &Sandbox) -> String {
+    std::fs::read_to_string(sandbox.path(&format!("{STATE}/loop.log"))).unwrap_or_default()
+}
+
+/// Send `text` to `api` as `sender`, and check the refusal: the exit code 7, `cause` in the error and
+/// in the loop log, and no text in the pane.
+fn refused(sandbox: &Sandbox, server: &TmuxServer, sender: &str, text: &str, cause: &str) {
+    let before = input(sandbox, API);
+    let output = sandbox.session_as(server, "work/shop", sender, &["send", "api", text]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 7, "{error}");
+    assert!(error.contains(cause), "{error}");
+    assert_eq!(input(sandbox, API), before);
+    let line = log(sandbox).lines().last().unwrap().to_string();
+    let wanted = format!("\t{sender} → api: {text} (NOT sent: {cause})");
+    assert!(line.ends_with(&wanted), "{line}");
+}
+
+#[test]
+fn sc439_the_way_person_refuses_a_ship_dispatch() {
+    let sandbox = project(&["api"], "");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+    for file in ["a.txt", "b.txt", "c.txt"] {
+        write(&sandbox.path(&format!("{API}/{file}")), "new\n");
+    }
+
+    refused(
+        &sandbox,
+        &server,
+        "architect",
+        "/shiploop tasks/x/",
+        "`ship` is `person` in loopness.toml: the person commits",
+    );
+
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+    commit(&sandbox, API, "d.txt");
+    success(&architect(&sandbox, &server, &["board", "check"]));
+    assert_eq!(statuses(&sandbox), [Status::Done]);
+    until("COMMITTED", || {
+        to_architect(&sandbox).contains("COMMITTED api: ")
+    });
+}
+
+#[test]
+fn sc440_a_ship_dispatch() {
+    for (ship, call, typed) in [
+        ("ask", "", "/shiploop tasks/x/"),
+        ("auto", "skill_call = \"$<skill>\"\n", "$shiploop tasks/x/"),
+    ] {
+        let sandbox = project(&["api", "web"], ship);
+        let catalog = sandbox.path("home/.config/loopness/clis.toml");
+        write(&catalog, &format!("{}{call}", read(&catalog)));
+        commit(&sandbox, API, ".claude/skills/shiploop/SKILL.md");
+        board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+        board(&sandbox, &["add", "api", "Later", "-s", "build"]);
+        board(&sandbox, &["add", "web", "Cart", "-s", "ship"]);
+        let server = send_session(&sandbox);
+        for file in ["a.txt", "b.txt", "c.txt"] {
+            write(&sandbox.path(&format!("{API}/{file}")), "new\n");
+        }
+
+        let output = architect(&sandbox, &server, &["send", "api", "/shiploop tasks/x/"]);
+
+        assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+        assert_eq!(
+            input(&sandbox, API),
+            format!("\x1b[200~{typed}\x1b[201~\r"),
+            "{ship}"
+        );
+        assert_eq!(
+            statuses(&sandbox),
+            [Status::Pr, Status::Build, Status::Ship]
+        );
+        assert!(log(&sandbox).contains("\tboard: B1 api ship → pr\n"));
+        // An other message changes no task.
+        board(&sandbox, &["set", "B1", "ship"]);
+        success(&architect(&sandbox, &server, &["send", "api", "hello"]));
+        assert_eq!(statuses(&sandbox)[0], Status::Ship);
+    }
+
+    // The text stays in the input line.
+    let sandbox = project(&["api"], "ask");
+    write(&sandbox.path(&format!("{API}/.fake-stuck")), "");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+    let output = architect(&sandbox, &server, &["send", "api", "/shiploop"]);
+    assert_eq!(code(&output).0, 3, "{}", code(&output).1);
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+}
+
+#[test]
+fn sc441_a_ship_dispatch_with_no_ship_task() {
+    let sandbox = project(&["api", "web"], "auto");
+    board(&sandbox, &["add", "api", "Login", "-s", "review"]);
+    board(&sandbox, &["add", "web", "Cart", "-s", "ship"]);
+    let server = send_session(&sandbox);
+
+    refused(
+        &sandbox,
+        &server,
+        "architect",
+        "/shiploop",
+        "no task of `api` has the status `ship`",
+    );
+    assert_eq!(statuses(&sandbox), [Status::Review, Status::Ship]);
+}
+
+#[test]
+fn sc442_only_the_architect_sends_a_ship_dispatch() {
+    let sandbox = project(&["api", "web"], "auto");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+
+    refused(
+        &sandbox,
+        &server,
+        "web",
+        "/shiploop",
+        "only the Architect sends a ship dispatch",
+    );
+
+    let output = architect(&sandbox, &server, &["send", "architect", "/shiploop"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 7, "{error}");
+    assert!(error.contains("`architect` is not a service"), "{error}");
+    assert_eq!(to_architect(&sandbox), "");
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+}
+
+#[test]
+fn sc443_a_git_skill_of_the_person_from_an_agent() {
+    let sandbox = project(&["api"], "");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+
+    for ship in ["", "person", "ask", "auto"] {
+        set_ship(&sandbox, ship);
+        for skill in ["gitpush", "gitbranchpush", "gitpr", "gitbranchpr"] {
+            let cause = format!("only a person starts `{skill}`");
+            refused(&sandbox, &server, "architect", &format!("/{skill}"), &cause);
+        }
+    }
+    refused(
+        &sandbox,
+        &server,
+        "architect",
+        "/gitpush now",
+        "only a person starts `gitpush`",
+    );
+    // The name in a text is not a skill call.
+    success(&architect(
+        &sandbox,
+        &server,
+        &["send", "api", "Do not run /gitpush"],
+    ));
+}
+
+/// The project `shop` with `ship = "auto"`, and the services `api` and `worker` in the folder `backend`,
+/// which is not a repository yet.
+fn shared_project() -> Sandbox {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    write(&sandbox.path(&format!("{STATE}/initialized")), "");
+    let text = read(&sandbox.path(CONFIG)).replace("path = \"api\"", "path = \"backend/api\"");
+    let worker = "\n[[services]]\nname = \"worker\"\npath = \"backend/worker\"\nexec = \"host\"\n";
+    write(&sandbox.path(CONFIG), &format!("{text}{worker}"));
+    set_ship(&sandbox, "auto");
+    for folder in ["api", "worker"] {
+        write(
+            &sandbox.path(&format!("work/shop/backend/{folder}/app.py")),
+            "a\n",
+        );
+    }
+    sandbox
+}
+
+#[test]
+fn sc444_a_service_that_shares_its_repository() {
+    let sandbox = shared_project();
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+    let send = || {
+        let output = architect(&sandbox, &server, &["send", "api", "/shiploop"]);
+        assert_eq!(code(&output).0, 7, "{}", code(&output).1);
+        assert_eq!(input(&sandbox, "work/shop/backend/api"), "");
+        code(&output).1
+    };
+
+    let error = send();
+    assert!(
+        error.contains("the folder of `api` is not in a git repository"),
+        "{error}"
+    );
+
+    repository(&sandbox, "work/shop/backend", "backend");
+    let error = send();
+    assert!(
+        error.contains("`api` and `worker` are in 1 repository"),
+        "{error}"
+    );
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+}
+
+/// Run loopness as the Architect of the work `fix`.
+fn in_work(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
+    sandbox
+        .command(env!("CARGO_BIN_EXE_loopness"))
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .env("LOOPNESS_AGENT", "architect")
+        .env("LOOPNESS_WORK", "fix")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run loopness")
+}
+
+#[test]
+fn sc445_a_ship_dispatch_in_a_work() {
+    let sandbox = project(&["api"], "auto");
+    let server = start(&sandbox, &[]);
+    success(&sandbox.session(&server, "work/shop", &["work", "open", "fix", "api"]));
+    success(&sandbox.session(&server, "work/shop", &["--work", "fix", "--no-attach"]));
+    success(&in_work(&sandbox, &server, &["pane", "open", "api"]));
+    success(&in_work(
+        &sandbox,
+        &server,
+        &["board", "add", "api", "Login", "-s", "ship"],
+    ));
+
+    let output = in_work(&sandbox, &server, &["send", "api", "/shiploop"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 7, "{error}");
+    assert!(
+        error.contains("the ship loop does not run in a work"),
+        "{error}"
+    );
+    assert_eq!(
+        input(&sandbox, "work/shop/.loopness/works/fix/tree/api"),
+        ""
+    );
+}
+
+#[test]
+fn sc459_broadcast_sends_no_ship_dispatch_and_no_git_skill() {
+    let sandbox = project(&["api", "web"], "auto");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+    let web = pane(&server, "@loopness-agent", "web");
+    wait_for(&server.tmux, &web, "agent=web");
+
+    for (text, cause) in [
+        ("/gitpush", "only a person starts `gitpush`"),
+        ("/gitbranchpush", "only a person starts `gitbranchpush`"),
+        ("/gitpr now", "only a person starts `gitpr`"),
+        ("/gitbranchpr", "only a person starts `gitbranchpr`"),
+        (
+            "/shiploop tasks/x/",
+            "a ship dispatch goes to 1 service, with `loopness send`",
+        ),
+    ] {
+        let output = architect(&sandbox, &server, &["broadcast", text]);
+
+        let (exit, error) = code(&output);
+        assert_eq!(exit, 7, "{text}: {error}");
+        assert!(error.contains(cause), "{error}");
+        for folder in [API, "work/shop/web"] {
+            assert_eq!(input(&sandbox, folder), "", "{text}: {folder}");
+        }
+        assert_eq!(to_architect(&sandbox), "", "{text}");
+        let line = log(&sandbox).lines().last().unwrap().to_string();
+        let wanted = format!("\tarchitect → all: {text} (NOT sent: {cause})");
+        assert!(line.ends_with(&wanted), "{line}");
+        assert_eq!(statuses(&sandbox), [Status::Ship]);
+    }
+
+    // The name in a text is not a skill call.
+    let text = "Do not run /gitpush";
+    success(&architect(&sandbox, &server, &["broadcast", text]));
+    for folder in [API, "work/shop/web"] {
+        assert!(input(&sandbox, folder).contains(text), "{folder}");
+    }
+}
+
+#[test]
+fn sc462_the_skill_call_of_each_cli() {
+    let sandbox = project(&["api"], "person");
+    let catalog = sandbox.path("home/.config/loopness/clis.toml");
+    let text = read(&catalog);
+    // The fake CLI has the form of Codex.
+    write(&catalog, &format!("{text}skill_call = \"$<skill>\"\n"));
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+    let refused = |text: &str, cause: &str| refused(&sandbox, &server, "architect", text, cause);
+
+    refused(
+        "$shiploop",
+        "`ship` is `person` in loopness.toml: the person commits",
+    );
+    set_ship(&sandbox, "auto");
+    for skill in ["gitpush", "gitbranchpush", "gitpr", "gitbranchpr"] {
+        let cause = format!("only a person starts `{skill}`");
+        refused(&format!("${skill}"), &cause);
+        let output = architect(&sandbox, &server, &["broadcast", &format!("${skill} now")]);
+        assert_eq!(code(&output).0, 7, "{}", code(&output).1);
+        assert!(code(&output).1.contains(&cause), "{}", code(&output).1);
+    }
+    let output = architect(&sandbox, &server, &["broadcast", "$shiploop"]);
+    assert_eq!(code(&output).0, 7, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, API), "");
+    board(&sandbox, &["set", "B1", "review"]);
+    refused(
+        "$shiploop tasks/x/",
+        "no task of `api` has the status `ship`",
+    );
+    board(&sandbox, &["set", "B1", "ship"]);
+
+    // The form of a CLI of the local catalog.
+    write(&catalog, &format!("{text}skill_call = \":<skill>\"\n"));
+    refused(":gitpush", "only a person starts `gitpush`");
+    refused("$gitpush", "only a person starts `gitpush`");
+    write(&catalog, &format!("{text}skill_call = \"$<skill>\"\n"));
+
+    let output = architect(&sandbox, &server, &["send", "api", "$shiploop tasks/x/"]);
+
+    assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+    let typed = "\x1b[200~$shiploop tasks/x/\x1b[201~\r";
+    assert_eq!(input(&sandbox, API), typed);
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    // With no mark of a skill call, the name is a text.
+    success(&architect(&sandbox, &server, &["send", "api", "gitpush"]));
+}
+
+#[test]
+fn sc460_the_status_pr_by_hand() {
+    let sandbox = project(&["api"], "auto");
+    board(&sandbox, &["add", "api", "Login", "-s", "review"]);
+    let run = |sandbox: &Sandbox, agent: &str, args: &[&str]| {
+        let mut all = vec!["board"];
+        all.extend(args);
+        sandbox.loopness_as("work/shop", agent, &all)
+    };
+    let fails = |output: &Output, cause: &str| {
+        let (exit, error) = code(output);
+        assert_eq!(exit, 2, "{error}");
+        assert!(error.contains(cause), "no `{cause}`: {error}");
+    };
+    let set = ["set", "B1", "pr"];
+    let from_ship = "only a task with the status `ship` can get `pr`";
+
+    fails(&run(&sandbox, "architect", &set), from_ship);
+    assert_eq!(statuses(&sandbox), [Status::Review]);
+    let add = ["add", "api", "x", "-s", "pr"];
+    fails(&run(&sandbox, "architect", &add), from_ship);
+    assert_eq!(statuses(&sandbox), [Status::Review]);
+
+    board(&sandbox, &["set", "B1", "ship"]);
+    fails(&run(&sandbox, "api", &set), "only the Architect");
+    set_ship(&sandbox, "person");
+    fails(&run(&sandbox, "architect", &set), "`ship` is `person`");
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+    set_ship(&sandbox, "ask");
+    assert_eq!(success(&run(&sandbox, "architect", &set)), "B1 pr\n");
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    assert!(log(&sandbox).contains("\tboard: B1 api ship → pr\n"));
+    fails(&run(&sandbox, "architect", &set), from_ship);
+
+    // In a work.
+    let server = TmuxServer::new();
+    success(&sandbox.session(&server, "work/shop", &["work", "open", "fix", "api"]));
+    let add = ["board", "add", "api", "Login", "-s", "ship"];
+    success(&in_work(&sandbox, &server, &add));
+    fails(
+        &in_work(&sandbox, &server, &["board", "set", "B1", "pr"]),
+        "the ship loop does not run in a work",
+    );
+
+    // A service that shares its repository.
+    let sandbox = shared_project();
+    repository(&sandbox, "work/shop/backend", "backend");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    fails(
+        &run(&sandbox, "architect", &set),
+        "`api` and `worker` are in 1 repository",
+    );
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+}
+
+/// A `gh` with 1 pull request of the branch in `gh/branch`: `gh/list.json` and `gh/checks.json`.
+/// `gh pr merge` runs `gh/merge.sh` in the folder of the service. The board reads `api` first, and
+/// `web` gets the list that `api` got: so a write of a test does not go between the 2 reads of 1
+/// round. The board and `pr merge` can call it at the same time, so it writes that list in 1 step.
+fn fake_gh(sandbox: &Sandbox) {
+    let folder = sandbox.path("gh").display().to_string();
+    gh_file(sandbox, "branch", "feat/x");
+    gh_file(sandbox, "list.json", "[]");
+    gh_file(sandbox, "checks.json", "[]");
+    sandbox.recorder(
+        "gh",
+        &format!(
+            "case \"$1 $2\" in\n\
+             'pr list') case \"$PWD\" in */web) ;; *) /bin/cp '{folder}/list.json' \"{folder}/round.$$\" && /bin/mv \"{folder}/round.$$\" '{folder}/round.json' ;; esac\n\
+             if [ \"$4\" = \"$(/bin/cat '{folder}/branch')\" ]; then /bin/cat '{folder}/round.json'; else printf '[]'; fi ;;\n\
+             'pr checks') /bin/cat '{folder}/checks.json' ;;\n\
+             'pr merge') . '{folder}/merge.sh' ;;\n\
+             *) exit 1 ;;\nesac"
+        ),
+    );
+}
+
+/// Write a file of the fake `gh` in 1 step: the board reads it at the same time.
+fn gh_file(sandbox: &Sandbox, name: &str, text: &str) {
+    let new = sandbox.path(&format!("gh/{name}.new"));
+    write(&new, text);
+    std::fs::rename(&new, sandbox.path(&format!("gh/{name}"))).expect("replace the file");
+}
+
+/// The values of the pull request 12 of the fake `gh`.
+#[derive(Clone)]
+struct Pull {
+    state: &'static str,
+    base: &'static str,
+    head: String,
+    mergeable: &'static str,
+    /// The merge commit, or an empty text.
+    merge: String,
+    /// The branch is in a fork.
+    fork: bool,
+    /// The name and the bucket of each check.
+    checks: Vec<(&'static str, &'static str)>,
+}
+
+impl Pull {
+    fn new(head: &str, checks: &[(&'static str, &'static str)]) -> Pull {
+        Pull {
+            state: "OPEN",
+            base: "main",
+            head: head.to_string(),
+            mergeable: "MERGEABLE",
+            merge: String::new(),
+            fork: false,
+            checks: checks.to_vec(),
+        }
+    }
+
+    /// The JSON of the pull request, in the form of gh 2.100.0.
+    fn json(&self) -> String {
+        let merge = match self.merge.as_str() {
+            "" => "null".to_string(),
+            commit => format!("{{\"oid\":\"{commit}\"}}"),
+        };
+        format!(
+            "{{\"baseRefName\":\"{}\",\"headRefOid\":\"{}\",\"isCrossRepository\":{},\"mergeCommit\":{merge},\
+             \"mergeable\":\"{}\",\"number\":12,\"state\":\"{}\",\"statusCheckRollup\":[{}],\
+             \"url\":\"https://github.com/octo/api/pull/12\"}}",
+            self.base,
+            self.head,
+            self.fork,
+            self.mergeable,
+            self.state,
+            vec!["{\"__typename\":\"CheckRun\"}"; self.checks.len()].join(",")
+        )
+    }
+
+    /// Make it the pull request of the fake `gh`: the checks first, so no read has the checks of the
+    /// pull request before with the new head commit.
+    fn show(&self, sandbox: &Sandbox) {
+        let checks: Vec<String> = self
+            .checks
+            .iter()
+            .map(|(name, bucket)| format!("{{\"bucket\":\"{bucket}\",\"name\":\"{name}\"}}"))
+            .collect();
+        gh_file(sandbox, "checks.json", &format!("[{}]", checks.join(",")));
+        gh_file(sandbox, "list.json", &format!("[{}]", self.json()));
+    }
+}
+
+/// The number of `gh pr COMMAND` calls.
+fn calls(sandbox: &Sandbox, command: &str) -> usize {
+    let start = format!("pr {command} ");
+    let calls = sandbox.calls("gh");
+    calls.iter().filter(|call| call.starts_with(&start)).count()
+}
+
+/// Wait until the board read the pull requests 2 times more: the second read started after now.
+fn next_reads(sandbox: &Sandbox) {
+    let before = calls(sandbox, "list");
+    until("read of the pull request", || {
+        calls(sandbox, "list") >= before + 3
+    });
+}
+
+/// The folder of `api` on the branch `feat/x` with 1 commit on origin. The result is the commit.
+fn feature(sandbox: &Sandbox) -> String {
+    sandbox.git(API, &["switch", "--quiet", "-c", "feat/x"]);
+    commit(sandbox, API, "login.txt");
+    sandbox.git(API, &["push", "--quiet", "-u", "origin", "feat/x"]);
+    git(sandbox, API, &["rev-parse", "HEAD"])
+}
+
+/// The session with a board pane that reads the pull requests each second, the task B1 with the
+/// status `pr`, and the branch `feat/x`. A pull request with no check waits `wait` seconds.
+fn watched(wait: &str) -> (Sandbox, TmuxServer, String) {
+    let sandbox = project(&["api"], "ask");
+    fake_gh(&sandbox);
+    let head = feature(&sandbox);
+    add_pr(&sandbox, "api", "Login");
+    let server = start(
+        &sandbox,
+        &[
+            ("LOOPNESS_PR_PERIOD", "1"),
+            ("LOOPNESS_PR_CHECKS_WAIT", wait),
+        ],
+    );
+    (sandbox, server, head)
+}
+
+/// Wait until the Architect gets `line` as 1 message, and check that it gets it 1 time.
+fn told(sandbox: &Sandbox, line: &str) {
+    let message = format!("\x1b[200~{line}\x1b[201~\r");
+    until(line, || to_architect(sandbox).contains(&message));
+    next_reads(sandbox);
+    assert_eq!(to_architect(sandbox).matches(line).count(), 1);
+    let logged = format!("\tpull request seen: {line}\n");
+    assert_eq!(log(sandbox).matches(&logged).count(), 1);
+}
+
+#[test]
+fn sc446_the_commit_of_a_pr_task() {
+    let sandbox = project(&["api"], "ask");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    board(&sandbox, &["set", "B1", "pr"]);
+
+    feature(&sandbox);
+
+    assert_eq!(
+        board(&sandbox, &["check"]),
+        "No SHIP task has a new commit.\n"
+    );
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    assert!(!log(&sandbox).contains("commit seen"), "{}", log(&sandbox));
+}
+
+#[test]
+fn sc447_the_checks_of_a_pull_request_pass() {
+    let (sandbox, server, head) = watched("120");
+    // No pull request, then checks that run.
+    next_reads(&sandbox);
+    let running = [("tests", "pending"), ("lint", "pass"), ("docs", "pending")];
+    Pull::new(&head, &running).show(&sandbox);
+    next_reads(&sandbox);
+    // A check that failed is not the end while an other check runs.
+    let running = [("tests", "pending"), ("lint", "fail"), ("docs", "pending")];
+    Pull::new(&head, &running).show(&sandbox);
+    next_reads(&sandbox);
+    assert_eq!(to_architect(&sandbox), "");
+
+    let ended = [("tests", "pass"), ("lint", "pass"), ("docs", "skipping")];
+    Pull::new(&head, &ended).show(&sandbox);
+
+    let line = "CHECKS PASSED api: pull request 12, 3 checks. Board item B1.";
+    told(&sandbox, line);
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    // A new start of the board pane.
+    success(&architect(&sandbox, &server, &["board", "pane", "close"]));
+    success(&architect(&sandbox, &server, &["board", "pane", "open"]));
+    told(&sandbox, line);
+}
+
+#[test]
+fn sc448_a_check_of_a_pull_request_fails() {
+    let (sandbox, _server, head) = watched("120");
+    Pull::new(&head, &[("tests", "fail"), ("lint", "pass")]).show(&sandbox);
+    told(
+        &sandbox,
+        "CHECKS FAILED api: pull request 12: tests. Board item B1.",
+    );
+
+    // The service pushes a fix. The checks run, then they pass.
+    let running = [("tests", "pending"), ("lint", "pending")];
+    Pull::new(&head, &running).show(&sandbox);
+    next_reads(&sandbox);
+    let new = "b".repeat(40);
+    Pull::new(&new, &running).show(&sandbox);
+    next_reads(&sandbox);
+    Pull::new(&new, &[("tests", "pass"), ("lint", "pass")]).show(&sandbox);
+    told(
+        &sandbox,
+        "CHECKS PASSED api: pull request 12, 2 checks. Board item B1.",
+    );
+
+    // The same head commit can have an other event: a person runs a check again, and it ends with
+    // no success.
+    Pull::new(&new, &[("tests", "cancel"), ("lint", "fail")]).show(&sandbox);
+    told(
+        &sandbox,
+        "CHECKS FAILED api: pull request 12: tests, lint. Board item B1.",
+    );
+}
+
+#[test]
+fn sc449_a_pull_request_with_no_check() {
+    let (sandbox, _server, head) = watched("6");
+    let start = Instant::now();
+    Pull::new(&head, &[]).show(&sandbox);
+    until("the first read", || saved(&sandbox).items[0].pull.is_some());
+    let line = "CHECKS NONE api: pull request 12 has no check. Board item B1.";
+    until(line, || to_architect(&sandbox).contains(line));
+    assert!(start.elapsed() >= Duration::from_secs(6), "too early");
+    told(&sandbox, line);
+
+    // A check comes in that time.
+    let new = "c".repeat(40);
+    Pull::new(&new, &[]).show(&sandbox);
+    next_reads(&sandbox);
+    Pull::new(&new, &[("tests", "pass")]).show(&sandbox);
+    told(
+        &sandbox,
+        "CHECKS PASSED api: pull request 12, 1 checks. Board item B1.",
+    );
+    assert_eq!(to_architect(&sandbox).matches("CHECKS NONE").count(), 1);
+
+    // The time has whole seconds: 120 full seconds pass in each case.
+    let rest = |now: &str| loopness::board::pull::rest("2026-12-20T10:00:00Z", now, 120);
+    assert_eq!(rest("2026-12-20T10:00:00Z"), 121);
+    assert_eq!(rest("2026-12-20T10:02:00Z"), 1);
+    assert_eq!(rest("2026-12-20T10:02:01Z"), 0);
+    assert_eq!(rest("2026-12-20T10:05:00Z"), 0);
+}
+
+#[test]
+fn sc450_a_pull_request_that_a_person_merged() {
+    let (sandbox, _server, head) = watched("120");
+    let mut pull = Pull::new(&head, &[("tests", "fail")]);
+    pull.state = "MERGED";
+    pull.merge = "d".repeat(40);
+    pull.show(&sandbox);
+
+    told(
+        &sandbox,
+        "MERGED api: pull request 12, not by the loop. Board item B1.",
+    );
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    assert!(!to_architect(&sandbox).contains("CHECKS"));
+}
+
+#[test]
+fn sc451_gh_gives_an_error() {
+    let (sandbox, server, head) = watched("120");
+    sandbox.recorder(
+        "gh",
+        "printf 'error connecting to api.github.com\\n' >&2; exit 1",
+    );
+    next_reads(&sandbox);
+
+    let text = log(&sandbox);
+    let line =
+        "\tpull request check: item B1: gh pr list failed: error connecting to api.github.com\n";
+    assert_eq!(text.matches(line).count(), 1, "{text}");
+    assert_eq!(to_architect(&sandbox), "");
+    let pane = pane(&server, "@loopness-board", "1");
+    let dead = server.raw(&["display-message", "-p", "-t", &pane.0, "#{pane_dead}"]);
+    assert_eq!(dead, "0");
+    // The watch continues when gh works again.
+    fake_gh(&sandbox);
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    told(
+        &sandbox,
+        "CHECKS PASSED api: pull request 12, 1 checks. Board item B1.",
+    );
+}
+
+#[test]
+fn sc457_the_edges_of_the_watch() {
+    let sandbox = project(&["api", "web"], "ask");
+    fake_gh(&sandbox);
+    let head = feature(&sandbox);
+    sandbox.git("work/shop/web", &["switch", "--quiet", "-c", "feat/x"]);
+    for (service, title) in [("api", "Login"), ("api", "Logout"), ("web", "Cart")] {
+        add_pr(&sandbox, service, title);
+    }
+    // A closed pull request, then a pull request of a fork.
+    let mut pull = Pull::new(&head, &[("tests", "pass")]);
+    pull.state = "CLOSED";
+    pull.show(&sandbox);
+    let _server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    next_reads(&sandbox);
+    pull.state = "OPEN";
+    pull.fork = true;
+    pull.show(&sandbox);
+    next_reads(&sandbox);
+    assert_eq!(to_architect(&sandbox), "");
+
+    // The open pull request counts, also when a newer one is closed.
+    let mut closed = pull.clone();
+    closed.fork = false;
+    closed.state = "CLOSED";
+    closed.head = "e".repeat(40);
+    pull.fork = false;
+    let list = format!("[{},{}]", closed.json(), pull.json());
+    gh_file(&sandbox, "list.json", &list);
+    let lines = [
+        "CHECKS PASSED api: pull request 12, 1 checks. Board items B1, B2.",
+        "CHECKS PASSED web: pull request 12, 1 checks. Board item B3.",
+    ];
+    let message = format!("\x1b[200~{}\x1b[201~\r", lines.join("\r"));
+    until("the 2 lines", || to_architect(&sandbox) == message);
+    next_reads(&sandbox);
+    assert_eq!(to_architect(&sandbox), message);
+    for line in lines {
+        assert!(log(&sandbox).contains(&format!("\tpull request seen: {line}\n")));
+    }
+
+    // In the same round, `api` has a pull request and `web` has none. First, a read of `web` that
+    // runs now ends.
+    sandbox.git("work/shop/web", &["switch", "--quiet", "main"]);
+    next_reads(&sandbox);
+    gh_file(
+        &sandbox,
+        "checks.json",
+        "[{\"bucket\":\"fail\",\"name\":\"tests\"}]",
+    );
+    told(
+        &sandbox,
+        "CHECKS FAILED api: pull request 12: tests. Board items B1, B2.",
+    );
+    assert!(!to_architect(&sandbox).contains("CHECKS FAILED web"));
+
+    // A branch of the git flow has no pull request: gh gets no call.
+    sandbox.git(API, &["switch", "--quiet", "main"]);
+    let project = || {
+        let root = sandbox.path("work/shop");
+        let config = loopness::config::load(&root).expect("a valid config");
+        loopness::session::Project::new(root, config, None)
+    };
+    gh_file(&sandbox, "branch", "main");
+    let before = calls(&sandbox, "list");
+    let (branch, pull) = loopness::board::pull::read(&project(), "api").unwrap();
+    assert_eq!((branch.as_str(), pull), ("main", None));
+    sandbox.git(API, &["switch", "--quiet", "--detach"]);
+    let (branch, pull) = loopness::board::pull::read(&project(), "api").unwrap();
+    assert_eq!((branch.as_str(), pull), ("", None));
+    sleep(Duration::from_millis(2500));
+    assert!(calls(&sandbox, "list") <= before + 1, "a read that ran");
+}
+
+/// Push the commits of `feat/x`. The result is its head commit.
+fn push(sandbox: &Sandbox) -> String {
+    sandbox.git(API, &["push", "--quiet", "origin", "feat/x"]);
+    git(sandbox, API, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn sc457_a_pull_request_of_older_work() {
+    // The folder is on the branch of a pull request from before, and the new work is not committed.
+    let sandbox = project(&["api"], "ask");
+    fake_gh(&sandbox);
+    let old = feature(&sandbox);
+    write(&sandbox.path(&format!("{API}/new-work.txt")), "new\n");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    board(&sandbox, &["set", "B1", "pr"]);
+    let mut pull = Pull::new(&old, &[("tests", "pass")]);
+    pull.show(&sandbox);
+    let server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    next_reads(&sandbox);
+    pull.state = "MERGED";
+    pull.show(&sandbox);
+    next_reads(&sandbox);
+    assert_eq!(to_architect(&sandbox), "");
+    assert_eq!(saved(&sandbox).items[0].pull, None);
+
+    // A person merges the pull request of the task before the board saw it.
+    commit(&sandbox, API, "more.txt");
+    pull.head = push(&sandbox);
+    pull.show(&sandbox);
+    told(
+        &sandbox,
+        "MERGED api: pull request 12, not by the loop. Board item B1.",
+    );
+    drop(server);
+
+    // The folder has a commit that the pull request does not have, and it was clean at `ship`.
+    let sandbox = project(&["api"], "ask");
+    fake_gh(&sandbox);
+    let old = feature(&sandbox);
+    commit(&sandbox, API, "more.txt");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    board(&sandbox, &["set", "B1", "pr"]);
+    Pull::new(&old, &[("tests", "pass")]).show(&sandbox);
+    let _server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    next_reads(&sandbox);
+    assert_eq!(to_architect(&sandbox), "");
+
+    // After the push, the pull request has the commit.
+    let head = push(&sandbox);
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    told(
+        &sandbox,
+        "CHECKS PASSED api: pull request 12, 1 checks. Board item B1.",
+    );
+
+    // A second task with work that is not committed: the line names only the first task.
+    write(&sandbox.path(&format!("{API}/new-work.txt")), "new\n");
+    board(&sandbox, &["add", "api", "Logout", "-s", "ship"]);
+    board(&sandbox, &["set", "B2", "pr"]);
+    Pull::new(&head, &[("tests", "fail")]).show(&sandbox);
+    told(
+        &sandbox,
+        "CHECKS FAILED api: pull request 12: tests. Board item B1.",
+    );
+    assert_eq!(saved(&sandbox).items[1].pull, None);
+}
+
+#[test]
+fn sc457_the_problems_of_the_watch() {
+    let sandbox = project(&["api"], "ask");
+    feature(&sandbox);
+    add_pr(&sandbox, "api", "Login");
+    let state = sandbox.path(STATE);
+    let mut saved = saved(&sandbox);
+    let mut gone = saved.items[0].clone();
+    gone.id = "B90".to_string();
+    gone.service = "gone".to_string();
+    let mut web = saved.items[0].clone();
+    web.id = "B2".to_string();
+    web.service = "web".to_string();
+    saved.items.extend([gone, web]);
+    loopness::board::save(&state, &saved).unwrap();
+    let text = read(&sandbox.path(CONFIG));
+    let web = "\n[[services]]\nname = \"web\"\npath = \"web\"\nexec = \"host\"\n";
+    write(&sandbox.path(CONFIG), &format!("{text}{web}"));
+
+    // No gh in the sandbox.
+    let _server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+
+    let lines = [
+        "item B1: gh is not on the PATH",
+        "item B90: the project has no service gone",
+        "item B2: git failed in ",
+    ];
+    until("the 3 lines", || {
+        lines.iter().all(|line| log(&sandbox).contains(line))
+    });
+    sleep(Duration::from_millis(2500));
+    for line in lines {
+        assert_eq!(log(&sandbox).matches(line).count(), 1, "{line}");
+    }
+    assert_eq!(to_architect(&sandbox), "");
+}
+
+#[test]
+fn sc457_a_change_during_the_read() {
+    let sandbox = project(&["api", "web"], "ask");
+    fake_gh(&sandbox);
+    let head = feature(&sandbox);
+    sandbox.git("work/shop/web", &["switch", "--quiet", "-c", "feat/x"]);
+    add_pr(&sandbox, "api", "Login");
+    add_pr(&sandbox, "web", "Cart");
+    let pull = Pull::new(&head, &[("tests", "pass")]);
+    pull.show(&sandbox);
+    // The Architect changes B1 while the board reads the pull request of `api`.
+    let list = format!("[{}]", pull.json());
+    sandbox.recorder(
+        "gh",
+        &format!(
+            "case \"$1 $2 $PWD\" in\n\
+             'pr list '*/api) /usr/bin/sed '1,/\"pr\"/s/\"pr\"/\"build\"/' '{board}' > '{board}.new' && /bin/mv '{board}.new' '{board}' ;;\n\
+             esac\n\
+             case \"$2\" in list) printf '%s' '{list}' ;; *) printf '[{{\"name\":\"tests\",\"bucket\":\"pass\"}}]' ;; esac",
+            board = sandbox.path(&format!("{STATE}/board.json")).display()
+        ),
+    );
+    let program = sandbox.path("copy/loopness");
+    common::copy_program(&program);
+    let _server = start_program(&sandbox, &program, &[("LOOPNESS_PR_PERIOD", "1")]);
+
+    told(
+        &sandbox,
+        "CHECKS PASSED web: pull request 12, 1 checks. Board item B2.",
+    );
+    assert_eq!(statuses(&sandbox), [Status::Build, Status::Pr]);
+    assert!(!to_architect(&sandbox).contains("api"));
+
+    // The program of loopness is gone when the board tells the Architect: the loop log tells it.
+    std::fs::remove_file(&program).unwrap();
+    let mut merged = pull.clone();
+    merged.state = "MERGED";
+    merged.checks.clear();
+    let merged = format!("printf '%s' '[{}]'", merged.json().replace(&head, "e"));
+    sandbox.recorder("gh", &merged);
+    until("the line of the failure", || {
+        log(&sandbox).contains("\tpull request seen: the message did not start: ")
+    });
+}
+
+/// The project with the branch `feat/x` of `api`, its open pull request 12 with a passed check, and
+/// B1 with the status `pr`. `gh pr merge` does what gh 2.100.0 does in a repository.
+fn mergeable(flow: &str) -> (Sandbox, Pull) {
+    let sandbox = project(&["api"], "ask");
+    fake_gh(&sandbox);
+    if flow == "integration" {
+        let text = read(&sandbox.path(CONFIG)).replace(
+            "flow = \"trunk\"\n",
+            "flow = \"integration\"\nintegration = \"develop\"\n",
+        );
+        write(&sandbox.path(CONFIG), &text);
+        sandbox.git(API, &["switch", "--quiet", "-c", "develop"]);
+        sandbox.git(API, &["push", "--quiet", "-u", "origin", "develop"]);
+    }
+    let head = feature(&sandbox);
+    add_pr(&sandbox, "api", "Login");
+    let mut pull = Pull::new(&head, &[("tests", "pass"), ("docs", "skipping")]);
+    pull.base = if flow == "integration" {
+        "develop"
+    } else {
+        "main"
+    };
+    pull.show(&sandbox);
+    merge_script(&sandbox, &pull, "");
+    (sandbox, pull)
+}
+
+/// The steps of `gh pr merge`, then the shell text `end`.
+fn merge_script(sandbox: &Sandbox, pull: &Pull, end: &str) {
+    let mut merged = pull.clone();
+    merged.state = "MERGED";
+    merged.merge = "@".to_string();
+    merged.mergeable = "UNKNOWN";
+    gh_file(sandbox, "merged.json", &format!("[{}]", merged.json()));
+    let folder = sandbox.path("gh").display().to_string();
+    let base = pull.base;
+    gh_file(
+        sandbox,
+        "merge.sh",
+        &format!(
+            "set -e\ngit switch --quiet {base}\ngit merge --quiet --no-ff -m 'Merge pull request 12' feat/x\n\
+             git push --quiet origin {base}\ngit push --quiet origin --delete feat/x\ngit branch --quiet -D feat/x\n\
+             /usr/bin/sed \"s/@/$(git rev-parse HEAD)/\" '{folder}/merged.json' > '{folder}/list.json'\n{end}"
+        ),
+    );
+}
+
+/// `loopness pr merge api` as `agent`, with the seconds `wait` for a pull request with no check.
+fn merge_as(sandbox: &Sandbox, agent: &str, wait: &str) -> Output {
+    sandbox
+        .command(env!("CARGO_BIN_EXE_loopness"))
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_AGENT", agent)
+        .env("LOOPNESS_PR_CHECKS_WAIT", wait)
+        .args(["pr", "merge", "api"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run loopness")
+}
+
+fn merge(sandbox: &Sandbox) -> Output {
+    merge_as(sandbox, "architect", "120")
+}
+
+/// Check the end of a merge into `base`: the folder, the branches, the task, the log and `output`.
+fn merged(sandbox: &Sandbox, output: &Output, base: &str, status: Status) {
+    let text = success(output);
+    assert_eq!(git(sandbox, API, &["branch", "--show-current"]), base);
+    let head = git(sandbox, API, &["rev-parse", "HEAD"]);
+    let origin = format!("{base}:");
+    let origin = git(
+        sandbox,
+        "api.git",
+        &["rev-parse", origin.trim_end_matches(':')],
+    );
+    assert_eq!(head, origin);
+    let parents = git(sandbox, API, &["log", "-1", "--format=%P"]);
+    assert_eq!(parents.split(' ').count(), 2, "a merge commit");
+    assert_eq!(git(sandbox, API, &["branch", "--list", "feat/x"]), "");
+    let short = &head[..7];
+    let item = saved(sandbox).items[0].clone();
+    assert_eq!(item.status, status);
+    assert_eq!(item.note, format!("merged {short}, pull request 12"));
+    let name = status.name();
+    assert_eq!(
+        text,
+        format!("Pull request 12 of api is merged into {base}: {short}. B1 {name}.\n")
+    );
+    let line = format!("\tmerged: api {short}, pull request 12, item B1 {name}\n");
+    assert_eq!(log(sandbox).matches(&line).count(), 1);
+}
+
+/// Merge the pull request as a person on GitHub: a merge commit on origin, from a different clone.
+fn person_merges(sandbox: &Sandbox, pull: &mut Pull) {
+    sandbox.git("", &["clone", "--quiet", "api.git", "person"]);
+    let args = [
+        "merge",
+        "--quiet",
+        "--no-ff",
+        "-m",
+        "Merge",
+        "origin/feat/x",
+    ];
+    sandbox.git("person", &args);
+    sandbox.git("person", &["push", "--quiet", "origin", "main"]);
+    pull.state = "MERGED";
+    pull.merge = git(sandbox, "person", &["rev-parse", "HEAD"]);
+    pull.show(sandbox);
+}
+
+#[test]
+fn sc452_the_merge() {
+    let (sandbox, pull) = mergeable("trunk");
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "main", Status::Done);
+    let call = format!(
+        "pr merge 12 --merge --delete-branch --match-head-commit {}",
+        pull.head
+    );
+    assert!(sandbox.calls("gh").contains(&call));
+    assert_eq!(
+        git(&sandbox, "api.git", &["branch", "--list", "feat/x"]),
+        ""
+    );
+
+    let (sandbox, _) = mergeable("integration");
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "develop", Status::Integrated);
+
+    // A pull request with no check: the second run comes after the wait.
+    let (sandbox, mut pull) = mergeable("trunk");
+    pull.checks.clear();
+    pull.show(&sandbox);
+    merge_script(&sandbox, &pull, "");
+    assert_eq!(code(&merge_as(&sandbox, "architect", "0")).0, 2);
+    sleep(Duration::from_millis(1100));
+    let output = merge_as(&sandbox, "architect", "0");
+    merged(&sandbox, &output, "main", Status::Done);
+
+    // A person merged it, also with a check that failed.
+    let (sandbox, mut pull) = mergeable("trunk");
+    pull.checks = vec![("tests", "fail")];
+    person_merges(&sandbox, &mut pull);
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "main", Status::Done);
+    assert_eq!(calls(&sandbox, "merge"), 0);
+}
+
+/// Run the merge as `agent`, and check that it refuses with `cause` and that no merge runs.
+fn refuses(sandbox: &Sandbox, agent: &str, cause: &str) {
+    let (exit, error) = code(&merge_as(sandbox, agent, "120"));
+    assert_eq!(exit, 2, "{error}");
+    assert!(error.contains(cause), "no `{cause}`: {error}");
+    assert_eq!(calls(sandbox, "merge"), 0);
+}
+
+#[test]
+fn sc453_the_merge_refuses() {
+    let (sandbox, pull) = mergeable("trunk");
+    let mut other = pull.clone();
+    other.checks = vec![("tests", "fail"), ("lint", "cancel"), ("docs", "pass")];
+    other.show(&sandbox);
+    refuses(&sandbox, "architect", "did not pass: tests, lint");
+    other.checks = vec![("tests", "pending"), ("lint", "fail")];
+    other.show(&sandbox);
+    refuses(
+        &sandbox,
+        "architect",
+        "a check of pull request 12 still runs",
+    );
+    let mut other = pull.clone();
+    other.mergeable = "CONFLICTING";
+    other.show(&sandbox);
+    refuses(
+        &sandbox,
+        "architect",
+        "GitHub reports a conflict of pull request 12",
+    );
+    pull.show(&sandbox);
+
+    refuses(&sandbox, "api", "only the Architect merges");
+    set_ship(&sandbox, "person");
+    refuses(&sandbox, "architect", "`ship` is `person`");
+    set_ship(&sandbox, "auto");
+    write(&sandbox.path(&format!("{API}/new.txt")), "new\n");
+    refuses(&sandbox, "architect", "`api` has 1 uncommitted files");
+    std::fs::remove_file(sandbox.path(&format!("{API}/new.txt"))).unwrap();
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    board(&sandbox, &["set", "B1", "ship"]);
+    refuses(
+        &sandbox,
+        "architect",
+        "no task of `api` has the status `pr`",
+    );
+
+    // With no difference, the merge runs.
+    board(&sandbox, &["set", "B1", "pr"]);
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "main", Status::Done);
+}
+
+#[test]
+fn sc461_the_merge_in_a_work_and_in_a_shared_repository() {
+    // A board file with the status `pr`: no command writes it there.
+    let to_pr = |state: &Path| {
+        let mut board = loopness::board::load(state).unwrap();
+        board.items[0].status = Status::Pr;
+        loopness::board::save(state, &board).unwrap();
+    };
+    let backend = "work/shop/backend";
+    let sandbox = shared_project();
+    repository(&sandbox, backend, "backend");
+    sandbox.git(backend, &["switch", "--quiet", "-c", "feat/x"]);
+    commit(&sandbox, backend, "login.txt");
+    sandbox.git(backend, &["push", "--quiet", "-u", "origin", "feat/x"]);
+    let head = git(&sandbox, backend, &["rev-parse", "HEAD"]);
+    fake_gh(&sandbox);
+    let pull = Pull::new(&head, &[("tests", "pass")]);
+    pull.show(&sandbox);
+    merge_script(&sandbox, &pull, "");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    to_pr(&sandbox.path(STATE));
+
+    refuses(
+        &sandbox,
+        "architect",
+        "`api` and `worker` are in 1 repository",
+    );
+
+    assert_eq!(sandbox.calls("gh"), Vec::<String>::new());
+    let branch = git(&sandbox, backend, &["branch", "--show-current"]);
+    assert_eq!(branch, "feat/x");
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+
+    // In a work.
+    let sandbox = project(&["api"], "auto");
+    fake_gh(&sandbox);
+    let server = TmuxServer::new();
+    success(&sandbox.session(&server, "work/shop", &["work", "open", "fix", "api"]));
+    let add = ["board", "add", "api", "Login", "-s", "ship"];
+    success(&in_work(&sandbox, &server, &add));
+    to_pr(&sandbox.path("work/shop/.loopness/works/fix/state"));
+    let (exit, error) = code(&in_work(&sandbox, &server, &["pr", "merge", "api"]));
+    assert_eq!(exit, 2, "{error}");
+    let cause = "the ship loop does not run in a work";
+    assert!(error.contains(cause), "{error}");
+    assert_eq!(sandbox.calls("gh"), Vec::<String>::new());
+}
+
+#[test]
+fn sc454_pr_status() {
+    let (sandbox, mut pull) = mergeable("trunk");
+    pull.checks = vec![("tests", "fail"), ("lint", "pass")];
+    pull.show(&sandbox);
+    let status = |args: &[&str]| {
+        let mut all = vec!["pr", "status"];
+        all.extend(args);
+        sandbox.loopness_as("work/shop", "architect", &all)
+    };
+    let text = |checks: &str, merge: &str| {
+        format!(
+            "service api: pull request 12\n  URL: https://github.com/octo/api/pull/12\n  branch: feat/x into main\n  \
+             head commit: {}\n{checks}  merge: {merge}\n",
+            pull.head
+        )
+    };
+
+    let failed = text(
+        "  check tests: failure\n  check lint: success\n",
+        "GitHub can merge it",
+    );
+    assert_eq!(success(&status(&["api"])), failed);
+    assert_eq!(success(&status(&[])), failed);
+
+    // The other results, and the other answers about the merge.
+    let mut other = pull.clone();
+    // A name with a newline stays in 1 line.
+    other.checks = vec![("a\\n b", "skipping"), ("b", "cancel"), ("c", "pending")];
+    let checks = "  check a b: skipped\n  check b: cancelled\n  check c: running\n";
+    for (state, mergeable, words) in [
+        ("OPEN", "CONFLICTING", "no: GitHub reports a conflict"),
+        ("OPEN", "UNKNOWN", "GitHub did not tell it yet"),
+        ("MERGED", "UNKNOWN", "merged already"),
+        ("CLOSED", "UNKNOWN", "no: the pull request is closed"),
+    ] {
+        other.state = state;
+        other.mergeable = mergeable;
+        other.show(&sandbox);
+        assert_eq!(success(&status(&["api"])), text(checks, words));
+    }
+    other.checks.clear();
+    other.show(&sandbox);
+    let none = text("  checks: none\n", "no: the pull request is closed");
+    assert_eq!(success(&status(&["api"])), none);
+
+    gh_file(&sandbox, "list.json", "[]");
+    let (exit, error) = code(&status(&["api"]));
+    assert_eq!(exit, 2);
+    let words = "the branch `feat/x` of `api` has no pull request";
+    assert!(error.contains(words), "{error}");
+    assert_eq!(success(&status(&[])), format!("{words}\n"));
+
+    board(&sandbox, &["set", "B1", "done"]);
+    assert_eq!(success(&status(&[])), "No task has the status `pr`.\n");
+    assert_eq!(code(&status(&["nobody"])).0, 2);
+}
+
+#[test]
+fn sc456_the_other_refusals_of_the_merge() {
+    let (sandbox, pull) = mergeable("trunk");
+    let no_pull = "the branch `feat/x` of `api` has no pull request";
+    let mut other = pull.clone();
+    other.state = "CLOSED";
+    other.show(&sandbox);
+    refuses(&sandbox, "architect", no_pull);
+    gh_file(&sandbox, "list.json", "[]");
+    refuses(&sandbox, "architect", no_pull);
+    let mut other = pull.clone();
+    other.base = "develop";
+    other.show(&sandbox);
+    refuses(
+        &sandbox,
+        "architect",
+        "goes into `develop`, not into `main`",
+    );
+    let mut other = pull.clone();
+    other.head = "f".repeat(40);
+    other.show(&sandbox);
+    refuses(
+        &sandbox,
+        "architect",
+        "is not the head commit of pull request 12",
+    );
+    // The same for a pull request that a person merged: the local commit must not go away.
+    other.state = "MERGED";
+    other.show(&sandbox);
+    refuses(
+        &sandbox,
+        "architect",
+        "is not the head commit of pull request 12",
+    );
+    let mut other = pull.clone();
+    other.checks.clear();
+    other.show(&sandbox);
+    refuses(&sandbox, "architect", "pull request 12 has no check yet");
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+
+    // A folder on the target branch, with no read of a pull request before.
+    let mut saved = saved(&sandbox);
+    saved.items[0].pull = None;
+    loopness::board::save(&sandbox.path(STATE), &saved).unwrap();
+    pull.show(&sandbox);
+    sandbox.git(API, &["switch", "--quiet", "main"]);
+    refuses(
+        &sandbox,
+        "architect",
+        "the branch `main` of `api` has no pull request",
+    );
+
+    // git cannot read the folder, and the config does not have the service.
+    let real = loopness::detect::program::find("git").expect("git on the PATH");
+    let fails = format!(
+        "case \"$*\" in *status*) exit 1 ;; esac\nexec '{}' \"$@\"",
+        real.display()
+    );
+    sandbox.fake("git", &fails);
+    refuses(&sandbox, "architect", "git failed in ");
+    sandbox.link("git");
+    let text = read(&sandbox.path(CONFIG)).replace("name = \"api\"", "name = \"web\"");
+    write(&sandbox.path(CONFIG), &text);
+    refuses(&sandbox, "architect", "the project has no service api");
+}
+
+#[test]
+fn sc456_gh_fails_at_the_merge() {
+    // gh refuses the merge.
+    let (sandbox, pull) = mergeable("trunk");
+    gh_file(
+        &sandbox,
+        "merge.sh",
+        "printf 'the base branch policy prohibits the merge\\n' >&2; exit 1",
+    );
+    let (exit, error) = code(&merge(&sandbox));
+    assert_eq!(exit, 2);
+    assert!(
+        error.contains("gh pr merge failed: the base branch policy prohibits the merge"),
+        "{error}"
+    );
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    let told = || saved(&sandbox).items[0].pull.clone().unwrap().told;
+    assert!(told().is_empty(), "the board tells a merge of a person");
+
+    // gh ends with no error, and GitHub does not show the merge.
+    gh_file(&sandbox, "merge.sh", "exit 0");
+    let (exit, error) = code(&merge(&sandbox));
+    assert_eq!(exit, 2);
+    assert!(error.contains("does not show pull request 12 as merged"));
+    assert_eq!(told(), [loopness::board::pull::Event::Merged]);
+
+    // gh merges, and then it fails.
+    merge_script(&sandbox, &pull, "exit 1");
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "main", Status::Done);
+}
+
+#[test]
+fn sc456_a_second_run_of_the_merge() {
+    let (sandbox, mut pull) = mergeable("trunk");
+    person_merges(&sandbox, &mut pull);
+    // The local `main` has a commit that origin does not have: the fast-forward fails.
+    sandbox.git(API, &["switch", "--quiet", "main"]);
+    let start = git(&sandbox, API, &["rev-parse", "HEAD"]);
+    commit(&sandbox, API, "own.txt");
+    sandbox.git(API, &["switch", "--quiet", "feat/x"]);
+    let (exit, error) = code(&merge(&sandbox));
+    assert_eq!(exit, 2);
+    assert!(
+        error.contains("pull request 12 is merged (") && error.contains("git merge --quiet"),
+        "{error}"
+    );
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    assert_eq!(git(&sandbox, API, &["branch", "--show-current"]), "main");
+
+    // The folder is on `main` already: the task has the branch.
+    sandbox.git(API, &["reset", "--quiet", "--hard", &start]);
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "main", Status::Done);
+
+    // A local branch with a commit that the pull request does not have stays. The task has no HEAD of
+    // the status `ship`: the folder had no commit at that time.
+    let (sandbox, mut pull) = mergeable("trunk");
+    person_merges(&sandbox, &mut pull);
+    sandbox.git(API, &["branch", "--quiet", "keep"]);
+    let mut board = saved(&sandbox);
+    board.items[0].ship_sha = None;
+    board.items[0].pull = Some(loopness::board::pull::Seen {
+        branch: "feat/x".to_string(),
+        head: pull.head.clone(),
+        since: "2026-12-20T10:00:00Z".to_string(),
+        told: Vec::new(),
+    });
+    loopness::board::save(&sandbox.path(STATE), &board).unwrap();
+    commit(&sandbox, API, "later.txt");
+    sandbox.git(API, &["switch", "--quiet", "main"]);
+    success(&merge(&sandbox));
+    assert_eq!(statuses(&sandbox), [Status::Done]);
+    assert_ne!(git(&sandbox, API, &["branch", "--list", "feat/x"]), "");
+}
+
+#[test]
+fn sc456_the_merge_of_older_work() {
+    // The new work is in the stash, so the folder is clean at the head commit of the pull request.
+    let stashed = || {
+        let (sandbox, pull) = mergeable("trunk");
+        board(&sandbox, &["set", "B1", "build"]);
+        write(&sandbox.path(&format!("{API}/new-work.txt")), "new\n");
+        board(&sandbox, &["set", "B1", "ship"]);
+        board(&sandbox, &["set", "B1", "pr"]);
+        sandbox.git(API, &["stash", "--quiet", "--include-untracked"]);
+        (sandbox, pull)
+    };
+    let cause = "pull request 12 does not have the work of B1";
+
+    // A person merged the pull request of the older work.
+    let (sandbox, mut pull) = stashed();
+    person_merges(&sandbox, &mut pull);
+    refuses(&sandbox, "architect", cause);
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    assert_eq!(saved(&sandbox).items[0].pull, None);
+    assert_eq!(git(&sandbox, API, &["branch", "--show-current"]), "feat/x");
+
+    // The pull request of the older work is open.
+    let (sandbox, mut pull) = stashed();
+    refuses(&sandbox, "architect", cause);
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+
+    // The service commits and pushes the work: the merge runs.
+    sandbox.git(API, &["stash", "pop", "--quiet"]);
+    commit(&sandbox, API, "more.txt");
+    pull.head = push(&sandbox);
+    pull.show(&sandbox);
+    merge_script(&sandbox, &pull, "");
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "main", Status::Done);
+}
+
+#[test]
+fn sc456_the_board_tells_no_merge_of_the_loop() {
+    let (sandbox, _) = mergeable("trunk");
+    let _server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    until("CHECKS PASSED", || {
+        to_architect(&sandbox).contains("CHECKS PASSED api: pull request 12, 2 checks.")
+    });
+    // The merge takes 3 seconds after GitHub shows it: the board reads the merged pull request.
+    let script = read(&sandbox.path("gh/merge.sh"));
+    gh_file(&sandbox, "merge.sh", &format!("{script}/bin/sleep 3"));
+    let output = merge(&sandbox);
+    merged(&sandbox, &output, "main", Status::Done);
+    assert!(!to_architect(&sandbox).contains("MERGED"));
+}

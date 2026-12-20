@@ -1,9 +1,9 @@
 # Scenarios: the messages and the loop log
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/messaging.rs` (Linux and macOS). SC140 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system.
+The tests are in `tests/messaging.rs` (Linux and macOS). SC140 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system. SC439 to SC445, SC459 and SC462 are in `tests/ship.rs`.
 
-- `loopness send AGENT TEXT` types a message into the pane of an agent, and it makes sure that the CLI took it. The exit code tells the result: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed because the pane waits for a person or its input line has text, 5 = nothing typed because a `/teamwork` message goes to a service with uncommitted files, 6 = nothing typed because the CLI of the pane ended, 2 = an error (for example no pane of the agent).
+- `loopness send AGENT TEXT` types a message into the pane of an agent, and it makes sure that the CLI took it. The exit code tells the result: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed because the pane waits for a person or its input line has text, 5 = nothing typed because a `/teamwork` message goes to a service with uncommitted files, 6 = nothing typed because the CLI of the pane ended, 7 = nothing typed because the ship rules refuse the message (SC439 to SC445 and SC462, and SC459 for `broadcast`), 2 = an error (for example no pane of the agent).
 - The text goes as a bracketed paste (`ESC[200~` text `ESC[201~`), as a terminal app sends a paste. Each newline of the text goes as CR: in a paste, Claude Code 2.1.345 drops an LF and keeps a CR (`docs/cli-checks.md`), and `tmux paste-buffer` also sends CR.
 - A second Enter comes only for a CLI with `second_enter = true` in its catalog entry. In the other CLIs, a second Enter can change or stop the running turn.
 - 1 `send` or `broadcast` at a time types into the panes of a session: the others wait for the lock `.loopness/state/send.lock`.
@@ -164,3 +164,91 @@ Then the output is empty
 And a log that Loopness cannot open loses the line, and the command works
 And the time of a line is in the local time zone of `date +%z`, and in UTC when `date` gives no offset
 And `loopness log --popup` fails when the session does not run, or when no terminal shows it
+
+### SC439 — The way `person` refuses a ship dispatch
+
+A ship dispatch is a message to a service whose first word is `/shiploop` (`docs/scenarios/ship.md`).
+
+Given a project with no `ship` key, the service `api` with 3 uncommitted files, and the task B1 of `api` with the status `ship`
+When the Architect runs `loopness send api "/shiploop tasks/x/"`
+Then the exit code is 7, and the pane of `api` gets no text
+And the error says that `ship` is `person`, and that the person commits
+And the loop log has the line of the message with `(NOT sent: <cause>)`
+And B1 keeps the status `ship`
+And the commit of a person then sets B1 to `done`, with the `COMMITTED` message (SC155)
+
+### SC440 — A ship dispatch
+
+Given `ship = "ask"`, the service `api` with its own repository and 3 uncommitted files, and B1 of `api` with the status `ship`
+When the Architect runs `loopness send api "/shiploop tasks/x/"`
+Then the exit code is 0, and the pane of `api` gets the skill call of its CLI: `/shiploop tasks/x/` for Claude Code, `$shiploop tasks/x/` for Codex
+And the uncommitted files do not stop the message
+And B1 has the status `pr`, and a task of `api` with an other status does not change
+And `ship = "auto"` gives the same result
+And when the text stays in the input line (exit code 3), B1 keeps the status `ship`
+
+### SC441 — A ship dispatch with no SHIP task
+
+The review verdict comes before the commit.
+
+Given `ship = "auto"`, and the only task of `api` has the status `review`
+When the Architect runs `loopness send api "/shiploop"`
+Then the exit code is 7, the pane gets no text, and the error says that no task of `api` has the status `ship`
+
+### SC442 — Only the Architect sends a ship dispatch
+
+Given `ship = "auto"`, and B1 of `api` with the status `ship`
+When the agent `web` runs `loopness send api "/shiploop"`
+Then the exit code is 7, and the pane of `api` gets no text
+And a ship dispatch of the Architect to `architect`, which is not a service, gives the exit code 7
+
+### SC443 — A git skill of the person from an agent
+
+On 2026-12-20, the Architect sent `/gitpush` to a service 2 times.
+
+Given a project with each value of `ship`
+When the Architect runs `loopness send api "/gitpush"`
+Then the exit code is 7, and the pane of `api` gets no text
+And the error says that only a person starts `gitpush`
+And `/gitbranchpush`, `/gitpr` and `/gitbranchpr` give the same result
+
+### SC444 — A ship dispatch to a service that shares its repository
+
+A new branch changes the checkout of each service of the repository.
+
+Given the repository `backend` with the services `api` and `worker`, `ship = "auto"`, and B1 of `api` with the status `ship`
+When the Architect runs `loopness send api "/shiploop"`
+Then the exit code is 7, and the error says that `api` and `worker` are in 1 repository
+And for a service whose folder is not in a git repository, the exit code is 7, and the error says so
+
+### SC445 — A ship dispatch in a work
+
+The worktree of a work is on the branch `work/<name>`, and it cannot go to the target branch.
+
+Given the session of the work `fix`, `ship = "auto"`, and a `ship` task of `api` on the board of the work
+When the Architect of the work runs `loopness send api "/shiploop"`
+Then the exit code is 7, and the error says that the ship loop does not run in a work
+
+### SC459 — `broadcast` sends no ship dispatch and no git skill of the person
+
+Given `ship = "auto"`, the panes of `api` and `web`, and B1 of `api` with the status `ship`
+When the Architect runs `loopness broadcast "/gitpush"`
+Then the exit code is 7, and no pane gets text
+And the error says that only a person starts `gitpush`
+And `/gitbranchpush`, `/gitpr`, `/gitbranchpr` and `/shiploop` give the same result
+And the error of `/shiploop` says that a ship dispatch goes to 1 service, with `loopness send`
+And the loop log has the line of the message with `(NOT sent: <cause>)`
+
+### SC462 — The skill call of each CLI
+
+`$gitpush` and `$shiploop` are skill calls in Codex. The ship rules read the `skill_call` of each CLI of the catalog.
+
+Given `ship = "auto"`, the service `api` in a Codex pane, and B1 of `api` with the status `ship`
+When the Architect runs `loopness send api '$gitpush'`
+Then the exit code is 7, and the pane gets no text
+And `$gitbranchpush`, `$gitpr` and `$gitbranchpr` give the same result
+And `loopness send api '$shiploop tasks/x/'` is a ship dispatch: it gets the 5 conditions, and B1 gets the status `pr`
+And with `ship = "person"`, `loopness send api '$shiploop'` gives the exit code 7
+And `loopness broadcast '$gitpush'` gives the exit code 7, and no pane gets text
+And the form of a CLI of the local catalog counts too, for example `:gitpush`
+And `gitpush` with no mark of a skill call is a text

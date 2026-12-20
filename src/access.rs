@@ -16,7 +16,7 @@ pub const MARK: &str = "1";
 
 /// The commands of the agents. The name of a group is each command of it. A program command is
 /// hidden in `src/cli.rs`, so it is not in this list.
-const AGENT: [&str; 17] = [
+const AGENT: [&str; 18] = [
     "send",
     "broadcast",
     "capture",
@@ -34,6 +34,7 @@ const AGENT: [&str; 17] = [
     "release",
     "gate",
     "exec",
+    "pr",
 ];
 /// The commands of the fast path of `main`: the command line of clap does not have them.
 const FAST: [&str; 2] = ["hook", "statusline"];

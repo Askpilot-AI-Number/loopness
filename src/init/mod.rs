@@ -809,6 +809,7 @@ fn git_flow(answers: &AnswerGit, current: Option<&Git>, ask: &Asker) -> Git {
         flow,
         release,
         integration,
+        ship: current.map(|git| git.ship).unwrap_or_default(),
     }
 }
 

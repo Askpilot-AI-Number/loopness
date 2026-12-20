@@ -2,3 +2,4 @@
 
 pub mod log;
 pub mod send;
+pub mod ship;

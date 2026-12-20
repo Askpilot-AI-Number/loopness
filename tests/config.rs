@@ -3,7 +3,7 @@
 mod common;
 
 use common::write;
-use loopness::config::{self, Exec, Flow, Git, Host, Vcs};
+use loopness::config::{self, Exec, Flow, Git, Host, Ship, Vcs};
 use std::path::PathBuf;
 use tempfile::TempDir;
 
@@ -133,7 +133,8 @@ fn sc40_read_the_s2_keys() {
         Git {
             flow: Flow::Integration,
             release: "main".into(),
-            integration: Some("develop".into())
+            integration: Some("develop".into()),
+            ship: Ship::Person,
         }
     );
     assert_eq!(

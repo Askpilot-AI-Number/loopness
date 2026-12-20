@@ -89,3 +89,20 @@ When a person runs `loopness service list`
 Then the output is "No service. `loopness service add PATH` adds one."
 And `loopness service add` with the absolute path of a folder of the project adds the service with a relative path
 And `loopness service add ../outside` fails: the folder is not in the project
+
+### SC438 — The key `ship` and its default
+
+The key `ship` of `[git]` selects who ships the work after a review verdict SHIP: `person`, `ask` or `auto` (`docs/scenarios/ship.md`).
+
+Given a `loopness.toml` with no `ship` key in `[git]`
+When a person runs `loopness info`
+Then the output has the line `ship: person`
+And with `ship = "ask"` the line is `ship: ask`, and with `ship = "auto"` it is `ship: auto`
+And with `ship = "yes"` the read of the config fails, and the error names the 3 values
+
+### SC455 — init and update keep the key `ship`
+
+Given a project with `ship = "ask"` and a comment of the person in the line
+When a person runs `loopness init` with an answers file, and then `loopness update`
+Then the line in `loopness.toml` is the same, with its comment
+And the output of `init` has no question for the key

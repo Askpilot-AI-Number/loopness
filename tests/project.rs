@@ -40,7 +40,7 @@ fn sc65_info() {
 
     assert_eq!(code, 0);
     let expected = format!(
-        "project: shop\nroot: {root}\ngit flow: integration (integration branch: develop, release branch: main)\n\
+        "project: shop\nroot: {root}\ngit flow: integration (integration branch: develop, release branch: main)\nship: person\n\
          GitHub owner: octo\nAI agent CLI: claude\nCRAP limit: 10\nservice api: {root}/api (exec: host)\n\
          service web: {root}/web (exec: compose-run, container: web)\n",
         root = root.display()
@@ -410,4 +410,63 @@ fn sc355_the_edges_of_the_service_commands() {
         )),
         "{error}"
     );
+}
+
+#[test]
+fn sc438_the_key_ship_and_its_default() {
+    let sandbox = Sandbox::complete();
+    project(&sandbox, "work", API_AND_WEB);
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    let config = read(&path);
+    let with = |line: &str| {
+        let text = config.replace("[git]\n", &format!("[git]\n{line}"));
+        write(&path, &text);
+        run(&sandbox, "work", &["info"])
+    };
+
+    for (line, way) in [
+        ("", "person"),
+        ("ship = \"person\"\n", "person"),
+        ("ship = \"ask\"\n", "ask"),
+        ("ship = \"auto\"\n", "auto"),
+    ] {
+        let (output, error, code) = with(line);
+        assert_eq!(code, 0, "{error}");
+        let lines: Vec<&str> = output.lines().collect();
+        assert!(lines[2].starts_with("git flow: "), "{output}");
+        assert_eq!(lines[3], format!("ship: {way}"));
+    }
+
+    let (_, error, code) = with("ship = \"yes\"\n");
+    assert_eq!(code, 2);
+    for value in ["person", "ask", "auto"] {
+        assert!(error.contains(&format!("`{value}`")), "{error}");
+    }
+}
+
+#[test]
+fn sc455_init_and_update_keep_the_key_ship() {
+    let sandbox = Sandbox::complete();
+    project(&sandbox, "work", "");
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    let line = "ship = \"ask\" # my way\n";
+    write(
+        &path,
+        &read(&path).replace("[git]\n", &format!("[git]\n{line}")),
+    );
+    write(
+        &sandbox.path("answers.toml"),
+        "[git]\nflow = \"trunk\"\nrelease = \"main\"\n",
+    );
+    let answers = sandbox.path("answers.toml").display().to_string();
+
+    let (output, error, code) = run(&sandbox, "work", &["init", "--answers", &answers]);
+
+    assert_eq!(code, 0, "{error}");
+    assert!(!output.contains("ship"), "{output}");
+    assert!(read(&path).contains(line), "{}", read(&path));
+    assert!(read(&path).contains("flow = \"trunk\""));
+    let (_, error, code) = run(&sandbox, "work", &["update"]);
+    assert_eq!(code, 0, "{error}");
+    assert!(read(&path).contains(line));
 }
