@@ -111,7 +111,7 @@ loopness exec sh -c '<the lint command>'
 loopness exec sh -c '<the tests command> <the test files of your change>'
 ```
 
-- `loopness exec` finds the service from `$LOOPNESS_AGENT`. In a standalone session with no `$LOOPNESS_AGENT`, give the service: `loopness exec --agent <service> sh -c '...'`.
+- `loopness exec` finds the service from `$LOOPNESS_AGENT`. In a standalone session with no `$LOOPNESS_AGENT`, give your name in the command: `LOOPNESS_AGENT=<service> loopness exec sh -c '...'`. With no name, the command gives an error: only an agent can run it. The same is true for `loopness gate`: `LOOPNESS_AGENT=<service> loopness gate <service> ...`.
 - If a command has a single quote, put the full line in double quotes, and protect each `$` and each backtick in it with `\`.
 
 - Run `lint`, `format` and `types` when the profile has them. The `format` command only checks: it changes no file.
