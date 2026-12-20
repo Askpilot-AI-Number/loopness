@@ -60,3 +60,57 @@ Given a local catalog with a key that is not `clis`
 When Loopness reads the CLI catalog
 Then the read fails with "the key `colour` is not a key of a CLI catalog"
 And a local catalog with `clis = [1]` gives "each entry of `clis` must be a table"
+
+## The model cache of a CLI
+
+The model cache is the file in which a CLI keeps the model list of the account of the person. A listed model is a model of the cache that the CLI shows in its own model picker.
+
+- A CLI of the catalog can name its model cache as data.
+- With a cache that gives 1 listed model or more, the popup of the board and `init` offer the listed models, in the order of the CLI, with the efforts of the cache.
+- Each model of the cache and each model of `models` is valid in a config.
+- With no usable cache, the model list is `models` of the catalog.
+- `loopness hook` and `loopness statusline` do not read the cache. This requirement has 1 test in `tests/agentcli.rs`, and no scenario.
+
+SC423 to SC434 use this test cache of Codex. It has the form of `~/.codex/models_cache.json` of Codex 0.179.0. SC423, SC427, SC431, SC433 and SC434 are in `docs/scenarios/board.md`, SC424 and SC432 in `docs/scenarios/init.md`, and SC425 and SC426 in `docs/scenarios/config.md`.
+
+| `slug` | `visibility` | `priority` | efforts |
+|---|---|---|---|
+| `gpt-a` | `list` | 2 | `low`, `high` |
+| `gpt-b` | `list` | 1 | `low`, `medium`, `max` |
+| `gpt-c` | `hide` | 3 | `low`, `medium` |
+
+### SC422 — The catalog names the model cache of Codex
+
+Given the catalog `clis.toml` of the binary
+When Loopness reads it
+Then Codex has a model cache with the file `~/.codex/models_cache.json` and the keys of that file
+And no other CLI of the binary has a model cache
+And a local catalog with a key that the table `[clis.model_cache]` does not know gives an error
+
+### SC428 — No cache file
+
+Given no file at the path of the model cache of Codex
+When the popup draws the model row of Codex
+Then the row has the 3 models of `models`: `gpt-6-luna`, `gpt-5.6-terra`, `gpt-5.6-luna`
+And Loopness prints no error
+
+### SC429 — A cache that Loopness cannot use
+
+The cache is an internal file of the CLI, and its form can change with each version.
+
+Given a cache file that is not JSON
+When Loopness reads the CLI catalog
+Then the model list of Codex is `models` of the catalog, and no command gives an error
+And a JSON file with no `models` list gives the same result
+And a `models` list with 0 listed models gives the same result. A model with no ID or with no effort does not count
+And the result is the same after a read of a usable cache
+
+### SC430 — A local `models` list turns off the cache
+
+Given the test cache, and a local catalog with the key `codex` and only `models` with `gpt-mine`
+When Loopness reads the CLI catalog
+Then the popup offers only `gpt-mine` for Codex, and `gpt-a` is not valid in a config
+And a local catalog with a new CLI `mycli`, with `models` and its own `model_cache`, offers the listed models of its cache
+And a local entry of Codex with `models` and its own `model_cache` uses that cache
+And a local entry of Codex with no `models` keeps the cache of the binary
+And with no home folder, a cache with `~` in its path is not usable, and a cache with an absolute path is usable

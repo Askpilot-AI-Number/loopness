@@ -104,7 +104,7 @@ fn sc273_the_sample_project() {
         )
     );
     assert_eq!(api.checks.coverage_report.as_deref(), Some("coverage.xml"));
-    let clis = loopness::catalog::clis().unwrap();
+    let clis = loopness::catalog::clis_with(None).unwrap();
     assert_eq!(config.runtime("codereview", &clis).unwrap().cli, "codex");
     assert_eq!(config.runtime("architect", &clis).unwrap().cli, "claude");
     for name in ["billing", "web", "api"] {

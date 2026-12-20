@@ -1795,6 +1795,71 @@ mod sandbox {
     }
 
     #[test]
+    fn sc423_the_popup_offers_the_listed_models_of_the_account() {
+        let (sandbox, server, terminal) = attached(&["api"], 0);
+        settled(&terminal, &server);
+        // The CLI writes its cache while the board runs: the popup follows the account.
+        write(
+            &sandbox.path("home").join(common::MODEL_CACHE_FILE),
+            common::MODEL_CACHE,
+        );
+        sandbox.fake("codex", "printf 'codex-cli 0.179.0\\n'");
+        let (x, y) = blue_cell(&terminal, &server, "▇ api");
+
+        terminal.click(x, y);
+        terminal.wait_for("AI agent CLI, model and effort of api");
+        terminal.click_text("Claude Code  ", "Codex");
+
+        // The buttons of the row with `marker`, between the borders of the popup.
+        let buttons = |marker: &str| -> Vec<String> {
+            let (_, row) = terminal.find_in(marker, marker);
+            let screen = terminal.screen();
+            let line = screen.lines().nth(row - 1).unwrap();
+            let line = line.split('│').find(|part| part.contains(marker)).unwrap();
+            line.split("  ")
+                .map(|part| part.trim().to_string())
+                .filter(|part| !part.is_empty())
+                .collect()
+        };
+        assert_eq!(buttons("Gpt B"), ["Gpt B", "Gpt A"]);
+        terminal.click_text("Gpt B", "Gpt B");
+        assert_eq!(buttons(" max "), ["low", "medium", "max"]);
+        terminal.click_text(" max ", "max");
+        terminal.keys(&["s"]);
+        terminal.wait_for("api: Codex · Gpt B / max");
+        let config = read(&sandbox.path("work/shop/.loopness/loopness.toml"));
+        assert!(config.contains("model = \"gpt-b\""), "{config}");
+    }
+
+    #[test]
+    fn sc434_the_model_cache_goes_away_while_the_board_runs() {
+        let (sandbox, server, terminal) = attached(&["api"], 0);
+        settled(&terminal, &server);
+        sandbox.fake("codex", "printf 'codex-cli 0.179.0\\n'");
+        let cache = sandbox.path("home").join(common::MODEL_CACHE_FILE);
+        let (x, y) = blue_cell(&terminal, &server, "▇ api");
+        let catalog = loopness::agentcli::label::model_label("gpt-6-luna");
+        let title = "AI agent CLI, model and effort of api";
+
+        for (text, offered, gone) in [
+            (common::MODEL_CACHE, "Gpt B", catalog.as_str()),
+            ("not JSON", catalog.as_str(), "Gpt B"),
+            (common::MODEL_CACHE, "Gpt B", catalog.as_str()),
+        ] {
+            write(&cache, text);
+            terminal.click(x, y);
+            terminal.wait_for(title);
+            terminal.click_text("Claude Code  ", "Codex");
+
+            terminal.wait_for(offered);
+            let screen = terminal.screen();
+            assert!(!screen.contains(gone), "{screen}");
+            terminal.keys(&["c"]);
+            terminal.wait_gone(title);
+        }
+    }
+
+    #[test]
     fn sc222_the_blue_cell_of_codereview() {
         let (sandbox, server, terminal) = attached(&["api"], 0);
         settled(&terminal, &server);
@@ -1830,7 +1895,7 @@ mod sandbox {
         terminal.wait_for("Saved: codereview. A reviewer");
         let config = read(&sandbox.path("work/shop/.loopness/loopness.toml"));
         let saved = loopness::config::load(&sandbox.real("work/shop")).unwrap();
-        let clis = loopness::catalog::clis().unwrap();
+        let clis = loopness::catalog::clis_with(None).unwrap();
         let runtime = |key: &str| saved.runtime(key, &clis).unwrap();
         assert_eq!(runtime("codereview").cli, "codex", "{config}");
         assert_eq!(

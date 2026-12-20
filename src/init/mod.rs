@@ -1153,10 +1153,13 @@ fn model_and_effort(
             model.clone()
         }
         None => {
-            let ids: Vec<String> = cli.models.iter().map(|model| model.id.clone()).collect();
-            let want = current
-                .and_then(|agents| agents.model.as_deref())
-                .unwrap_or(&cli.default_model);
+            let mut ids: Vec<String> = cli.offered().map(|model| model.id.clone()).collect();
+            let now = current.and_then(|agents| agents.model.as_deref());
+            let want = now.unwrap_or(&cli.default_model);
+            // No person selects here: the model of the config stays, also when the CLI hides it.
+            if now.is_some() && !ids.iter().any(|id| id == want) {
+                ids.push(want.to_string());
+            }
             let default = ids.iter().position(|id| id == want).unwrap_or(0);
             ids[ask.choice("Model?", &ids, default)].clone()
         }

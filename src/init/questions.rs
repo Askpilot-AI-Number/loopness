@@ -402,8 +402,7 @@ impl Facts<'_> {
         let id = format!("model {}", cli.key);
         let model = value(given, &id, default).to_string();
         let models = cli
-            .models
-            .iter()
+            .offered()
             .map(|model| choice(&model.id, &model_label(&model.id), &model.id));
         questions.push(question(
             id,

@@ -1102,3 +1102,40 @@ fn sc366_a_hook_event_with_no_change() {
         "{calls:?}"
     );
 }
+
+/// Requirement R8 of the model cache, with no scenario (rule 11 of `AGENTS.md`). The cache is a named
+/// pipe with no writer: a program that opens it waits and does not end.
+#[cfg(unix)]
+#[test]
+fn the_hook_and_status_line_programs_do_not_read_the_model_cache() {
+    use std::io::Write as _;
+    let sandbox = Sandbox::complete();
+    sandbox.recorder("tmux", "exit 0");
+    let cache = sandbox.path("home").join(common::MODEL_CACHE_FILE);
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&cache).status();
+    assert!(made.unwrap().success());
+    for program in ["hook", "statusline"] {
+        let mut child = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .args([program, "codex"])
+            .env("LOOPNESS_CLI", "codex")
+            .env("TMUX_PANE", "%1")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event = br#"{"hook_event_name":"UserPromptSubmit"}"#;
+        child.stdin.take().unwrap().write_all(event).unwrap();
+        let start = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if start.elapsed() > std::time::Duration::from_secs(10) {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("`loopness {program}` reads the model cache");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    // The hook program read the catalog: the event changed the pane.
+    assert!(!sandbox.calls("tmux").is_empty());
+}

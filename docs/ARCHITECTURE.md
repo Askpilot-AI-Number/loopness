@@ -40,7 +40,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/cli.rs` | S0 | The definition of the command line (clap) |
 | `build.rs` | S1 | Puts each file of `assets/` into the binary |
 | `src/config/` | S1, S2 | `loopness.toml` and the lock file (S1); the edit that keeps the comments of the person, and the global project registry (S2) |
-| `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3) |
+| `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3). It also reads the model cache of a CLI: the model list of the account of the person. The hook program and the status line program do not read the model cache (rule 11 of `AGENTS.md`) |
 | `src/detect/` | S1 | The system, the tools, the git user, the GitHub account and its organizations, the AI agent CLIs, the languages, Docker; `doctor` |
 | `src/assets/` | S1 | The embedded skills and templates, the render of a template, the sync with the lock file |
 | `src/mux/` | S1 | The `Mux` trait and the tmux backend |
@@ -166,7 +166,7 @@ The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with th
 ## Design rules
 
 1. **The multiplexer is behind a trait.** Only `src/mux/` controls a tmux server. Each other module uses the `Mux` trait. (`doctor` runs `tmux -V` only to read the version.) Loopness runs its own tmux server (`tmux -L loopness`). The server reads the `~/.tmux.conf` of the person, then Loopness sets its own options. `LOOPNESS_TMUX_SOCKET` and `LOOPNESS_TMUX_CONFIG` give a different server name and a different config file: the tests use them. Each pane gets the 2 variables, so a command in a pane uses the same server. Loopness needs tmux 3.2 or newer.
-2. **An AI agent CLI is data first.** `assets/catalog/clis.toml` holds the program, the flags for the model and the effort, the models, the effort levels, the skills folder, the marks of its screen and its hook events. An adapter has code only for a behavior that data cannot describe.
+2. **An AI agent CLI is data first.** `assets/catalog/clis.toml` holds the program, the flags for the model and the effort, the models, the file with the model list of the account, the effort levels, the skills folder, the marks of its screen and its hook events. An adapter has code only for a behavior that data cannot describe.
 3. **A pane has its state in tmux pane options.** The hook of each CLI sets them: `@loopness-state` (busy or idle), `@loopness-prompts` (the number of prompts), `@loopness-waiting` (1 when the CLI waits for a person). The status line command sets `@loopness-model`. The launcher sets `@loopness-agent`, `@loopness-cli` and `@loopness-title` (the title line). No command reads a state file for them. A hook acts only in a pane with `LOOPNESS_CLI` equal to its CLI, so the hooks of 1 CLI that a different CLI reads change nothing.
 4. **A message has a delivery check.** The send command looks at the pane before it types. It types nothing into a pane that waits for a person. After Enter, it makes sure that the CLI took the message. The exit code tells the result.
 5. **A skill is the same in each project.** A skill and a block have no absolute path and no value of a session. `loopness info` and `loopness where` give the values at run time. So `loopness update` can replace a skill, and a worktree needs no changed copy. A block has only the CLI table of the catalog and the writing rule of the project.

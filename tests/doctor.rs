@@ -168,7 +168,7 @@ fn sc30_the_ai_agent_clis() {
 
     let (output, code) = sandbox.doctor("work");
     assert_line(&output, "  ok    Claude Code 2.1.345");
-    for cli in catalog::clis()
+    for cli in catalog::clis_with(None)
         .unwrap()
         .clis
         .iter()

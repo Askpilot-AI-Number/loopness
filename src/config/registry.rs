@@ -26,17 +26,19 @@ pub struct Entry {
     pub root: PathBuf,
 }
 
+/// The home folder of the person.
+pub fn home() -> Option<PathBuf> {
+    env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
 /// The path of the registry: `$XDG_CONFIG_HOME/loopness/projects.toml`, else
 /// `~/.config/loopness/projects.toml`.
 pub fn path() -> Result<PathBuf> {
     let base = match env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
         Some(folder) => PathBuf::from(folder),
-        None => {
-            let home = env::var_os("HOME")
-                .or_else(|| env::var_os("USERPROFILE"))
-                .context("no home folder: set HOME")?;
-            PathBuf::from(home).join(".config")
-        }
+        None => home().context("no home folder: set HOME")?.join(".config"),
     };
     Ok(base.join("loopness").join("projects.toml"))
 }

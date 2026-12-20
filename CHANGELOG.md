@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released
+
+- The popup of the board and `loopness init` offer the Codex models of your account. Loopness reads them from the file in which Codex keeps its model list (`~/.codex/models_cache.json`). Each model of that file is valid in `loopness.toml`, also a model that Codex hides. With no such file, Loopness uses the models of its catalog, as before (SC422 to SC430).
+- A `models` list for Codex in your own catalog file `~/.config/loopness/clis.toml` turns off the list of the account. Remove the list to use the models of your account.
+- The model row of the popup continues on the next row when its buttons do not fit. No model name gets cut (SC431).
+- The popup keeps the model of the agent, also when the CLI does not list it now (SC427, SC433). `loopness init` with no terminal keeps it too (SC432).
+- A board that runs reads the model list of the account again, so a new model shows with no new start of the session (SC423).
+
 ## 0.3.2 — 2026-12-20
 
 - The commands that only Loopness and its agents use are not for a person now. A person who types one gets an error, and the command changes nothing. The help and the documents show only the commands of a person, and the command reference has them in 2 groups: the main commands and the helper commands (SC404 to SC421).

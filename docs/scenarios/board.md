@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249 and SC250 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431 and SC433 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -540,3 +540,49 @@ Then it waits 2 seconds
 And after a new size, it waits 0.5 seconds until the time of the full frames ends
 And it waits only until the hover row ends, or until the tooltip of a title-line button ends
 And it waits 50 ms or more
+
+### SC423 — The popup offers the listed models of the account
+
+Given the test cache of `docs/scenarios/catalog.md` as the model cache of Codex. Codex writes it while the board runs
+And the agent `api` on Claude Code
+When the person opens the popup of `api` and clicks Codex
+Then the model row has `gpt-b`, then `gpt-a`, and no other model
+And after a click on `gpt-b`, the effort row has `low`, `medium` and `max`
+
+### SC427 — The popup keeps the model of the agent now
+
+Codex hides a model before it retires it. With no button for that model, Save changes the model with no click.
+
+Given the test cache of `docs/scenarios/catalog.md`, and the agent `api` on Codex with `gpt-c` and the effort `low`
+When the popup of `api` draws its frame
+Then the model row has `gpt-b`, `gpt-a` and `gpt-c`, and `gpt-c` is the selection
+And Save with no click writes `codex`, `gpt-c` and `low`
+And the popup of an agent on Codex with `gpt-a` has no button `gpt-c`
+And with a `priority` of `gpt-c` between the 2 listed models, `gpt-c` is also the last button
+
+### SC431 — The model row wraps
+
+Given a CLI with 9 models, each with a label of 13 characters
+When the popup draws its frame in 100 cells
+Then the model buttons are in 2 rows: 5 buttons, then 4
+And each button shows its full label and has its exact click area
+And no button goes past the right edge, and the effort row is below the last model row
+And the popup asks tmux for 1 row more than with 1 model row, also when a CLI with 1 model row is the selection
+And in 164 cells or more, the 9 buttons are in 1 row
+And the reviewers popup shows the same rows
+
+### SC433 — A part does not follow the lead to a model that it does not have
+
+Given the test cache of `docs/scenarios/catalog.md`, the lead reviewer on Codex with `gpt-c`, and the tests part on Codex with `gpt-a`
+When the person selects `gpt-a` for the lead, and then `gpt-c` again
+Then the tests part keeps `gpt-a`: its model row has no `gpt-c`
+And the security part, which has the values of the lead, follows the lead to `gpt-c`
+
+### SC434 — The model cache goes away while the board runs
+
+The cache is an internal file of the CLI. A new version of the CLI can change its form while the board runs.
+
+Given the test cache of `docs/scenarios/catalog.md`, and a board whose popup offered `gpt-b` and `gpt-a`
+When the cache is not usable, and the person opens the popup of `api` and clicks Codex
+Then the model row has the models of the catalog, and no `gpt-b`
+And with a usable cache again, the model row has `gpt-b` again

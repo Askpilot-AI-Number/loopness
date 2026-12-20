@@ -82,10 +82,15 @@ pub fn choice(
             key: cli.key.clone(),
             label: cli.label.clone(),
             installed: program::find(&cli.program).is_some(),
-            // A model with no effort level cannot be in a valid config: no popup offers it.
+            // The model of the agent now stays in the row, also when the CLI hides it. It is then
+            // the last button: a hidden model comes after the listed models. A model with no effort
+            // level cannot be in a valid config: no popup offers it.
             models: cli
                 .models
                 .iter()
+                .filter(|model| {
+                    !model.hidden || (cli.key == runtime.cli && model.id == runtime.model)
+                })
                 .filter(|model| !cli.efforts_of(&model.id).is_empty())
                 .map(|model| ModelEntry {
                     id: model.id.clone(),
@@ -118,7 +123,6 @@ pub(crate) const LABEL: &str = "38;5;252;48;2;0;0;0;1";
 /// The widths of the buttons, and the space between 2 buttons.
 const CLI_WIDTH: usize = 17;
 pub(crate) const MODEL_WIDTH: usize = 14;
-const MAX_MODEL_WIDTH: usize = 26;
 const EFFORT_WIDTH: usize = 10;
 const GAP: usize = 2;
 /// The answers of the buttons of the rows: the base of each row, plus the index of the button.
@@ -223,22 +227,22 @@ impl ModelView {
         }
     }
 
-    /// Select the CLI, the model and the effort of `selection`. A model that the CLI does not have
-    /// selects the first model of the CLI.
+    /// Select the CLI, the model and the effort of `selection`. A model that the row does not have
+    /// changes nothing: only the popup of the agent that uses a hidden model has that model.
     pub(crate) fn set_selection(&mut self, selection: &Selection) {
         // Each reviewer has the CLIs of the same catalog (`reviewers::choice`).
-        self.cli = self
+        let cli = self
             .data
             .clis
             .iter()
             .position(|cli| cli.key == selection.cli)
             .expect("each reviewer has the CLIs of the same catalog");
-        self.model = self
-            .models()
-            .iter()
-            .position(|model| model.id == selection.model)
-            .unwrap_or(0);
-        self.select_effort(&selection.effort);
+        let mut models = self.data.clis[cli].models.iter();
+        if let Some(model) = models.position(|model| model.id == selection.model) {
+            self.cli = cli;
+            self.model = model;
+            self.select_effort(&selection.effort);
+        }
     }
 
     /// The file that Save writes.
@@ -258,8 +262,9 @@ impl ModelView {
     pub(crate) fn widest(&self, width: usize) -> usize {
         let mut widest = row_width(self.data.clis.len(), CLI_WIDTH, width);
         for cli in &self.data.clis {
-            let labels: Vec<&str> = cli.models.iter().map(|m| m.label.as_str()).collect();
-            widest = widest.max(row_width(labels.len(), model_width(&labels), width));
+            let size = model_width(&cli.models);
+            let count = cli.models.len().min(models_in_row(size, width));
+            widest = widest.max(row_width(count, size, width));
             for model in &cli.models {
                 widest = widest.max(row_width(model.efforts.len(), EFFORT_WIDTH, width));
             }
@@ -267,11 +272,27 @@ impl ModelView {
         widest
     }
 
-    /// The width and the height that the popup needs, in the border of tmux.
-    pub fn size(&self) -> (usize, usize) {
-        let width = WIDTH.max(self.widest(usize::MAX / 2) + 4);
+    /// The number of the model rows in a popup of `width`: of the selected CLI, and the most of a
+    /// CLI.
+    pub(crate) fn model_rows(&self, width: usize) -> (usize, usize) {
+        let rows = |cli: &CliChoice| {
+            let in_row = models_in_row(model_width(&cli.models), width);
+            cli.models.len().max(1).div_ceil(in_row)
+        };
+        let now = self.data.clis.get(self.cli).map_or(1, rows);
+        (now, self.data.clis.iter().map(rows).max().unwrap_or(1))
+    }
+
+    /// The width and the height that the popup needs, in the border of tmux. The popup can have
+    /// `room` cells in a row. The height has space for the model rows of each CLI.
+    pub fn size(&self, room: usize) -> (usize, usize) {
+        let width = WIDTH.max(self.widest(room) + 4).min(room);
         let (rows, _) = self.body(width);
-        (width, rows.len() + crate::ui::dialog::FOOTER_ROWS)
+        let (now, most) = self.model_rows(width);
+        (
+            width,
+            rows.len() + most - now + crate::ui::dialog::FOOTER_ROWS,
+        )
     }
 
     /// The rows above the footer, and the area of each button.
@@ -301,7 +322,8 @@ impl ModelView {
     }
 
     /// The rows of the CLIs, the models and the efforts, each with its title, from the column
-    /// `left`, at the end of `rows`. The result is the area of each button.
+    /// `left`, at the end of `rows`. The models that do not fit in 1 row continue on the next row.
+    /// The result is the area of each button.
     pub(crate) fn button_rows(
         &self,
         width: usize,
@@ -313,12 +335,14 @@ impl ModelView {
         let grey: Vec<bool> = self.data.clis.iter().map(|c| !c.installed).collect();
         let models: Vec<&str> = self.models().iter().map(|m| m.label.as_str()).collect();
         let efforts: Vec<&str> = self.efforts().iter().map(String::as_str).collect();
-        for (title, labels, selected, size, base, off) in [
+        let size = model_width(self.models());
+        for (title, labels, selected, size, in_row, base, off) in [
             (
                 "AI agent CLI",
                 &clis,
                 self.cli,
                 CLI_WIDTH,
+                usize::MAX,
                 CLI_AREA,
                 &grey[..],
             ),
@@ -326,7 +350,8 @@ impl ModelView {
                 "Model",
                 &models,
                 self.model,
-                model_width(&models),
+                size,
+                models_in_row(size, width),
                 MODEL_AREA,
                 &[][..],
             ),
@@ -335,16 +360,25 @@ impl ModelView {
                 &efforts,
                 self.effort,
                 EFFORT_WIDTH,
+                usize::MAX,
                 EFFORT_AREA,
                 &[][..],
             ),
         ] {
             rows.push(row(&[(" ".repeat(left), BASE), (title.to_string(), LABEL)]));
-            let top = rows.len() + 1;
-            let (line, found) = buttons(labels, selected, size, width, top, base, left, off);
-            rows.push(line);
+            // A row with no button is an empty row.
+            for first in (0..labels.len().max(1)).step_by(in_row) {
+                let end = labels.len().min(first.saturating_add(in_row));
+                let top = rows.len() + 1;
+                // In a row after the row of the selection, the index wraps to a very large number.
+                let selected = selected.wrapping_sub(first);
+                let base = base + first as i32;
+                let labels = &labels[first..end];
+                let (line, found) = buttons(labels, selected, size, width, top, base, left, off);
+                rows.push(line);
+                areas.extend(found);
+            }
             rows.push(row(&[]));
-            areas.extend(found);
         }
         areas
     }
@@ -401,10 +435,15 @@ impl ModelView {
     }
 }
 
-/// The width of the model buttons of 1 row: its longest label and 3 cells, in the limits.
-fn model_width(labels: &[&str]) -> usize {
-    let longest = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-    (longest + 3).clamp(MODEL_WIDTH, MAX_MODEL_WIDTH)
+/// The width of the model buttons of a CLI: the longest label and 3 cells, or more.
+fn model_width(models: &[ModelEntry]) -> usize {
+    let labels = models.iter().map(|model| model.label.chars().count());
+    (labels.max().unwrap_or(0) + 3).max(MODEL_WIDTH)
+}
+
+/// The number of model buttons of `size` cells that fit in 1 row of a popup of `width`: 1 or more.
+fn models_in_row(size: usize, width: usize) -> usize {
+    ((width.saturating_sub(4) + GAP) / (size + GAP)).max(1)
 }
 
 /// The size of the buttons of a row of `count` buttons of `size` cells in a popup of `width`: a

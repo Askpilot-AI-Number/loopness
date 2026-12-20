@@ -5,9 +5,10 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A program that loopness looks for on the `PATH`: a tool or an AI agent CLI.
 #[derive(Debug, Clone, Deserialize)]
@@ -77,7 +78,7 @@ pub struct Docker {
 }
 
 /// `clis.toml`: the AI agent CLIs. The comment at the start of the file tells each key.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clis {
     /// The folder of an agent folder that holds the skills (decision D16).
@@ -107,7 +108,10 @@ pub struct Cli {
     pub url: String,
     #[serde(default)]
     pub install: BTreeMap<String, String>,
+    /// The models that are valid in a config. After [`Clis::with_model_caches`], the models of the
+    /// cache come first.
     pub models: Vec<Model>,
+    pub model_cache: Option<ModelCache>,
     pub efforts: Vec<String>,
     pub default_model: String,
     pub default_effort: String,
@@ -149,6 +153,30 @@ pub struct Model {
     pub id: String,
     /// The efforts of the model. None: the efforts of the CLI.
     pub efforts: Option<Vec<String>>,
+    /// The model is valid in a config, but the CLI does not list it for the account.
+    #[serde(skip)]
+    pub hidden: bool,
+}
+
+/// `[clis.model_cache]`: the JSON file in which the CLI keeps the model list of the account of the
+/// person, and the keys of the file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelCache {
+    /// The path. `~` is the home folder of the person.
+    pub file: String,
+    /// The key of the list of the models.
+    pub models: String,
+    /// The key of the ID of a model.
+    pub id: String,
+    /// The key of the list of the efforts of a model.
+    pub efforts: String,
+    /// The key of the name of an effort. None: an effort is a text.
+    pub effort: Option<String>,
+    /// The CLI lists a model when this key has this text. None: each model is listed.
+    pub listed: Option<[String; 2]>,
+    /// A number key: the models go from the low to the high number. None: the order of the file.
+    pub order: Option<String>,
 }
 
 /// The argument templates of the start command.
@@ -316,6 +344,81 @@ impl Clis {
     pub fn keys(&self) -> Vec<&str> {
         self.clis.iter().map(|cli| cli.key.as_str()).collect()
     }
+
+    /// This catalog with the model cache of each CLI in the home folder `home`. With a usable cache,
+    /// the models of the CLI are the listed models of the cache, then its hidden models, then the
+    /// models of the catalog that the cache does not have. With no usable cache, the models do not
+    /// change.
+    pub fn with_model_caches(&self, home: Option<&Path>) -> Clis {
+        let mut clis = self.clone();
+        for cli in &mut clis.clis {
+            let cache = cli.model_cache.as_ref();
+            let Some(mut models) = cache.and_then(|cache| cache.read(home)) else {
+                continue;
+            };
+            for model in cli.models.drain(..) {
+                if !models.iter().any(|known| known.id == model.id) {
+                    models.push(Model {
+                        hidden: true,
+                        ..model
+                    });
+                }
+            }
+            cli.models = models;
+        }
+        clis
+    }
+}
+
+impl ModelCache {
+    /// The models of the cache: the listed models, then the hidden models. None for a cache that is
+    /// not usable: no home folder, no file, no JSON, no list of models, or no listed model.
+    fn read(&self, home: Option<&Path>) -> Option<Vec<Model>> {
+        let path = match self.file.strip_prefix("~/") {
+            Some(path) => home?.join(path),
+            None => PathBuf::from(&self.file),
+        };
+        let cache: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        let mut entries: Vec<&Value> = cache.get(&self.models)?.as_array()?.iter().collect();
+        if let Some(key) = &self.order {
+            let number = |entry: &Value| entry.get(key).and_then(Value::as_f64);
+            let at = |entry: &Value| number(entry).unwrap_or(f64::INFINITY);
+            entries.sort_by(|a, b| at(a).total_cmp(&at(b)));
+        }
+        let mut models: Vec<Model> = entries
+            .into_iter()
+            .filter_map(|entry| self.model(entry))
+            .collect();
+        models.sort_by_key(|model| model.hidden);
+        models
+            .first()
+            .is_some_and(|model| !model.hidden)
+            .then_some(models)
+    }
+
+    /// The model of the entry `entry`. None for an entry with no ID or with no effort: a model with
+    /// no effort cannot be in a valid config.
+    fn model(&self, entry: &Value) -> Option<Model> {
+        let id = entry.get(&self.id)?.as_str()?.to_string();
+        let efforts: Vec<String> = entry
+            .get(&self.efforts)?
+            .as_array()?
+            .iter()
+            .filter_map(|effort| match &self.effort {
+                Some(key) => effort.get(key)?.as_str(),
+                None => effort.as_str(),
+            })
+            .map(str::to_string)
+            .collect();
+        let listed = self.listed.as_ref().is_none_or(|[key, text]| {
+            entry.get(key).and_then(Value::as_str) == Some(text.as_str())
+        });
+        (!efforts.is_empty()).then_some(Model {
+            id,
+            efforts: Some(efforts),
+            hidden: !listed,
+        })
+    }
 }
 
 impl Cli {
@@ -336,6 +439,11 @@ impl Cli {
 
     pub fn model(&self, id: &str) -> Option<&Model> {
         self.models.iter().find(|model| model.id == id)
+    }
+
+    /// The models that a person can select: the models that are not hidden.
+    pub fn offered(&self) -> impl Iterator<Item = &Model> {
+        self.models.iter().filter(|model| !model.hidden)
     }
 
     /// The efforts of the model `id`: its own efforts, else the efforts of the CLI.
@@ -498,15 +606,24 @@ pub fn tools() -> Result<Tools> {
     load("catalog/tools.toml")
 }
 
-/// The AI agent CLI catalog: the catalog of the binary, with the local catalog of the person.
+/// The AI agent CLI catalog: the catalog of the binary, with the local catalog of the person and
+/// the model list of the account of the person.
 pub fn clis() -> Result<Clis> {
+    let home = crate::config::registry::home();
+    Ok(clis_without_caches()?.with_model_caches(home.as_deref()))
+}
+
+/// The catalog of [`clis`] with no read of a model cache: for the hook program and the status line
+/// program, which run on each tool call (rule 11), and for the board, which reads the caches again.
+pub fn clis_without_caches() -> Result<Clis> {
     let local = crate::config::registry::path()?.with_file_name("clis.toml");
     clis_with(Some(&local))
 }
 
 /// The CLI catalog of the binary, with the local catalog at `local` if the file exists. A local
 /// entry with a new key adds a CLI. A local entry with an existing key changes only the values that
-/// it gives: a table or a list replaces the whole value.
+/// it gives: a table or a list replaces the whole value. Its `models` with no `model_cache` turn
+/// off the model cache of the CLI.
 pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
     let path = "catalog/clis.toml";
     let text = asset_text(path)?;
@@ -552,7 +669,12 @@ pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
                 .filter_map(toml::Value::as_table_mut)
                 .find(|base| base.get("key").and_then(toml::Value::as_str) == Some(key))
             {
-                Some(base) => base.extend(table.clone()),
+                Some(base) => {
+                    if table.contains_key("models") {
+                        base.remove("model_cache");
+                    }
+                    base.extend(table.clone());
+                }
                 None => entries.push(entry.clone()),
             }
         }

@@ -285,3 +285,15 @@ When a person runs `loopness init` with an answers file that gives `tests` for `
 Then init fails with "the checks of `api` are an inline table. Write them as a `[services.checks]` table, then run the command again"
 And the config does not change
 And an init that changes no check keeps the table in 1 line: with no answers file, and with the same value
+
+### SC424 — init offers the listed models
+
+Given the test cache of `docs/scenarios/catalog.md` as the model cache of Codex
+When `loopness init` makes the model question of Codex
+Then the choices are `gpt-b`, then `gpt-a`
+
+### SC432 — init with no terminal keeps a hidden model
+
+Given the test cache of `docs/scenarios/catalog.md`, and a project with `[agents]` on Codex with `gpt-c` and the effort `low`
+When `loopness init` runs again with no terminal, and no answer gives a model
+Then the config keeps `gpt-c` and `low`

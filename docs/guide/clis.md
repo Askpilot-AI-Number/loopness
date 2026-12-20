@@ -20,6 +20,9 @@ You need your own account for each CLI that you use. [docs/cli-checks.md](../cli
 - A click on the blue cell of an agent in the board opens a popup. You select the CLI, then the model and the effort level. `loopness model AGENT` does the same in a terminal.
 - Each CLI has its own flags for the model and the effort level. Loopness knows them, so you only select the values.
 - The models of each CLI are in a catalog file. You can add a model or a full CLI in your own catalog file `~/.config/loopness/clis.toml`, and no new Loopness version is necessary. A local entry with the key of a CLI changes only the values that it gives.
+- The models of Codex come from your account. Codex keeps its model list in `~/.codex/models_cache.json`, and Loopness reads that file. The popup and `loopness init` offer the models that Codex lists. A model that Codex hides stays valid in `loopness.toml`.
+- With no such file, or with a file that Loopness cannot read, Loopness uses the Codex models of its own catalog.
+- A `models` list for Codex in your own catalog file turns off the list of the account: Loopness then offers only your list. Remove `models` from that entry to use the list of the account again.
 
 ## The state of an agent
 

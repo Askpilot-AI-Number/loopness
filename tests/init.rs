@@ -901,7 +901,7 @@ fn sc391_the_form_gives_the_same_config_as_an_answers_file() {
     assert!(!text.contains("Integration branch"), "{text}");
 
     let file = sandbox();
-    let codex = loopness::catalog::clis()
+    let codex = loopness::catalog::clis_with(None)
         .unwrap()
         .get("codex")
         .unwrap()
@@ -1374,4 +1374,62 @@ fn sc371_the_checks_of_an_answers_file_and_a_checks_table_in_1_line() {
     ));
     let text = read(&path);
     assert!(text.contains("checks = { lint = \"old-lint\" }"), "{text}");
+}
+
+/// A sandbox with Codex as the only AI agent CLI, and the model cache of Codex.
+fn codex_with_cache() -> Sandbox {
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    sandbox.fake("codex", "echo 'codex-cli 0.179.0'");
+    write(
+        &sandbox.path("home").join(common::MODEL_CACHE_FILE),
+        common::MODEL_CACHE,
+    );
+    sandbox
+}
+
+#[test]
+fn sc424_init_offers_the_listed_models() {
+    let sandbox = codex_with_cache();
+    sandbox.repository("work");
+    // `Down` on the last choice stays on it: the question has 2 choices.
+    let steps = [
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        (SERVICES, "Enter"),
+        (FOLDERS, "Enter"),
+        (NEW, "Enter"),
+        ("❯ 1. Gpt B", "Down Down Down"),
+        ("❯ 2. Gpt A", "Enter"),
+    ];
+    let text = init_in_terminal(&sandbox, &[&steps[..], &END[1..]].concat());
+    assert!(text.contains("\nexit=0"), "{text}");
+    // The test process does not have this model cache: read the text of the config.
+    let saved = common::read(&sandbox.path("work/.loopness/loopness.toml"));
+    assert!(saved.contains("model = \"gpt-a\""), "{saved}");
+
+    // With no terminal, the output shows the choices.
+    let sandbox = codex_with_cache();
+    let text = success(&init(&sandbox, ""));
+    assert!(
+        text.contains("      1. gpt-b\n      2. gpt-a\n  ? Model?"),
+        "{text}"
+    );
+}
+
+#[test]
+fn sc432_init_with_no_terminal_keeps_a_hidden_model() {
+    let sandbox = codex_with_cache();
+    let agents = "[agents]\ncli = \"codex\"\n";
+    success(&init(
+        &sandbox,
+        &format!("{agents}model = \"gpt-c\"\neffort = \"low\"\n"),
+    ));
+
+    let text = success(&init(&sandbox, agents));
+
+    let saved = common::read(&sandbox.path("work/.loopness/loopness.toml"));
+    assert!(saved.contains("model = \"gpt-c\""), "{text}\n{saved}");
+    assert!(saved.contains("effort = \"low\""), "{saved}");
 }

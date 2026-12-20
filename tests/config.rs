@@ -277,7 +277,7 @@ fn sc218_the_runtime_of_a_review_part() {
 
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("[reviewers.parts.tests]"), "{text}");
-    let clis = loopness::catalog::clis().unwrap();
+    let clis = loopness::catalog::clis_with(None).unwrap();
     let config = config::load(root.path()).unwrap();
     let tests = config.runtime("codereview.tests", &clis).unwrap();
     assert_eq!(
@@ -334,7 +334,7 @@ fn sc353_the_edges_of_the_config() {
         format!("{:#}", "nothing".parse::<Exec>().unwrap_err()),
         "the exec mode `nothing` is not 1 of host, docker-exec, compose-run"
     );
-    let clis = loopness::catalog::clis().unwrap();
+    let clis = loopness::catalog::clis_with(None).unwrap();
     let shop = config::parse(SHOP, &PathBuf::from("loopness.toml")).unwrap();
     assert_eq!(
         format!("{:#}", shop.runtime("nothing", &clis).unwrap_err()),
@@ -475,5 +475,83 @@ fn sc353_the_edges_of_the_config() {
         let text = error(Registry::default().save(&registry));
         assert!(text.starts_with("cannot write "), "{text}");
         drop(mode);
+    }
+}
+
+/// A sandbox with the project `shop`, the services `api` and `web`, and the model cache of Codex.
+#[cfg(unix)]
+fn with_cache() -> common::Sandbox {
+    let sandbox = common::Sandbox::complete();
+    sandbox.project("shop", &["api", "web"]);
+    write(
+        &sandbox.path("home").join(common::MODEL_CACHE_FILE),
+        common::MODEL_CACHE,
+    );
+    sandbox
+}
+
+#[cfg(unix)]
+#[test]
+fn sc425_a_model_of_the_account_is_valid() {
+    let sandbox = with_cache();
+    let path = sandbox.path("work/shop/.loopness/loopness.toml");
+    let args = ["model", "api", "--cli", "codex", "--model", "gpt-a"];
+
+    let output = sandbox.loopness("work/shop", &[&args[..], &["--effort", "high"]].concat());
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let saved = common::read(&path);
+    let document: toml_edit::DocumentMut = saved.parse().unwrap();
+    let api = &document["services"][0];
+    for (key, want) in [("cli", "codex"), ("model", "gpt-a"), ("effort", "high")] {
+        assert_eq!(api[key].as_str(), Some(want), "{saved}");
+    }
+    let output = sandbox.loopness("work/shop", &["model", "api", "--effort", "medium"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("The efforts: low, high"), "{error}");
+    assert_eq!(common::read(&path), saved);
+    // A model of the cache and of the catalog is in the list 1 time, with the efforts of the cache.
+    let home = TempDir::new().unwrap();
+    let cache = common::MODEL_CACHE.replace("gpt-a", "gpt-6-luna");
+    write(&home.path().join(common::MODEL_CACHE_FILE), &cache);
+    let clis = loopness::catalog::clis_with(None).unwrap();
+    let clis = clis.with_model_caches(Some(home.path()));
+    let codex = clis.get("codex").unwrap();
+    let models: Vec<&str> = codex.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(
+        models,
+        [
+            "gpt-b",
+            "gpt-6-luna",
+            "gpt-c",
+            "gpt-5.6-terra",
+            "gpt-5.6-luna"
+        ]
+    );
+    assert_eq!(codex.efforts_of("gpt-6-luna"), ["low", "high"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn sc426_a_hidden_model_and_a_catalog_model_stay_valid() {
+    let sandbox = with_cache();
+    let path = sandbox.path("work/shop/.loopness/loopness.toml");
+    let mut text = common::read(&path);
+    for (name, model) in [("api", "gpt-c"), ("web", "gpt-5.6-terra")] {
+        let line = format!("name = \"{name}\"\n");
+        text = text.replace(
+            &line,
+            &format!("{line}cli = \"codex\"\nmodel = \"{model}\"\n"),
+        );
+    }
+    write(&path, &text);
+
+    for (name, model) in [("api", "gpt-c"), ("web", "gpt-5.6-terra")] {
+        let output = sandbox.loopness("work/shop", &["model", name]);
+
+        assert!(output.status.success(), "{output:?}");
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(shown.contains(&format!("{model} (")), "{shown}");
     }
 }
