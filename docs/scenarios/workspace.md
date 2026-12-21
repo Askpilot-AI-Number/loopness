@@ -1,0 +1,230 @@
+# Scenarios: the workspace of a session, and its restore
+
+Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
+The tests are in `tests/workspace.rs`, and SC482 and SC492 are in `tests/agentcli.rs`. They run on Linux and macOS, with tmux 3.2 or newer.
+
+- loopness keeps the state of each session in `workspace.json` of the state folder of the session: `.loopness/state/` for the main session, and `.loopness/works/<work>/state/` for a work.
+- A watcher job of the tmux server writes the workspace when the session changes. A test gives it a short period with `LOOPNESS_WORKSPACE_PERIOD`.
+- A start with no session that runs restores the workspace: each pane at its place, and each AI agent CLI in its CLI session.
+- The hook program keeps the ID of the CLI session in the pane option `@loopness-cli-session`. The key of the ID in the hook input is in `[clis.resume]` of the CLI catalog.
+- The fake AI agent CLI of the tests (`tests/fixtures/fake-claude.sh`) adds its arguments to the file `.fake-args` of its folder when that file exists.
+- The sample project is `shop`, with the services `api` and `web`.
+
+## Scenarios
+
+### SC467 — Stop and restore
+
+Given the session `shop` with the Architect (Claude Code), `api` (Claude Code) in a second column, `web` (Codex) below `api`, and the board
+And the CLI sessions `A1` (Architect), `A2` (`api`) and `A3` (`web`)
+When the person clicks the red button of the Architect and answers yes, and then runs `loopness` in the project folder
+Then the session `shop` has the same 3 agent panes and the board, each at its place with its size
+And a board that the person closed stays closed
+And the start command of each CLI has its resume arguments: `--resume A1`, `--resume A2`, and `resume A3` for Codex
+And the output has `The session shop is restored: 3 agents.`, and the loop log has 1 line
+And with no workspace, the start is the start of today
+
+### SC468 — The CLI session after `/clear`
+
+`/clear` starts a new CLI session in each CLI (`docs/cli-checks.md`).
+
+Given `api` with the CLI session `A2`, and after `/clear` the hook input of its CLI has the session `A4`
+When the session stops and starts again
+Then the start command of `api` has `--resume A4`
+
+### SC469 — The workspace is current with no stop command
+
+A reboot ends the tmux server with no stop command.
+
+Given the session `shop`, and the Architect opened the pane of `web` and moved `api` to a new column 1 second before
+When the tmux server ends with no stop command, and the person runs `loopness`
+Then `web` and `api` come back at these places
+
+### SC470 — Each start path
+
+Given the stopped session `shop` with a workspace of 3 agents
+When the person runs `loopness --project shop` in a folder outside the project
+Then the result is the result of SC467
+And `loopness` in the main folder of `api` gives the same result
+And `loopness --no-attach` restores the session with no attach
+
+### SC471 — A new session
+
+Given the stopped session `shop` with a workspace of 3 agents
+When the person runs `loopness --new`
+Then the session has only the Architect and the board, and no start command has resume arguments
+And the workspace has only this new state
+And when the session `shop` runs, `loopness --new` gives the exit code 2, and the session does not change
+
+### SC472 — A CLI session that does not resume
+
+Codex 0.179.0 ends with exit 1 for a session ID that it does not have (`docs/cli-checks.md`).
+
+Given the workspace of SC467, and the person deleted the Codex session `A3`
+When the person runs `loopness`
+Then `web` has its pane at its place, and its CLI runs with a new session
+And the output has `web: its CLI session did not resume. A new CLI session started.`
+And a pane that had no CLI session ID at the stop gives the same result
+And a CLI of a local catalog with no resume arguments gives the same result
+And a CLI that shows that the resume failed, as Mistral Vibe 3.2.7 does, gives the same result
+
+### SC473 — A pane that cannot come back
+
+Given the workspace of SC467, and the person removed `web` from `loopness.toml`
+When the person runs `loopness`
+Then the Architect, `api` and the board come back, and `api` gets the space of `web`
+And the output has `web: its pane did not come back:` with the cause
+And a service whose folder is gone gives the same result
+And a reviewer gives 1 note, with the cause `slice B restores the reviewers`: its review box, its lead and its parts do not come back in this slice
+
+### SC474 — A work
+
+Given the main session `shop` with `api`, and the session of the work `fix` with `api` and `web` in their worktrees, both stopped
+When the person runs `loopness --work fix`
+Then the session `shop-fix` has the Architect, `api` and `web`, each CLI in its worktree folder with its session of the work
+And `loopness` in the worktree folder of `api` of the work `fix` gives the same result
+And `loopness` in the project folder restores the main session, with `api` in its main folder
+And the question for the sync of the worktrees at the start of a work stays
+
+### SC475 — The agents that worked at the stop
+
+Given the session `shop`, where `api` and `web` have the state `busy`, and the Architect is idle
+When the session stops and starts again
+Then each CLI has its session, and each agent has the state `idle`
+And the Architect pane gets 1 message, after its CLI is ready: `RESTORED shop: api, web worked at the stop.`
+And with no busy agent at the stop, the Architect gets no message
+And when the Architect was busy too, its name is in the list
+
+### SC476 — The model and the effort of a pane
+
+Given `api` runs Claude Code, and the person changed it to the model `claude-sonnet-5-5` with the effort `max` in the popup
+When the session stops and starts again
+Then the start command of `api` has that model and that effort, and its title line shows them
+
+### SC477 — The zoom, the focus and a small pane
+
+Given `web` has the focus, `api` is small (the yellow button), and then the person makes `web` fill the window (the green button)
+When the session stops and starts again
+Then `web` fills the window and has the focus
+And after the end of the zoom, `api` has its small size
+And the restore does not wait for the input line of `api`: a small pane cannot show it
+
+### SC478 — A terminal of a different size
+
+`make` in `src/session/mod.rs` gives a new session the size of the terminal of the person.
+
+Given the workspace of a session in a terminal of 200 x 50, where `api` has half of the width
+When the person runs `loopness` in a terminal of 120 x 40
+Then each pane is at its place, and `api` has half of the width
+
+### SC479 — A workspace that loopness cannot read
+
+`loopness self-update` can run between a stop and a start, and a later version can change the format.
+
+Given a `workspace.json` with a `version` that this loopness does not know, or a file that is not JSON
+When the person runs `loopness`
+Then a new session starts with the Architect and the board, and the output has 1 note with the cause
+And the old file stays in the state folder as `workspace.unreadable.json`
+
+### SC480 — The text of the stop
+
+Given the session `shop`
+When the person clicks the red button of the Architect
+Then the question of the popup says that the next start restores the session
+And `loopness --stop` prints ``The session shop stopped. `loopness` restores it, and `loopness --new` starts a new session.``
+
+### SC481 — A pane whose CLI ended
+
+`loopness send` gives the exit code 6 when the CLI of the pane ended.
+
+Given the pane of `api`, whose CLI ended after the session `A2`
+When the session stops and starts again
+Then the pane of `api` runs its CLI with `--resume A2`
+
+### SC482 — The hook stays fast
+
+Rule 11 of `AGENTS.md`: the hook loads no project config, and it makes 1 tmux call.
+
+Given an agent pane of each of the 5 CLIs
+When the CLI runs `loopness hook <cli>` with a session ID in its input
+Then the pane has the session ID, and the hook made 1 tmux call
+And an event of the title thread of Codex or of a subagent does not change the session ID
+And an ID that is not a session ID (a flag, a control character, more than 128 characters, no text) does not change it
+
+### SC483 — The watcher of a session
+
+Given the main session `shop` and the session of the work `fix` on 1 tmux server
+When the session of the work stops
+Then its watcher ends, and its workspace file does not change after the stop
+And the main session has 1 watcher, also after a stop and a start
+And a watcher with no session ends
+
+### SC484 — A restore that stops early
+
+The restore waits for the input line of each CLI. A person can push Ctrl-C in this wait.
+
+Given the workspace of a session where `api` worked at the stop, and a CLI of `api` that shows no input line
+When the person runs `loopness`, and pushes Ctrl-C in the wait
+Then the session has its watcher: a pane that opens after it is in the workspace
+And the Architect gets the message `RESTORED`
+
+### SC485 — A `#` in the path of the project
+
+tmux reads a `#` in the command of a job as the start of a format.
+
+Given a project in the folder `C#Shop`, where `api` worked at the stop
+When the session stops and starts again
+Then the watcher writes the workspace, and the Architect gets the message `RESTORED`
+
+### SC486 — A question after the input line
+
+Codex can show a question about 1 second after its input line (`settle_ms` of the CLI catalog).
+
+Given `api` worked at the stop, and the CLI of the Architect shows a question 1 second after its input line
+When the person runs `loopness`
+Then the pane of the Architect gets no text
+And after 1 more stop and start with no question, the Architect gets the message `RESTORED` with `api`
+
+### SC487 — A workspace with wrong values
+
+A repository can have a `workspace.json` that a person added.
+
+Given a workspace with a flag as the session ID of `api`, a number as the session ID of `web`, a pane name with a control character, and a cell with a very large size
+When the person runs `loopness`
+Then no start command has the wrong values, and `api` and `web` get the note of SC472
+And the output has no control character, and each pane is at its place
+
+### SC488 — A restore before the first run
+
+Given a session with no `/loopness-init` run
+When the session stops and starts again, and the CLI of the Architect resumes its session
+Then the Architect does not get `/loopness-init` again
+And when its CLI session does not resume, the Architect gets `/loopness-init`
+
+### SC489 — The label of a CLI that takes no model on a resume
+
+Given `web` on Mistral Vibe, and the person changed its model in the config
+When the session stops and starts again
+Then the title line shows the model of the CLI session, not the model of the config
+And when the CLI session does not resume, the title line shows the model of the config
+
+### SC490 — A new CLI session in a pane whose CLI ended
+
+Given the pane of `api`, whose CLI ended after the session `A2`
+When the Architect runs `loopness pane open api`
+Then the pane has no CLI session ID until its CLI gives one
+
+### SC491 — A CLI that ends at once
+
+Given a CLI of the Architect that ends at once on a resume
+When the person runs `loopness`
+Then the session is restored, and the Architect gets the note of SC472
+
+### SC492 — The writable roots of the person
+
+Codex 0.179.0 refuses `--add-dir` on a resume, and a list in the command replaces the list of the person (`docs/cli-checks.md`).
+
+Given a Codex config of the person with writable roots
+When Codex resumes its session
+Then the list in the start command has the roots of the person and the tasks folder
+And the list of the agent folder wins over the list of the home folder, and a relative path starts at the folder of its file
+And with no list, or with a file that is not valid, the list has only the tasks folder

@@ -6,7 +6,7 @@ Some commands are only for the agents and for the programs of Loopness. `src/acc
 |---|---|---|
 | Person | `loopness` and its options, `doctor`, `init` (`--answers`, `--dry-run`), `update`, `diff`, `projects`, `self-update`, `service *`, `pack *`, `info`, `model`, `where`, `review numbers`, `log` (print, `--popup`), `work *` | Each caller |
 | Agent | `send`, `broadcast`, `capture`, `focus`, `reviewer open\|list\|close`, `review start\|wait-gate\|status\|stop\|index`, `board *` (but not `board watch`), `pane *`, `position`, `grid *`, `release status`, `gate`, `exec`, `pr status\|merge`, `log TEXT`, `init --done` | An agent, or a program of Loopness |
-| Program | `button`, `tooltip`, `popup`, `first-run`, `board watch`, `reviewer close-when-idle`, `review run`, `review box`, `work sync --events`, `hook`, `statusline` | A program of Loopness |
+| Program | `button`, `tooltip`, `popup`, `first-run`, `restored`, `workspace-watch`, `board watch`, `reviewer close-when-idle`, `review run`, `review box`, `work sync --events`, `hook`, `statusline` | A program of Loopness |
 
 - **An agent** has a value in `LOOPNESS_AGENT`. An empty value is a person.
 - **A program of Loopness** has the mark `LOOPNESS_PROGRAM=1`. Loopness gives it only to the command that it starts, and the command removes it from its environment. So no pane of an agent and no shell of a person has it.
@@ -23,7 +23,7 @@ Given a terminal of a person
 When the person runs `loopness board watch`
 Then the error output has `` `loopness board watch` is an internal command of Loopness ``
 And the exit code is 2, and no board program starts
-And the result is the same for `button`, `tooltip`, `popup`, `first-run`, `reviewer close-when-idle`, `review run` and `review box`
+And the result is the same for `button`, `tooltip`, `popup`, `first-run`, `restored`, `workspace-watch`, `reviewer close-when-idle`, `review run` and `review box`
 And an agent gets the same error
 
 ### SC405 — Loopness starts a program command

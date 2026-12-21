@@ -134,7 +134,8 @@ loopness
 `loopness` finds out what to do:
 
 - **The session runs:** you see it again, with each pane as you left it.
-- **The session does not run**, for example after a restart of the computer: a new session starts. Your code, the board, the plans and the reviews are there. But the agents start with a new conversation, so tell the Architect what to continue. For example: "Continue with task B3 of the board."
+- **The session does not run**, for example after a stop or a restart of the computer: Loopness restores the session. Each pane comes back at its place, and each agent continues its conversation of before. When agents worked at the stop, the Architect gets a message, and it continues the loop. Your code, the board, the plans and the reviews are there too.
+- **You want a clean start:** `loopness --new` starts a new session with only the Architect and the board. The agents start with a new conversation, so tell the Architect what to continue. For example: "Continue with task B3 of the board."
 
 From a different folder, use the name of the project. `loopness projects` shows your projects.
 

@@ -257,7 +257,23 @@ impl Mux for Tmux {
         if let Some((width, height)) = &size {
             args.extend(["-x", width, "-y", height]);
         }
-        let id = self.ok_spec(&args, spec, &["-P", "-F", "#{pane_id}"])?;
+        let spec_args = Tmux::spec_args(spec)?;
+        args.extend(spec_args.iter().map(String::as_str));
+        args.extend(["-P", "-F", "#{pane_id}", "--"]);
+        args.extend(spec.command.iter().map(String::as_str));
+        // The option is in the same call: the session of a program that ends at once is gone before
+        // the next call (tmux 3.7c).
+        let target = format!("={name}:{window}");
+        args.extend([
+            ";",
+            "set-option",
+            "-w",
+            "-t",
+            &target,
+            "remain-on-exit",
+            "on",
+        ]);
+        let id = self.ok(&args)?;
         Ok(PaneId(id.trim().to_string()))
     }
 

@@ -10,6 +10,13 @@
 - The new skill `shiploop` of the Architect runs the loop: the question of `ask`, the fix rounds after a failed check (3 rounds at the most), and the merge. The new skill `shiploop` of a service does the git steps. The instruction files, `delegate`, `product`, `development-workflow` and `loopness-init` name the 3 ways (SC183, SC466).
 - The Architect runs `loopness pr` with no question in Claude Code and Codex (SC179).
 - The popup of the board shows the full name of each effort level, for example `persistent`. The effort row continues on the next row when its buttons do not fit. No effort name gets cut (SC435 to SC437).
+- The workspace: Loopness keeps the state of each session in `workspace.json` of its state folder, and it updates the file in 2 seconds or less after a change (SC467, SC469).
+- `loopness` with no session that runs restores the stopped session: each pane at its place, the board, the zoom and the focus, and each CLI in its CLI session of before. This works in the main session and in each work, also after a reboot, and in a terminal of a different size (SC467 to SC470, SC474, SC476 to SC478, SC481).
+- The hook of each CLI keeps the ID of its CLI session in the pane. `[clis.resume]` of the CLI catalog has the key of the ID and the resume arguments of Claude Code, Codex, Grok Build, Mistral Vibe and Antigravity CLI. A subagent does not change the ID (SC468, SC482, SC490). A resumed Codex keeps your own writable roots (SC492).
+- `loopness --new` starts a new session and forgets the workspace. When the session runs, it gives the exit code 2 (SC471).
+- A pane or a CLI session that cannot come back does not stop the restore: Loopness shows 1 note for each. The reviewers do not come back in this version. A workspace that Loopness cannot read gives a new session, and the file stays as `workspace.unreadable.json` (SC472, SC473, SC479).
+- After a restore, the Architect gets `RESTORED <session>: <agent>, <agent> worked at the stop.` when agents worked at the stop. The skill `delegate` tells it to look at their panes and continue the loop (SC475).
+- `loopness --stop` and the popup of the red button of the Architect tell that the next `loopness` restores the session (SC480).
 
 ## 0.3.3 — 2026-12-20
 

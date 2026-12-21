@@ -479,7 +479,10 @@ fn sc383_the_start_of_a_session() {
     let (terminal, pane) = start("work/shop", &["--stop"]);
     wait_for(&terminal.tmux, &pane, "exit=0");
     let text = rows(&terminal, &pane, false);
-    let stopped = format!("{}  ✓ The session shop stopped.\n", banner("session"));
+    let stopped = format!(
+        "{}  ✓ The session shop stopped. `loopness` restores it, and `loopness --new`\n    starts a new session.\n",
+        banner("session")
+    );
     assert!(text.starts_with(&stopped), "{text}");
 }
 

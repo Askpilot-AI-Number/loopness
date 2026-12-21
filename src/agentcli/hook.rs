@@ -1,30 +1,37 @@
 //! `loopness hook <cli>`: the hook command of an AI agent CLI in an agent pane.
 //!
 //! The CLI runs it at its hook events, with the event as JSON on the input. The action of the event
-//! changes the pane options of the pane (`docs/scenarios/agentcli.md`). The command runs on each tool
+//! changes the pane options of the pane (`docs/scenarios/agentcli.md`), and the pane keeps the ID of
+//! the CLI session (`docs/scenarios/workspace.md`). The command runs on each tool
 //! call of the CLI, so it loads no project config, and it makes 1 tmux call (rule 11). It prints
 //! nothing, and its exit code is always 0: a failure here must not show in the CLI or stop a tool.
 
-use crate::agentcli::{ENV_CLI, PROMPTS, STATE, WAITING};
+use crate::agentcli::statusline::text_at;
+use crate::agentcli::{CLI_SESSION, ENV_CLI, PROMPTS, STATE, WAITING, is_cli_session};
 use crate::catalog::{self, Action, Cli, Hooks};
 use crate::mux::{Mux, PaneId, PaneOption, Tmux};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::env;
 use std::io::Read;
 
 /// The tmux format of the number of prompts plus 1.
 const NEXT_PROMPT: &str = "#{e|+:#{?@loopness-prompts,#{@loopness-prompts},0},1}";
 
+/// True for an event with a key of `ignore_null` equal to null: an event of a different thread of
+/// the CLI.
+fn ignored(hooks: &Hooks, data: &Map<String, Value>) -> bool {
+    hooks
+        .ignore_null
+        .iter()
+        .any(|key| data.get(key).is_some_and(Value::is_null))
+}
+
 /// The action of the hook input `input` of a CLI.
 pub fn action(hooks: &Hooks, input: &Value) -> Action {
     let Some(data) = input.as_object() else {
         return Action::None;
     };
-    if hooks
-        .ignore_null
-        .iter()
-        .any(|key| data.get(key).is_some_and(Value::is_null))
-    {
+    if ignored(hooks, data) {
         return Action::None;
     }
     let Some(event) = data.get(&hooks.event_key).and_then(Value::as_str) else {
@@ -69,6 +76,19 @@ pub fn changes(action: Action) -> Vec<PaneOption> {
     }
 }
 
+/// The ID of the CLI session in the hook input `input`, at the key of `[clis.resume]`. None for an
+/// event of a different thread or of a subagent: the pane keeps the ID of its main session. None
+/// also for a text that is not a session ID.
+fn session_id(cli: &Cli, input: &Value) -> Option<String> {
+    let resume = cli.resume.as_ref()?;
+    let data = input.as_object()?;
+    let child = |key: &String| data.get(key).is_some_and(|value| !value.is_null());
+    if ignored(&cli.hooks, data) || resume.child_key.as_ref().is_some_and(child) {
+        return None;
+    }
+    text_at(input, &resume.session_key).filter(|id| is_cli_session(id))
+}
+
 /// The input of the CLI, the pane and the catalog entry of the CLI `cli`. None outside an agent pane
 /// of that CLI: with no `$TMUX_PANE`, or with a `$LOOPNESS_CLI` of a different CLI.
 pub fn context(cli: Option<&str>) -> Option<(String, PaneId, Cli)> {
@@ -94,6 +114,10 @@ pub fn run(cli: Option<&str>) {
     let Ok(value) = serde_json::from_str::<Value>(&input) else {
         return;
     };
-    let changes = changes(action(&entry.hooks, &value));
+    let mut changes = changes(action(&entry.hooks, &value));
+    // The same tmux call keeps the ID of the CLI session (rule 11).
+    if let Some(id) = session_id(&entry, &value) {
+        changes.push(PaneOption::Set(CLI_SESSION, id));
+    }
     let _ = Tmux::current().update_pane_options(&pane, &changes);
 }

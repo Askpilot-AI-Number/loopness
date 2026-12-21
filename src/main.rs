@@ -61,6 +61,7 @@ fn main() -> ExitCode {
                     attach: !cli.no_attach,
                     stop: cli.stop,
                     close: cli.close,
+                    new: cli.new,
                 },
             ),
         });
@@ -380,6 +381,15 @@ fn message_command(command: MessageCommand, cwd: &Path) -> Result<u8> {
 fn loop_command(command: LoopCommand, cwd: &Path) -> Result<u8> {
     match command {
         LoopCommand::FirstRun { pane, cli } => loopness::session::first_run(&pane, &cli)?,
+        LoopCommand::WorkspaceWatch { root, work } => {
+            loopness::session::workspace::watch(&root, work.as_deref())?
+        }
+        LoopCommand::Restored {
+            pane,
+            cli,
+            state,
+            text,
+        } => loopness::session::restored(&pane, &cli, &state, &text)?,
         LoopCommand::Button {
             action,
             pane,

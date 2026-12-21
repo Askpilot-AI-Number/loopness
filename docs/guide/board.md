@@ -15,9 +15,10 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 ## The clicks
 
 - A click on a service opens its pane, or makes its pane the active pane.
-- A click on the blue cell at the end of a row opens the popup for the CLI, the model and the effort level of that agent. The pane of the agent gets the new values at the next start of its CLI.
+- A click on the blue cell at the end of a row opens the popup for the CLI, the model and the effort level of that agent. The pane of the agent gets the new values at the next start of its CLI, also at the restore of a stopped session.
 - The blue cell of `codereview` opens the reviewers popup: a top row selects the lead reviewer or 1 of the 4 review parts, and each one can have its own CLI, model and effort level. A part with the values of the lead follows a change of the lead.
 - The 2 buttons of its title line (tmux 3.7 or newer): red clears the board, and magenta shows the loop log.
+- The restore of a stopped session opens the board at its place. A board that you closed stays closed.
 
 ## The commit of a task
 

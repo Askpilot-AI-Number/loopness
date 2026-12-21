@@ -174,6 +174,20 @@ You clear the context of an agent with `loopness send <agent> /clear`. The cause
 - First make sure that the pane is idle: `loopness capture <agent> 30`. Do not send it while the pane shows a running turn or a dialog.
 - Send `/clear` as its own `loopness send`, wait until the pane shows an empty input line, then send the dispatch. Tell the person which panes you cleared.
 
+### After a restore: RESTORED
+
+A stopped session comes back with `loopness`: each pane at its place, and each CLI in its conversation of before. When agents worked at the stop, loopness types 1 line into your pane:
+
+```
+RESTORED <session>: <agent>, <agent> worked at the stop.
+```
+
+The stop ended the turn of each named agent, and each agent is `idle` now. Your name can be in the list. Do these steps:
+
+1. Look at the pane of each named agent: `loopness capture <agent>`. Find the step at which its work stopped.
+2. Run `loopness board list`, and read the task of each named agent.
+3. Continue the loop. Send the agent the next step of its task, or ask it for its report. Do not send the full task again when the pane shows that the work is complete.
+
 ## The loop log
 
 loopness writes each step of the loop into the loop log of the session. The person reads it with the magenta button in the title line of the board pane. These commands write their lines themselves: the start of a session, `loopness pane open` and `close`, each `loopness send` and `loopness broadcast`, and each change of the board.

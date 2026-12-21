@@ -7,7 +7,7 @@ use loopness::agentcli::label::{model_label, pane_label};
 use loopness::agentcli::screen::{
     InputState, asks_for_trust, busy, input_state, input_state_escaped, plain,
 };
-use loopness::agentcli::start::{StartCommand, start_command};
+use loopness::agentcli::start::{StartCommand, resume_command, start_command};
 use loopness::catalog::{self, Action, Clis};
 use loopness::config::{self, Runtime};
 use serde_json::Value;
@@ -39,6 +39,122 @@ fn start(key: &str) -> StartCommand {
         "api",
         None,
     )
+}
+
+/// The start command of `start` that resumes the CLI session `S1`, or None.
+fn resume(key: &str, home: Option<&Path>, folder: &Path) -> Option<StartCommand> {
+    let clis = clis();
+    let cli = clis.get(key).unwrap();
+    let runtime = Runtime {
+        cli: key.to_string(),
+        model: cli.default_model.clone(),
+        effort: cli.default_effort.clone(),
+        sources: Default::default(),
+    };
+    resume_command(cli, &runtime, folder, Path::new(TASKS), "api", "S1", home)
+}
+
+/// The resume arguments of each CLI of the catalog (`docs/scenarios/workspace.md`, SC467).
+#[test]
+fn sc467_the_resume_arguments_of_each_cli() {
+    let resume = |key: &str| resume(key, None, Path::new("/work/shop/api"));
+    // The resume arguments come last, after the arguments of a new start.
+    for (key, flag) in [
+        ("claude", "--resume"),
+        ("grok", "--resume"),
+        ("antigravity", "--conversation"),
+    ] {
+        let command = resume(key).unwrap();
+        let mut wanted = start(key).args;
+        wanted.extend([flag.to_string(), "S1".to_string()]);
+        assert_eq!(command.args, wanted, "{key}");
+        assert_eq!(command.env, start(key).env);
+    }
+    // Codex: `resume S1` first, and a writable root in place of `--add-dir`.
+    let codex = resume("codex").unwrap();
+    assert_eq!(codex.args[..4], ["resume", "S1", "-m", "gpt-6-luna"]);
+    assert!(!codex.args.contains(&"--add-dir".to_string()));
+    assert!(codex.args.contains(&format!(
+        "sandbox_workspace_write.writable_roots=[\"{TASKS}\"]"
+    )));
+    assert_eq!(
+        codex.args.last().map(String::as_str),
+        Some("--no-alt-screen")
+    );
+    // Mistral Vibe: no model and no effort on a resume.
+    assert_eq!(resume("vibe").unwrap().args, ["--trust", "--resume", "S1"]);
+    // A CLI with a session key and no resume arguments cannot resume.
+    let mut clis = clis();
+    let cli = clis
+        .clis
+        .iter_mut()
+        .find(|cli| cli.key == "claude")
+        .unwrap();
+    cli.resume.as_mut().unwrap().args.clear();
+    let runtime = Runtime {
+        cli: "claude".to_string(),
+        model: cli.default_model.clone(),
+        effort: cli.default_effort.clone(),
+        sources: Default::default(),
+    };
+    assert!(
+        resume_command(
+            cli,
+            &runtime,
+            Path::new("/w"),
+            Path::new(TASKS),
+            "api",
+            "S1",
+            None
+        )
+        .is_none()
+    );
+}
+
+/// The writable roots in the resume command of Codex.
+fn roots(home: Option<&Path>, folder: &Path) -> toml::Value {
+    let args = resume("codex", home, folder).unwrap().args;
+    let list = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("sandbox_workspace_write.writable_roots="))
+        .expect("the list of the writable roots");
+    let table: toml::Table = format!("roots = {list}").parse().unwrap();
+    table["roots"].clone()
+}
+
+#[test]
+fn sc492_the_writable_roots_of_the_person() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (home, folder) = (dir.path().join("home"), dir.path().join("api"));
+    let user = home.join(".codex/config.toml");
+    let own = folder.join(".codex/config.toml");
+    let wanted = |roots: &[&str]| {
+        let all = roots.iter().chain([&TASKS]);
+        toml::Value::Array(all.map(|root| toml::Value::from(*root)).collect())
+    };
+    let roots = || roots(Some(&home), &folder);
+
+    // No config file, and no home folder.
+    assert_eq!(roots(), wanted(&[]));
+    assert_eq!(self::roots(None, &folder), wanted(&[]));
+    // An absolute path, a path in the home folder, and a relative path.
+    write(
+        &user,
+        "[sandbox_workspace_write]\nwritable_roots = [\"/data/a \\\"b\\\"\", \"~/cache\", \"logs\"]\n",
+    );
+    let logs = home.join(".codex/logs").display().to_string();
+    assert_eq!(roots(), wanted(&["/data/a \"b\"", "~/cache", &logs]));
+    // The agent folder wins. A file with no list, or a file that is not valid, does not.
+    write(&own, "model = \"m\"\n");
+    assert_eq!(roots(), wanted(&["/data/a \"b\"", "~/cache", &logs]));
+    write(
+        &own,
+        "[sandbox_workspace_write]\nwritable_roots = [\"/own\"]\n",
+    );
+    assert_eq!(roots(), wanted(&["/own"]));
+    write(&own, "not toml");
+    write(&user, "not toml");
+    assert_eq!(roots(), wanted(&[]));
 }
 
 /// The JSON of the argument after `--settings`.
@@ -1101,6 +1217,136 @@ fn sc366_a_hook_event_with_no_change() {
         calls.iter().any(|call| call.contains("set-option")),
         "{calls:?}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn sc482_the_hook_stays_fast() {
+    use loopness::mux::{Mux, PaneId};
+    use std::io::Write as _;
+    let sandbox = Sandbox::complete();
+    let server = common::TmuxServer::new();
+    server.raw(&["new-session", "-d", "-s", "s", "/bin/sleep", "600"]);
+    let socket = server.raw(&["display-message", "-p", "-t", "=s:", "#{socket_path}"]);
+    let real = loopness::detect::program::find("tmux").expect("the tests need tmux");
+    sandbox.recorder("tmux", &format!("exec '{}' \"$@\"", real.display()));
+    // The hook input of each CLI, with the key of its session ID (`docs/cli-checks.md`).
+    let inputs = [
+        (
+            "claude",
+            r#"{"hook_event_name":"SessionStart","session_id":"S-claude"}"#,
+        ),
+        (
+            "codex",
+            r#"{"hook_event_name":"SessionStart","session_id":"S-codex","transcript_path":"/x.jsonl"}"#,
+        ),
+        (
+            "grok",
+            r#"{"hook_event_name":"SessionStart","session_id":"S-grok"}"#,
+        ),
+        (
+            "vibe",
+            r#"{"hook_event_name":"session_start","session_id":"S-vibe","parent_session_id":null}"#,
+        ),
+        (
+            "antigravity",
+            r#"{"hookEventName":"PreInvocation","invocationNum":0,"conversationId":"S-antigravity","rootConversationId":"S-antigravity"}"#,
+        ),
+    ];
+    // The title thread of Codex, and a subagent (`docs/cli-checks.md`, 2026-12-21).
+    let other_sessions = [
+        (
+            "codex",
+            r#"{"hook_event_name":"Stop","session_id":"TITLE","transcript_path":null}"#,
+        ),
+        (
+            "grok",
+            r#"{"hook_event_name":"SessionEnd","session_id":"CHILD","subagentType":"general-purpose"}"#,
+        ),
+        (
+            "vibe",
+            r#"{"hook_event_name":"post_agent","session_id":"child-1","parent_session_id":"S-vibe"}"#,
+        ),
+        (
+            "antigravity",
+            r#"{"hookEventName":"Stop","conversationId":"CHILD","rootConversationId":"S-antigravity"}"#,
+        ),
+    ];
+    let hook = |cli: &str, pane: &str, input: &str| {
+        let mut child = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .args(["hook", cli])
+            .env("LOOPNESS_CLI", cli)
+            .env("TMUX_PANE", pane)
+            .env("TMUX", format!("{socket},0,0"))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+    };
+    for (cli, input) in inputs {
+        let pane = server.raw(&[
+            "split-window",
+            "-d",
+            "-t",
+            "=s:",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "/bin/sleep",
+            "600",
+        ]);
+        server.raw(&["select-layout", "-t", "=s:", "tiled"]);
+        let before = sandbox.calls("tmux").len();
+
+        hook(cli, &pane, input);
+
+        assert_eq!(
+            server
+                .tmux
+                .pane_option(&PaneId(pane.clone()), "@loopness-cli-session")
+                .unwrap(),
+            Some(format!("S-{cli}")),
+            "{cli}"
+        );
+        assert_eq!(sandbox.calls("tmux").len(), before + 1, "{cli}");
+        // An event of a different session of the CLI, and an ID that is not a session ID.
+        let key = &clis().get(cli).unwrap().resume.clone().unwrap().session_key;
+        let long = "x".repeat(129);
+        let wrong = [
+            "\"--yolo\"",
+            "\"a\\u001b[1mb\"",
+            "\"a b\"",
+            "\"\"",
+            "5",
+            "null",
+            &format!("\"{long}\""),
+        ]
+        .map(|id| format!(r#"{{"hook_event_name":"Stop","hookEventName":"Stop","{key}":{id}}}"#));
+        let others = other_sessions
+            .iter()
+            .filter(|(other, _)| *other == cli)
+            .map(|(_, input)| input.to_string());
+        for input in others.chain(wrong) {
+            hook(cli, &pane, &input);
+            let id = server
+                .tmux
+                .pane_option(&PaneId(pane.clone()), "@loopness-cli-session");
+            assert_eq!(id.unwrap(), Some(format!("S-{cli}")), "{cli}: {input}");
+        }
+        // The longest ID, with each kind of character.
+        let id = format!("a_-9{}", "x".repeat(124));
+        let input =
+            format!(r#"{{"hook_event_name":"Stop","hookEventName":"Stop","{key}":"{id}"}}"#);
+        hook(cli, &pane, &input);
+        let now = server
+            .tmux
+            .pane_option(&PaneId(pane), "@loopness-cli-session");
+        assert_eq!(now.unwrap(), Some(id), "{cli}");
+    }
 }
 
 /// Requirement R8 of the model cache, with no scenario (rule 11 of `AGENTS.md`). The cache is a named

@@ -1,7 +1,7 @@
 //! The start command of an AI agent CLI in the pane of an agent.
 
 use crate::agentcli::{ENV_AGENT, ENV_CLI, hook_command, statusline_command};
-use crate::catalog::Cli;
+use crate::catalog::{Cli, Start};
 use crate::config::Runtime;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -26,6 +26,56 @@ pub fn start_command(
     agent: &str,
     name: Option<&str>,
 ) -> StartCommand {
+    command_of(cli, &cli.start, runtime, folder, tasks, agent, name)
+}
+
+/// The start command of `cli` that resumes the CLI session `session`, as `start_command` with no
+/// name. `[clis.resume]` gives the resume arguments and the templates. `home` is the home folder of
+/// the person, for the part `<roots-toml>`. None when the CLI has no resume arguments.
+pub fn resume_command(
+    cli: &Cli,
+    runtime: &Runtime,
+    folder: &Path,
+    tasks: &Path,
+    agent: &str,
+    session: &str,
+    home: Option<&Path>,
+) -> Option<StartCommand> {
+    let resume = cli
+        .resume
+        .as_ref()
+        .filter(|resume| !resume.args.is_empty())?;
+    let start = resume.start.as_ref().unwrap_or(&cli.start);
+    let mut command = command_of(cli, start, runtime, folder, tasks, agent, None);
+    let mut roots = resume
+        .roots
+        .as_ref()
+        .map_or_else(Vec::new, |roots| roots.read(home, folder));
+    roots.push(tasks.to_string_lossy().into_owned());
+    let roots: Vec<String> = roots.iter().map(|root| toml_string(root)).collect();
+    let roots = format!("[{}]", roots.join(", "));
+    for arg in &mut command.args {
+        *arg = arg.replace("<roots-toml>", &roots);
+    }
+    let args = resume
+        .args
+        .iter()
+        .map(|arg| arg.replace("<session>", session));
+    let at = if resume.first { 0 } else { command.args.len() };
+    command.args.splice(at..at, args);
+    Some(command)
+}
+
+/// The start command with the templates of `start`.
+fn command_of(
+    cli: &Cli,
+    start: &Start,
+    runtime: &Runtime,
+    folder: &Path,
+    tasks: &Path,
+    agent: &str,
+    name: Option<&str>,
+) -> StartCommand {
     let folder_text = folder.to_string_lossy().into_owned();
     let parts = [
         ("<model>", runtime.model.clone()),
@@ -42,7 +92,6 @@ pub fn start_command(
             text.replace(part, value)
         })
     };
-    let start = &cli.start;
     let name_args = if name.is_some() {
         start.name.as_ref()
     } else {

@@ -24,6 +24,7 @@ Each `loopness` command in the sketch starts its own tmux session, with its own 
 loopness --work add-login            # make the work and start its session
 loopness work sync add-login         # bring its worktrees forward to origin
 loopness --work add-login --stop     # stop the session; the worktrees stay
+loopness --work add-login            # restore the stopped session of the work
 loopness --work add-login --close    # remove the clean worktrees and their branches
 loopness work list                   # show each work
 ```
@@ -37,6 +38,7 @@ loopness work list                   # show each work
 - In a work, `loopness where api`, the checks, the messages and the reviews use the worktree of `api`. A `docker-exec` service runs `docker compose run` on its worktree: its container has the code of the main folder. A `compose-run` service with the path `.` needs a top-level `name:` in its compose file: with no name, compose takes the name of the folder, and the worktree folder of the root repository is `tree`.
 - `work_copy = [".env"]` in a service of `loopness.toml` names the files that git ignores and that a new worktree needs. `loopness work open` copies them from the main folder. When it cannot read a file, it tells it, and the work opens with no copy of that file: copy it by hand.
 - `loopness work sync NAME` brings each worktree forward to the integration branch on `origin` (the release branch in the trunk flow). It makes only a fast-forward. `--merge` makes a merge commit.
+- Each work has its own workspace in `.loopness/works/NAME/state/`. `loopness --work NAME`, or `loopness` in a worktree folder of the work, restores the stopped session of the work, with each CLI in its worktree. `--new` starts a new session of the work.
 - `loopness --work NAME --stop` stops the session, and the worktrees stay. When the work is complete and committed, `loopness --work NAME --close` removes the clean worktrees and their branches. It deletes nothing that is not committed or not pushed: such a worktree stays, and the command names its files and commits.
 - `loopness work remove NAME api` removes 1 worktree, and `loopness work list` shows each work.
 

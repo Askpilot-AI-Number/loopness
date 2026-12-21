@@ -402,7 +402,7 @@ fn sc115_a_new_session_gets_the_saved_grid() {
 
     // The new session has the board, and the saved grid has none: the board goes to the right of
     // the Architect.
-    success(&loopness(&sandbox, &server, &["--no-attach"]));
+    success(&loopness(&sandbox, &server, &["--new", "--no-attach"]));
     server.raw(&[
         "resize-window",
         "-t",
@@ -445,7 +445,7 @@ fn sc116_an_agent_that_is_not_in_the_saved_grid() {
     success(&loopness(&sandbox, &server, &["grid", "save"]));
     success(&loopness(&sandbox, &server, &["--stop"]));
 
-    success(&loopness(&sandbox, &server, &["--no-attach"]));
+    success(&loopness(&sandbox, &server, &["--new", "--no-attach"]));
     success(&loopness(&sandbox, &server, &["board", "pane", "close"]));
     server.raw(&[
         "resize-window",

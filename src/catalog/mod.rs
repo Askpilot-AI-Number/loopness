@@ -136,6 +136,84 @@ pub struct Cli {
     pub capabilities: BTreeMap<String, String>,
     /// The instruction file of a CLI that does not read `AGENTS.md`.
     pub instructions: Option<Instructions>,
+    /// How the CLI resumes a CLI session (`docs/scenarios/workspace.md`). None: the CLI gives no
+    /// session ID, and it cannot resume.
+    pub resume: Option<Resume>,
+}
+
+/// `[clis.resume]`: the session ID in the hook input, and the start command of a resume.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Resume {
+    /// The JSON path of the session ID in the hook input (keys with `.` between them).
+    pub session_key: String,
+    /// The key that has a value only in the hook input of a subagent with a session ID of its own.
+    pub child_key: Option<String>,
+    /// The resume arguments, with the part `<session>`. Empty: the CLI cannot resume.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// True when the resume arguments come before the other arguments.
+    #[serde(default)]
+    pub first: bool,
+    /// The templates of the start command of a resume, in place of `[clis.start]`.
+    pub start: Option<Start>,
+    /// Where the CLI keeps the writable roots of the person: the part `<roots-toml>`.
+    pub roots: Option<Roots>,
+    /// A text on the screen that shows that the resume failed.
+    #[serde(default)]
+    pub failed_marks: Vec<String>,
+}
+
+impl Resume {
+    /// True when the screen `screen` shows that the resume failed.
+    pub fn failed(&self, screen: &str) -> bool {
+        self.failed_marks
+            .iter()
+            .any(|mark| screen.contains(mark.as_str()))
+    }
+}
+
+/// `[clis.resume.roots]`: the list of the writable roots in the TOML config files of the CLI.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Roots {
+    /// The config files. The last file that has the list wins, as in the CLI.
+    pub files: Vec<String>,
+    /// The path of the list in a file (keys with `.` between them).
+    pub key: String,
+}
+
+impl Roots {
+    /// The writable roots of the person for an agent in `folder`. A relative path starts at the
+    /// folder of its file. Empty with no list.
+    pub fn read(&self, home: Option<&Path>, folder: &Path) -> Vec<String> {
+        self.files
+            .iter()
+            .rev()
+            .find_map(|file| {
+                let path = match file.strip_prefix("~/") {
+                    Some(path) => home?.join(path),
+                    None => folder.join(file),
+                };
+                self.list(&path)
+            })
+            .unwrap_or_default()
+    }
+
+    /// The list of the file `path`. None with no file, with no list, or with no valid TOML.
+    fn list(&self, path: &Path) -> Option<Vec<String>> {
+        let table: toml::Value = toml::from_str(&fs::read_to_string(path).ok()?).ok()?;
+        let list = self
+            .key
+            .split('.')
+            .try_fold(&table, |value, key| value.get(key))?;
+        let full = |root: &str| match root.starts_with('~') {
+            true => root.to_string(),
+            false => path.with_file_name(root).display().to_string(),
+        };
+        let roots = list.as_array()?.iter().filter_map(toml::Value::as_str);
+        Some(roots.map(full).collect())
+    }
 }
 
 /// The instruction file that a CLI reads in place of `AGENTS.md`, and its 1 line that loads

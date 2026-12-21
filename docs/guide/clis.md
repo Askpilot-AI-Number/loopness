@@ -30,6 +30,12 @@ You need your own account for each CLI that you use. [docs/cli-checks.md](../cli
 - Codex runs a new hook only after you review it. The first Codex pane in a folder shows "Hooks need review": review the Loopness hooks 1 time.
 - On a new account, a CLI asks some questions 1 time: for example, Claude Code asks whether you trust each agent folder. Loopness types nothing into a question: answer it in the pane, then tell the Architect that it is answered.
 
+## Resume a CLI session
+
+- The hook of each CLI gives Loopness the ID of its CLI session, and the restore of a session starts each CLI with its resume arguments ([The session](session.md#stop-and-restore)). `[clis.resume]` of the catalog has the key of the ID and the arguments. Your own catalog can give the same table for a CLI of your own.
+- Mistral Vibe takes no model and no effort on a resume: a resumed Vibe pane keeps the model of its CLI session. A model that you select in the popup then applies to its next new CLI session.
+- Antigravity CLI starts a new conversation with no message when it does not have the ID. Then Loopness cannot tell you that the conversation did not resume.
+
 ## The features of each CLI
 
 - A CLI does not have each feature. Each `AGENTS.md` block has a table that tells the agent how each CLI does each feature, for example the plan step or a question to you. A skill says what to do when the CLI does not have a feature.
@@ -37,5 +43,5 @@ You need your own account for each CLI that you use. [docs/cli-checks.md](../cli
 ## The commands with no question
 
 - Claude Code gets the commands of the loop as allowed commands in its start settings. Each agent can read the facts of the project, send a message, read a pane and run a review with no question. Only the Architect can also change the board, open and move the panes, and open and close the reviewers with no question. The CLI still asks you before an agent runs a command of a service, closes a pane, stops the session, or changes the project, for example with `loopness init`, `update`, `service`, `pack on` or `model`. Your own permission rules stay.
-- Codex gets the same commands as rules in `.codex/rules/loopness.rules` of its agent folder. They run with no question and outside the sandbox of Codex: the sandbox blocks the tmux server and Docker. `init` and `update` write the file, and Loopness adds it to `.git/info/exclude`. A Codex agent can also write to the task folder of the Architect (`--add-dir`).
+- Codex gets the same commands as rules in `.codex/rules/loopness.rules` of its agent folder. They run with no question and outside the sandbox of Codex: the sandbox blocks the tmux server and Docker. `init` and `update` write the file, and Loopness adds it to `.git/info/exclude`. A Codex agent can also write to the task folder of the Architect (`--add-dir`). When Codex resumes a CLI session, it gets this folder as a writable root, together with your own `writable_roots` of `~/.codex/config.toml` or of `.codex/config.toml` in the agent folder. Loopness does not read the roots of a Codex profile or of an other `CODEX_HOME`.
 - Codex shows no update question at its start: Loopness turns its update check off. Update Codex yourself.

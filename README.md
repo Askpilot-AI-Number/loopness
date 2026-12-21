@@ -52,6 +52,8 @@ After that, run `loopness update` in the folder of a project: it brings the new 
   # answer the questions: the project name, your services, the AI agent CLI
 > loopness
   # the session opens: tell the Architect what you want to build
+> loopness --stop
+  # the session stops; the next `loopness` restores each pane and each CLI conversation
 > loopness --work add-login
   # a second session for a second task: a work
   # its agents change a git worktree of each repository, so your main folders do not change
@@ -85,6 +87,7 @@ Loopness gives each of these jobs to its own agent. Each agent has its own pane,
 | **A review loop** | A reviewer agent checks each change with the gate (the tool checks, with no AI) and 4 parts: correctness, scenarios, tests and security. The findings go back to the service agent until each finding is fixed. |
 | **Worktrees** | Run more tasks in the same project at the same time. Each task gets its own Loopness session, and its services work in git worktrees on their own branch. |
 | **More projects** | Run the sessions of more projects at the same time. |
+| **Stop and restore** | Stop a session, or your computer. The next `loopness` restores each pane at its place, and each AI agent CLI in its conversation of before. `loopness --new` starts a new session. |
 | **Each language and each project** | Loopness finds the language of each service and installs its language pack: the check commands, the test names and the traps of the language. Python, TypeScript and JavaScript, Rust, Go and Java have a curated pack. |
 | **1 binary** | Loopness is 1 Rust program. You install no runtime. |
 
@@ -226,7 +229,7 @@ The reviewer does the 4 parts 1 at a time, or 4 hidden part agents do them at th
 | [The loop](docs/guide/the-loop.md) | The 3 roles, the steps, the scenarios, the task bundle and the messages. |
 | [The code review](docs/guide/code-review.md) | The reviewer, the gate and its CRAP check, solo mode and parts mode, the findings and the verdict. |
 | [Works](docs/guide/works.md) | More tasks at the same time with git worktrees: start, sync and close a work. |
-| [The session](docs/guide/session.md) | The panes, the buttons of a title line, the positions of the panes and more projects. |
+| [The session](docs/guide/session.md) | The panes, the buttons of a title line, the stop and the restore, the positions of the panes and more projects. |
 | [The board](docs/guide/board.md) | The rows, the clicks and the popups of the board. |
 | [The AI agent CLIs](docs/guide/clis.md) | The 5 CLIs, the models and the effort levels, the hooks and the allowed commands. |
 | [Skills and instruction files](docs/guide/skills.md) | Each skill of each role, `AGENTS.md`, the writing rule, the language packs and the service profile. |

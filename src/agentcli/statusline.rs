@@ -24,7 +24,7 @@ pub fn label_of(keys: &StatusLine, input: &Value) -> Option<String> {
 }
 
 /// The text at the JSON path `path` (keys with `.` between them). None for an empty text.
-fn text_at(input: &Value, path: &str) -> Option<String> {
+pub(crate) fn text_at(input: &Value, path: &str) -> Option<String> {
     let value = path
         .split('.')
         .try_fold(input, |value, key| value.get(key))?;
