@@ -23,6 +23,7 @@ And a board that the person closed stays closed
 And the start command of each CLI has its resume arguments: `--resume A1`, `--resume A2`, and `resume A3` for Codex
 And the output has `The session shop is restored: 3 agents.`, and the loop log has 1 line
 And with no workspace, the start is the start of today
+And each CLI has its own session also when `api` is before the Architect in the window
 
 ### SC468 — The CLI session after `/clear`
 
@@ -67,6 +68,7 @@ And the output has `web: its CLI session did not resume. A new CLI session start
 And a pane that had no CLI session ID at the stop gives the same result
 And a CLI of a local catalog with no resume arguments gives the same result
 And a CLI that shows that the resume failed, as Mistral Vibe 3.2.7 does, gives the same result
+And after each of these, the pane does not have the old session ID
 
 ### SC473 — A pane that cannot come back
 
@@ -100,6 +102,7 @@ And when the Architect was busy too, its name is in the list
 Given `api` runs Claude Code, and the person changed it to the model `claude-sonnet-5-5` with the effort `max` in the popup
 When the session stops and starts again
 Then the start command of `api` has that model and that effort, and its title line shows them
+And the workspace has that model and that effort
 
 ### SC477 — The zoom, the focus and a small pane
 
@@ -108,6 +111,7 @@ When the session stops and starts again
 Then `web` fills the window and has the focus
 And after the end of the zoom, `api` has its small size
 And the restore does not wait for the input line of `api`: a small pane cannot show it
+And with no zoom, the pane that had the focus has it again
 
 ### SC478 — A terminal of a different size
 
@@ -125,6 +129,8 @@ Given a `workspace.json` with a `version` that this loopness does not know, or a
 When the person runs `loopness`
 Then a new session starts with the Architect and the board, and the output has 1 note with the cause
 And the old file stays in the state folder as `workspace.unreadable.json`
+And the note has the path of the workspace and the path of the old file
+And a file that is not text gives the same result
 
 ### SC480 — The text of the stop
 
@@ -140,6 +146,7 @@ And `loopness --stop` prints ``The session shop stopped. `loopness` restores it,
 Given the pane of `api`, whose CLI ended after the session `A2`
 When the session stops and starts again
 Then the pane of `api` runs its CLI with `--resume A2`
+And the restore ends when the CLI of `api` shows its input line, or a dialog
 
 ### SC482 — The hook stays fast
 
@@ -158,6 +165,7 @@ When the session of the work stops
 Then its watcher ends, and its workspace file does not change after the stop
 And the main session has 1 watcher, also after a stop and a start
 And a watcher with no session ends
+And a watcher continues after a time with a config that is not valid
 
 ### SC484 — A restore that stops early
 
@@ -184,6 +192,8 @@ Given `api` worked at the stop, and the CLI of the Architect shows a question 1 
 When the person runs `loopness`
 Then the pane of the Architect gets no text
 And after 1 more stop and start with no question, the Architect gets the message `RESTORED` with `api`
+And when the time limit of the message ends before the end of the question, `api` keeps its mark, and the loop log has no line
+And when the question goes away, loopness waits for `settle_ms` again before it types
 
 ### SC487 — A workspace with wrong values
 
@@ -193,6 +203,7 @@ Given a workspace with a flag as the session ID of `api`, a number as the sessio
 When the person runs `loopness`
 Then no start command has the wrong values, and `api` and `web` get the note of SC472
 And the output has no control character, and each pane is at its place
+And a control character in an option value of a pane is not in the output
 
 ### SC488 — A restore before the first run
 
@@ -207,6 +218,7 @@ Given `web` on Mistral Vibe, and the person changed its model in the config
 When the session stops and starts again
 Then the title line shows the model of the CLI session, not the model of the config
 And when the CLI session does not resume, the title line shows the model of the config
+And when `web` had no CLI session at the stop, the title line shows the model of the config
 
 ### SC490 — A new CLI session in a pane whose CLI ended
 
@@ -248,3 +260,44 @@ When the start, or the restore, opens its panes
 Then the watcher writes no workspace: at a restore, the workspace from before stays
 And when the server ends directly after the restore, the next `loopness` gives the board and `api` again
 And when the start stops before it is complete, the watcher writes the workspace after 5 seconds
+And a pane that opens after a restore is in the workspace before these 5 seconds
+
+### SC495 — The red button keeps the last change
+
+A stop writes the workspace first. SC467 does not show this for the red button: its watcher writes the change before the click.
+
+Given the session `shop` with a watcher that reads each 60 seconds, and the Architect opened the pane of `web` after the last read
+When the person clicks the red button of the Architect and answers yes, and then runs `loopness`
+Then the pane of `web` comes back
+And the red button of the work `fix` writes the workspace of the work, and it does not change the workspace of the main session
+
+### SC496 — The watcher writes only a change
+
+Given the session `shop` with its watcher, and a `workspace.json` that has the state of the session
+When the watcher reads the session 3 times, and the session does not change
+Then the watcher does not write `workspace.json` again
+And after the Architect opens the pane of `web`, the next read of the watcher writes the workspace with `web`
+
+### SC497 — The facts of each pane in the workspace
+
+Given the session `shop` with `api` in the window of the agents, and the reviewer `codereview-api` with its lead in a hidden window
+When loopness writes the workspace
+Then the workspace has `api` and the review box in the window of the agents, and the lead in a hidden window
+And the Architect, `api` and the board have their folders: the folder of the Architect, the folder of the service, and the project root
+
+### SC498 — A pane of 3 rows
+
+The restore waits 5 seconds for a pane that cannot show its input line (SC477), and 30 seconds for each other pane. An input line in its box has 3 rows.
+
+Given the workspace of a session where the pane of `api` has 3 rows, and a CLI of `api` that shows no input line
+When the person runs `loopness`
+Then the restore waits longer than 5 seconds for `api`
+
+### SC499 — A CLI that the person changed after the stop
+
+A session ID belongs to 1 CLI. A different CLI cannot resume it.
+
+Given the workspace of SC467, where `web` runs Codex with the session `A3`, and the person changed the CLI of `web` to Claude Code after the stop
+When the person runs `loopness`
+Then the start command of `web` has no resume arguments
+And the output has `web: its CLI session did not resume. A new CLI session started.`

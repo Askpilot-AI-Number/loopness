@@ -9,7 +9,8 @@
 #
 # With a file `.fake-dialog` in its folder, it shows the trust question of Claude Code and waits.
 # With a file `.fake-late-dialog`, it shows its input line after 1.5 seconds, then the trust
-# question 1 second after the input line.
+# question 1 second after the input line. With a file `.fake-dialog-twice` too, the question goes away
+# after 1.5 seconds, and `Second question` comes 1 second after the new input line.
 # With a file `.fake-stuck`, Enter does not submit: the text stays in the input line. With a file
 # `.fake-quiet`, it shows no input line at its start. With a file `.fake-suggestion`, each empty input
 # line shows a suggestion in dim text, as Claude Code 2.1.346 does. With a file `.fake-slow`, the
@@ -38,6 +39,12 @@ if [ -f .fake-late-dialog ]; then
   /bin/sleep 1
   printf 'Quick safety check: Is this a project you created or one you trust?\n'
   printf '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'
+  if [ -f .fake-dialog-twice ]; then
+    /bin/sleep 1.5
+    printf '\033[2J\033[H──────────────────────────────\n❯ \n──────────────────────────────\n'
+    /bin/sleep 1
+    printf 'Second question\nenter to confirm · esc to cancel\n'
+  fi
   exec /bin/sleep 600
 fi
 if [ -f .fake-dialog ]; then

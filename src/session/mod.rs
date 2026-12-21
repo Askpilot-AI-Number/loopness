@@ -15,7 +15,7 @@ pub mod workspace;
 
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::label::pane_label;
-use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
+use crate::agentcli::screen::{InputState, input_state_escaped, plain};
 use crate::agentcli::start::{StartCommand, resume_command, start_command};
 use crate::agentcli::{AGENT, CLI, MODEL, TITLE};
 use crate::catalog::{self, Cli, Clis};
@@ -579,11 +579,9 @@ pub fn restored(pane: &str, cli: &str, state: &Path, text: &str) -> Result<()> {
 /// and no failed resume.
 fn takes_text(cli: &Cli, escaped: &str) -> bool {
     let screen = plain(escaped, false);
-    !shows_dialog(&cli.screen, &screen)
-        && !cli
-            .resume
-            .as_ref()
-            .is_some_and(|resume| resume.failed(&screen))
+    !cli.resume
+        .as_ref()
+        .is_some_and(|resume| resume.failed(&screen))
         && input_state_escaped(&cli.screen, escaped) == InputState::Submitted
 }
 
@@ -788,4 +786,22 @@ pub fn running(cwd: &Path) -> Result<(Project, Tmux)> {
         );
     }
     Ok((project, tmux))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_screen_that_takes_a_text() {
+        let clis = catalog::clis_with(None).unwrap();
+        let vibe = clis.get("vibe").unwrap();
+        let rule = "─".repeat(40);
+        let line = format!("{rule}\n> \n{rule}\n");
+        assert!(takes_text(vibe, &line));
+        assert!(!takes_text(vibe, ""));
+        let failed = "Error: Failed to resume session: Session not found";
+        assert!(!takes_text(vibe, &format!("{failed}\n{line}")));
+        assert!(!takes_text(vibe, &format!("{line}Trust this folder?\n")));
+    }
 }

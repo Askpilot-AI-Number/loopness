@@ -11,7 +11,7 @@ exclude_globs = ["src/coverage.rs"]
 # The excluded mutants, each with its reason.
 exclude_re = [
     # A measured time is never exactly its limit, so `<` and `<=` give the same loop.
-    "replace < with <= in first_run",
+    "replace < with <= in type_when_ready",
     # -1 is the code of a `send` that did not start, or that a signal stopped. -1 and 1 are both a
     # failed send. A test cannot stop the start of `send`, or send it a signal, at that time.
     'parts\.rs:.*: delete - in Runner::(tell_lead|start_part)$',

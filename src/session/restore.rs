@@ -1,7 +1,7 @@
 //! The restore of a session from its workspace (`docs/scenarios/workspace.md`): each pane at its
 //! place, and each AI agent CLI in its CLI session.
 
-use crate::agentcli::screen::{InputState, input_state, shows_dialog};
+use crate::agentcli::screen::{InputState, input_state};
 use crate::agentcli::{CLI_SESSION, MODEL, STATE};
 use crate::catalog::{self, Cli, Clis};
 use crate::config::Runtime;
@@ -311,9 +311,7 @@ impl<'a> Restore<'a> {
         let resume = opened.cli.resume.as_ref();
         if resume.is_some_and(|resume| resume.failed(&screen)) {
             Resume::Failed
-        } else if shows_dialog(&opened.cli.screen, &screen)
-            || input_state(&opened.cli.screen, &screen) != InputState::Unknown
-            || waited >= limit
+        } else if input_state(&opened.cli.screen, &screen) != InputState::Unknown || waited >= limit
         {
             Resume::Ready
         } else {

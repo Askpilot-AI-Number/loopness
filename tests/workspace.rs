@@ -1,5 +1,5 @@
 //! The scenarios of `docs/scenarios/workspace.md` (SC482 and SC492 are in `tests/agentcli.rs`). They need tmux
-//! 3.2 or newer. SC467 and SC480 click a button: they need tmux 3.7.
+//! 3.2 or newer. SC467, SC480 and SC495 click a button: they need tmux 3.7.
 #![cfg(unix)]
 
 mod common;
@@ -286,6 +286,27 @@ fn hook(
     assert!(child.wait().unwrap().success());
 }
 
+/// The CLI session ID in the pane of `agent` of the session `shop`.
+fn session_of(server: &TmuxServer, agent: &str) -> Option<String> {
+    let pane = pane_of(server, "shop", agent);
+    server
+        .tmux
+        .pane_option(&pane, "@loopness-cli-session")
+        .unwrap()
+}
+
+/// Click the red button of the Architect in the session `session`, and answer yes.
+fn close_with_button(server: &TmuxServer, session: &str) {
+    let terminal = Terminal::attach(server, session, 200, 50);
+    let (x, y) = close_button(server, session);
+    terminal.click(x, y);
+    terminal.wait_for(&format!("Close the full session {session}?"));
+    terminal.click_text(" Yes ", "Yes");
+    until("end of the session", || {
+        !server.tmux.has_session(session).unwrap_or(false)
+    });
+}
+
 /// The hook of the start of the CLI session `id` in the pane of `agent`.
 fn cli_session(
     sandbox: &Sandbox,
@@ -374,12 +395,12 @@ fn three_agents(sandbox: &Sandbox, server: &TmuxServer) {
     workspace_has(sandbox, WORKSPACE, &["\"A1\"", "\"A2\"", "\"A3\""]);
 }
 
-/// The column and the row of the close button of the pane of `agent` (`tests/buttons.rs`).
-fn close_button(server: &TmuxServer, agent: &str) -> (usize, usize) {
-    let panes = server.tmux.panes("shop", &["@loopness-agent"]).unwrap();
+/// The column and the row of the close button of the Architect pane (`tests/buttons.rs`).
+fn close_button(server: &TmuxServer, session: &str) -> (usize, usize) {
+    let panes = server.tmux.panes(session, &["@loopness-agent"]).unwrap();
     let pane = panes
         .iter()
-        .find(|pane| pane.options[0] == agent)
+        .find(|pane| pane.options[0] == "architect")
         .expect("the pane");
     (pane.left + 5, pane.top)
 }
@@ -419,15 +440,7 @@ fn sc467_stop_and_restore() {
     cli_session(&sandbox, &server, "shop", "web", "codex", "A3");
     workspace_has(&sandbox, WORKSPACE, &["\"A1\"", "\"A2\"", "\"A3\""]);
 
-    let terminal = Terminal::attach(&server, "shop", 200, 50);
-    let (x, y) = close_button(&server, "architect");
-    terminal.click(x, y);
-    terminal.wait_for("Close the full session shop?");
-    terminal.click_text(" Yes ", "Yes");
-    until("end of the session", || {
-        !server.tmux.has_session("shop").unwrap_or(false)
-    });
-    drop(terminal);
+    close_with_button(&server, "shop");
     let screen = in_terminal(&sandbox, &server, "work/shop", &["--no-attach"], (200, 50));
 
     assert!(
@@ -448,6 +461,21 @@ fn sc467_stop_and_restore() {
     success(&person(&sandbox, &server, &["--stop"]));
     success(&person(&sandbox, &server, &["--no-attach"]));
     assert_eq!(names(&server, "shop"), ["api", "architect", "web"]);
+    // The Architect is not the first pane of the window.
+    success(&architect(
+        &sandbox,
+        &server,
+        &["position", "api", "architect"],
+    ));
+    let columns = server.columns("shop");
+    assert_eq!(columns, [vec!["api"], vec!["architect", "web"]]);
+    success(&person(&sandbox, &server, &["--stop"]));
+    let saved: serde_json::Value = serde_json::from_str(&read(&sandbox.path(WORKSPACE))).unwrap();
+    assert_eq!(saved["panes"][0]["name"], "api");
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    assert!(last_args(&sandbox, ARCHITECT).contains("--resume A1"));
+    assert!(last_args(&sandbox, "work/shop/api").contains("--resume A2"));
+    assert_eq!(server.columns("shop"), columns);
 }
 
 #[test]
@@ -643,6 +671,9 @@ fn sc472_a_cli_session_that_does_not_resume() {
         );
     }
     assert!(!last_args(&sandbox, ARCHITECT).contains("P1"));
+    // The old IDs are gone: the next start does not use them.
+    assert_eq!(session_of(&server, "architect"), None);
+    assert_eq!(session_of(&server, "web"), None);
     // A CLI that shows that the resume failed.
     cli_session(&sandbox, &server, "shop", "web", "codex", "A5");
     workspace_has(&sandbox, WORKSPACE, &["\"A5\""]);
@@ -1004,7 +1035,11 @@ fn sc476_the_model_and_the_effort_of_a_pane() {
         "name = \"api\"\npath = \"api\"\nmodel = \"claude-sonnet-5-5\"\neffort = \"max\"\n",
     );
     write(&sandbox.path(CONFIG), &config);
-    workspace_has(&sandbox, WORKSPACE, &["\"claude-sonnet-5-5\""]);
+    workspace_has(
+        &sandbox,
+        WORKSPACE,
+        &["\"claude-sonnet-5-5\"", "\"effort\": \"max\""],
+    );
 
     success(&person(&sandbox, &server, &["--stop"]));
     success(&person(&sandbox, &server, &["--no-attach"]));
@@ -1083,6 +1118,17 @@ fn sc477_the_zoom_the_focus_and_a_small_pane() {
         text.contains("api: the pane has its height from before."),
         "{text}"
     );
+    // The focus with no zoom.
+    let format = "#{window_zoomed_flag} #{pane_active}";
+    let focus = || {
+        let api = pane_of(&server, "shop", "api");
+        server.raw(&["display-message", "-p", "-t", &api.0, format])
+    };
+    server.raw(&["select-pane", "-t", &pane_of(&server, "shop", "api").0]);
+    assert_eq!(focus(), "0 1");
+    success(&person(&sandbox, &server, &["--stop"]));
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    assert_eq!(focus(), "0 1");
 }
 
 #[test]
@@ -1126,7 +1172,8 @@ fn sc479_a_workspace_that_loopness_cannot_read() {
         .filter(|line| line.contains("workspace"))
         .count();
     assert_eq!(notes, 1, "{text}");
-    assert!(text.contains("the version 99 is not known"), "{text}");
+    let note = "the workspace .loopness/state/workspace.json cannot be read: the version 99 is not known. A new session started, and the old file is .loopness/state/workspace.unreadable.json.";
+    assert!(text.contains(note), "{text}");
     assert_eq!(names(&server, "shop"), ["@board", "architect"]);
     let kept = "work/shop/.loopness/state/workspace.unreadable.json";
     assert_eq!(read(&sandbox.path(kept)), old);
@@ -1138,6 +1185,15 @@ fn sc479_a_workspace_that_loopness_cannot_read() {
     assert!(text.contains("is not valid JSON"), "{text}");
     assert_eq!(names(&server, "shop"), ["@board", "architect"]);
     assert_eq!(read(&sandbox.path(kept)), "not json");
+    // A file that is not text.
+    success(&person(&sandbox, &server, &["--stop"]));
+    std::fs::write(sandbox.path(WORKSPACE), [0xff]).unwrap();
+    let text = success(&person(&sandbox, &server, &["--no-attach"]));
+    assert!(
+        text.contains("cannot be read: cannot read the file."),
+        "{text}"
+    );
+    assert_eq!(std::fs::read(sandbox.path(kept)).unwrap(), [0xff]);
 }
 
 #[test]
@@ -1149,7 +1205,7 @@ fn sc480_the_text_of_the_stop() {
     let server = TmuxServer::new();
     in_terminal(&sandbox, &server, "work/shop", &["--no-attach"], (200, 50));
     let terminal = Terminal::attach(&server, "shop", 200, 50);
-    let (x, y) = close_button(&server, "architect");
+    let (x, y) = close_button(&server, "shop");
 
     terminal.click(x, y);
 
@@ -1199,6 +1255,18 @@ fn sc481_a_pane_whose_cli_ended() {
         server.raw(&["display-message", "-p", "-t", &pane.0, "#{pane_dead}"]),
         "0"
     );
+    let screen = server.tmux.capture(&pane).unwrap();
+    assert!(screen.contains('❯'), "the restore waits: {screen}");
+    // A CLI that shows a dialog: the restore does not wait for 30 seconds.
+    success(&person(&sandbox, &server, &["--stop"]));
+    write(&sandbox.path("work/shop/api/.fake-dialog"), "");
+    let start = Instant::now();
+    let text = success(&person(&sandbox, &server, &["--no-attach"]));
+    assert!(start.elapsed() < Duration::from_secs(20));
+    assert!(
+        !text.contains("api: its CLI session did not resume"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1241,6 +1309,13 @@ fn sc483_the_watcher_of_a_session() {
     until("1 watcher of the new main session", || {
         watchers(&sandbox, "work/shop", None) == 1
     });
+    // A config that is not valid does not end the watcher.
+    let config = read(&sandbox.path(CONFIG));
+    write(&sandbox.path(CONFIG), "not toml");
+    sleep(Duration::from_secs(1));
+    write(&sandbox.path(CONFIG), &config);
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+    workspace_has(&sandbox, WORKSPACE, &["\"web\""]);
     // With no session, a watcher ends.
     success(&person(&sandbox, &server, &["--stop"]));
     let root = sandbox.real("work/shop").display().to_string();
@@ -1356,6 +1431,40 @@ fn sc486_a_question_after_the_input_line() {
     wait_for(&server.tmux, &pane, "enter to confirm");
     sleep(Duration::from_secs(2));
     assert!(!server.tmux.capture(&pane).unwrap().contains("RESTORED"));
+    // The time limit ends while the question shows.
+    let state = sandbox
+        .path("work/shop/.loopness/state")
+        .display()
+        .to_string();
+    let args = [
+        "restored",
+        "--pane",
+        &pane.0,
+        "--cli",
+        "claude",
+        "--state",
+        &state,
+        "RESTORED late",
+    ];
+    success(
+        &command(&sandbox, &server, "work/shop", "", &args)
+            .env(PROGRAM.0, PROGRAM.1)
+            .env("LOOPNESS_FIRST_RUN_TIMEOUT", "1")
+            .output()
+            .unwrap(),
+    );
+    let api = pane_of(&server, "shop", "api");
+    let mark = server.tmux.pane_option(&api, "@loopness-worked").unwrap();
+    assert_eq!(mark.as_deref(), Some("1"));
+    assert_eq!(log_lines(&sandbox, "RESTORED late"), 0);
+    // The question goes away, and a second question comes 1 second after the new input line.
+    success(&person(&sandbox, &server, &["--stop"]));
+    let twice = sandbox.path(&format!("{ARCHITECT}/.fake-dialog-twice"));
+    write(&twice, "");
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    let pane = pane_of(&server, "shop", "architect");
+    let screen = wait_for(&server.tmux, &pane, "Second question");
+    assert!(!screen.contains("RESTORED"), "{screen}");
     // The message did not arrive, so the next start sends it.
     success(&person(&sandbox, &server, &["--stop"]));
     std::fs::remove_file(question).unwrap();
@@ -1391,6 +1500,10 @@ fn sc487_a_workspace_with_wrong_values() {
         "name": "x\u{1b}]0;TITLE\u{7}", "kind": "agent", "window": "agents",
         "options": {"@loopness-state": "busy"},
     }));
+    panes.push(serde_json::json!({
+        "name": "tests", "kind": "part", "window": "hidden",
+        "options": {"@loopness-review-lead": "codereview-\u{1b}]0;TITLE\u{7}api"},
+    }));
     write(&sandbox.path(WORKSPACE), &saved.to_string());
 
     let text = success(&person(&sandbox, &server, &["--no-attach"]));
@@ -1405,6 +1518,10 @@ fn sc487_a_workspace_with_wrong_values() {
     assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
     assert!(
         text.contains("x--0-TITLE-: its pane did not come back"),
+        "{text}"
+    );
+    assert!(
+        text.contains("codereview-]0;TITLEapi: its pane did not come back"),
         "{text}"
     );
     assert_eq!(server.columns("shop"), columns);
@@ -1468,6 +1585,12 @@ fn sc489_the_label_of_a_cli_that_takes_no_model_on_a_resume() {
     write(&sandbox.path("work/shop/web/.fake-no-session"), "");
     success(&person(&sandbox, &server, &["--no-attach"]));
     assert_eq!(label(), "Zai Glm 5.3 / high");
+    // No CLI session at the stop, and a different model in the config.
+    assert_eq!(session_of(&server, "web"), None);
+    success(&person(&sandbox, &server, &["--stop"]));
+    write(&sandbox.path(CONFIG), &vibe);
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    assert_eq!(label(), "Mistral Large 4.0 / high");
 }
 
 #[test]
@@ -1594,7 +1717,12 @@ fn sc494_the_end_of_the_server_directly_after_a_start() {
     assert_eq!(read(&seen), format!("{before}split\n").repeat(2));
     sandbox.link("tmux");
     success(&person(&sandbox, &server, &["--no-attach"]));
+    let started = Instant::now();
     assert_eq!(names(&server, "shop"), ["@board", "api", "architect"]);
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+    workspace_has(&sandbox, WORKSPACE, &["\"web\""]);
+    // The mark of the restore gives the workspace, not the limit of 5 seconds.
+    assert!(started.elapsed() < Duration::from_secs(3));
 
     // A start that stops before the board opens.
     success(&person(&sandbox, &server, &["--stop"]));
@@ -1617,4 +1745,160 @@ fn sc494_the_end_of_the_server_directly_after_a_start() {
     start.wait().unwrap();
     assert!(!file.exists(), "no workspace before the limit");
     workspace_has(&sandbox, WORKSPACE, &["\"architect\""]);
+}
+
+#[test]
+fn sc495_the_red_button_keeps_the_last_change() {
+    if !buttons_tmux() {
+        return;
+    }
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    // The watcher reads the session at its start, and then after 60 seconds.
+    let slow = |args: &[&str]| {
+        let mut command = command(&sandbox, &server, "work/shop", "", args);
+        success(
+            &command
+                .env("LOOPNESS_WORKSPACE_PERIOD", "60")
+                .output()
+                .unwrap(),
+        );
+    };
+    slow(&["--no-attach"]);
+    sleep(Duration::from_secs(1));
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+    let before = std::fs::read_to_string(sandbox.path(WORKSPACE)).unwrap_or_default();
+    assert!(!before.contains("\"web\""), "{before}");
+
+    close_with_button(&server, "shop");
+
+    let main = read(&sandbox.path(WORKSPACE));
+    // The red button of a work.
+    let work_state = "work/shop/.loopness/works/fix/state/workspace.json";
+    slow(&["--work", "fix", "--no-attach"]);
+    std::fs::remove_file(sandbox.path(work_state)).ok();
+    close_with_button(&server, "shop-fix");
+    assert!(read(&sandbox.path(work_state)).contains("\"architect\""));
+    assert_eq!(read(&sandbox.path(WORKSPACE)), main);
+
+    slow(&["--no-attach"]);
+    assert_eq!(names(&server, "shop"), ["@board", "architect", "web"]);
+}
+
+#[test]
+fn sc496_the_watcher_writes_only_a_change() {
+    use std::os::unix::fs::MetadataExt as _;
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    workspace_has(&sandbox, WORKSPACE, &["\"@board\"", "\"architect\""]);
+    // Each write makes a new file.
+    let file = || {
+        let data = std::fs::metadata(sandbox.path(WORKSPACE)).unwrap();
+        (data.ino(), data.modified().unwrap())
+    };
+    sleep(Duration::from_secs(1));
+    let before = file();
+
+    // 10 periods of the watcher.
+    sleep(Duration::from_secs(2));
+
+    assert_eq!(file(), before);
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+    workspace_has(&sandbox, WORKSPACE, &["\"web\""]);
+}
+
+#[test]
+fn sc497_the_facts_of_each_pane_in_the_workspace() {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    success(&architect(&sandbox, &server, &["pane", "open", "api"]));
+    success(&architect(&sandbox, &server, &["reviewer", "open", "api"]));
+
+    success(&person(&sandbox, &server, &["--stop"]));
+
+    let saved: serde_json::Value = serde_json::from_str(&read(&sandbox.path(WORKSPACE))).unwrap();
+    let pane = |name: &str, kind: &str| {
+        let panes = saved["panes"].as_array().unwrap();
+        panes
+            .iter()
+            .find(|pane| pane["name"] == name && pane["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} {name}: {saved}"))
+    };
+    for (name, kind, window) in [
+        ("architect", "agent", "agents"),
+        ("@board", "board", "agents"),
+        ("api", "agent", "agents"),
+        ("codereview-api", "box", "agents"),
+        ("codereview-api", "lead", "hidden"),
+    ] {
+        assert_eq!(pane(name, kind)["window"], window, "{name} {kind}");
+    }
+    for (name, kind, folder) in [
+        ("architect", "agent", ARCHITECT),
+        ("api", "agent", "work/shop/api"),
+        ("@board", "board", "work/shop"),
+    ] {
+        let folder = sandbox.real(folder).display().to_string();
+        assert_eq!(pane(name, kind)["folder"], folder, "{name}");
+    }
+}
+
+#[test]
+fn sc498_a_pane_of_3_rows() {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    success(&architect(&sandbox, &server, &["pane", "open", "api"]));
+    success(&architect(
+        &sandbox,
+        &server,
+        &["position", "api", "1", "2"],
+    ));
+    cli_session(&sandbox, &server, "shop", "api", "claude", "A2");
+    let api = pane_of(&server, "shop", "api");
+    server.raw(&["resize-pane", "-t", &api.0, "-y", "3"]);
+    assert_eq!(server.size("shop", "api").1, 3);
+    success(&person(&sandbox, &server, &["--stop"]));
+    write(&sandbox.path("work/shop/api/.fake-quiet"), "");
+
+    let mut restore = command(&sandbox, &server, "work/shop", "", &["--no-attach"])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    until("the pane of api with 3 rows", || {
+        server.tmux.has_session("shop").unwrap_or(false)
+            && names(&server, "shop").contains(&"api".to_string())
+            && server.size("shop", "api").1 == 3
+    });
+    // The limit of a small pane is 5 seconds.
+    sleep(Duration::from_secs(8));
+    let ended = restore.try_wait().unwrap();
+    restore.kill().ok();
+    restore.wait().unwrap();
+    assert!(ended.is_none(), "the restore waits");
+}
+
+#[test]
+fn sc499_a_cli_that_the_person_changed_after_the_stop() {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    three_agents(&sandbox, &server);
+    success(&person(&sandbox, &server, &["--stop"]));
+    let config = read(&sandbox.path(CONFIG)).replace("cli = \"codex\"\n", "");
+    write(&sandbox.path(CONFIG), &config);
+
+    let text = success(&person(&sandbox, &server, &["--no-attach"]));
+
+    assert!(
+        text.contains("web: its CLI session did not resume. A new CLI session started."),
+        "{text}"
+    );
+    until("the new start of web", || {
+        args_of(&sandbox, "work/shop/web").len() == 2
+    });
+    let args = last_args(&sandbox, "work/shop/web");
+    assert!(!args.contains("resume"), "{args}");
 }
