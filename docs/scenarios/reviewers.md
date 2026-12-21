@@ -161,6 +161,14 @@ And `loopness review start` for the same folder starts the review again
 And with a gate whose tests are not `pass` (exit 127), the tests part is `skipped: the tests of the gate did not pass`, and the other parts run
 And for a service with no tests command, the tests part does not start: `skipped: a service has no tests command`
 
+### SC536 — A result during the start of a part
+
+The start of a part can take some seconds. In that time, a part can write its result, and the gate can end.
+
+Given a review in parts mode whose runner starts a part
+When the part writes its result, and the gate ends red before the next read of the runner
+Then `state.json` has the part as `done` with its findings, and not as `skipped`
+
 ### SC213 — The part limit and the timeout
 
 Given the reviewer `codereview-api` in parts mode, with `part_limit = 1` and `part_timeout_minutes` of a few seconds

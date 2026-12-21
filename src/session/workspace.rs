@@ -9,7 +9,9 @@ use crate::config;
 use crate::mux::{Mux, PaneId, PaneInfo, PaneOption, Scope, Tmux};
 use crate::session::grid::{self, Cell};
 use crate::session::panes::{self, HEIGHT};
-use crate::session::reviewer::{self, LEAD, REVIEW};
+use crate::session::reviewer::{
+    self, CAUSE, COMPLETE, CONTINUE, FOLDER, LEAD, MODE, OPENED, PART, REVIEW, SCHEDULED,
+};
 use crate::session::{BOARD, BOX, Project, layout};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -41,7 +43,7 @@ pub const WORKED: &str = "@loopness-worked";
 const CELL_MAX: usize = 10_000;
 /// The options of `list-panes` for a snapshot: the kind of the pane, its CLI and its session ID,
 /// the focus, then the other options that the workspace keeps.
-const QUERY: [&str; 13] = [
+const QUERY: [&str; 21] = [
     AGENT,
     BOARD,
     BOX,
@@ -55,15 +57,34 @@ const QUERY: [&str; 13] = [
     MODEL,
     HEIGHT,
     WORKED,
+    OPENED,
+    COMPLETE,
+    SCHEDULED,
+    PART,
+    MODE,
+    CAUSE,
+    FOLDER,
+    CONTINUE,
 ];
+/// The place of `PART` in `QUERY`.
+const PART_AT: usize = 16;
 /// The pane options that the workspace keeps, each with its place in `QUERY`.
-const OPTIONS: [(&str, usize); 6] = [
+const OPTIONS: [(&str, usize); 15] = [
     (LEAD, 3),
+    (REVIEW, 4),
     (TITLE, 8),
     (STATE, 9),
     (MODEL, 10),
     (HEIGHT, 11),
     (WORKED, 12),
+    (OPENED, 13),
+    (COMPLETE, 14),
+    (SCHEDULED, 15),
+    (PART, PART_AT),
+    (MODE, 17),
+    (CAUSE, 18),
+    (FOLDER, 19),
+    (CONTINUE, 20),
 ];
 
 /// The state of a session.
@@ -122,12 +143,16 @@ fn cli_session<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D:
 }
 
 impl Workspace {
-    /// The agents that worked at the stop.
-    pub fn worked(&self) -> Vec<&str> {
+    /// The agents that worked at the stop, also the leads and the parts of the reviewers. A part has
+    /// the name `<reviewer>/<part>`.
+    pub fn worked(&self) -> Vec<String> {
         self.panes
             .iter()
-            .filter(|pane| pane.kind == Kind::Agent && pane.worked())
-            .map(|pane| pane.name.as_str())
+            .filter(|pane| pane.worked())
+            .map(|pane| match pane.kind {
+                Kind::Part => format!("{}/{}", pane.option(LEAD), pane.option(PART)),
+                _ => pane.name.clone(),
+            })
             .collect()
     }
 }
@@ -136,16 +161,28 @@ impl Pane {
     /// True when the agent worked at the stop, or when the Architect did not get the message about
     /// it after the restore before.
     pub fn worked(&self) -> bool {
-        let has = |option: &str, value: &str| {
-            self.options
-                .get(option)
-                .is_some_and(|option| option == value)
-        };
-        has(STATE, "busy") || has(WORKED, "1")
+        self.option(STATE) == "busy" || self.option(WORKED) == "1"
+    }
+
+    /// The value of the pane option `name`, or an empty text.
+    pub fn option(&self, name: &str) -> &str {
+        self.options.get(name).map_or("", String::as_str)
+    }
+
+    /// The key of the runtime of the pane in the config: a lead has the runtime of `codereview`, and
+    /// a part the runtime of its key.
+    pub fn key(&self) -> String {
+        key_of(self.kind, &self.name, self.option(PART))
+    }
+
+    /// The agent whose folder the pane has: a lead and a part work in the folder of `codereview`.
+    pub fn agent(&self) -> &str {
+        agent_of(self.kind, &self.name)
     }
 
     /// The pane with a name and option values that a terminal and a prompt can show: the name keeps
-    /// the characters of a pane name, and `-` replaces each other character.
+    /// the characters of a pane name, and `-` replaces each other character. An option of a review
+    /// stays only on its kind of pane.
     fn plain(mut self) -> Pane {
         let name = |c: char| c.is_ascii_alphanumeric() || "@-_.".contains(c);
         self.name = self
@@ -153,10 +190,21 @@ impl Pane {
             .chars()
             .map(|c| if name(c) { c } else { '-' })
             .collect();
+        let kind = self.kind;
+        self.options.retain(|name, _| belongs(name, kind));
         for value in self.options.values_mut() {
             value.retain(|c| !c.is_control());
         }
         self
+    }
+}
+
+/// True when a pane of the kind `kind` can have the pane option `option`.
+fn belongs(option: &str, kind: Kind) -> bool {
+    match option {
+        REVIEW | OPENED | COMPLETE | SCHEDULED | MODE | CAUSE | FOLDER => kind == Kind::Lead,
+        PART | LEAD | CONTINUE => kind == Kind::Part,
+        _ => true,
     }
 }
 
@@ -213,6 +261,23 @@ fn kind_of(options: &[String]) -> Option<Kind> {
     }
 }
 
+/// The key of the runtime of a pane of the kind `kind` (`Pane::key`).
+fn key_of(kind: Kind, name: &str, part: &str) -> String {
+    match kind {
+        Kind::Lead => "codereview".to_string(),
+        Kind::Part => format!("{}{part}", config::PART_KEY),
+        _ => name.to_string(),
+    }
+}
+
+/// The agent whose folder a pane of the kind `kind` has (`Pane::agent`).
+fn agent_of(kind: Kind, name: &str) -> &str {
+    match kind {
+        Kind::Lead | Kind::Part => "codereview",
+        _ => name,
+    }
+}
+
 /// The name of a pane of the snapshot: its agent, or `@board`.
 fn name_of(pane: &PaneInfo) -> String {
     if pane.options[1] == "1" {
@@ -226,13 +291,15 @@ fn name_of(pane: &PaneInfo) -> String {
 fn pane_of(info: &PaneInfo, window: &str, project: &Project, clis: &Clis) -> Option<Pane> {
     let kind = kind_of(&info.options)?;
     let name = name_of(info);
-    let (model, effort) = match project.config.runtime(&name, clis) {
+    let key = key_of(kind, &name, &info.options[PART_AT]);
+    // The board and a review box have no AI agent CLI: no model and no effort.
+    let (model, effort) = match project.config.runtime(&key, clis) {
         Ok(runtime) => (runtime.model, runtime.effort),
         Err(_) => Default::default(),
     };
     let folder = match kind {
-        Kind::Board => Some(project.root.clone()),
-        _ => project.folder(&name),
+        Kind::Board | Kind::Box => Some(project.root.clone()),
+        _ => project.folder(agent_of(kind, &name)),
     };
     let options = OPTIONS
         .iter()
@@ -395,7 +462,7 @@ pub fn clear(tmux: &Tmux, pane: &PaneId, option: &'static str) -> Result<()> {
 /// The PID of the tmux server and the ID of the tmux session `session` (`4711 $3`). A new session
 /// with the same name has a new ID, but a new server starts its IDs at `$0` again. None with no such
 /// session: tmux 3.7c then gives an empty text and exit 0.
-fn session_id(tmux: &Tmux, session: &str) -> Option<String> {
+pub(crate) fn session_id(tmux: &Tmux, session: &str) -> Option<String> {
     tmux.display(
         &format!("={session}:"),
         "#{?session_id,#{pid} #{session_id},}",

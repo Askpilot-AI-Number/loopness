@@ -14,7 +14,7 @@ exclude_re = [
     "replace < with <= in type_when_ready",
     # -1 is the code of a `send` that did not start, or that a signal stopped. -1 and 1 are both a
     # failed send. A test cannot stop the start of `send`, or send it a signal, at that time.
-    'parts\.rs:.*: delete - in Runner::(tell_lead|start_part)$',
+    'parts\.rs:.*: delete - in Runner::send$',
     # -1 is the code of a sync that a signal stopped: it has no exit code. The end text then says
     # -1 in place of 1, and both give a failed sync. A test needs a fetch that waits and a signal
     # at that time: it is slow and racy.

@@ -263,6 +263,20 @@ pub fn agent_pane<'a>(
     clis: &'a Clis,
     agent: &str,
 ) -> Result<(PaneSpec, config::Runtime, &'a Cli)> {
+    keyed_pane(tmux, project, clis, agent, agent, agent)
+}
+
+/// The program of the pane `name` with the runtime of the key `key`, in the folder of the agent
+/// `agent`, with its runtime and its CLI. A part has 3 different values: `codereview-api-tests`,
+/// `codereview.tests` and `codereview`.
+pub fn keyed_pane<'a>(
+    tmux: &Tmux,
+    project: &Project,
+    clis: &'a Clis,
+    name: &str,
+    key: &str,
+    agent: &str,
+) -> Result<(PaneSpec, config::Runtime, &'a Cli)> {
     let Some(folder) = project.folder(agent) else {
         bail!(
             "no agent `{agent}`. The agents: {}",
@@ -275,12 +289,12 @@ pub fn agent_pane<'a>(
             folder.display()
         );
     }
-    let runtime = project.config.runtime(agent, clis)?;
+    let runtime = project.config.runtime(key, clis)?;
     let cli = clis
         .get(&runtime.cli)
         .context("the runtime has a CLI of the catalog")?;
     let tasks = crate::project::tasks_folder(&project.root);
-    let start = start_command(cli, &runtime, &folder, &tasks, agent, None);
+    let start = start_command(cli, &runtime, &folder, &tasks, name, None);
     Ok((pane_spec(tmux, project, folder, start), runtime, cli))
 }
 
@@ -604,7 +618,7 @@ pub fn restored(pane: &str, cli: &str, state: &Path, text: &str) -> Result<()> {
 
 /// True when a text can go into the pane with the screen `escaped`: an empty input line, no dialog,
 /// and no failed resume.
-fn takes_text(cli: &Cli, escaped: &str) -> bool {
+pub(crate) fn takes_text(cli: &Cli, escaped: &str) -> bool {
     let screen = plain(escaped, false);
     !cli.resume
         .as_ref()

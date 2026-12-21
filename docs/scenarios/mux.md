@@ -35,3 +35,11 @@ Given a session with 1 pane
 When Loopness sets the pane option `@loopness-test` to `busy`
 Then Loopness reads `busy` from the option
 And the pane option `@loopness-none`, which nobody set, has no value
+
+### SC537 — A new window that is not complete
+
+tmux 3.7c reads a `.` in the name of a window as the start of a pane. So the option of the new window fails, and the window is open.
+
+Given a session with 1 window
+When Loopness makes a new window with the name `a.b`
+Then Loopness gives an error, and the session has only its first window
