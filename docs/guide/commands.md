@@ -25,7 +25,7 @@ You use these commands for each usual task: install, start, update, check, and a
 
 ### `loopness`
 
-Start the session of the project, or attach to it. With no session that runs, `loopness` restores the stopped session ([The session](session.md#stop-and-restore)). These options go only with no command.
+Start the session of the project, or attach to it. With no session that runs, `loopness` restores the stopped session ([The session](session.md#stop-and-restore)). Before it starts a session in a terminal, it offers a newer version of Loopness ([The update offer](session.md#the-update-offer)). These options go only with no command.
 
 ```text
 loopness [OPTIONS]
@@ -80,6 +80,8 @@ loopness self-update
 ```
 
 Then run [`loopness update`](#loopness-update) in the folder of each project.
+
+`loopness` offers the same update when it starts a session: [The update offer](session.md#the-update-offer) tells more.
 
 ### `loopness doctor`
 

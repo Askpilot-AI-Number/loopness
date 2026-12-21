@@ -365,6 +365,14 @@ pub fn question(text: &str) {
     EMPTY.store(false, Ordering::Relaxed);
 }
 
+/// Print a question at the indent of `say`, and stay on its line.
+pub fn prompt(text: &str) {
+    let indent = if pretty() { INDENT } else { 0 };
+    print!("{:indent$}{text} ", "");
+    let _ = std::io::stdout().flush();
+    EMPTY.store(false, Ordering::Relaxed);
+}
+
 /// A problem or a note on the error output.
 pub fn error(mark: &str, text: &str) {
     match TERMINAL.get() {

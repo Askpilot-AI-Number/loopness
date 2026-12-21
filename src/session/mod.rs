@@ -372,19 +372,13 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
     }
     let tmux = server()?;
     let session = project.session().to_string();
-    let runs = tmux.has_session(&session)?;
-    if runs && !owns(&tmux, &session, &project.root) {
-        bail!("the session {session} is the session of a different project");
-    }
+    let runs = runs(&tmux, &project)?;
     if flags.stop {
         return stop(&tmux, &project, &session, runs);
     }
     refuse_new(&session, runs, flags.new)?;
-    if !runs {
-        if let Some(work) = &project.work {
-            work::sync_at_start(&project, work);
-        }
-        begin(&tmux, &project, flags.new)?;
+    if !runs && !launch(&tmux, &project, flags)? {
+        return Ok(0);
     }
     if !flags.attach {
         result(
@@ -394,6 +388,39 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
         return Ok(0);
     }
     tmux.attach(&session).map(|()| 0)
+}
+
+/// True when the session of the project runs. An error when a different project has a session with
+/// that name.
+fn runs(tmux: &Tmux, project: &Project) -> Result<bool> {
+    let session = project.session();
+    let runs = tmux.has_session(session)?;
+    if runs && !owns(tmux, session, &project.root) {
+        bail!("the session {session} is the session of a different project");
+    }
+    Ok(runs)
+}
+
+/// Start the session that does not run. A start that attaches offers a newer version of loopness
+/// first. False: the person does not start the session.
+fn launch(tmux: &Tmux, project: &Project, flags: &Start) -> Result<bool> {
+    // On Windows, loopness runs in WSL: the offer comes there.
+    #[cfg(not(windows))]
+    if flags.attach {
+        if !crate::offer::run() {
+            return Ok(false);
+        }
+        // The question has no time limit: a different terminal can start the session in that time.
+        if runs(tmux, project)? {
+            refuse_new(project.session(), true, flags.new)?;
+            return Ok(true);
+        }
+    }
+    if let Some(work) = &project.work {
+        work::sync_at_start(project, work);
+    }
+    begin(tmux, project, flags.new)?;
+    Ok(true)
 }
 
 /// The error of `loopness --new` when the session `session` runs: the session does not change.
