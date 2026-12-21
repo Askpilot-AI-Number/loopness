@@ -42,7 +42,8 @@ loopness work list                   # show each work
 
 ## The board of a work
 
-- The board of a work shows a gray worktree row below each service with a worktree: its folder and its git columns. The name of the work and its folder are above the version row.
+- The board of a work shows 2 more lines below each service with a worktree: the branch of the worktree, then a gray worktree row with the path of the worktree and its git columns. The name of the work and its folder are above the version row.
+- The branch of the main folder is dark yellow when the main session of the project has a pane of the service. The branch of the worktree is dark green when the session of the work has a pane of the service. Else a branch is gray.
 - A click on the magenta cell of a service syncs its worktree: a question, then a progress bar for the fetch and the merge. A click on the red cell of a worktree row closes the worktree: the popup shows the uncommitted files and the commits that no remote has first. A worktree with an uncommitted file cannot close.
 - When the session of a work starts in a terminal, Loopness asks whether to bring its worktrees forward to origin first. `LOOPNESS_WORK_SYNC_AT_START=0` turns the question off.
 - The sync of the popup and of the start asks no question for a password: a remote that needs one fails at once. A fetch that gets no answer stops after 60 seconds (`LOOPNESS_FETCH_TIMEOUT`, in seconds, also for the fetch of the board). A plain `loopness work sync` in a terminal can ask you for a password.

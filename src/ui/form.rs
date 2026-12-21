@@ -193,7 +193,7 @@ impl<'a> Form<'a> {
                     self.go(self.at + 1);
                 }
             }
-            Event::Scroll(Scroll::Rows(rows)) => {
+            Event::Scroll(Scroll::Rows(rows) | Scroll::Wheel(rows, _, _)) => {
                 let last = self.choices().saturating_sub(1);
                 let row = self.field.row.saturating_add_signed(rows.signum() as isize);
                 self.field.row = row.min(last);

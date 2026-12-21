@@ -53,6 +53,13 @@ const CLOSE_TREE_CELL: &str = "38;5;196";
 const CLOSE_TREE_MARK: char = 'x';
 /// The worktree row starts in the column of the service name.
 const WORKTREE_INDENT: usize = 3;
+/// The branch of a main folder when the main session has a live pane of the service: dark yellow.
+const MAIN_BRANCH: &str = "38;5;136";
+/// The branch of a worktree when the session of the work has a live pane of the service: dark
+/// green.
+const TREE_BRANCH: &str = "38;5;28";
+/// The fewest rows of the area of the services in the pane: 1 row and the `lines:` row.
+const MIN_AREA: usize = 2;
 /// The key of a worktree row in the rows of the pane: this text and the service. A service name has
 /// no `:`.
 pub const WORKTREE_KEY: &str = "worktree:";
@@ -266,6 +273,19 @@ pub fn scroll_view(
     width: usize,
     color: bool,
 ) -> (Vec<String>, usize) {
+    view(lines, room, scroll, width, |marker| {
+        paint(marker, "2", color)
+    })
+}
+
+/// `scroll_view` with the `lines:` row that `mark` paints.
+fn view(
+    lines: &[String],
+    room: usize,
+    scroll: usize,
+    width: usize,
+    mark: impl Fn(&str) -> String,
+) -> (Vec<String>, usize) {
     if lines.len() <= room {
         return (lines.to_vec(), 0);
     }
@@ -280,7 +300,7 @@ pub fn scroll_view(
         width.saturating_sub(1).max(1),
     );
     let mut shown = lines[scroll..scroll + view].to_vec();
-    shown.push(paint(&marker, "2", color));
+    shown.push(mark(&marker));
     (shown, scroll)
 }
 
@@ -300,6 +320,10 @@ pub struct ServiceRow<'a> {
     pub name: &'a str,
     pub cell: Cell,
     pub state: Option<&'a State>,
+    /// The main session has a live pane of the service, or a pane that waits for a person.
+    pub main_open: bool,
+    /// The main folder of the service for a person.
+    pub folder: String,
 }
 
 /// The work of the board pane: its name, its folder, and the worktree of each service in it.
@@ -307,8 +331,7 @@ pub struct WorkRows<'a> {
     pub name: &'a str,
     /// The folder of the work, for a person.
     pub folder: &'a str,
-    /// The folder of the worktree from the project root, and its git state, for each service of
-    /// the work.
+    /// The path of the worktree for a person, and its git state, for each service of the work.
     pub worktrees: &'a BTreeMap<String, (String, Option<State>)>,
 }
 
@@ -429,6 +452,27 @@ fn branch_cell(ahead: usize, behind: usize, size: usize) -> (String, &'static st
         );
     }
     (text, YELLOW)
+}
+
+/// A line below a service: its branch or its path, from the column of the service name, in the
+/// color `code`. The text ends at the cell `end` or before it, and it keeps its end.
+fn sub_row(text: &str, code: &str, end: usize, color: bool) -> String {
+    let text = keep_end(text, end.saturating_sub(WORKTREE_INDENT).max(1));
+    let indent = " ".repeat(WORKTREE_INDENT);
+    if color {
+        format!("\x1b[{SERVICE_ROW}m{indent}\x1b[{code}m{text}\x1b[K\x1b[0m")
+    } else {
+        format!("{indent}{text}")
+    }
+}
+
+/// The line of the branch of a folder with the git state `state`: in `code` when the session has a
+/// live pane of the service (`open`), else grey. A folder that git cannot read shows `-` in grey.
+fn branch_row(state: Option<&State>, open: bool, code: &str, end: usize, color: bool) -> String {
+    match state.and_then(|state| state.branch.as_deref()) {
+        Some(branch) => sub_row(branch, if open { code } else { GREY }, end, color),
+        None => sub_row("-", GREY, end, color),
+    }
 }
 
 /// A thin line for the full width of the pane. It fills each cell of the row, so it has no ESC [ K:
@@ -578,7 +622,17 @@ pub fn services(list: &Services) -> Vec<String> {
         } else {
             format!(" {mark} {name}{right}{blue}")
         });
+        lines.push(branch_row(
+            row.state,
+            row.main_open,
+            MAIN_BRANCH,
+            end,
+            color,
+        ));
+        lines.push(sub_row(&row.folder, GREY, end, color));
         if let Some((label, state)) = worktree {
+            let open = row.cell != Cell::Closed;
+            lines.push(branch_row(state.as_ref(), open, TREE_BRANCH, end, color));
             lines.push(worktree_row(row.name, label, state.as_ref()));
         }
     }
@@ -720,17 +774,70 @@ pub struct PaneFrame {
     pub closes: BTreeMap<usize, String>,
     /// The scroll position in its limits.
     pub scroll: usize,
+    /// The scroll position of the rows of the services in its limits.
+    pub services_scroll: usize,
+    /// The first row of the service list. A row counts from 1 at the top of the pane.
+    pub services_top: usize,
 }
 
-/// The lines of the pane: the task list in the rows above the service list, which does not move.
+/// The key of each row of the area of the services: the service, "" for its lines 1 to 3, and
+/// the key of its worktree row.
+fn area_keys(list: &Services) -> Vec<String> {
+    let mut keys = Vec::new();
+    for row in &list.rows {
+        keys.extend([row.name.to_string(), String::new(), String::new()]);
+        if list
+            .work
+            .as_ref()
+            .is_some_and(|work| work.worktrees.contains_key(row.name))
+        {
+            keys.extend([String::new(), format!("{WORKTREE_KEY}{}", row.name)]);
+        }
+    }
+    keys
+}
+
+/// The service list in a pane of `height` rows. A list that needs more than half of the rows
+/// shows the rows of its services in a scroll view, from the scroll position `scroll`: the view
+/// gets the other rows of the half, and `MIN_AREA` rows at the least. The result: the rows of the
+/// list, the key of each row ("" for a row with no key), and the scroll position in its limits.
+fn service_box(list: &Services, height: usize, scroll: usize) -> (Vec<String>, Vec<String>, usize) {
+    let mut rows = services(list);
+    let area = area_keys(list);
+    let limit = height / 2;
+    let room = if rows.len() <= limit {
+        area.len()
+    } else {
+        limit.saturating_sub(rows.len() - area.len()).max(MIN_AREA)
+    };
+    let range = SERVICE_HEAD_ROWS..SERVICE_HEAD_ROWS + area.len();
+    let (shown, scroll) = view(&rows[range.clone()], room, scroll, list.width, |marker| {
+        paint_row(marker, GREY_ROW, list.color)
+    });
+    let mut keys = vec![String::new(); SERVICE_HEAD_ROWS];
+    // The last shown row is the `lines:` row when the area has more rows than its room.
+    let body = shown.len() - usize::from(area.len() > room);
+    keys.extend(area[scroll..scroll + body].iter().cloned());
+    keys.resize(SERVICE_HEAD_ROWS + shown.len(), String::new());
+    if !list.agents.is_empty() {
+        keys.push(String::new());
+        keys.extend(list.agents.iter().map(|agent| agent.to_string()));
+    }
+    rows.splice(range, shown);
+    (rows, keys, scroll)
+}
+
+/// The lines of the pane: the task list in the rows above the service list. `scroll` is the scroll
+/// position of the task list, and `services_scroll` of the rows of the services.
 pub fn pane(
     board: &Board,
     git: &[GitLine],
     list: &Services,
     height: usize,
     scroll: usize,
+    services_scroll: usize,
 ) -> PaneFrame {
-    let block = services(list);
+    let (block, keys, services_scroll) = service_box(list, height, services_scroll);
     let room = height.saturating_sub(block.len());
     let options = Tasks {
         width: list.width,
@@ -752,34 +859,19 @@ pub fn pane(
     lines.resize(room.max(lines.len()), String::new());
     let start = lines.len();
     lines.extend(block);
-    // The key of each row from the top: each service, and the worktree row below a service with a
-    // worktree. Then "" for the line above the agents, and the agents.
-    let mut keys: Vec<String> = Vec::new();
-    for row in &list.rows {
-        keys.push(row.name.to_string());
-        if list
-            .work
-            .as_ref()
-            .is_some_and(|work| work.worktrees.contains_key(row.name))
-        {
-            keys.push(format!("{WORKTREE_KEY}{}", row.name));
-        }
-    }
-    if !list.agents.is_empty() {
-        keys.push(String::new());
-        keys.extend(list.agents.iter().map(|agent| agent.to_string()));
-    }
     let rows = keys
         .into_iter()
         .enumerate()
         .filter(|(_, key)| !key.is_empty())
-        .map(|(index, key)| (start + SERVICE_HEAD_ROWS + 1 + index, key))
+        .map(|(index, key)| (start + 1 + index, key))
         .collect();
     PaneFrame {
         lines,
         rows,
         closes,
         scroll,
+        services_scroll,
+        services_top: start + 1,
     }
 }
 

@@ -9,6 +9,7 @@
 - `loopness pr status` and `loopness pr merge` are the commands of the Architect for the pull request of a service. `pr merge` merges with a merge commit, and it refuses when a check failed or still runs (SC452 to SC456, SC461, SC465).
 - The new skill `shiploop` of the Architect runs the loop: the question of `ask`, the fix rounds after a failed check (3 rounds at the most), and the merge. The new skill `shiploop` of a service does the git steps. The instruction files, `delegate`, `product`, `development-workflow` and `loopness-init` name the 3 ways (SC183, SC466).
 - The Architect runs `loopness pr` with no question in Claude Code and Codex (SC179).
+- The board shows the branch and the path of the folder of each service below its row. The board of a work also shows the branch and the path of each worktree. A branch is dark yellow or dark green when the main session or the session of the work has a pane of the service. The service list has half of the board pane at most: then its services scroll with the wheel (SC500 to SC511).
 - The popup of the board shows the full name of each effort level, for example `persistent`. The effort row continues on the next row when its buttons do not fit. No effort name gets cut (SC435 to SC437).
 
 ## 0.3.3 — 2026-12-20

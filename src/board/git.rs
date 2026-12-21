@@ -31,6 +31,8 @@ pub struct State {
     pub files: Option<usize>,
     /// The last fetch of the repository is good.
     pub fetched: bool,
+    /// The branch of the folder (`branch`). None: git cannot read the folder.
+    pub branch: Option<String>,
 }
 
 /// The titles of the git columns of the git flow: the branch columns, then `files`.
@@ -49,6 +51,20 @@ pub fn repository(folder: &Path) -> Option<PathBuf> {
     let text = output(folder, &["rev-parse", "--show-toplevel"])?;
     let top = text.trim();
     (!top.is_empty()).then(|| PathBuf::from(top))
+}
+
+/// The branch of `folder` for the board: its name, or `detached at <short commit>` for a checkout
+/// of a commit. None when git cannot read the folder. Checked with git 2.54.0: `branch
+/// --show-current` gives an empty line for a checkout of a commit, and the branch in a repository
+/// with no commit.
+pub fn branch(folder: &Path) -> Option<String> {
+    let name = output(folder, &["branch", "--show-current"])?;
+    let name = name.trim();
+    if !name.is_empty() {
+        return Some(name.to_string());
+    }
+    let commit = output(folder, &["rev-parse", "--short", "HEAD"])?;
+    Some(format!("detached at {}", commit.trim()))
 }
 
 /// The commits that only `left` has, and the commits that only `right` has.
@@ -103,13 +119,15 @@ fn refs(folder: &Path, branches: &[&str]) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The git state of the service: the branch columns of the git flow, and the uncommitted files.
+/// The git state of the service: the branch columns of the git flow, the uncommitted files, and
+/// the branch.
 pub fn state(root: &Path, config: &Config, service: &Service, fetched: bool) -> State {
     let folder = root.join(&service.path);
     State {
         branches: columns(&folder, config, None),
         files: uncommitted(root, &config.services, service),
         fetched,
+        branch: branch(&folder),
     }
 }
 
@@ -154,7 +172,7 @@ fn columns(folder: &Path, config: &Config, head: Option<&str>) -> Vec<Option<(us
 }
 
 /// The git state of the worktree of each service of the work of `project`: the branch columns of
-/// its HEAD, and its uncommitted files. A worktree shares the refs of its repository, so the fetch
+/// its HEAD, its uncommitted files, and its branch. A worktree shares the refs of its repository, so the fetch
 /// of the main folder is its fetch too. Empty in the main session.
 pub fn worktree_states(
     project: &Project,
@@ -176,6 +194,7 @@ pub fn worktree_states(
                 branches: columns(&folder, &project.config, Some(head.trim())),
                 files: uncommitted(&code, &project.config.services, service),
                 fetched: fetched.get(&service.name).copied().unwrap_or(false),
+                branch: branch(&folder),
             };
             Some((service.name.clone(), state))
         })

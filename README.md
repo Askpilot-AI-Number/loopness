@@ -227,7 +227,7 @@ The reviewer does the 4 parts 1 at a time, or 4 hidden part agents do them at th
 | [The code review](docs/guide/code-review.md) | The reviewer, the gate and its CRAP check, solo mode and parts mode, the findings and the verdict. |
 | [Works](docs/guide/works.md) | More tasks at the same time with git worktrees: start, sync and close a work. |
 | [The session](docs/guide/session.md) | The panes, the buttons of a title line, the positions of the panes and more projects. |
-| [The board](docs/guide/board.md) | The rows, the clicks and the popups of the board. |
+| [The board](docs/guide/board.md) | The rows, the clicks, the wheel and the popups of the board. |
 | [The AI agent CLIs](docs/guide/clis.md) | The 5 CLIs, the models and the effort levels, the hooks and the allowed commands. |
 | [Skills and instruction files](docs/guide/skills.md) | Each skill of each role, `AGENTS.md`, the writing rule, the language packs and the service profile. |
 | [Optional packs](docs/guide/packs.md) | Sentry fix, LangSmith fix, Linear tasks and release status. |
