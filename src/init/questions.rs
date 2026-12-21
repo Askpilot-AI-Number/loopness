@@ -2,13 +2,16 @@
 //! (`src/ui/form.rs`) asks them. The answers become the same data as an answers file, so init then
 //! runs in the same way for both.
 
-use super::{AnswerNewService, Answers, GithubAnswer, folder_in, service_name};
+use super::{
+    AnswerNewService, Answers, GithubAnswer, SHIP_OPTIONS, SHIP_QUESTION, folder_in, service_name,
+};
 use crate::agentcli::label::model_label;
 use crate::catalog::{Cli, Clis, Docker, Program};
 use crate::config::registry::Registry;
-use crate::config::{self, Config, Exec, Flow, Service};
+use crate::config::{self, Config, Exec, Flow, Service, Ship};
 use crate::init::docker_exec;
 use crate::ui::form::{Choice, Given, Kind, Question};
+use clap::ValueEnum;
 use std::path::Path;
 
 const TOOLS: &str = "Tools";
@@ -147,6 +150,20 @@ impl Facts<'_> {
                     .unwrap_or("develop"),
             ));
         }
+        let ship = git.map(|git| git.ship).unwrap_or_default();
+        questions.push(Question {
+            id: "ship".to_string(),
+            step: PROJECT,
+            title: "Ship way".to_string(),
+            help: SHIP_QUESTION.to_string(),
+            kind: Kind::One(
+                SHIP_OPTIONS
+                    .iter()
+                    .map(|(ship, text)| choice(ship.as_str(), text, ""))
+                    .collect(),
+            ),
+            default: vec![ship.as_str().to_string()],
+        });
         if self.owners.len() > 1 {
             questions.push(Question {
                 id: "owner".to_string(),
@@ -457,6 +474,7 @@ impl Facts<'_> {
         answers.git.release = first("release");
         answers.git.integration =
             first("integration").filter(|_| answers.git.flow == Some(Flow::Integration));
+        answers.git.ship = first("ship").and_then(|ship| Ship::from_str(&ship, false).ok());
         answers.vcs.owner = first("owner");
         let mut services = self.selected(given);
         for service in &mut services {

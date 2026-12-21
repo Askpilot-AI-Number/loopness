@@ -88,6 +88,7 @@ pub fn set_git(document: &mut DocumentMut, git: &Git) {
     set(table, "flow", Some(git.flow.as_str()));
     set(table, "release", Some(&git.release));
     set(table, "integration", git.integration.as_deref());
+    set(table, "ship", Some(git.ship.as_str()));
 }
 
 pub fn set_vcs(document: &mut DocumentMut, vcs: Option<&Vcs>) {

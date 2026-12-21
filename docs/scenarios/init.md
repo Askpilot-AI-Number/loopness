@@ -297,3 +297,29 @@ Then the choices are `gpt-b`, then `gpt-a`
 Given the test cache of `docs/scenarios/catalog.md`, and a project with `[agents]` on Codex with `gpt-c` and the effort `low`
 When `loopness init` runs again with no terminal, and no answer gives a model
 Then the config keeps `gpt-c` and `low`
+
+### SC546 — The question of the ship way
+
+The question `Who commits and merges after SHIP?` comes directly after the questions of the git flow. Its 3 options are `person: you commit and merge`, `ask: the Architect asks you after each SHIP` and `auto: the agents commit and merge through a pull request`. The form shows it with the title `Ship way` (`docs/scenarios/ship.md`).
+
+Given a new folder, and a person who answers the questions of `loopness init` in a terminal
+When the person selects `ask` in the question `Who commits and merges after SHIP?`
+Then `loopness.toml` has the line `ship = "ask"` in `[git]`, and `loopness info` has `ship: ask`
+And the default of the question is `person`
+And the summary of the answers has the line of this question
+
+### SC547 — The ship way in an answers file
+
+Given a new folder, and an answers file with `ship = "auto"` in `[git]`
+When a person runs `loopness init --answers FILE`
+Then `loopness.toml` has `ship = "auto"`, and the output has no question
+And with no `ship` key in the file, `loopness.toml` has `ship = "person"`
+And with `ship = "yes"` in the file, `init` fails, and the error names the 3 values
+
+### SC548 — init in a project that has the key `ship`
+
+Given the project `shop` with `ship = "ask"` and a comment of the person in the line
+When the person runs `loopness init` in a terminal, and takes the default of each question
+Then the default of the question is `ask`, and the line in `loopness.toml` is the same, with its comment
+And when the person selects `auto`, the line has the value `auto`, with its comment
+And with no terminal and no answers file, `init` asks no question, and the line does not change

@@ -2,6 +2,9 @@
 
 ## Not released
 
+- `loopness init` asks for the ship way: `Who commits and merges after SHIP?` with `person`, `ask` and `auto`, directly after the questions of the git flow. The default is the value of `loopness.toml`, else `person`. An answers file gives it as `ship` in `[git]`. init writes the line `ship = "<value>"` in `[git]`, also for `person`, and it keeps the comment of the line (SC546 to SC548).
+- `loopness --ship <person|ask|auto>` gives 1 session its own ship way, at a start, at a restore, or with a session that runs. `loopness.toml` does not change. While the session runs, `loopness info`, a ship dispatch, `loopness board set <id> pr` and `loopness pr merge` use the value of the session. `loopness info` then also shows `ship of loopness.toml: <value>`. A stop removes the value. `--ship` with `--work` gives the exit code 2. A session of a different project with the same name gives no value (SC549 to SC555).
+- The skill `shiploop` of the Architect tells that only the person changes the ship way, and the skill `loopness-init` names the question of init.
 - The "needs you" icon: the right end of the title line of the board shows the number of the panes that wait for you, bright red with 1 pane or more and grey with 0. The reviewers and their parts in the hidden windows count too. A click shows the list of these panes, and a click on a row goes to the pane. The icon needs tmux 3.7 or newer (SC538 to SC545).
 - The board reads the state of the panes each 2 seconds, also while the mouse moves on it. Before, a movement of the mouse could make a read 2 seconds later (SC539).
 

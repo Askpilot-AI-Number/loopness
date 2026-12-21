@@ -81,6 +81,10 @@ ship = "person"   # "person", "ask" or "auto". With no key: "person".
 | `ask` | After `SHIP`, the Architect asks you. A "yes" starts the ship loop for that task. |
 | `auto` | After `SHIP`, the Architect starts the ship loop at once. |
 
+`loopness init` asks for the way with the question `Who commits and merges after SHIP?`, directly after the questions of the git flow. The default is the value of `loopness.toml`, else `person`. An answers file gives it as `ship` in `[git]`. init writes the line `ship = "<value>"` in `[git]`, and it keeps your comment in the line.
+
+`loopness --ship <person|ask|auto>` gives 1 session its own way, and `loopness.toml` does not change. It works at a start, at a restore, and with a session that runs. While the session runs, each loopness command of the project uses the value of the session. `loopness info` then shows 2 lines: `ship: <value of the session>` and `ship of loopness.toml: <value>`. A stop removes the value of the session: the next start with no `--ship` has the key of `loopness.toml`. Only you change the way: the Architect never runs `loopness --ship`.
+
 The ship loop is: commit, pull request, GitHub checks, fix tasks, merge. It needs GitHub and `gh`. It does not run in a work, or for a service that shares its repository with an other service. It never makes a tag or a release. [The loop](the-loop.md#the-ship-loop) tells each step.
 
 ## Docker

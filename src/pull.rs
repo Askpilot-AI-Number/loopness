@@ -2,7 +2,7 @@
 
 use crate::board::git::quiet;
 use crate::board::{Status, load, pull};
-use crate::config::{Service, Ship};
+use crate::config::Service;
 use crate::messaging::{log, ship};
 use crate::output::{field, result};
 use crate::session::{self, Project};
@@ -130,8 +130,8 @@ fn allowed(project: &Project, service: &Service) -> Result<()> {
     if log::sender() != "architect" {
         bail!("only the Architect merges a pull request");
     }
-    if project.config.git.ship == Ship::Person {
-        bail!("`ship` is `person` in loopness.toml: the person merges");
+    if let Some(cause) = ship::person(project, "merges") {
+        bail!(cause);
     }
     if let Some(cause) = ship::place(project, service) {
         bail!(cause);

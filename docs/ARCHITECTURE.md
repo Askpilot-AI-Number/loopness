@@ -81,7 +81,7 @@ name = "my-project"       # lower case letters, digits and `-`
 flow = "integration"      # "trunk" or "integration"
 release = "main"          # the release branch; in the trunk flow, the only branch
 integration = "develop"   # only with flow = "integration"
-ship = "person"           # optional: who ships the work after the verdict SHIP: "person" (the default), "ask" or "auto"
+ship = "person"           # optional: who ships the work after the verdict SHIP: "person" (the default), "ask" or "auto". `loopness --ship` gives 1 session a different way: the session option `@loopness-ship`
 
 [vcs]                     # decision D14; only when gh has an account
 host = "github"

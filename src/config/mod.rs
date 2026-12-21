@@ -178,13 +178,15 @@ impl Git {
 
 /// The way of the work after a review verdict SHIP. For loopness, `ask` and `auto` are the same: the
 /// question of `ask` is a rule of the Architect.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Ship {
     /// The person commits and merges.
     #[default]
     Person,
+    /// The Architect asks the person after each SHIP.
     Ask,
+    /// The agents commit and merge through a pull request.
     Auto,
 }
 

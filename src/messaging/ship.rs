@@ -93,12 +93,27 @@ fn no_way(project: &Project, sender: &str, agent: &str) -> Option<String> {
     if sender != "architect" {
         return Some("only the Architect sends a ship dispatch".to_string());
     }
-    if project.config.git.ship == Ship::Person {
-        return Some("`ship` is `person` in loopness.toml: the person commits".to_string());
+    if let Some(cause) = person(project, "commits") {
+        return Some(cause);
     }
     match project.config.service(agent) {
         Some(service) => place(project, service),
         None => Some(format!("`{agent}` is not a service")),
+    }
+}
+
+/// The cause when the ship way of the session is `person`: then the person does `act`. The value
+/// of `loopness --ship` comes first, else the key `ship` of loopness.toml.
+pub fn person(project: &Project, act: &str) -> Option<String> {
+    let session = project.session_ship();
+    match session.unwrap_or(project.config.git.ship) {
+        Ship::Person if session.is_some() => Some(format!(
+            "the ship way of the session is `person`: the person {act}"
+        )),
+        Ship::Person => Some(format!(
+            "`ship` is `person` in loopness.toml: the person {act}"
+        )),
+        Ship::Ask | Ship::Auto => None,
     }
 }
 

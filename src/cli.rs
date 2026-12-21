@@ -1,6 +1,7 @@
 //! The command line of loopness.
 
 use crate::board::Status;
+use crate::config::Ship;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
@@ -45,6 +46,10 @@ pub struct Cli {
     /// session before. With no `--new`, a start restores the workspace.
     #[arg(long, conflicts_with_all = ["stop", "close"])]
     pub new: bool,
+    /// Give the session its own ship way: who commits and merges after SHIP. loopness.toml does not
+    /// change.
+    #[arg(long, value_enum, value_name = "WAY", conflicts_with_all = ["stop", "close"])]
+    pub ship: Option<Ship>,
 }
 
 /// The commands of loopness, in 5 groups. The help shows the commands of each group as commands

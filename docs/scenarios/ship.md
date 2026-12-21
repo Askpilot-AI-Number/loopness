@@ -80,3 +80,59 @@ When the Architect runs `loopness pr merge api`
 Then the exit code is 2, and `gh` gets no merge call
 And the error says that the branch `feat/y` of `api` has no pull request
 And B1 keeps the status `pr`
+
+## The ship way of 1 session
+
+`loopness --ship <person|ask|auto>` gives the session its own ship way. It goes with `--project`, `--no-attach` and `--new`, and not with `--stop`, `--close` and `--work`. loopness keeps the value in the session option `@loopness-ship`, and `loopness.toml` does not change. While the session runs, `loopness info`, a ship dispatch, `loopness board set <id> pr` and `loopness pr merge` use the value of the session. A stop removes the value: a start with no `--ship` has the key `ship` of `loopness.toml`, also a restore and `--new`.
+
+### SC549 — The flag at a start
+
+Given the project `shop` with `ship = "person"`, and no session
+When the person runs `loopness --ship ask --no-attach`
+Then the output has `The ship way of the session shop is ask.`
+And `loopness info` in the pane of the Architect has `ship: ask` and `ship of loopness.toml: person`
+And `loopness.toml` does not change
+And with a `ship` task of `api`, `loopness send api "/shiploop tasks/x/"` of the Architect gives the exit code 0, and the task gets the status `pr`
+And `loopness info` in a terminal outside the session gives the same 2 lines
+
+### SC550 — The flag turns the loop off for a session
+
+Given the project `shop` with `ship = "auto"`, and no session
+When the person runs `loopness --ship person --no-attach`
+Then `loopness info` in the pane of the Architect has `ship: person` and `ship of loopness.toml: auto`
+And `loopness send api "/shiploop"` of the Architect gives the exit code 7
+And `loopness pr merge api` gives the exit code 2
+
+### SC551 — The flag with a session that runs
+
+Given the session `shop` that runs, with the way `person` of the config
+When the person runs `loopness --ship auto --no-attach`
+Then the output has `The ship way of the session shop is auto.`, and the panes of the session do not change
+And `loopness info` in the pane of the Architect has `ship: auto`
+And a second `loopness --ship person --no-attach` gives the way `person` again
+
+### SC552 — A start with no flag
+
+Given the session `shop` that got the way `auto` from the flag, with `ship = "person"` in the config
+When the person runs `loopness --stop`, and then `loopness --no-attach`
+Then the session comes back from its workspace, and `loopness info` has `ship: person` and no second line
+And after the stop, with no session, `loopness info` has `ship: person` and no second line
+
+### SC553 — The flag in a work
+
+Given the project `shop` with the work `fix`
+When the person runs `loopness --work fix --ship ask`
+Then the exit code is 2, the error says that the ship loop does not run in a work, and no session starts or changes
+
+### SC554 — A ship way that is not correct
+
+Given the project `shop`
+When the person runs `loopness --ship yes`
+Then the exit code is 2, the error names the 3 values, and no session starts or changes
+
+### SC555 — A session of a different project
+
+Given the session `shop` of a project with `ship = "ask"`, that got the way `auto` from the flag
+And a second project in a different folder, with the project name `shop` and `ship = "person"`
+When the person runs `loopness info` in the second project
+Then the output has `ship: person`, and no line `ship of loopness.toml`

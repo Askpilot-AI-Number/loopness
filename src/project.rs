@@ -61,7 +61,11 @@ pub fn info(cwd: &Path) -> Result<()> {
             &format!("trunk (branch: {})", config.git.release),
         ),
     }
-    field("ship", config.git.ship.as_str());
+    let session = project.session_ship();
+    field("ship", session.unwrap_or(config.git.ship).as_str());
+    if session.is_some() {
+        field("ship of loopness.toml", config.git.ship.as_str());
+    }
     let owner = config.vcs.as_ref().map_or("none", |vcs| vcs.owner.as_str());
     field("GitHub owner", owner);
     field("AI agent CLI", &config.agents.cli);

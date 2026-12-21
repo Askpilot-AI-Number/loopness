@@ -62,6 +62,7 @@ fn main() -> ExitCode {
                     stop: cli.stop,
                     close: cli.close,
                     new: cli.new,
+                    ship: cli.ship,
                 },
             ),
         });

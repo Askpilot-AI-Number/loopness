@@ -39,6 +39,7 @@ loopness [OPTIONS]
 | `--new` | Start a new session with only the Architect and the board, and forget the state of the session before. With no session that runs only: else the exit code is 2. It goes with `--work` and `--project`, and not with `--stop` or `--close`. |
 | `--work <NAME>` | Start the session of the work NAME, or attach to it. If the work does not exist, Loopness makes it first, as `loopness work open NAME` does. |
 | `--close` | Close the work, as `loopness work close NAME` does. It needs `--work`. It does not go with `--stop` or `--no-attach`. |
+| `--ship <WAY>` | Give the session its own ship way: `person`, `ask` or `auto`. It works at a start, at a restore, and with a session that runs: the panes do not change. The output is `The ship way of the session <session> is <value>.` `loopness.toml` does not change, and a stop removes the value. It goes with `--project`, `--no-attach` and `--new`, and not with `--stop` or `--close`. With `--work`, the exit code is 2: the ship loop does not run in a work. [The project](project.md#the-ship-way) tells more. |
 | `-V, --version` | Print the version. |
 
 [Works](works.md) tells more about `--work`.
@@ -55,6 +56,8 @@ loopness init [OPTIONS]
 |---|---|
 | `--answers <FILE>` | Read the answers from a TOML file, and ask no questions. |
 | `--dry-run` | Show the plan, and change nothing. |
+
+After the questions of the git flow, init asks `Who commits and merges after SHIP?`: `person`, `ask` or `auto`. An answers file gives it as `ship` in `[git]` ([The ship way](project.md#the-ship-way)).
 
 ### `loopness update`
 
@@ -341,6 +344,8 @@ Show the facts of the project. The agents read them.
 ```text
 loopness info
 ```
+
+The line `ship:` has the ship way. When the session got a way from `loopness --ship`, the line has that way, and 1 more line `ship of loopness.toml:` has the key of the file.
 
 ### `loopness where`
 

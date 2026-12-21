@@ -20,7 +20,7 @@ use crate::agentcli::start::{StartCommand, resume_command, start_command};
 use crate::agentcli::{AGENT, CLI, MODEL, TITLE};
 use crate::catalog::{self, Cli, Clis};
 use crate::config::registry::{self, Registry};
-use crate::config::{self, Config};
+use crate::config::{self, Config, Ship};
 use crate::detect::program::version_at_least;
 use crate::init::ask;
 use crate::messaging::log;
@@ -30,6 +30,7 @@ use crate::project::agent_folder;
 use crate::ui;
 use crate::ui::form::Choice;
 use anyhow::{Context, Result, bail};
+use clap::ValueEnum;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -38,6 +39,8 @@ use std::time::{Duration, Instant};
 pub const WINDOW: &str = "agents";
 /// The oldest tmux version that the session works with (`docs/scenarios/session.md`, SC99).
 pub const MIN_TMUX: &str = "3.2";
+/// The session option of the ship way of `loopness --ship` (`docs/scenarios/ship.md`).
+pub const SHIP: &str = "@loopness-ship";
 /// The file that `/loopness-init` writes when it ran (session S7c).
 pub const INITIALIZED: &str = ".loopness/state/initialized";
 /// The seconds that the first run waits for the input line of the Architect. A test gives a
@@ -76,6 +79,18 @@ impl Project {
     /// The name of the tmux session: `<project>`, or `<project>-<work>`.
     pub fn session(&self) -> &str {
         &self.session
+    }
+
+    /// The ship way of the session that runs, from `loopness --ship`. None: no session of this
+    /// project runs, or its start had no `--ship`. Then the key `ship` of loopness.toml applies.
+    pub fn session_ship(&self) -> Option<Ship> {
+        let tmux = Tmux::loopness();
+        if !owns(&tmux, &self.session, &self.root) {
+            return None;
+        }
+        let target = format!("={}:", self.session);
+        let text = tmux.display(&target, &format!("#{{{SHIP}}}")).ok()?;
+        Ship::from_str(text.trim(), false).ok()
     }
 
     /// The state folder of the session: its board, its loop log, its grid and its send lock.
@@ -367,11 +382,14 @@ pub struct Start<'a> {
     pub close: bool,
     /// Start a new session, and forget the workspace (`--new`).
     pub new: bool,
+    /// The ship way of the session (`--ship`).
+    pub ship: Option<Ship>,
 }
 
 /// `loopness`: start the session of the project or of a work, or attach to it. `stop` stops it.
 /// The result is the exit code.
 pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
+    refuse_ship_in_work(flags)?;
     let mut project = project(cwd, name)?;
     if let Some(name) = flags.work {
         if flags.close {
@@ -394,6 +412,7 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
     if !runs && !launch(&tmux, &project, flags)? {
         return Ok(0);
     }
+    set_ship(&tmux, &session, flags.ship)?;
     if !flags.attach {
         result(
             "ok",
@@ -402,6 +421,31 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
         return Ok(0);
     }
     tmux.attach(&session).map(|()| 0)
+}
+
+/// The error of `--ship` with `--work`: the session does not start or change.
+fn refuse_ship_in_work(flags: &Start) -> Result<()> {
+    if flags.ship.is_some() && flags.work.is_some() {
+        bail!("the ship loop does not run in a work: `--ship` does not go with `--work`");
+    }
+    Ok(())
+}
+
+/// Give the session `session` the ship way `ship` of `--ship`. The panes and loopness.toml do not
+/// change.
+fn set_ship(tmux: &Tmux, session: &str, ship: Option<Ship>) -> Result<()> {
+    let Some(ship) = ship else {
+        return Ok(());
+    };
+    tmux.set_option(Scope::Session(session), SHIP, ship.as_str())?;
+    result(
+        "ok",
+        &format!(
+            "The ship way of the session {session} is {}.",
+            ship.as_str()
+        ),
+    );
+    Ok(())
 }
 
 /// True when the session of the project runs. An error when a different project has a session with
