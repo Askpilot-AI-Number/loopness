@@ -149,14 +149,33 @@ fn pane_states(tmux: &Tmux, session: &str) -> BTreeMap<String, (Cell, PaneId)> {
         .collect()
 }
 
+/// The panes of the main session of `project`, with `cells` the panes of the session of
+/// `project`. In a work, only when the session with the name of the main session is of this
+/// project: a session of a different project can have the same name.
+fn main_panes(tmux: &Tmux, project: &Project, cells: &Cells) -> Cells {
+    let main = &project.config.project.name;
+    if project.work.is_none() {
+        cells.clone()
+    } else if session::owns(tmux, main, &project.root) {
+        pane_states(tmux, main)
+    } else {
+        BTreeMap::new()
+    }
+}
+
 fn version() -> String {
     format!("loopness v{}", version::INSTALLED)
 }
 
-/// The service rows of the list.
+/// The panes of the agents of a session: their state and their pane ID (`pane_states`).
+type Cells = BTreeMap<String, (Cell, PaneId)>;
+
+/// The service rows of the list of the project at `root`: the cells of the session of the pane,
+/// and the panes of the main session for the color of the branch of each main folder.
 fn rows<'a>(
+    root: &Path,
     config: &'a Config,
-    cells: &BTreeMap<String, (Cell, PaneId)>,
+    (cells, main_cells): (&Cells, &Cells),
     states: &'a BTreeMap<String, State>,
 ) -> Vec<ServiceRow<'a>> {
     config
@@ -168,6 +187,8 @@ fn rows<'a>(
                 .get(&service.name)
                 .map_or(Cell::Closed, |(cell, _)| *cell),
             state: states.get(&service.name),
+            main_open: main_cells.contains_key(&service.name),
+            folder: for_person(&crate::project::service_folder(root, service)),
         })
         .collect()
 }
@@ -186,6 +207,7 @@ pub fn show(cwd: &Path) -> Result<()> {
     } else {
         BTreeMap::new()
     };
+    let main_cells = main_panes(&tmux, &project, &cells);
     let titles = git::titles(config);
     let options = frame::Tasks {
         width,
@@ -201,7 +223,7 @@ pub fn show(cwd: &Path) -> Result<()> {
     );
     let newer = version::check();
     lines.extend(frame::services(&Services {
-        rows: rows(config, &cells, &states),
+        rows: rows(root, config, (&cells, &main_cells), &states),
         agents: &AGENTS,
         titles: &titles,
         width,
@@ -220,8 +242,8 @@ pub fn show(cwd: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The worktrees of a work: the folder of the worktree from the project root, and its git state,
-/// for each service of the work.
+/// The worktrees of a work: the folder of the worktree for a person, and its git state, for each
+/// service of the work.
 type Worktrees = BTreeMap<String, (String, Option<State>)>;
 
 /// The git state that a thread of the pane keeps: the state of each service, the GIT section, and
@@ -241,17 +263,7 @@ fn watch_git(project: Project, store: GitStore, wake: Receiver<()>) {
             let worktrees = git::worktree_states(&project, fetched)
                 .into_iter()
                 .map(|(service, state)| {
-                    let folder = config
-                        .service(&service)
-                        .map(|service| {
-                            crate::project::service_folder(&project.code_root(), service)
-                        })
-                        .unwrap_or_default();
-                    let label = folder
-                        .strip_prefix(root)
-                        .unwrap_or(&folder)
-                        .display()
-                        .to_string();
+                    let label = for_person(&tree_folder(&project, &service));
                     (service, (label, Some(state)))
                 })
                 .collect();
@@ -285,6 +297,15 @@ fn on_event(
         dialog::Event::Scroll(dialog::Scroll::Rows(rows)) => {
             watch.scroll = watch.scroll.saturating_add_signed(rows as isize);
         }
+        // The wheel moves the list below the pointer.
+        dialog::Event::Scroll(dialog::Scroll::Wheel(rows, _, y)) => {
+            let scroll = if y >= shown.services_top {
+                &mut watch.services_scroll
+            } else {
+                &mut watch.scroll
+            };
+            *scroll = scroll.saturating_add_signed(rows as isize);
+        }
         dialog::Event::Motion(x, y) => watch.motion(x, y, width, height),
         // A right-click on a title-line button: the pointer is not on the board now.
         dialog::Event::Wake => {
@@ -313,11 +334,18 @@ fn press_on(
     watch.press(x, y, width, shown);
 }
 
-/// The folder of the work for a person: `~` in place of the home folder.
-fn work_folder(project: &Project, work: &str) -> String {
-    let folder = session::work::folder(&project.root, work)
-        .display()
-        .to_string();
+/// The worktree of `service` in the work of `project`.
+fn tree_folder(project: &Project, service: &str) -> std::path::PathBuf {
+    project
+        .config
+        .service(service)
+        .map(|service| crate::project::service_folder(&project.code_root(), service))
+        .unwrap_or_default()
+}
+
+/// A folder for a person: `~` in place of the home folder.
+fn for_person(folder: &Path) -> String {
+    let folder = folder.display().to_string();
     match std::env::var("HOME") {
         Ok(home) if !home.is_empty() && folder.starts_with(&format!("{home}/")) => {
             format!("~{}", &folder[home.len()..])
@@ -409,10 +437,14 @@ struct Watch {
     /// `catalog` with the model caches of the last read.
     clis: Clis,
     board: Board,
-    cells: BTreeMap<String, (Cell, PaneId)>,
+    cells: Cells,
+    /// The panes of the main session: the color of the branch of each main folder.
+    main_cells: Cells,
     /// The CLI label, and the label of the CLI, model and effort, of each agent.
     runtimes: BTreeMap<String, (String, String)>,
     scroll: usize,
+    /// The scroll position of the rows of the services.
+    services_scroll: usize,
     message: Option<(String, Instant)>,
     /// The `pane open` commands that run now.
     opening: Vec<(String, Child)>,
@@ -781,6 +813,7 @@ impl Watch {
             Err(error) => self.tell(format!("{error:#}")),
         }
         self.cells = pane_states(&self.tmux, self.project.session());
+        self.main_cells = main_panes(&self.tmux, &self.project, &self.cells);
         self.read_config();
         self.read_title_tip();
         self.state_at = Some(Instant::now());
@@ -974,7 +1007,14 @@ impl Watch {
         if self.asking.is_some() {
             return;
         }
-        let (folder, state) = self.worktrees.get(service).cloned().unwrap_or_default();
+        let (_, state) = self.worktrees.get(service).cloned().unwrap_or_default();
+        // The popup shows the folder of the worktree from the project root.
+        let folder = tree_folder(&self.project, service);
+        let folder = folder
+            .strip_prefix(&self.project.root)
+            .unwrap_or(&folder)
+            .display()
+            .to_string();
         let (reviews, busy) = self.activity();
         let reviews = reviews.get(service).cloned().unwrap_or_default();
         let busy = busy.iter().any(|name| name == service);
@@ -1192,7 +1232,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
     let folder = project
         .work
         .as_deref()
-        .map(|work| work_folder(&project, work))
+        .map(|work| for_person(&session::work::folder(&project.root, work)))
         .unwrap_or_default();
     let mut watch = Watch {
         wake,
@@ -1204,7 +1244,9 @@ pub fn watch(cwd: &Path) -> Result<()> {
         clis,
         board: Board::default(),
         cells: BTreeMap::new(),
+        main_cells: BTreeMap::new(),
         scroll: 0,
+        services_scroll: 0,
         message: None,
         opening: Vec::new(),
         asking: None,
@@ -1263,7 +1305,12 @@ pub fn watch(cwd: &Path) -> Result<()> {
         };
         let (hover, tooltip) = watch.hover_and_tooltip(previous.as_ref(), width, &tips);
         let list = Services {
-            rows: rows(&watch.project.config, &watch.cells, &states),
+            rows: rows(
+                &watch.project.root,
+                &watch.project.config,
+                (&watch.cells, &watch.main_cells),
+                &states,
+            ),
             agents: &AGENTS,
             titles: &titles,
             width,
@@ -1280,8 +1327,16 @@ pub fn watch(cwd: &Path) -> Result<()> {
                 worktrees: &worktrees,
             }),
         };
-        let shown = frame::pane(&watch.board, &lines, &list, height, watch.scroll);
+        let shown = frame::pane(
+            &watch.board,
+            &lines,
+            &list,
+            height,
+            watch.scroll,
+            watch.services_scroll,
+        );
         watch.scroll = shown.scroll;
+        watch.services_scroll = shown.services_scroll;
         if !ui::draw(&mut out, &shown.lines, height, &mut last) {
             break;
         }

@@ -1291,7 +1291,9 @@ fn work_terminal(behind: bool) -> (Sandbox, TmuxServer, common::Terminal) {
         push_upstream(&sandbox, "api", "one.txt");
     }
     success(&run(&sandbox, &server, &["--work", "fix", "--no-attach"]));
-    let terminal = common::Terminal::attach(&server, "shop-fix", 200, 50);
+    // 70 rows: with 2 more panes (SC320), the board pane keeps room for each line of `api` in its
+    // service box (the half of the pane).
+    let terminal = common::Terminal::attach(&server, "shop-fix", 200, 70);
     terminal.wait_for("tree/api");
     (sandbox, server, terminal)
 }
@@ -1333,6 +1335,124 @@ fn sc252_the_red_cell_in_the_board() {
     terminal.wait_for("api: the worktree is removed.");
     assert!(!sandbox.path(&tree("api")).exists());
     terminal.wait_gone("tree/api");
+}
+
+/// `docs/scenarios/board.md`. The board of the work `fix` gets the color of line 1 from the main
+/// session of the project only, and the color of line 3 from the session of the work.
+#[test]
+fn sc502_each_branch_line_follows_the_pane_of_its_session() {
+    use std::time::{Duration, Instant};
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    success(&run(&sandbox, &server, &["--work", "fix", "--no-attach"]));
+    // A window of 200 x 50: the service box has room for each line of `api`.
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop-fix:agents",
+        "-x",
+        "200",
+        "-y",
+        "50",
+    ]);
+    let board = board_in(&server, "shop-fix");
+    // The row of the board `offset` rows below the row of `api`, with its colors.
+    let row = |offset: usize| -> String {
+        let plain = server.raw(&["capture-pane", "-p", "-t", &board.0]);
+        let at = plain
+            .lines()
+            .position(|line| line.contains("▇ api"))
+            .unwrap_or_else(|| panic!("no row of api:\n{plain}"));
+        let colored = server.raw(&["capture-pane", "-p", "-e", "-t", &board.0]);
+        colored
+            .lines()
+            .nth(at + offset)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(10), "no {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    // The board reads the panes each 2 seconds.
+    let reads = || std::thread::sleep(Duration::from_secs(3));
+    wait_for(&server.tmux, &board, "work/fix");
+
+    // A session of no project with the name of the main session, and a pane of `api` in it.
+    server.raw(&["new-session", "-d", "-s", "shop", "sleep", "600"]);
+    server.raw(&["set-option", "-p", "-t", "=shop:", "@loopness-agent", "api"]);
+    reads();
+    let line = row(1);
+    assert!(
+        line.contains("main") && !line.contains("38;5;136"),
+        "{line:?}"
+    );
+    server.raw(&["kill-session", "-t", "=shop"]);
+
+    // The main session with a live pane of `api`, and no pane of `api` in the work.
+    success(&run(&sandbox, &server, &["--no-attach"]));
+    success(&run_in(
+        &sandbox,
+        &server,
+        "work/shop",
+        "",
+        "architect",
+        &["pane", "open", "api"],
+    ));
+    until("a dark yellow line 1", &|| row(1).contains("38;5;136"));
+    let tree = row(3);
+    assert!(
+        tree.contains("work/fix") && !tree.contains("38;5;28"),
+        "{tree:?}"
+    );
+    // A pane that waits for a person is a live pane.
+    let (api, _) = pane_in(&server, "shop", "api").expect("the pane of api");
+    server.raw(&["set-option", "-p", "-t", &api.0, "@loopness-waiting", "1"]);
+    reads();
+    assert!(row(1).contains("38;5;136"), "{:?}", row(1));
+}
+
+/// `docs/scenarios/board.md`. `loopness board show` in a pane of the work `fix` gets the color of
+/// line 1 from the main session, not from the session of the work.
+#[test]
+fn sc502_board_show_in_a_work() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    success(&run(&sandbox, &server, &["--work", "fix", "--no-attach"]));
+    // A live pane of `api` in the session of the work only: the main session does not run.
+    success(&in_work(&sandbox, &server, &["pane", "open", "api"]));
+    let extra = [
+        format!("LOOPNESS_TMUX_SOCKET={}", server.name),
+        "LOOPNESS_TMUX_CONFIG=/dev/null".to_string(),
+        "LOOPNESS_VERSION_CHECK=0".to_string(),
+        "LOOPNESS_WORK=fix".to_string(),
+        "LOOPNESS_AGENT=architect".to_string(),
+    ];
+
+    // A terminal: `board show` paints its colors.
+    let pane = sandbox.terminal_with(&server, "work/shop", &extra, &["board", "show"]);
+
+    wait_for(&server.tmux, &pane, "exit=0");
+    let colored = server.raw(&["capture-pane", "-p", "-e", "-S", "-", "-t", &pane.0]);
+    let plain = server.raw(&["capture-pane", "-p", "-S", "-", "-t", &pane.0]);
+    let at = plain
+        .lines()
+        .position(|line| line.contains(" api "))
+        .unwrap_or_else(|| panic!("no row of api:\n{plain}"));
+    assert!(
+        plain
+            .lines()
+            .nth(at + 1)
+            .is_some_and(|line| line.contains("main")),
+        "{plain}"
+    );
+    let line = colored.lines().nth(at + 1).unwrap_or_default();
+    assert!(!line.contains("38;5;136"), "line 1 is grey: {line:?}");
 }
 
 #[test]
@@ -1989,6 +2109,8 @@ fn sc320_the_popups_of_a_work_in_the_board() {
     // nothing.
     terminal.click(sync, api);
     terminal.wait_for("WORK SYNC  api");
+    // The popup shows the folder of the worktree from the project root, not its path for a person.
+    terminal.wait_for(" .loopness/works/fix/tree/api · branch work/fix");
     press(sync, row);
     press(sync, api);
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -2115,7 +2237,7 @@ fn sc320_the_popups_of_a_work_in_the_board() {
             assert!(start.elapsed().as_secs() < 10, "{}", board_screen());
         }
     };
-    let second = common::Terminal::attach(&server, "shop-fix", 200, 50);
+    let second = common::Terminal::attach(&server, "shop-fix", 200, 70);
     second.wait_for("tree/api");
     sandbox.tmux_before("*display-popup*", "detach-client -s =shop-fix");
     press_until(sync, row, "api: tmux display-popup failed");

@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247 and SC372 use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251 and SC252 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -98,6 +98,7 @@ Given the services `api`, `web` and `worker`
 And `api` waits for a person, `web` has a pane, and `worker` has no pane
 When the board pane draws the service list
 Then the cell before `api` is red, before `web` green, and before `worker` dark grey
+And below the row of each service come the branch and the path of its main folder (SC500)
 And below a dark grey line come `architect` and `codereview`, with no cell and no git columns
 And a wide pane shows the titles of the git columns, a narrower pane the short titles, and a very narrow pane no columns
 And the titles and the values of the git columns end 1 character before the right edge
@@ -190,7 +191,7 @@ And Yes removes it
 Given a board with more tasks than the rows of the pane
 When the person turns the wheel down on the board pane
 Then the task list moves, and the row `lines: <n> above, <m> below` changes
-And the service list does not move
+And the service list does not move: the wheel moves the list below the pointer (SC508)
 
 ### SC161 — The buttons of the board
 
@@ -317,12 +318,12 @@ And the config change of 1 Save is 1 write: all of it, or none
 
 The board pane of the session of a work (`docs/scenarios/works.md`) shows the worktrees of the work. These are the rules of the devkit (2026-11-27 to 2026-12-01):
 
-- **The worktree row:** below the row of each service with a worktree, a row with the folder of the worktree from the project root (`.loopness/works/fix/tree/api`; the end stays when the row has no room) and the git columns of the worktree. The row is grey. Its key is `worktree:<service>`: it can be the hover row, and a click on its text does nothing.
+- **The worktree row:** below the lines of the main folder of each service with a worktree, the branch of the worktree, then a row with the path of the worktree (`~/work/shop/.loopness/works/fix/tree/api`; the end stays when the row has no room) and the git columns of the worktree (SC501). The row is grey. Its key is `worktree:<service>`: it can be the hover row, and a click on its text does nothing.
 - **The git columns of a worktree** use its HEAD: the integration column is HEAD against `origin/<integration>`, the release column is the commits of HEAD that `origin/<release>` does not have, and `files` is the uncommitted files of the worktree. In the trunk flow, the 1 branch column is HEAD against `origin/<release>`.
 - **The magenta cell** (`#870087`) is on the row of a service with a worktree, with 1 empty cell between it and the blue cell. Each other row of the work has a space in that place, so the git columns end in the same column. The text form is `~`. A click shows the sync popup.
 - **The red cell** (`#ff0000`) is on the worktree row, in the column of the magenta cell. The text form is `x`. A click shows the close popup of the worktree.
 - **The work rows:** above the version row, a thin line, ` work: <name>` (white on black), and the folder of the work (grey; the end stays when the row has no room).
-- The board of the main session has no worktree row, no magenta place and no work row.
+- The board of the main session has no line of a worktree, no magenta place and no work row.
 - **The sync popup:** the heading `WORK SYNC  <service>`, the question, the folder and the branch of the worktree, the new commits, the own commits and the uncommitted files at the last fetch, the rule "Fast-forward only", and a warning when the agent of the service is busy or a review of the service runs. Sync (`y`) or Cancel (`n`). Sync runs `loopness work sync <work> <service> --events`, and the popup shows the live view of `docs/scenarios/works.md`. At the end, Close (Enter). The exit code: 100 when the sync is good, 102 when it is not, 2 for Cancel.
 - **The close popup:** the heading `CLOSE WORKTREE  <service>`, the folder and the branch, then the check: the uncommitted files (8 at most, then the number of the others), the commits that only the branch of the work or its HEAD has (the rule of `work remove`), with the files of these commits, a review of a service of the worktree that runs, and a busy agent of a service of the worktree. A repository with more than 1 service has 1 worktree: the popup names each service, because the close removes each of their panes. With an uncommitted file or a review that runs, the close is not possible: only OK (Enter). Else Close (`y`) or Cancel (`n`). Close runs `loopness work remove <work> <service>` and shows its lines, then OK. The exit code: 100 when the worktree is removed, 102 when it is not, 2 for Cancel.
 
@@ -330,7 +331,7 @@ The board pane of the session of a work (`docs/scenarios/works.md`) shows the wo
 
 Given the services `api` and `web`, and the worktree of `api` in the work `fix` with 1 new commit on origin and 1 uncommitted file
 When the board pane of the work draws the service list in a pane of 70 cells (the text form)
-Then the row of `api` ends with `~ #`, and the row below it is `   .loopness/works/fix/tree/api` with the values of the worktree and `x` in the column of `~`
+Then the row of `api` ends with `~ #`, and below it come its 2 lines, the branch of its worktree, and the worktree row `   ~/work/shop/.loopness/works/fix/tree/api` with the values of the worktree and `x` in the column of `~`
 And the row of `web` has a space in the place of `~`, and its git columns end in the same column as the columns of `api`
 And above the version row are ` work: fix` and the folder of the work
 And the service list of the main session has no worktree row, no `~` and no work row
@@ -339,7 +340,7 @@ And the service list of the main session has no worktree row, no `~` and no work
 
 Given the service list of SC246 in a pane of 70 cells
 When the pointer is on the magenta cell of `api`, then on the red cell of its worktree row, then on the folder of the worktree row
-Then the click areas give the key `api` and the key `worktree:api`
+Then the click areas give the key `api` and the key `worktree:api`, 4 rows below the row of `api`
 And the tooltips say "Sync the worktree of api with origin/main: 1 new commit. Fast-forward only.", then "Close the worktree of api: a check of its changes, then a question.", then nothing
 
 ### SC249 — The sync popup
@@ -416,8 +417,8 @@ Then a task with a note and no description shows the note alone
 And the tooltip of the sync cell of a worktree 12 commits behind tells "12 new commits"
 And a git cell with no room for its numbers shows the arrows only
 And a git cell with just room for its numbers shows them: `↑1↓1` in a cell of 4
-And in a pane of 10 characters, the folder of a worktree keeps 1 character
-And with no git column and no buttons, the row of a worktree has its folder only
+And in a pane of 10 characters, the path of a worktree keeps 1 character
+And with no git column and no buttons, the row of a worktree has its path only
 And with no agent, the service list has no row below the line
 
 ### SC312 — The edges of the git state
@@ -706,3 +707,112 @@ Given an environment with no `LOOPNESS_PR_PERIOD`
 When the board gets the time between 2 reads of a pull request
 Then the time is 30 seconds
 And with `LOOPNESS_PR_PERIOD=1`, the time is 1 second
+
+## The branch and folder lines (version 0.5.0)
+
+These are the rules of the lines below each service, and of the limit of the service box (2026-12-20):
+
+- **The main folder** of a service is its folder in the project root. **The worktree** of a service is its folder in the `tree/` of a work.
+- **Line 1** is the branch of the main folder, and **line 2** is the path of the main folder. Each service has them, in each board.
+- In the board of a work, a service with a worktree has 2 more lines: **line 3**, the branch of the worktree, and **line 4**, the worktree row with the path of the worktree.
+- The lines 1, 2 and 3 start in the column of the service name. They have no key: no hover row, no click and no tooltip. Their text ends at the last cell of the git columns or before it.
+- A path is the full path of the folder, with `~` in place of the home folder. A path or a branch with no room keeps its end: `…`, then the end.
+- A branch line shows the result of `git branch --show-current`, `detached at <short commit>` for a checkout of a commit, and `-` in grey when git cannot read the folder. It gets a new value at each read of the git state.
+- Line 1 is dark yellow (`38;5;136`) when the main session of the project has a live pane of the service. Line 3 is dark green (`38;5;28`) when the session of the work has a live pane of the service. A pane that waits for a person is a live pane. Else a branch line is grey. A path line is grey.
+- In the board of a work, the panes of the main session count only when that session is the session of this project.
+- **The limit:** the service box has the rows of the pane divided by 2 at most. Then only the rows of the services scroll, with the rule of the task list, and the area of the services has 2 rows at the least. The wheel moves the list below the pointer. An arrow key moves the task list.
+
+### SC500 — The lines of a service in the main session
+
+Given the main session of the project `~/shop` with the services `api` and `web`, in a pane of 70 cells
+And the main folder of `api` on the branch `feat/x` with a live pane, and the main folder of `web` on `main` with no pane
+When the board pane draws the service list
+Then below the row of `api` come the rows `   feat/x` and `   ~/shop/api`
+And below the row of `web` come the rows `   main` and `   ~/shop/web`
+And `feat/x` is dark yellow, `main` of `web` is grey, and the 2 path rows are grey
+And no service has a worktree line
+And the row of each service keeps its cell, its git columns and its blue cell
+
+### SC501 — The lines of a service in a work
+
+Given the session of the work `fix` of the project `~/shop`, with a live pane of `api`, in a pane of 70 cells, and the main session does not run
+And the worktree of `api` on the branch `work/fix`, the main folder of `api` on `main`, and `web` with no worktree
+When the board pane of the work draws the service list
+Then below the row of `api` come `   main`, `   ~/shop/api`, `   work/fix`, and the worktree row `   ~/shop/.loopness/works/fix/tree/api` with its git columns and its red cell
+And below the row of `web` come `   main` and `   ~/shop/web` only
+And `work/fix` is dark green, and `main` of `api` is grey
+
+### SC502 — Each branch line follows the pane of its session
+
+Given the work of SC501, and the main session runs with a live pane of `api`, and the session of the work has no pane of `api`
+When the board pane of the work draws the service list
+Then `main` of `api` is dark yellow, and `work/fix` is grey
+And a pane of `api` that waits for a person gives the same colors as a live pane
+And a session of a different project with the name of the main session gives a grey line 1
+And `loopness board show` in a pane of the work gives line 1 the color of the main session too
+
+### SC503 — A new branch shows
+
+Given the board pane, and the main folder of `api` on `main`
+When a person runs `git switch -c feat/y` in the folder, and the board reads the git state again
+Then line 1 of `api` shows `feat/y`
+
+### SC504 — A folder with no branch
+
+Given the main folder of `api` at a checkout of the commit `1a2b3c4`, and the folder of `web` in no repository
+When the board pane draws the service list
+Then line 1 of `api` shows `detached at 1a2b3c4`
+And line 1 of `web` shows `-` in grey
+
+### SC505 — A path with no room
+
+Given the work `fix` of the project `~/a-long-folder-name-of-40-characters-here/shop`, with the worktree of `api`, in a pane of 40 cells
+When the board pane of the work draws the service list
+Then line 2 of `api` starts with `   …`, and its path ends with `/shop/api` at the last cell of the git columns
+And the worktree row of `api` starts with `   …`, and its path ends with `/tree/api`, 1 cell before its git columns
+And a branch with more characters than its row starts with `…` and keeps its end
+And a project outside the home folder shows its full path with no `~`
+
+### SC506 — The limit of the service box
+
+Given the main session with 8 services, and a board pane of 40 rows
+When the board pane draws its frame
+Then the service box is the last 20 rows of the pane, and the task list has the first 20 rows
+And the title row, the rows of `architect` and `codereview`, and the version row are on the screen
+And the area of the services has 12 rows: the first 11 rows of the services, then the row `lines: 0 above, 13 below`
+
+### SC507 — A box that needs fewer rows
+
+Given the main session with 2 services, and a board pane of 40 rows
+When the board pane draws its frame
+Then the service box has 14 rows and no `lines:` row, and the task list has 26 rows
+
+### SC508 — The wheel on the service box
+
+Given the frame of SC506
+When the person turns the wheel down 1 step with the pointer on the service box
+Then the rows of the services move 3 rows, and the last row of the area is `lines: 3 above, 10 below`
+And the task list does not move
+And at the end of the list the row is `lines: 13 above, 0 below`, and 1 more step changes nothing
+And with the pointer on the task list, the wheel moves the task list, and the rows of the services do not move
+And an arrow key moves the task list, also with the pointer on the service box, and the rows of the services do not move
+
+### SC509 — The click areas after a scroll
+
+Given the frame of SC508 after 1 wheel step
+When the pointer is on the row of a service, then on line 1 of a service, then on the `lines:` row
+Then the click areas give the key of that service, then no key, then no key
+And in the board of a work, the worktree row gives the key `worktree:<service>` at its row on the screen
+
+### SC510 — A low pane
+
+Given the board pane of a work with 20 rows and 2 services with worktrees
+When the board pane draws its frame
+Then the title row, the 2 agents, the work rows and the version row show
+And the area of the services has 2 rows: the row of the first service, then the row `lines: 0 above, 9 below`
+
+### SC511 — The board as text
+
+Given the project of SC500
+When a person runs `loopness board show`
+Then the service list has the 2 lines of each service, and no `lines:` row
