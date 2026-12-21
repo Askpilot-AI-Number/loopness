@@ -161,7 +161,7 @@ And `loopness review start` for the same folder starts the review again
 And with a gate whose tests are not `pass` (exit 127), the tests part is `skipped: the tests of the gate did not pass`, and the other parts run
 And for a service with no tests command, the tests part does not start: `skipped: a service has no tests command`
 
-### SC528 — A result during the start of a part
+### SC536 — A result during the start of a part
 
 The start of a part can take some seconds. In that time, a part can write its result, and the gate can end.
 

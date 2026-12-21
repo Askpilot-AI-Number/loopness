@@ -1163,7 +1163,7 @@ fn sc212_a_red_gate() {
 }
 
 #[test]
-fn sc528_a_result_during_the_start_of_a_part() {
+fn sc536_a_result_during_the_start_of_a_part() {
     let (sandbox, server) = parts_session(
         "",
         &[

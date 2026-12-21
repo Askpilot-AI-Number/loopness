@@ -1,4 +1,4 @@
-//! The scenarios SC517 to SC527 of `docs/scenarios/workspace.md`: the restore of the reviewers.
+//! The scenarios SC525 to SC535 of `docs/scenarios/workspace.md`: the restore of the reviewers.
 //! They need tmux 3.2 or newer.
 #![cfg(unix)]
 
@@ -344,7 +344,7 @@ fn saved<'a>(workspace: &'a Value, name: &str, kind: &str) -> &'a Value {
 }
 
 #[test]
-fn sc517_a_reviewer_in_solo_mode() {
+fn sc525_a_reviewer_in_solo_mode() {
     let extra = "[agents.codereview]\nmodel = \"claude-sonnet-5-5\"\neffort = \"low\"\n";
     let shop = Shop::new(&["api", "web"], extra);
     shop.run("architect", &["pane", "open", "api", "web"]);
@@ -442,7 +442,7 @@ fn sc517_a_reviewer_in_solo_mode() {
 }
 
 #[test]
-fn sc518_a_reviewer_that_sent_its_report() {
+fn sc526_a_reviewer_that_sent_its_report() {
     let shop = Shop::new(&["api"], "");
     shop.run("architect", &["pane", "open", "api"]);
     shop.open_reviewer("api");
@@ -468,7 +468,7 @@ fn sc518_a_reviewer_that_sent_its_report() {
 }
 
 #[test]
-fn sc519_a_review_in_parts_mode_that_is_complete() {
+fn sc527_a_review_in_parts_mode_that_is_complete() {
     let extra = "[reviewers.parts.tests]\nmodel = \"claude-haiku-5-5\"\neffort = \"low\"\n";
     let shop = Shop::parts(&["api"], extra);
     shop.run("architect", &["pane", "open", "api"]);
@@ -543,7 +543,7 @@ fn sc519_a_review_in_parts_mode_that_is_complete() {
 }
 
 #[test]
-fn sc520_a_review_in_parts_mode_that_ran_at_the_stop() {
+fn sc528_a_review_in_parts_mode_that_ran_at_the_stop() {
     let shop = Shop::parts(&["api"], "part_timeout_minutes = 0.2\n");
     shop.open_reviewer("api");
     shop.review("api", "r1", "");
@@ -646,7 +646,7 @@ fn sc520_a_review_in_parts_mode_that_ran_at_the_stop() {
 }
 
 #[test]
-fn sc520_the_state_at_the_stop() {
+fn sc528_the_state_at_the_stop() {
     let shop = Shop::parts(&["api"], "part_limit = 1\n");
     shop.open_reviewer("api");
     shop.review("api", "r1", "correctness,scenarios");
@@ -696,7 +696,7 @@ fn sc520_the_state_at_the_stop() {
 }
 
 #[test]
-fn sc521_a_scheduled_close() {
+fn sc529_a_scheduled_close() {
     let shop = Shop::new(&["api"], "");
     shop.open_reviewer("api");
     let lead = "codereview-api";
@@ -726,7 +726,7 @@ fn sc521_a_scheduled_close() {
 }
 
 #[test]
-fn sc522_the_limit_of_the_reviewers() {
+fn sc530_the_limit_of_the_reviewers() {
     let shop = Shop::new(&["api", "app", "bot", "web"], "");
     for service in ["api", "app", "bot"] {
         shop.open_reviewer(service);
@@ -754,7 +754,7 @@ fn sc522_the_limit_of_the_reviewers() {
 }
 
 #[test]
-fn sc523_the_message_to_a_part() {
+fn sc531_the_message_to_a_part() {
     let shop = Shop::parts(&["api"], "");
     shop.open_reviewer("api");
     shop.review("api", "r1", "correctness,scenarios,tests");
@@ -835,7 +835,7 @@ fn sc523_the_message_to_a_part() {
 }
 
 #[test]
-fn sc523_a_part_that_cannot_take_the_message_now() {
+fn sc531_a_part_that_cannot_take_the_message_now() {
     let shop = Shop::parts(&["api"], "");
     let fake = format!(
         "{}/tests/fixtures/fake-claude.sh",
@@ -889,7 +889,7 @@ fn sc523_a_part_that_cannot_take_the_message_now() {
 }
 
 #[test]
-fn sc523_a_part_that_does_not_submit_the_message() {
+fn sc531_a_part_that_does_not_submit_the_message() {
     let shop = Shop::parts(&["api"], "");
     shop.open_reviewer("api");
     shop.review("api", "r1", "correctness,scenarios");
@@ -931,7 +931,7 @@ fn sc523_a_part_that_does_not_submit_the_message() {
 }
 
 #[test]
-fn sc524_the_runner_of_a_session_that_stopped() {
+fn sc532_the_runner_of_a_session_that_stopped() {
     let shop = Shop::parts(&["api"], "");
     shop.open_reviewer("api");
     write(&shop.sandbox.path("work/shop/wait"), "");
@@ -982,7 +982,7 @@ fn sc524_the_runner_of_a_session_that_stopped() {
 }
 
 #[test]
-fn sc524_the_new_runner_waits_for_the_old_runner() {
+fn sc532_the_new_runner_waits_for_the_old_runner() {
     let shop = Shop::parts(&["api"], "");
     shop.open_reviewer("api");
     write(&shop.sandbox.path("work/shop/wait"), "");
@@ -1030,7 +1030,7 @@ fn sc524_the_new_runner_waits_for_the_old_runner() {
 }
 
 #[test]
-fn sc524_the_files_of_a_runner_before() {
+fn sc532_the_files_of_a_runner_before() {
     let shop = Shop::parts(&["api"], "");
     shop.open_reviewer("api");
     let lead = "codereview-api";
@@ -1075,7 +1075,7 @@ fn sc524_the_files_of_a_runner_before() {
 }
 
 #[test]
-fn sc524_a_stop_while_a_part_starts() {
+fn sc532_a_stop_while_a_part_starts() {
     let shop = Shop::parts(&["api"], "");
     shop.open_reviewer("api");
     let part = "codereview-api-security";
@@ -1116,7 +1116,7 @@ fn sc524_a_stop_while_a_part_starts() {
 }
 
 #[test]
-fn sc525_a_reviewer_that_cannot_come_back() {
+fn sc533_a_reviewer_that_cannot_come_back() {
     let shop = Shop::parts(&["api"], "");
     shop.run("architect", &["pane", "open", "api"]);
     shop.open_reviewer("api");
@@ -1170,7 +1170,7 @@ fn sc525_a_reviewer_that_cannot_come_back() {
 }
 
 #[test]
-fn sc525_a_pane_with_the_name_or_the_options_of_a_different_pane() {
+fn sc533_a_pane_with_the_name_or_the_options_of_a_different_pane() {
     let shop = Shop::parts(&["api", "web"], "");
     shop.run("architect", &["pane", "open", "api"]);
     shop.open_reviewer("api");
@@ -1298,7 +1298,7 @@ fn does_not_continue(shop: &Shop, cause: &str, folders: &[&std::path::Path]) {
 }
 
 #[test]
-fn sc527_a_review_folder_outside_the_tasks() {
+fn sc535_a_review_folder_outside_the_tasks() {
     let (shop, outside) = stopped_review();
     let state: Value = serde_json::from_str(&read(&shop.folder("r1").join("state.json"))).unwrap();
     let tasks = shop.sandbox.real(CODEREVIEW).join("tasks");
@@ -1325,7 +1325,7 @@ fn sc527_a_review_folder_outside_the_tasks() {
 }
 
 #[test]
-fn sc527_a_review_folder_with_wrong_values() {
+fn sc535_a_review_folder_with_wrong_values() {
     let (shop, outside) = stopped_review();
     let folder = shop.folder("r1");
     let state = read(&folder.join("state.json"));
@@ -1389,7 +1389,7 @@ fn sc527_a_review_folder_with_wrong_values() {
 }
 
 #[test]
-fn sc526_the_part_limit_after_a_restore() {
+fn sc534_the_part_limit_after_a_restore() {
     let shop = Shop::parts(&["api", "web"], "part_limit = 1\n");
     let skip = "correctness,scenarios,tests";
     shop.open_reviewer("api");

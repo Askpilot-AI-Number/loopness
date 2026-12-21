@@ -77,7 +77,7 @@ fn sc37_a_pane_option() {
 }
 
 #[test]
-fn sc529_a_new_window_that_is_not_complete() {
+fn sc537_a_new_window_that_is_not_complete() {
     let server = TmuxServer::new();
     start(&server, "alpha");
     let spec = PaneSpec {

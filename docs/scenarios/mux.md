@@ -36,7 +36,7 @@ When Loopness sets the pane option `@loopness-test` to `busy`
 Then Loopness reads `busy` from the option
 And the pane option `@loopness-none`, which nobody set, has no value
 
-### SC529 — A new window that is not complete
+### SC537 — A new window that is not complete
 
 tmux 3.7c reads a `.` in the name of a window as the start of a pane. So the option of the new window fails, and the window is open.
 

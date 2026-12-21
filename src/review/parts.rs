@@ -15,7 +15,7 @@
 //!    lead 1 time (PARTS DONE).
 //!
 //! `state.json` has the state of each step. A runner that starts after a restore of the session
-//! continues from it (`docs/scenarios/workspace.md`, SC520): a complete step keeps its result, and
+//! continues from it (`docs/scenarios/workspace.md`, SC528): a complete step keeps its result, and
 //! each part that worked at the stop gets the message `REVIEW RESTORED` 1 time.
 //!
 //! The lead uses no context while it waits: it gets 1 message. The part panes stay open until
