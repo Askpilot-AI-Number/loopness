@@ -39,6 +39,21 @@ A session shows your agents in 1 tmux window, with a pane for each agent. The re
 - When agents worked at the stop, the Architect gets the message `RESTORED <session>: <agent>, <agent> worked at the stop.` after its CLI is ready. Their work stopped with the session: the Architect looks at their panes and continues the loop. A part of a review has the name `<reviewer>/<part>` in the message, for example `codereview-api/tests`.
 - A `workspace.json` that this Loopness cannot read, for example after an update to a newer format, gives a new session with a note. The old file stays as `workspace.unreadable.json`.
 
+## The update offer
+
+- When `loopness` starts a session in a terminal, it looks for a newer version of Loopness first. With a newer version, it asks a question before the session starts:
+
+  ```text
+  loopness v0.5.0 is available. The installed version is v0.3.3.
+  Update now? [y/N]
+  ```
+
+- `y` or `yes` runs the installer of the new version, as [`loopness self-update`](commands.md#loopness-self-update) does. Then the session starts with the new version. Enter and each other answer start the session with the installed version. The question comes again at the next start of a session.
+- When the update fails, Loopness shows the cause and waits for Enter. Then the session starts with the installed version.
+- For a program of Homebrew or of cargo, Loopness shows the command that updates it, and asks `Start the session with v0.3.3? [Y/n]`. `n` ends the command with no session.
+- An attach to a session that runs, `--no-attach`, `--stop` and a start with no terminal on the input or the output ask no question.
+- The check waits 3 seconds at most. With no network, the session starts with no question. `LOOPNESS_VERSION_CHECK=0` stops the check, and `LOOPNESS_RELEASES` gives a different repository, as for [the board](board.md).
+
 ## The positions of the panes
 
 - The blue button moves a pane. In the Architect pane, the skill `/pane-position` moves a pane too.

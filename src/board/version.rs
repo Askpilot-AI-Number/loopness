@@ -35,14 +35,16 @@ pub(crate) fn numbers(text: &str) -> Option<Vec<u64>> {
     parts.filter(|parts| parts.len() == 3)
 }
 
-/// The longest time of 1 check: a slow network does not stop `board show` for long.
-const TIMEOUT: Duration = Duration::from_secs(15);
+/// The longest time of 1 check: a slow network does not stop `board show` for long. The start of a
+/// session has a shorter limit (`src/offer.rs`).
+pub const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// The newest version in the tags of the repository, or None when the check fails or the repository
-/// has no version tag. A version tag is `vX.Y.Z`. `git ls-remote --tags --refs` gives
-/// `<commit>\trefs/tags/<tag>` lines. The tags need no login: no credential helper runs, so no
-/// window or browser asks for one (`GCM_INTERACTIVE` is for Git Credential Manager).
-pub fn latest(repository: &str) -> Option<String> {
+/// The newest version in the tags of the repository, or None when the check fails, has no answer
+/// after `timeout`, or the repository has no version tag. A version tag is `vX.Y.Z`. `git ls-remote
+/// --tags --refs` gives `<commit>\trefs/tags/<tag>` lines. The tags need no login: no credential
+/// helper runs, so no window or browser asks for one (`GCM_INTERACTIVE` is for Git Credential
+/// Manager).
+pub fn latest(repository: &str, timeout: Duration) -> Option<String> {
     let args = [
         "-c",
         "credential.helper=",
@@ -51,7 +53,7 @@ pub fn latest(repository: &str) -> Option<String> {
         "--refs",
         repository,
     ];
-    let text = git::timed(None, &args, TIMEOUT)?;
+    let text = git::timed(None, &args, timeout)?;
     text.lines()
         .filter_map(|line| line.split_once("\trefs/tags/v"))
         .filter_map(|(_, version)| numbers(version).map(|key| (key, version.trim())))
@@ -66,10 +68,10 @@ pub fn newer(local: &str, remote: &str) -> Option<String> {
 }
 
 /// The newer version of loopness in the repository of the releases, or None: no newer version, a
-/// check that fails, or a check that the environment stops.
-pub fn check() -> Option<String> {
+/// check that fails or has no answer after `timeout`, or a check that the environment stops.
+pub fn check(timeout: Duration) -> Option<String> {
     if !enabled() {
         return None;
     }
-    newer(INSTALLED, &latest(&repository())?)
+    newer(INSTALLED, &latest(&repository(), timeout)?)
 }

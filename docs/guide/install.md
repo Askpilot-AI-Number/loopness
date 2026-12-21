@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Ask
 
 **Homebrew and crates.io:** Loopness is not there yet.
 
-**Update:** `loopness self-update` installs the newest release with its installer. For a program of Homebrew or of cargo, it gives the command that updates it.
+**Update:** `loopness self-update` installs the newest release with its installer. For a program of Homebrew or of cargo, it gives the command that updates it. `loopness` also offers a newer version when it starts a session: [The session](session.md#the-update-offer) tells more.
 
 ## Uninstall
 

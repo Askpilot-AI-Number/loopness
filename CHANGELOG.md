@@ -22,6 +22,7 @@
 - The runner of a review ends with its session, and it stops its gate. Before, it lived after a stop, and it wrote an error into the state of the review (SC524).
 - A CLI that ends at once does not close the hidden window of a reviewer or a part (SC523).
 - `loopness --stop` and the popup of the red button of the Architect tell that the next `loopness` restores the session (SC480).
+- `loopness` offers a newer version when it starts a session in a terminal. `y` runs the installer of the new release, and the session starts with the new program. For a program of Homebrew or of cargo, it shows the update command. The check waits 3 seconds at most, and `LOOPNESS_VERSION_CHECK=0` stops it (SC517 to SC524).
 - The CI job `mutants` of Loopness fails on each missed mutant, also when a timeout occurs in the same job, and its log names each missed mutant and each timeout. The new job `mutants-baseline` runs the tests with no mutant first: if a test fails, the `mutants` jobs do not start (SC513 to SC516).
 
 ## 0.3.3 — 2026-12-20
