@@ -471,6 +471,142 @@ fn sc403_a_report_with_no_lines() {
     }
 }
 
+/// The CI workflow.
+#[cfg(unix)]
+const CI: &str = include_str!("../.github/workflows/ci.yml");
+
+/// The lines of the job `id` of the CI workflow.
+#[cfg(unix)]
+fn ci_job(id: &str) -> Vec<&'static str> {
+    CI.lines()
+        .skip_while(|line| *line != format!("  {id}:"))
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("   "))
+        .collect()
+}
+
+/// Run the step "The mutants" of the CI job `mutants` as GitHub does. cargo-mutants gives the exit
+/// code `code`, and its result files have the lines `lists`: the missed mutants and the timeouts.
+/// With no `lists`, it makes no result files. The result is the log and the exit code of the step.
+#[cfg(unix)]
+fn mutants_step(code: i32, lists: Option<[&str; 2]>) -> (String, Option<i32>) {
+    let folder = tempfile::tempdir().unwrap();
+    if let Some([missed, timeouts]) = lists {
+        common::write(&folder.path().join("mutants.out/missed.txt"), missed);
+        common::write(&folder.path().join("mutants.out/timeout.txt"), timeouts);
+    }
+    let step: Vec<&str> = ci_job("mutants")
+        .into_iter()
+        .skip_while(|line| *line != "      - name: The mutants")
+        .skip(2)
+        .take_while(|line| line.starts_with("          "))
+        .collect();
+    assert!(!step.is_empty(), "the step has no commands");
+    let step = step.join("\n").replace("${{ matrix.shard }}", "4");
+    // The function takes the place of cargo: no test runs cargo-mutants.
+    let script = format!("cargo() {{ return {code}; }}\n{step}\n");
+    let output = Command::new("bash")
+        .args(["--noprofile", "--norc", "-e", "-o", "pipefail", "-c"])
+        .arg(script)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env("RUNNER_TEMP", folder.path())
+        .output()
+        .expect("run the step");
+    let log = [output.stdout, output.stderr].concat();
+    (
+        String::from_utf8_lossy(&log).into_owned(),
+        output.status.code(),
+    )
+}
+
+/// 3 lines of the result files of cargo-mutants 27.1.0, from the CI run 50726832968.
+#[cfg(unix)]
+const MUTANTS: [&str; 3] = [
+    "src/session/restore.rs:308:63: replace < with <= in Restore<'a>::resume_state",
+    "src/session/restore.rs:316:23: replace >= with < in Restore<'a>::resume_state",
+    "src/session/restore.rs:316:13: replace || with && in Restore<'a>::resume_state",
+];
+
+#[cfg(unix)]
+#[test]
+fn sc513_missed_mutants_and_a_timeout() {
+    let [first, second, timeout] = MUTANTS;
+
+    let (log, code) = mutants_step(
+        3,
+        Some([&format!("{first}\n{second}\n"), &format!("{timeout}\n")]),
+    );
+
+    assert_eq!(code, Some(2), "{log}");
+    for line in [
+        format!("MISSED {first}\n"),
+        format!("MISSED {second}\n"),
+        format!("TIMEOUT {timeout}\n"),
+    ] {
+        assert!(log.contains(&line), "{line}: {log}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn sc514_only_timeouts() {
+    let timeout = MUTANTS[2];
+
+    let (log, code) = mutants_step(3, Some(["", &format!("{timeout}\n")]));
+
+    assert_eq!(code, Some(0), "{log}");
+    assert!(log.contains(&format!("TIMEOUT {timeout}\n")), "{log}");
+    assert!(!log.contains("MISSED"), "{log}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sc515_only_missed_mutants_and_no_mutant() {
+    let missed = MUTANTS[0];
+
+    let (log, code) = mutants_step(2, Some([&format!("{missed}\n"), ""]));
+
+    assert_eq!(code, Some(2), "{log}");
+    assert!(log.contains(&format!("MISSED {missed}\n")), "{log}");
+    assert!(!log.contains("TIMEOUT"), "{log}");
+    for lists in [Some(["", ""]), None] {
+        let (log, code) = mutants_step(0, lists);
+        assert_eq!(code, Some(0), "{lists:?}: {log}");
+    }
+    for error in [1, 4, 5, 6, 70] {
+        let (log, code) = mutants_step(error, None);
+        assert_eq!(code, Some(error), "{log}");
+    }
+}
+
+/// No test can run the workflow, so this test reads its text.
+#[cfg(unix)]
+#[test]
+fn sc516_the_tests_fail_with_no_mutant() {
+    let mutants = ci_job("mutants");
+    let baseline = ci_job("mutants-baseline");
+
+    // GitHub skips a job when a job of its `needs` failed. A status function in its `if`, for
+    // example `always()`, turns that off.
+    assert!(mutants.contains(&"    needs: mutants-baseline"));
+    let pull_request = "    if: github.event_name == 'pull_request'";
+    for (job, lines) in [("mutants", &mutants), ("mutants-baseline", &baseline)] {
+        assert!(lines.contains(&pull_request), "{job}");
+        // The same system and the same tmux.
+        assert!(lines.contains(&"    runs-on: ubuntu-latest"), "{job}");
+        assert!(
+            lines.contains(&"        run: sh scripts/install-tmux.sh"),
+            "{job}"
+        );
+    }
+    assert!(baseline.contains(&"        run: cargo test --locked"));
+    assert!(
+        !baseline
+            .iter()
+            .any(|line| line.contains("continue-on-error"))
+    );
+}
+
 /// SC295 needs the coverage build of `cargo llvm-cov`: `sh scripts/quality.sh`.
 #[cfg(all(coverage, unix))]
 mod stopped {
