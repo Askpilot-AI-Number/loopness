@@ -3275,12 +3275,17 @@ mod sandbox {
             "50",
         ]);
         let board = board_pane(&server).expect("the board");
-        let api = board_row(&server, &board, "▇ api");
+        board_row(&server, &board, "▇ api");
         std::fs::remove_file(&copy).unwrap();
 
-        board_input(&server, &board, &press(3, api));
-
-        wait_for(&server.tmux, &board.id, "api: cannot start loopness: ");
+        let message = "api: cannot start loopness: ";
+        input_until(
+            &server,
+            &board,
+            || press(3, board_row(&server, &board, "▇ api")),
+            message,
+            || server.tmux.capture(&board.id).unwrap().contains(message),
+        );
     }
 
     #[test]
@@ -3555,9 +3560,10 @@ mod sandbox {
                 .filter(|pane| pane.options[0] == "api")
                 .count()
         };
-        // No new size for 4 seconds: the pass of the board waits 2 seconds again.
+        // No new size for 5 seconds: the pass of the board waits 2 seconds again. The board reads
+        // each 2 seconds, so the new size comes in the middle between 2 reads, not at a read.
         let api = board_row(&server, &board, "▇ api");
-        sleep(Duration::from_secs(4));
+        sleep(Duration::from_secs(5));
         // A smaller window, then at once a click on the row of `api` of the old frame. The board
         // does not know the new size yet: it drops the click.
         server.raw(&["resize-window", "-t", "=shop:agents", "-y", "44"]);

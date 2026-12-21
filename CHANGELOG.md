@@ -19,6 +19,8 @@
 - After a restore, the Architect gets `RESTORED <session>: <agent>, <agent> worked at the stop.` when agents worked at the stop. The skill `delegate` tells it to look at their panes and continue the loop (SC475).
 - `loopness --stop` and the popup of the red button of the Architect tell that the next `loopness` restores the session (SC480).
 - `loopness` offers a newer version when it starts a session in a terminal. `y` runs the installer of the new release, and the session starts with the new program. For a program of Homebrew or of cargo, it shows the update command. The check waits 3 seconds at most, and `LOOPNESS_VERSION_CHECK=0` stops it (SC517 to SC524).
+- The "needs you" icon: the right end of the title line of the board shows the number of the panes that wait for you, bright red with 1 pane or more and grey with 0. The reviewers and their parts in the hidden windows count too. A click shows the list of these panes, and a click on a row goes to the pane. The icon needs tmux 3.7 or newer (SC538 to SC545).
+- The board reads the state of the panes each 2 seconds, also while the mouse moves on it. Before, a movement of the mouse could make a read 2 seconds later (SC539).
 - The CI job `mutants` of Loopness fails on each missed mutant, also when a timeout occurs in the same job, and its log names each missed mutant and each timeout. The new job `mutants-baseline` runs the tests with no mutant first: if a test fails, the `mutants` jobs do not start (SC513 to SC516).
 
 ## 0.3.3 — 2026-12-20

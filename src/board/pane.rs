@@ -17,6 +17,7 @@ use crate::config::{self, Config};
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
 use crate::output::{self, result};
 use crate::session::{self, Project, agent_window, apply_tree, layout, panes};
+use crate::ui::buttons::NEEDS_YOU;
 use crate::ui::model::Selection;
 use crate::ui::{self, dialog};
 use anyhow::{Context, Result, bail};
@@ -482,6 +483,11 @@ fn runtimes(config: &Config, clis: &Clis) -> BTreeMap<String, (String, String)> 
         .collect()
 }
 
+/// The board pane. `place` starts the board in a pane, so tmux gives it `TMUX_PANE` (tmux 3.7c).
+fn own_pane() -> PaneId {
+    PaneId(std::env::var("TMUX_PANE").unwrap_or_default())
+}
+
 /// The seconds since 1970 now.
 fn seconds_now() -> f64 {
     SystemTime::now()
@@ -794,12 +800,20 @@ impl Watch {
         (hover, tooltip)
     }
 
-    /// The time until the next read of the state.
+    /// The time between 2 reads of the state.
     fn period(&self) -> Duration {
         let fast = self.fast_until.is_some_and(|until| Instant::now() < until)
             || self.asking.is_some()
             || !self.opening.is_empty();
         if fast { FAST } else { STATE_PERIOD }
+    }
+
+    /// The time until the next read of the state: the rest of the period. A pass between 2 reads,
+    /// for example for a movement of the mouse, does not make the next read later.
+    fn next_read(&self) -> Duration {
+        self.state_at.map_or(Duration::ZERO, |at| {
+            self.period().saturating_sub(at.elapsed())
+        })
     }
 
     /// Read the board file, the panes and the tooltip of a title-line button when the period
@@ -814,9 +828,24 @@ impl Watch {
         }
         self.cells = pane_states(&self.tmux, self.project.session());
         self.main_cells = main_panes(&self.tmux, &self.project, &self.cells);
+        self.write_needs_you();
         self.read_config();
         self.read_title_tip();
         self.state_at = Some(Instant::now());
+    }
+
+    /// Write the number of the panes that wait for a person into the pane option of this pane: the
+    /// "needs you" icon shows it. When tmux gives no list, the number from before stays. tmux draws
+    /// the full screen of each client again for each write of an option, also with the same value
+    /// (tmux 3.7c): write only a different number.
+    fn write_needs_you(&self) {
+        if let Ok(waiting) = session::waiting_panes(&self.tmux, self.project.session()) {
+            let (own, count) = (own_pane(), waiting.len().to_string());
+            let shown = self.tmux.pane_option(&own, NEEDS_YOU).ok().flatten();
+            if shown.as_ref() != Some(&count) {
+                let _ = self.tmux.set_pane_option(&own, NEEDS_YOU, &count);
+            }
+        }
     }
 
     /// Read the config and the model caches again: `loopness model` or a person can change the config
@@ -833,9 +862,7 @@ impl Watch {
 
     /// The tooltip of a title-line button in the pane option of this pane: `<time>\t<text>`.
     fn read_title_tip(&mut self) {
-        // `place` starts the board in a pane, so tmux gives it `TMUX_PANE` (tmux 3.7c).
-        let own = PaneId(std::env::var("TMUX_PANE").unwrap_or_default());
-        let Ok(Some(value)) = self.tmux.pane_option(&own, TOOLTIP) else {
+        let Ok(Some(value)) = self.tmux.pane_option(&own_pane(), TOOLTIP) else {
             return;
         };
         let Some((when, text)) = value.split_once('\t') else {
@@ -1341,7 +1368,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
             break;
         }
         let received = input.recv_timeout(next_period(
-            watch.period(),
+            watch.next_read(),
             Instant::now(),
             resized_until,
             watch.pointer.map(|_| watch.hover_until),

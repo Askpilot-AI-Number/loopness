@@ -10,8 +10,8 @@ use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::{AGENT, STATE};
 use crate::config;
 use crate::messaging::log;
-use crate::mux::{Mux, PaneId, Tmux};
-use crate::session::reviewer::LEAD;
+use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
+use crate::session::reviewer::{LEAD, PART};
 use crate::session::work::OPTION as WORK;
 use crate::session::{
     self, BOARD, BOX, Project, agent_window, panes, position, reviewer, shell_quote,
@@ -25,8 +25,15 @@ use std::path::{Path, PathBuf};
 pub const MIN_TMUX: &str = "3.7";
 /// The session option that holds the root of the project, for a click.
 pub const ROOT: &str = "@loopness-root";
+/// The pane option of the board pane with the number of the panes that wait for a person: the
+/// "needs you" icon shows it.
+pub const NEEDS_YOU: &str = "@loopness-needs-you";
+/// The colors of the "needs you" icon: with 1 pane or more, and with 0.
+const RED: &str = "#ff0000";
+const GREY: &str = "#585858";
 
-/// The action of a button. The board pane has 2 buttons of its own: clear and log.
+/// The action of a button. The board pane has 3 buttons of its own: clear, log and the "needs you"
+/// icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Action {
     Close,
@@ -36,9 +43,10 @@ pub enum Action {
     ClearBoard,
     Log,
     Back,
+    NeedsYou,
 }
 
-const ACTIONS: [Action; 7] = [
+const ACTIONS: [Action; 8] = [
     Action::Close,
     Action::Minimize,
     Action::Zoom,
@@ -46,6 +54,7 @@ const ACTIONS: [Action; 7] = [
     Action::ClearBoard,
     Action::Log,
     Action::Back,
+    Action::NeedsYou,
 ];
 
 impl Action {
@@ -58,6 +67,7 @@ impl Action {
             Action::ClearBoard => "clear-board",
             Action::Log => "log",
             Action::Back => "back",
+            Action::NeedsYou => "needs-you",
         }
     }
 
@@ -71,6 +81,7 @@ impl Action {
             Action::ClearBoard => 4,
             Action::Log => 5,
             Action::Back => 6,
+            Action::NeedsYou => 7,
         }
     }
 
@@ -84,6 +95,7 @@ impl Action {
             Action::Move => "#0a84ff",
             Action::Log => "#ff00ff",
             Action::Back => "#0a84ff",
+            Action::NeedsYou => RED,
         }
     }
 }
@@ -104,10 +116,21 @@ fn button(action: Action, state: Option<&str>) -> String {
     }
 }
 
+/// The "needs you" icon: 1 space, the number of the pane option `NEEDS_YOU`, 1 space. The number 0
+/// and no number are false in a condition of a format (checked with tmux 3.7c).
+fn icon() -> String {
+    format!(
+        "#[range=control|{}]#[fg=#ffffff]#{{?{NEEDS_YOU},#[bg={}]#[bold],#[bg={GREY}]}} #{{?{NEEDS_YOU},#{{{NEEDS_YOU}}},0}} #[norange]",
+        Action::NeedsYou.control(),
+        Action::NeedsYou.color()
+    )
+}
+
 /// The title line of an agent pane with the buttons: close, minimize and zoom at the left, then
 /// the title and the model, and move at the right end. The Architect has no move button. After the
 /// move button come 1 space and 2 lines of the border, so the right end has the space of the left.
-/// The board pane has its clear and log buttons at the left.
+/// The board pane has its clear and log buttons at the left, and the "needs you" icon at the right
+/// end.
 pub fn border_format() -> String {
     let left = format!(
         " {}{}{} ",
@@ -121,10 +144,11 @@ pub fn border_format() -> String {
         button(Action::Log, None)
     );
     let right = format!(" {} #[default]══", button(Action::Move, None));
+    let board_right = format!(" {}#[default] ══", icon());
     format!(
         "#[bold]#{{?{AGENT},{left},#{{?{BOARD},{board},}}}}#[fg=default]#{{@loopness-title}}#[nobold]\
          #{{?@loopness-model, (#{{@loopness-model}}),}} #[align=right]\
-         #{{?{AGENT},#{{?#{{==:#{{{AGENT}}},architect}},,{right}}},}}"
+         #{{?{AGENT},#{{?#{{==:#{{{AGENT}}},architect}},,{right}}},#{{?{BOARD},{board_right},}}}}"
     )
 }
 
@@ -177,6 +201,7 @@ fn tooltip_text(action: Action, agent: &str, session: &str) -> String {
         Action::ClearBoard => "Remove each task of the board. A question comes first.".to_string(),
         Action::Log => "Show the loop log of this session.".to_string(),
         Action::Back => "Show the window of the agents again.".to_string(),
+        Action::NeedsYou => "Show the panes that wait for you.".to_string(),
     }
 }
 
@@ -256,7 +281,7 @@ fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
     };
     let work = Some(work.to_string()).filter(|work| !work.is_empty());
     let files = session::work::state(Path::new(root), work.as_deref());
-    let busy = state == "busy" && dead != "1";
+    let busy = [state, dead] == ["busy", "0"];
     match action {
         Action::Close if agent == "architect" => {
             close_session(tmux, session, client, (root, work), &files)
@@ -272,6 +297,39 @@ fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
         Action::Move => move_pane(tmux, session, window, pane, client),
         Action::ClearBoard => clear_board(tmux, client, &files),
         Action::Log => ui::show_log(tmux, client, &log::path(&files)),
+        Action::NeedsYou => needs_you(tmux, session, client),
+    }
+}
+
+/// The "needs you" icon: the list of the panes of `session` that wait for a person. The pane of the
+/// row that the person clicks gets the focus.
+fn needs_you(tmux: &Tmux, session: &str, client: &str) -> Result<()> {
+    let mut waiting: Vec<(String, PaneId)> = session::waiting_panes(tmux, session)?
+        .into_iter()
+        .map(|pane| (row_text(tmux, &pane), pane.id))
+        .collect();
+    waiting.sort_by(|a, b| a.0.cmp(&b.0));
+    let popup = Popup::NeedsYou {
+        panes: waiting.iter().map(|(text, _)| text.clone()).collect(),
+    };
+    let answer = ui::ask(tmux, client, &popup)?;
+    let row = usize::try_from(answer - ui::dialog::CHOICE).ok();
+    let Some((text, pane)) = row.and_then(|row| waiting.get(row)) else {
+        return Ok(());
+    };
+    // The popup can stay open for a long time, and the error of tmux has only the ID of the pane.
+    if tmux.focus(pane).is_err() {
+        bail!("the pane of {text} closed. Click the icon again for a new list.");
+    }
+    Ok(())
+}
+
+/// The text of the row of a pane that waits: the name of its agent, or the reviewer and the part.
+fn row_text(tmux: &Tmux, pane: &PaneInfo) -> String {
+    let option = |name: &str| tmux.pane_option(&pane.id, name).ok().flatten();
+    match (option(LEAD), option(PART)) {
+        (Some(lead), Some(part)) => format!("{lead} · {part}"),
+        _ => pane.options[0].clone(),
     }
 }
 

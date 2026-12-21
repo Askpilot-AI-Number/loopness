@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Mode, PROGRAM, Sandbox, Terminal, TmuxServer, write};
+use common::{Mode, PROGRAM, Sandbox, Terminal, TmuxServer, wait_for, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use std::process::{Command, Output};
@@ -733,4 +733,425 @@ fn sc343_the_other_answers_and_tooltips_of_the_buttons() {
     terminal.click_text(" Yes ", "Yes");
     until("the end of the reviewer of web", || web_box().is_none());
     ended(child);
+}
+
+/// The session `shop` with the panes of the Architect, `api` and the board, and a terminal that
+/// shows it.
+fn board_session() -> (Sandbox, TmuxServer, Terminal) {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    let server = TmuxServer::new();
+    success(&loopness(&sandbox, &server, &["--no-attach"]));
+    success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+    (sandbox, server, terminal)
+}
+
+/// `board_session` with the reviewer `codereview-api` and its part `tests` in hidden windows, and
+/// the panes of `api`, the lead and the part wait for a person. The last value is the part.
+fn three_wait() -> (Sandbox, TmuxServer, Terminal, PaneId) {
+    let (sandbox, server, terminal) = board_session();
+    // The window of the part comes before the window of the lead: tmux gives the panes in that
+    // order, and the popup in the order of the row texts.
+    let part = PaneId(server.raw(&[
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "=shop",
+        "-n",
+        "codereview-api-tests",
+        "/bin/sleep 600",
+    ]));
+    for (option, value) in [
+        ("@loopness-agent", "codereview-api-tests"),
+        ("@loopness-review-part", "tests"),
+        ("@loopness-review-lead", "codereview-api"),
+    ] {
+        server.tmux.set_pane_option(&part, option, value).unwrap();
+    }
+    open_reviewer(&sandbox, &server);
+    for pane in [&pane_id(&server, "api"), &lead_id(&server), &part] {
+        waits(&server, pane, true);
+    }
+    until("3 on the icon", || icon(&server).contains(" 3 "));
+    terminal.settled(&server, "shop");
+    (sandbox, server, terminal, part)
+}
+
+/// Open the reviewer `codereview-api`, and wait until its review box has the height of its 1 row: the
+/// box fits its height after the open, and the board then gets a new size.
+fn open_reviewer(sandbox: &Sandbox, server: &TmuxServer) {
+    success(&loopness(sandbox, server, &["reviewer", "open", "api"]));
+    until("the height of the review box", || {
+        let panes = server.tmux.panes("shop", &["@loopness-box"]).unwrap();
+        panes
+            .iter()
+            .any(|pane| pane.options[0] == "1" && pane.height == 1)
+    });
+}
+
+/// The pane of the lead of `codereview-api`: not its review box.
+fn lead_id(server: &TmuxServer) -> PaneId {
+    server
+        .tmux
+        .panes("shop", &["@loopness-agent", "@loopness-box"])
+        .unwrap()
+        .into_iter()
+        .find(|pane| pane.options[0] == "codereview-api" && pane.options[1] != "1")
+        .expect("the pane of the lead")
+        .id
+}
+
+/// Set or remove the waiting mark of a pane, as the hook program of its CLI does.
+fn waits(server: &TmuxServer, pane: &PaneId, waits: bool) {
+    let change = if waits { "-p" } else { "-pu" };
+    let mut args = vec!["set-option", change, "-t", &pane.0, "@loopness-waiting"];
+    args.extend(waits.then_some("1"));
+    server.raw(&args);
+}
+
+fn board(server: &TmuxServer) -> loopness::mux::PaneInfo {
+    let panes = server.tmux.panes("shop", &["@loopness-board"]).unwrap();
+    panes
+        .into_iter()
+        .find(|pane| pane.options[0] == "1")
+        .expect("the board pane")
+}
+
+/// The title line of a pane, with its styles.
+fn title_line(server: &TmuxServer, pane: &PaneId) -> String {
+    server.raw(&[
+        "display-message",
+        "-p",
+        "-t",
+        &pane.0,
+        "#{E:pane-border-format}",
+    ])
+}
+
+/// The right end of the title line of the board pane.
+fn icon(server: &TmuxServer) -> String {
+    let title = title_line(server, &board(server).id);
+    let (_, right) = title.split_once("#[align=right]").expect("a right end");
+    right.to_string()
+}
+
+/// The column and the row of the number of the icon: 1 digit, 1 space, 1 space of the title line
+/// and 2 lines of the border are at the right end.
+fn icon_place(server: &TmuxServer) -> (usize, usize) {
+    let board = board(server);
+    (board.left + board.width - 4, board.top)
+}
+
+fn click_icon(server: &TmuxServer, terminal: &Terminal) {
+    let (x, y) = icon_place(server);
+    terminal.click(x, y);
+}
+
+/// The active pane of the window that the client shows.
+fn active_pane(server: &TmuxServer) -> String {
+    server.raw(&["display-message", "-p", "-t", "=shop:", "#{pane_id}"])
+}
+
+/// The icon with the number 0: white on grey, and not bold.
+const GREY_ICON: &str = "#[range=control|7]#[fg=#ffffff]#[bg=#585858] 0 #[norange]";
+
+#[test]
+fn sc538_the_icon_with_no_pane_that_waits() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (sandbox, server, terminal) = board_session();
+    open_reviewer(&sandbox, &server);
+    terminal.settled(&server, "shop");
+
+    let shown = icon(&server);
+    assert!(shown.contains(GREY_ICON), "{shown}");
+    // The place on the screen: the number, 2 spaces and 2 lines of the border end the title line.
+    let (x, y) = icon_place(&server);
+    let screen = terminal.screen();
+    let row: Vec<char> = screen.lines().nth(y - 1).unwrap().chars().collect();
+    let end: String = row[x - 2..x + 4].iter().collect();
+    assert_eq!(end, " 0  ══", "{screen}");
+    // The colors on the screen: white on grey.
+    let colors = terminal.screen_with_colors();
+    let row = colors.lines().nth(y - 1).unwrap();
+    assert!(
+        row.contains("38;2;255;255;255m\x1b[48;2;88;88;88m 0 "),
+        "{row:?}"
+    );
+    // Each other pane has no icon: also the lead in its hidden window.
+    let own = board(&server).id;
+    let panes = server.tmux.panes("shop", &[]).unwrap();
+    assert_eq!(panes.len(), 5, "{panes:?}");
+    for pane in panes.iter().filter(|pane| pane.id != own) {
+        let title = title_line(&server, &pane.id);
+        assert!(!title.contains("range=control|7"), "{title}");
+    }
+    let keys = server.raw(&["list-keys", "-T", "root"]);
+    for (key, command) in [("MouseDown1", "button"), ("MouseDown3", "tooltip")] {
+        let line = keys
+            .lines()
+            .find(|line| line.contains(&format!("{key}Control7 ")))
+            .unwrap_or_else(|| panic!("{keys}"));
+        assert!(line.contains(&format!("{command} needs-you ")), "{line}");
+    }
+    // Nothing changes: the client gets no output for 3 seconds, more than 1 period of the board. The
+    // full frames after the new size of the board come first (3 seconds).
+    let written = || server.raw(&["list-clients", "-F", "#{client_written}"]);
+    let start = Instant::now();
+    let (mut bytes, mut since) = (written(), Instant::now());
+    while since.elapsed() < Duration::from_secs(3) {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the client gets output with no end"
+        );
+        sleep(Duration::from_millis(100));
+        let now = written();
+        if now != bytes {
+            (bytes, since) = (now, Instant::now());
+        }
+    }
+}
+
+#[test]
+fn sc539_a_pane_waits() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (_sandbox, server, terminal) = board_session();
+    let api = pane_id(&server, "api");
+    let own = board(&server);
+    // The time just after a read of the panes: the board wrote its number over the 9. The next
+    // read comes a full period later.
+    let after_a_read = || {
+        server
+            .tmux
+            .set_pane_option(&own.id, "@loopness-needs-you", "9")
+            .unwrap();
+        until("a new number", || !icon(&server).contains(" 9 "));
+    };
+    let in_time = |start: Instant, text: &str| {
+        until(text, || icon(&server).contains(text));
+        let time = start.elapsed();
+        assert!(time <= Duration::from_secs(3), "{time:?}: {text}");
+    };
+
+    after_a_read();
+    waits(&server, &api, true);
+    let start = Instant::now();
+    // A movement of the mouse on the board between 2 reads does not make the next read later.
+    sleep(Duration::from_millis(1700));
+    terminal.motion(own.left + 10, own.top + 5);
+
+    in_time(
+        start,
+        "#[range=control|7]#[fg=#ffffff]#[bg=#ff0000]#[bold] 1 #[norange]",
+    );
+    let (_, y) = icon_place(&server);
+    until("the red icon on the screen", || {
+        let colors = terminal.screen_with_colors();
+        let row = colors.lines().nth(y - 1).unwrap_or_default().to_string();
+        row.contains("\x1b[1m\x1b[38;2;255;255;255m\x1b[48;2;255;0;0m 1 ")
+    });
+
+    after_a_read();
+    waits(&server, &api, false);
+
+    in_time(Instant::now(), GREY_ICON);
+}
+
+#[test]
+fn sc540_the_panes_of_the_hidden_windows_count() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (sandbox, server, _terminal, part) = three_wait();
+    // A task that waits for the person, and an agent pane of a different session that waits.
+    success(&loopness(
+        &sandbox,
+        &server,
+        &["board", "add", "api", "Choose", "--status", "you"],
+    ));
+    let other = PaneId(server.raw(&[
+        "new-session",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-s",
+        "shop-fix",
+        "/bin/sleep 600",
+    ]));
+    let set = |pane: &PaneId, name: &str, value: &str| {
+        server.tmux.set_pane_option(pane, name, value).unwrap();
+    };
+    set(&other, "@loopness-agent", "web");
+    waits(&server, &other, true);
+    let own = board(&server).id;
+    // The next write of the board has the number again.
+    let written = || {
+        set(&own, "@loopness-needs-you", "9");
+        until("a new number", || !icon(&server).contains(" 9 "));
+        icon(&server)
+    };
+    let shown = written();
+    assert!(shown.contains(" 3 "), "{shown}");
+
+    // The program of the part ends, and its pane stays: the mark does not count any more.
+    server.raw(&["set-option", "-w", "-t", &part.0, "remain-on-exit", "on"]);
+    let pid = server.raw(&["display-message", "-p", "-t", &part.0, "#{pane_pid}"]);
+    let killed = Command::new("kill").arg(&pid).status().unwrap();
+    assert!(killed.success());
+    until("the end of the program", || {
+        server.raw(&["display-message", "-p", "-t", &part.0, "#{pane_dead}"]) == "1"
+    });
+    let shown = written();
+    assert!(shown.contains(" 2 "), "{shown}");
+}
+
+#[test]
+fn sc541_the_popup_of_the_icon() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (_sandbox, server, terminal, _part) = three_wait();
+    let active = active_pane(&server);
+
+    click_icon(&server, &terminal);
+
+    terminal.wait_for("NEEDS YOU  3");
+    let row = |text: &str| terminal.find_in(text, text).1;
+    // The row of the lead is the row after `api`, and the row of the part is the last row.
+    let (_, heading) = terminal.find_in("NEEDS YOU  3", "NEEDS YOU  3");
+    let part = row("codereview-api · tests");
+    assert_eq!(part, heading + 6, "{}", terminal.screen());
+    let screen = terminal.screen();
+    let inside = |line: usize| -> String {
+        let text = screen.lines().nth(line - 1).unwrap();
+        let after = text.split_once('│').expect("the border of the popup").1;
+        after.split('│').next().unwrap().trim().to_string()
+    };
+    assert_eq!(inside(part - 2), "api");
+    assert_eq!(inside(part - 1), "codereview-api");
+    assert_eq!(inside(part), "codereview-api · tests");
+    terminal.keys(&["Escape"]);
+    terminal.keys(&["C-c"]);
+    terminal.click(2, 2);
+    terminal.click_text("NEEDS YOU  3", "NEEDS YOU  3");
+    sleep(Duration::from_millis(500));
+    let screen = terminal.screen();
+    assert!(screen.contains("NEEDS YOU  3"), "{screen}");
+
+    terminal.click_text(" Close ", "Close");
+
+    terminal.wait_gone("NEEDS YOU  3");
+    assert_eq!(active_pane(&server), active);
+}
+
+#[test]
+fn sc542_a_click_on_a_row_of_the_popup() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (_sandbox, server, terminal, part) = three_wait();
+    let api = pane_id(&server, "api");
+    assert_ne!(active_pane(&server), api.0);
+    // The first row is 2 rows above the row of the part.
+    let first_row = || {
+        let (x, y) = terminal.find_in("codereview-api · tests", "codereview-api · tests");
+        terminal.click(x, y - 2);
+    };
+
+    click_icon(&server, &terminal);
+    first_row();
+
+    terminal.wait_gone("NEEDS YOU");
+    until("the focus of api", || active_pane(&server) == api.0);
+
+    click_icon(&server, &terminal);
+    terminal.click_text("codereview-api · tests", "codereview-api · tests");
+
+    terminal.wait_gone("NEEDS YOU");
+    until("the window of the part", || active_pane(&server) == part.0);
+
+    // The pane of a row closes while the popup is open.
+    server.tmux.focus(&api).unwrap();
+    terminal.settled(&server, "shop");
+    click_icon(&server, &terminal);
+    terminal.wait_for("NEEDS YOU  3");
+    server.raw(&["kill-pane", "-t", &part.0]);
+    terminal.click_text("codereview-api · tests", "codereview-api · tests");
+    terminal.wait_for("Needs-you is not permitted");
+    terminal.wait_for("The pane of codereview-api · tests closed.");
+    // No error of tmux with the ID of the pane.
+    let screen = terminal.screen();
+    assert!(!screen.contains(&part.0), "{screen}");
+    terminal.click_text(" OK ", "OK");
+    terminal.wait_gone("Needs-you is not permitted");
+    assert_eq!(active_pane(&server), api.0);
+}
+
+#[test]
+fn sc543_the_popup_with_no_pane_that_waits() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (_sandbox, server, terminal) = board_session();
+
+    click_icon(&server, &terminal);
+
+    terminal.wait_for("NEEDS YOU  0");
+    terminal.wait_for("No pane waits for you.");
+    terminal.click_text(" Close ", "Close");
+    terminal.wait_gone("NEEDS YOU  0");
+}
+
+#[test]
+fn sc544_the_tooltip_of_the_icon() {
+    if !buttons_tmux() {
+        return;
+    }
+    let (_sandbox, server, terminal) = board_session();
+    let (x, y) = icon_place(&server);
+
+    terminal.right_click(x, y);
+
+    let shown = wait_for(
+        &server.tmux,
+        &board(&server).id,
+        "Show the panes that wait for you.",
+    );
+    assert!(shown.contains("Show the panes that wait for you."));
+}
+
+#[test]
+fn sc545_the_icon_with_an_older_tmux() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    let real = loopness::detect::program::find("tmux").expect("tmux on the PATH");
+    sandbox.fake(
+        "tmux",
+        &format!(
+            "for arg in \"$@\"; do [ \"$arg\" = -V ] && {{ printf 'tmux 3.6\\n'; exit 0; }}; done\nexec {} \"$@\"",
+            real.display()
+        ),
+    );
+    let server = TmuxServer::new();
+
+    success(&loopness(&sandbox, &server, &["--no-attach"]));
+
+    let title = title_line(&server, &board(&server).id);
+    assert!(title.contains("BOARD"), "{title}");
+    assert!(!title.contains("range=control"), "{title}");
+    assert!(!title.contains(" 0 "), "{title}");
+    let keys = server.raw(&["list-keys", "-T", "root"]);
+    assert!(!keys.contains("needs-you"), "{keys}");
+    assert!(!keys.contains("Control7"), "{keys}");
 }

@@ -20,7 +20,9 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 - The mouse wheel moves the list below the pointer: the task list, or the rows of the services. An arrow key moves the task list.
 - A click on the blue cell at the end of a row opens the popup for the CLI, the model and the effort level of that agent. The pane of the agent gets the new values at the next start of its CLI, also at the restore of a stopped session.
 - The blue cell of `codereview` opens the reviewers popup: a top row selects the lead reviewer or 1 of the 4 review parts, and each one can have its own CLI, model and effort level. A part with the values of the lead follows a change of the lead.
-- The 2 buttons of its title line (tmux 3.7 or newer): red clears the board, and magenta shows the loop log.
+- The 2 buttons at the left of its title line (tmux 3.7 or newer): red clears the board, and magenta shows the loop log.
+- The "needs you" icon is at the right end of the title line (tmux 3.7 or newer): a rectangle with the number of the panes that wait for you. It is bright red with 1 pane or more, and grey with 0. The Architect, the services, and the reviewers with their parts in the hidden windows count. A task of the board does not count.
+- A click on the icon shows the list of these panes. A click on a row goes to its pane, also in a hidden window, and Close closes the list. The icon of the board of a work counts the panes of that work only.
 - The restore of a stopped session opens the board at its place. A board that you closed stays closed.
 
 ## The commit of a task
