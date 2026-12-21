@@ -3195,7 +3195,8 @@ mod sandbox {
         let json = sandbox.path("work/shop/.loopness/state/board.json");
         let tasks = read(&json);
         write(&json, "not json\n");
-        // The message starts with the path of the board file, and the pane cuts its end.
+        // The message starts with the path of the board file, and the pane cuts its end. It has 1
+        // space before it, and the path line of a service has 3.
         let start: String = sandbox
             .real("")
             .display()
@@ -3203,7 +3204,7 @@ mod sandbox {
             .chars()
             .take(24)
             .collect();
-        wait_for(&server.tmux, &board.id, &format!(" {start}"));
+        wait_for(&server.tmux, &board.id, &format!("\n {start}"));
         write(&json, &tasks);
 
         // A model that the catalog of the board does not have: a CLI of the person gets it after
