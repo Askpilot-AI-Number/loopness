@@ -118,7 +118,8 @@ pub trait Mux {
     fn kill_pane(&self, pane: &PaneId) -> Result<()>;
 
     /// Make a new window `name` in the session `session` with 1 pane that runs `spec`. The window
-    /// that the person sees does not change.
+    /// that the person sees does not change. The pane stays open when its program ends, also a
+    /// program that ends at once.
     fn new_window(&self, session: &str, name: &str, spec: &PaneSpec) -> Result<PaneId>;
 
     /// Close the window of the pane `pane`, with each pane of it.

@@ -1,7 +1,7 @@
 # Scenarios: the workspace of a session, and its restore
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/workspace.rs`, and SC482 and SC492 are in `tests/agentcli.rs`. They run on Linux and macOS, with tmux 3.2 or newer.
+The tests are in `tests/workspace.rs`. SC525 to SC535, the reviewers, are in `tests/restore.rs`, and SC482 and SC492 are in `tests/agentcli.rs`. They run on Linux and macOS, with tmux 3.2 or newer.
 
 - loopness keeps the state of each session in `workspace.json` of the state folder of the session: `.loopness/state/` for the main session, and `.loopness/works/<work>/state/` for a work.
 - A watcher job of the tmux server writes the workspace when the session changes. A test gives it a short period with `LOOPNESS_WORKSPACE_PERIOD`.
@@ -77,7 +77,6 @@ When the person runs `loopness`
 Then the Architect, `api` and the board come back, and `api` gets the space of `web`
 And the output has `web: its pane did not come back:` with the cause
 And a service whose folder is gone gives the same result
-And a reviewer gives 1 note, with the cause `slice B restores the reviewers`: its review box, its lead and its parts do not come back in this slice
 
 ### SC474 — A work
 
@@ -313,3 +312,118 @@ And the output has 2 notes: `architect: its CLI session did not resume. A new CL
 And `api` has the focus again
 And after 1 more stop and start, the output has no note about the layout
 And when `api` filled the window at the stop, it fills the window again
+
+### SC525 — A reviewer in solo mode
+
+A reviewer has its lead in a hidden window and its review box in the window of the agents (`docs/scenarios/reviewers.md`).
+
+Given the session `shop` with the reviewer `codereview-api` in solo mode: its lead in a hidden window with the CLI session `R1`, and its review box below `api`
+When the session stops and starts again
+Then the lead is in a hidden window with `--resume R1`, and the box is below `api`, with its place and its size
+And `loopness reviewer list` shows `codereview-api` with its services and its time of before
+And a FIXED report of `api` to `codereview` goes to that lead
+And the workspace has the folder, the model and the effort of the lead, and each pane option of its review
+And a lead that worked at the stop is in the message `RESTORED`, and its state is `idle`
+
+### SC526 — A reviewer that sent its report
+
+Given the reviewer `codereview-api` that sent REVIEW COMPLETE to the Architect
+When the session stops and starts again
+Then the box shows the report as sent, and `loopness reviewer close codereview-api` closes it with no `--force`
+
+### SC527 — A review in parts mode that is complete
+
+Given the reviewer `codereview-api` in parts mode, with a green gate and 4 complete parts
+When the session stops and starts again
+Then each part is in a hidden window with its CLI session, and the box has each row with its result and its color
+And a click on a row shows its hidden window
+And no runner starts, and the lead gets no message
+And the workspace has the folder, the model and the effort of each part
+
+### SC528 — A review in parts mode that ran at the stop
+
+Given the reviewer `codereview-api` in parts mode: the gate is green, the parts `scenarios` and `security` are complete, and `tests` and `correctness` work
+When the session stops and starts again
+Then the 4 parts and the lead come back with their CLI sessions, and the runner starts again
+And the complete parts keep their results, and the runner waits for `tests` and `correctness`
+And the message `RESTORED` names the parts that worked at the stop: `codereview-api/tests, codereview-api/correctness`
+And when each part is complete, the lead gets PARTS DONE 1 time
+And a gate that ran at the stop starts again, and a part that waited at the stop starts
+And a gate that is `incomplete` does not start again
+And a part that worked at the stop and whose pane did not come back starts again
+And a part that wrote its result directly before the stop gets no message, and it does not count in `part_limit`
+And the runner tells `tests` and `correctness` 1 time to continue: `REVIEW RESTORED — continue your part. The session stopped and started again.`
+And the time limit of `tests` and of `correctness` starts again at the restore
+
+### SC529 — A scheduled close
+
+`loopness reviewer close` schedules the close of a reviewer that still works (SC195).
+
+Given the reviewer `codereview-api` with a scheduled close
+When the session stops and starts again
+Then the close is scheduled again, and the reviewer closes when its pane is idle
+And the output has no note about its CLI session: the close is not a failed resume
+
+### SC530 — The limit of the reviewers
+
+Given a workspace with 3 reviewers, and the limit 3
+When the session starts again
+Then the 3 reviewers come back, and `loopness reviewer open web` refuses at the limit
+
+### SC531 — The message to a part
+
+A CLI can show a question about 1 second after its input line (SC486). A CLI session that does not resume has no conversation to continue (SC472).
+
+Given a review in parts mode whose part `security` worked at the stop
+When the session starts again, and the CLI of the part shows a dialog, or text in its input line
+Then the part gets no text, also when the dialog comes 1 second after the input line
+And after the dialog or the text goes away, the part gets the message 1 time
+And when the CLI of the part ended, the part gets the message after its CLI starts again
+And when the CLI does not submit the message, the text stays in its input line, and the runner does not type it again
+And a part with no CLI session ID in the workspace gets its prompt, and not the message
+And a part whose CLI session did not resume gets its prompt `/codereview part security <folder>` again, and not the message
+
+### SC532 — The runner of a session that stopped
+
+A job of tmux 3.7c continues after the end of its session and of its server. So the runner of a review and its gate live after a stop.
+
+Given a review in parts mode whose gate runs
+When the session stops, and starts again before the runner reads the session again
+Then the old runner ends with no message to the lead and with no change of the state, and its gate stops
+And the new runner starts its gate after the end of the old gate
+And a part that the old runner completes after the restore gets no message
+And when the review stops before the new runner starts its work, the new runner starts no gate
+And a part whose start was not complete at the stop has 1 window after the restore, and it gets its prompt 1 time
+And when the old runner gave the lead the message before its end, the new runner sends nothing
+And an old `gate.stop` in the review folder stops no new gate, and an old `message.txt` does not end a new review
+And when the person closes the pane of the lead, the runner ends after its tries
+And when the lead did not get the message of the end of the review before the stop, it gets it 1 time after the restore
+
+### SC533 — A reviewer that cannot come back
+
+Given the workspace of a session with the reviewer `codereview-api`
+When its lead cannot come back: its folder is gone, or the workspace has no lead or no services of its review
+Then the output has 1 note for the reviewer with the cause, also with a box and parts in the workspace
+And the other panes come back
+And a lead whose name `loopness reviewer open` cannot make gives the same result, for example `codereview-a.b`, and none of its windows stays open
+And a part comes back only with the name `<reviewer>-<part>`: a part with the name of a service gives 1 note, and it gets no message of that service
+And a box or a part whose lead is a pane of a different kind does not come back
+And an option of a review on a pane of a different kind does not come back, for example a scheduled close on the pane of a service
+
+### SC534 — The part limit after a restore
+
+Given 2 reviewers in parts mode and `part_limit = 1`: a part of `codereview-api` worked at the stop, and a part of `codereview-web` waited
+When the session starts again
+Then the part of `codereview-web` does not start before the part of `codereview-api` is complete, also when that part did not get its message yet
+
+### SC535 — A review that the restore does not continue
+
+A repository can have a `workspace.json` and a review folder that a person added (SC487). The runner writes into the review folder and starts a gate and AI agent CLIs, so the restore first checks the folder and its `state.json`. A lead can also start a review with an absolute `--folder` outside `tasks/` of codereview: the restore does not continue it.
+
+Given the workspace of a session with the reviewer `codereview-api`, whose review in parts mode ran at the stop
+When its review folder is outside `tasks/` of codereview, also through a path with `..` or through a symbolic link
+Then the reviewer comes back, and the output has 1 note: `codereview-api: its review did not continue: the review folder is not in the tasks folder of codereview.`
+And no runner, no gate and no CLI of a part starts, and loopness writes no file in that folder, also at the close of the reviewer
+And a review folder that is gone, or that has a symbolic link in it or in a folder `gate-<service>` of it, gives the same result with its cause
+And a `state.json` that loopness cannot read, or one with a different lead, a different folder, or a service that is not in the config gives the same result with its cause
+And the CLI of a part starts in the folder of codereview of the config, also when `state.json` has a different folder

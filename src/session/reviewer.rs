@@ -28,11 +28,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// The pane option of a reviewer pane: the services of its review, with a space between.
 pub const REVIEW: &str = "@loopness-review";
 /// The pane option with the time of the open, in seconds since 1970.
-const OPENED: &str = "@loopness-review-opened";
+pub const OPENED: &str = "@loopness-review-opened";
 /// The pane option that `send` sets when the reviewer sends REVIEW COMPLETE to the Architect.
 pub const COMPLETE: &str = "@loopness-review-complete";
 /// The pane option of a scheduled close: the start time of its job.
-const SCHEDULED: &str = "@loopness-review-close";
+pub const SCHEDULED: &str = "@loopness-review-close";
 /// The pane options of a part pane (`src/review/parts.rs`): its part, and the name of its lead.
 pub const PART: &str = "@loopness-review-part";
 pub const LEAD: &str = "@loopness-review-lead";
@@ -41,6 +41,11 @@ pub const LEAD: &str = "@loopness-review-lead";
 pub const MODE: &str = "@loopness-review-mode";
 pub const CAUSE: &str = "@loopness-review-cause";
 pub const FOLDER: &str = "@loopness-review-folder";
+/// The pane option of a part that worked at the stop of the session, until the runner tells it to
+/// continue (`src/review/parts.rs`): `1`, or `new` when its CLI session did not resume.
+pub const CONTINUE: &str = "@loopness-review-continue";
+/// The pane options of a lead and of a part that a restore gives back with their value of before.
+pub const KEPT: [&str; 8] = [REVIEW, OPENED, COMPLETE, PART, LEAD, MODE, CAUSE, FOLDER];
 /// The start of the name of each reviewer.
 pub const PREFIX: &str = crate::config::REVIEWER_PREFIX;
 /// The text that starts the report of a reviewer to the Architect.
@@ -230,6 +235,15 @@ fn check_room(
     Ok(())
 }
 
+/// True when `name` is a name that `open` can give a reviewer.
+pub fn is_name(name: &str) -> bool {
+    name.starts_with(PREFIX)
+        && name.len() <= 48
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
 /// `loopness reviewer open SERVICE… [--name NAME]`.
 pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
@@ -252,11 +266,7 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         }
     }
     let name = format!("{PREFIX}{}", name.unwrap_or(&wanted.join("-")));
-    let valid = name.len() <= 48
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if !valid {
+    if !is_name(&name) {
         bail!(
             "`{name}` is not a name of a pane. Use lower case letters, digits and `-`, 48 characters or fewer. Give a short --name."
         );
@@ -291,31 +301,14 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     let lead = tmux.new_window(project.session(), &name, &spec)?;
     set_agent_options(&tmux, &lead, &name, &runtime, cli)?;
     session::hidden_window(&tmux, &lead)?;
-    let titles: Vec<String> = wanted
-        .iter()
-        .map(|service| service.to_uppercase())
-        .collect();
-    let title = format!("REVIEW: {} · {}", titles.join(" + "), cli.label);
+    let title = title_of(&wanted, &cli.label);
     tmux.set_pane_option(&lead, TITLE, &title)?;
     tmux.set_pane_option(&lead, REVIEW, &wanted.join(" "))?;
     tmux.set_pane_option(&lead, OPENED, &now().to_string())?;
     // The box: the place of the reviewer in the grid, with its name.
     let before = tmux.layout(&window)?;
-    let program = std::env::current_exe().context("cannot find the loopness program")?;
-    let box_spec = PaneSpec {
-        dir: project.root.clone(),
-        command: vec![
-            program.to_string_lossy().into_owned(),
-            "review".to_string(),
-            "box".to_string(),
-            name.clone(),
-        ],
-        env: project.program_environment(&tmux),
-    };
-    let pane = panes::add(&tmux, &panes, &box_spec)?;
-    tmux.set_pane_option(&pane, crate::agentcli::AGENT, &name)?;
-    tmux.set_pane_option(&pane, BOX, "1")?;
-    tmux.set_pane_option(&pane, TITLE, &title)?;
+    let pane = panes::add(&tmux, &panes, &box_program(&project, &tmux, &name)?)?;
+    set_box_options(&tmux, &pane, &name, &title)?;
     log::write(
         &project.state(),
         &format!("reviewer opened: {name} for {}", wanted.join(", ")),
@@ -359,6 +352,37 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     // `$codereview` in double quotes is a variable of the shell.
     say!("Send the review with: loopness send {name} \"/codereview …\"");
     Ok(())
+}
+
+/// The title of the lead and of the review box: the services of the review and the CLI of the lead.
+pub fn title_of(services: &[&str], cli: &str) -> String {
+    let titles: Vec<String> = services
+        .iter()
+        .map(|service| service.to_uppercase())
+        .collect();
+    format!("REVIEW: {} · {cli}", titles.join(" + "))
+}
+
+/// The program of the review box of the reviewer `name`.
+pub fn box_program(project: &Project, tmux: &Tmux, name: &str) -> Result<PaneSpec> {
+    let program = std::env::current_exe().context("cannot find the loopness program")?;
+    Ok(PaneSpec {
+        dir: project.root.clone(),
+        command: vec![
+            program.to_string_lossy().into_owned(),
+            "review".to_string(),
+            "box".to_string(),
+            name.to_string(),
+        ],
+        env: project.program_environment(tmux),
+    })
+}
+
+/// Set the pane options of the review box `pane` of the reviewer `name`.
+pub fn set_box_options(tmux: &Tmux, pane: &PaneId, name: &str, title: &str) -> Result<()> {
+    tmux.set_pane_option(pane, crate::agentcli::AGENT, name)?;
+    tmux.set_pane_option(pane, BOX, "1")?;
+    tmux.set_pane_option(pane, TITLE, title)
 }
 
 /// Put the new pane directly below `home`, in its column. A pane below `home` goes down 1 row.
@@ -566,7 +590,13 @@ fn schedule(project: &Project, tmux: &Tmux, pane: &PaneInfo, name: &str) -> Resu
     if scheduled(tmux, pane).is_some_and(|start| time - start < limit + 3.0 * step) {
         return Ok(());
     }
-    tmux.set_pane_option(&pane.id, SCHEDULED, &format!("{time:.0}"))?;
+    start_close(project, tmux, &pane.id, name)
+}
+
+/// Mark the lead pane `pane` of the reviewer `name`, and start the job of its scheduled close. A
+/// restore of the session starts it again.
+pub fn start_close(project: &Project, tmux: &Tmux, pane: &PaneId, name: &str) -> Result<()> {
+    tmux.set_pane_option(pane, SCHEDULED, &now().to_string())?;
     job(
         project,
         tmux,

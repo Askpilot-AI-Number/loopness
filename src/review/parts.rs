@@ -14,13 +14,17 @@
 //!    that it is complete. When each part is complete or at its time limit, the runner tells the
 //!    lead 1 time (PARTS DONE).
 //!
+//! `state.json` has the state of each step. A runner that starts after a restore of the session
+//! continues from it (`docs/scenarios/workspace.md`, SC528): a complete step keeps its result, and
+//! each part that worked at the stop gets the message `REVIEW RESTORED` 1 time.
+//!
 //! The lead uses no context while it waits: it gets 1 message. The part panes stay open until
 //! `reviewer close`, so the lead can send a part a fix to check again (RE-CHECK).
 
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::start::start_command;
-use crate::agentcli::{AGENT, STATE, TITLE};
-use crate::catalog;
+use crate::agentcli::{AGENT, CLI, STATE, TITLE};
+use crate::catalog::{self, Cli};
 use crate::config::{ReviewMode, Reviewers};
 use crate::lockfile::LockFile;
 use crate::messaging::log;
@@ -31,15 +35,15 @@ use crate::review::gate;
 use crate::review::numbers::{self, Event};
 use crate::say;
 use crate::session::panes::{self, pane_of};
-use crate::session::reviewer::{self, CAUSE, FOLDER, LEAD, MODE, PART};
-use crate::session::{self, Project, named_panes, set_agent_options};
+use crate::session::reviewer::{self, CAUSE, CONTINUE, FOLDER, LEAD, MODE, PART};
+use crate::session::{self, Project, named_panes, set_agent_options, takes_text, workspace};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The parts, in the order of the box.
 pub const PARTS: [&str; 4] = crate::config::REVIEW_PARTS;
@@ -54,9 +58,21 @@ pub const GATE_RUNS: u8 = 5;
 pub const GATE_STOPS: u8 = 3;
 /// The file whose presence stops the runner (`review stop`, `reviewer close`).
 const STOP_FILE: &str = "stop";
+/// The file whose presence stops the gate of the runner. It is not `STOP_FILE`: a runner whose
+/// session ended stops only its own gate, and the runner of the restored session starts a new one.
+const GATE_STOP_FILE: &str = "gate.stop";
+/// The message of the end of the review, until the lead got it. A stop of the session can come
+/// before that: then the runner of the restored session sends it.
+const MESSAGE_FILE: &str = "message.txt";
+/// The lock of the runner. A runner lives after the end of its session until its next read (tmux
+/// 3.7c does not stop the processes of a job), and the runner of the restored session waits for it.
+const RUNNER_LOCK: &str = ".runner.lock";
+/// The message of the runner to a part that worked at the stop of the session.
+const RESTORED: &str =
+    "REVIEW RESTORED — continue your part. The session stopped and started again.";
 /// The most sends of 1 message to the lead: 20 tries 30 seconds apart are 10 minutes.
 const MESSAGE_TRIES: usize = 20;
-/// The variable that gives the gate the stop file of the review (`src/review/gate.rs`).
+/// The variable that gives the gate its stop file (`src/review/gate.rs`).
 pub const ENV_GATE_STOP: &str = "LOOPNESS_GATE_STOP";
 /// The lock of the start of a part and of a stop, in the review folder.
 const PARTS_LOCK: &str = ".parts.lock";
@@ -75,7 +91,6 @@ pub struct Review {
     pub scenarios: String,
     pub plans: Vec<String>,
     pub skip: Vec<String>,
-    pub codereview: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -159,6 +174,71 @@ fn save_state(folder: &Path, state: &State) -> Result<()> {
         .with_context(|| format!("cannot write {}", temporary.display()))?;
     std::fs::rename(&temporary, folder.join("state.json"))
         .with_context(|| format!("cannot write the state of {}", folder.display()))
+}
+
+/// The status of the step `step`. Empty: the step has no state yet.
+pub fn step_status<'a>(state: &'a State, step: &str) -> &'a str {
+    state
+        .steps
+        .get(step)
+        .map_or("", |step| step.status.as_str())
+}
+
+/// The state of the review of the lead `lead` in `folder` when its runner did not end before a stop
+/// of the session: it worked, or the lead did not get its message. None: a restore starts no runner.
+///
+/// An error when a restore must not continue the review. The workspace and `state.json` are input: a
+/// repository can have them. The runner writes into the folder, and it starts the gates and the
+/// parts of the state.
+pub fn unfinished(project: &Project, lead: &str, folder: &str) -> Result<Option<State>> {
+    if folder.is_empty() {
+        return Ok(None);
+    }
+    let path = Path::new(folder);
+    check_folder(project, path)?;
+    let state = load_state(path).context("loopness cannot read its `state.json`")?;
+    if state.review.lead != lead || state.review.folder != folder {
+        bail!("its `state.json` is the state of a different review");
+    }
+    if step_status(&state, "runner") != "running" && !path.join(MESSAGE_FILE).is_file() {
+        return Ok(None);
+    }
+    // The name of a service goes into a path and into the arguments of the gate.
+    let known = |service: &ReviewService| project.config.service(&service.name).is_some();
+    if !state.review.services.iter().all(known) {
+        bail!("a service of the review is not in loopness.toml");
+    }
+    Ok(Some(state))
+}
+
+/// An error when the review folder `folder` is not a folder in `tasks/` of codereview, or when a
+/// symbolic link in it can take a write of the runner out of it.
+fn check_folder(project: &Project, folder: &Path) -> Result<()> {
+    // The real path has no `..` and no symbolic link.
+    let Ok(real) = folder.canonicalize() else {
+        bail!("the review folder does not exist");
+    };
+    let tasks = folder_of(project, "")?.canonicalize();
+    if !tasks.is_ok_and(|tasks| real != tasks && real.starts_with(tasks)) {
+        bail!("the review folder is not in the tasks folder of codereview");
+    }
+    if has_link(folder)? {
+        bail!("the review folder has a symbolic link");
+    }
+    Ok(())
+}
+
+/// True when `folder`, or a folder `gate-<service>` in it, has a symbolic link.
+fn has_link(folder: &Path) -> Result<bool> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let gate = kind.is_dir() && entry.file_name().to_string_lossy().starts_with("gate-");
+        if kind.is_symlink() || (gate && has_link(&entry.path())?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Change 1 step of `state.json`.
@@ -249,6 +329,7 @@ pub fn start(
         "runner.log".to_string(),
         "context.md".to_string(),
         STOP_FILE.to_string(),
+        MESSAGE_FILE.to_string(),
     ];
     old.extend(PARTS.iter().map(|part| format!("part-{part}.md")));
     for name in old {
@@ -257,8 +338,6 @@ pub fn start(
     let scenarios = bundle
         .map(|bundle| bundle.join("scenarios.md"))
         .filter(|path| path.is_file());
-    let codereview = agent_folder(&project.root, &project.config, "codereview")
-        .context("the project has the agent codereview")?;
     let review = Review {
         folder: folder.to_string_lossy().into_owned(),
         lead: lead.clone(),
@@ -273,7 +352,6 @@ pub fn start(
             .map(|plan| plan.to_string_lossy().into_owned())
             .collect(),
         skip,
-        codereview: codereview.to_string_lossy().into_owned(),
     };
     std::fs::write(folder.join("context.md"), context(&review))
         .with_context(|| format!("cannot write the context of {}", folder.display()))?;
@@ -297,13 +375,7 @@ pub fn start(
     tmux.set_pane_option(&lead_pane.id, CAUSE, &cause)?;
     tmux.set_pane_option(&lead_pane.id, FOLDER, &folder.to_string_lossy())?;
     let folder_text = folder.to_string_lossy().into_owned();
-    reviewer::job(
-        &project,
-        &tmux,
-        &["review", "run", &folder_text],
-        &[ENV_POLL],
-        Some(&folder.join("runner.log")),
-    )?;
+    start_runner(&project, &tmux, &folder.to_string_lossy())?;
     log::write(
         &project.state(),
         &format!(
@@ -317,6 +389,17 @@ pub fn start(
     );
     say!("State: loopness review status {folder_text}");
     Ok(())
+}
+
+/// Start the runner of the review in `folder` as a job of the tmux server.
+pub fn start_runner(project: &Project, tmux: &Tmux, folder: &str) -> Result<()> {
+    reviewer::job(
+        project,
+        tmux,
+        &["review", "run", folder],
+        &[ENV_POLL],
+        Some(&Path::new(folder).join("runner.log")),
+    )
 }
 
 /// The parts of `--skip`, from a list with `,`. An error names a part that does not exist.
@@ -521,8 +604,10 @@ pub fn stop(
             .and_then(|state| state.steps.get("runner").map(|step| step.status.clone()))
             .is_some_and(|status| status == "running");
         if runs {
-            std::fs::write(folder.join(STOP_FILE), "")
-                .with_context(|| format!("cannot stop the runner of {}", folder.display()))?;
+            for file in [STOP_FILE, GATE_STOP_FILE] {
+                std::fs::write(folder.join(file), "")
+                    .with_context(|| format!("cannot stop the runner of {}", folder.display()))?;
+            }
             did.push("stopped the runner".to_string());
         }
     }
@@ -648,19 +733,52 @@ pub fn wait_gate(cwd: &Path, folder: &str, seconds: u64) -> Result<u8> {
     Ok(0)
 }
 
-/// The hidden command `review run DIR`: the runner of parts mode.
-pub fn run(cwd: &Path, folder: &str) -> Result<()> {
+/// The title of the pane of the part `part` of the reviewer `lead`.
+pub fn part_title(part: &str, lead: &str) -> String {
+    format!("PART {}: {lead}", part.to_uppercase())
+}
+
+/// The hidden command `review run DIR`: the runner of parts mode. After a restore of the session, it
+/// continues from `state.json`.
+pub fn run(cwd: &Path, text: &str) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
-    let folder = PathBuf::from(folder);
+    let folder = PathBuf::from(text);
+    let session = workspace::session_id(&tmux, project.session());
     let state = load_state(&folder).context("the review folder has no state.json")?;
-    let review = state.review.clone();
+    let mut review = state.review.clone();
+    // `review start` writes no step of the gate: the runner writes it.
+    let restored = !step_status(&state, "gate").is_empty();
+    let lock = std::fs::File::create(folder.join(RUNNER_LOCK)).context("cannot make the lock")?;
+    if restored {
+        lock.lock().context("cannot take the lock of the runner")?;
+        // The runner before can complete the review in this time.
+        let Some(state) = unfinished(&project, &review.lead, text)? else {
+            println!("runner: the review is complete");
+            return Ok(());
+        };
+        review = state.review;
+    } else {
+        // A new review does not wait: the runner of the review before can still try its message.
+        let _ = lock.try_lock();
+    }
     let runner = Runner {
         project,
         tmux,
         folder,
         review,
+        session,
+        restored,
     };
-    if let Err(error) = runner.run() {
+    let mut gates = Vec::new();
+    let end = runner.run(&mut gates);
+    if runner.ended() {
+        // A step of the runner can fail because its session ended. The state stays as it is: the
+        // runner of the restored session continues from it.
+        runner.stop_gates(gates);
+        println!("runner: the session ended");
+        return Ok(());
+    }
+    if let Err(error) = end {
         if runner.stopped() {
             // A stop closes the windows of the parts: a step on such a window then fails.
             let _ = set_step(&runner.folder, "runner", |step| {
@@ -670,27 +788,35 @@ pub fn run(cwd: &Path, folder: &str) -> Result<()> {
             println!("runner: stopped ({error:#})");
             return Ok(());
         }
+        let text = format!(
+            "REVIEW RUNNER ERROR — {} — {error:#}. Do the review in solo mode.",
+            runner.review.folder
+        );
+        runner.keep_message(&text);
         let _ = set_step(&runner.folder, "runner", |step| {
             step.status = "error".to_string();
             step.detail = format!("{error:#}");
         });
-        runner.tell_lead(&format!(
-            "REVIEW RUNNER ERROR — {} — {error:#}. Do the review in solo mode.",
-            runner.review.folder
-        ));
+        runner.tell_lead(&text);
         println!("runner: error: {error:#}");
     }
     Ok(())
 }
 
 /// The parts that run: the time of their start, and their pane.
-type Running = BTreeMap<&'static str, (std::time::Instant, PaneId)>;
+type Running = BTreeMap<&'static str, (Instant, PaneId)>;
+/// The gate of each service that runs.
+type Gates = Vec<(String, JoinHandle<GateOf>)>;
 
 struct Runner {
     project: Project,
     tmux: Tmux,
     folder: PathBuf,
     review: Review,
+    /// The session of the runner (`workspace::session_id`).
+    session: Option<String>,
+    /// The runner continues a review after a restore of its session.
+    restored: bool,
 }
 
 impl Runner {
@@ -702,36 +828,67 @@ impl Runner {
         self.folder.join(STOP_FILE).exists()
     }
 
+    /// True when the session of the runner ended, also when a new session has its name. Its pane IDs
+    /// can then be panes of the new session.
+    fn ended(&self) -> bool {
+        workspace::session_id(&self.tmux, self.project.session()) != self.session
+    }
+
+    /// Run `loopness send` as the agent `sender`. The result is its exit code.
+    fn send(&self, sender: &str, agent: &str, text: &str) -> i32 {
+        std::env::current_exe()
+            .ok()
+            .and_then(|program| {
+                Command::new(program)
+                    .args(["send", agent, text])
+                    .current_dir(&self.project.root)
+                    .env(crate::agentcli::ENV_AGENT, sender)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .ok()
+            })
+            .and_then(|status| status.code())
+            .unwrap_or(-1)
+    }
+
+    /// Keep the message `text` for the lead in the review folder until the lead got it.
+    fn keep_message(&self, text: &str) {
+        let _ = std::fs::write(self.folder.join(MESSAGE_FILE), text);
+    }
+
+    /// Wait until the CLI of the lead shows its input line: after a restore, it can still start.
+    fn wait_for_lead(&self) -> Result<()> {
+        let clis = catalog::clis()?;
+        let lead = &self.review.lead;
+        let named = named_panes(&self.tmux, self.project.session())?;
+        if let Some(pane) = pane_of(&named, lead)
+            && let Some(cli) = clis.get(&pane.options[3])
+        {
+            self.log(&panes::wait(&self.tmux, &pane.id, lead, cli));
+        }
+        Ok(())
+    }
+
     /// Send a message to the lead. `send` types nothing when the pane of the lead waits for a
     /// person or has text in its input line (exit 4): then send it again later, for
     /// `MESSAGE_TRIES` times. After exit 3 the text is in the input line of the lead: a new send
-    /// cannot type it again, and the person or the CLI submits it.
+    /// cannot type it again, and the person or the CLI submits it. When the session ends first, the
+    /// message stays in the review folder.
     fn tell_lead(&self, text: &str) {
-        let send = || {
-            std::env::current_exe()
-                .ok()
-                .and_then(|program| {
-                    Command::new(program)
-                        .args(["send", &self.review.lead, text])
-                        .current_dir(&self.project.root)
-                        .env(crate::agentcli::ENV_AGENT, RUNNER)
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status()
-                        .ok()
-                })
-                .and_then(|status| status.code())
-                .unwrap_or(-1)
-        };
-        let mut code = send();
+        let mut code = self.send(RUNNER, &self.review.lead, text);
         for _ in 1..MESSAGE_TRIES {
             if code == 0 || code == 3 || self.stopped() {
                 break;
             }
             std::thread::sleep(Duration::from_secs_f64(3.0 * poll()));
-            code = send();
+            if self.ended() {
+                return;
+            }
+            code = self.send(RUNNER, &self.review.lead, text);
         }
+        let _ = std::fs::remove_file(self.folder.join(MESSAGE_FILE));
         self.log(&format!(
             "message to {} (send exit {code}): {}",
             self.review.lead,
@@ -742,7 +899,7 @@ impl Runner {
     /// The gate of 1 service: `loopness gate` writes its report into the review folder.
     fn gate(&self, service: &ReviewService) -> JoinHandle<GateOf> {
         let out = self.folder.join(format!("gate-{}", service.name));
-        let stop = self.folder.join(STOP_FILE);
+        let stop = self.folder.join(GATE_STOP_FILE);
         let (root, name, base) = (
             self.project.root.clone(),
             service.name.clone(),
@@ -805,16 +962,21 @@ impl Runner {
 
     /// The parts that work now in the session: each busy part pane, and each part of this review
     /// that runs and has no result yet. A complete part waits idle for a re-check: it does not
-    /// count.
+    /// count. A part that worked at the stop of the session is idle until its runner tells it to
+    /// continue: it counts.
     fn working(&self, running: &[String]) -> Result<usize> {
         Ok(self
             .tmux
-            .panes(self.project.session(), &[PART, LEAD, STATE, AGENT])?
+            .panes(
+                self.project.session(),
+                &[CONTINUE, PART, LEAD, STATE, AGENT],
+            )?
             .into_iter()
-            .filter(|pane| !pane.options[0].is_empty())
+            .filter(|pane| !pane.options[1].is_empty())
             .filter(|pane| {
-                (pane.options[1] == self.review.lead && running.contains(&pane.options[0]))
-                    || (pane.options[2] == "busy" && !pane.dead)
+                (pane.options[2] == self.review.lead && running.contains(&pane.options[1]))
+                    || (pane.options[3] == "busy" && !pane.dead)
+                    || !pane.options[0].is_empty()
             })
             .count())
     }
@@ -829,7 +991,9 @@ impl Runner {
         let cli = clis
             .get(&runtime.cli)
             .context("the runtime has a CLI of the catalog")?;
-        let folder = PathBuf::from(&self.review.codereview);
+        // The folder comes from the config: `state.json` is input.
+        let folder = agent_folder(&self.project.root, &self.project.config, "codereview")
+            .context("the project has the agent codereview")?;
         let name = format!("{}-{part}", self.review.lead);
         let tasks = crate::project::tasks_folder(&self.project.root);
         let start = start_command(cli, &runtime, &folder, &tasks, &name, None);
@@ -854,25 +1018,62 @@ impl Runner {
         drop(lock);
         set_agent_options(&self.tmux, &pane, &name, &runtime, cli)?;
         session::hidden_window(&self.tmux, &pane)?;
-        self.tmux.set_pane_option(
-            &pane,
-            TITLE,
-            &format!("PART {}: {}", part.to_uppercase(), self.review.lead),
-        )?;
+        let title = part_title(part, &self.review.lead);
+        self.tmux.set_pane_option(&pane, TITLE, &title)?;
         self.log(&panes::wait(&self.tmux, &pane, &name, cli));
-        let prompt = format!("/codereview part {part} {}", self.review.folder);
-        let program = std::env::current_exe().context("cannot find the loopness program")?;
-        let status = Command::new(program)
-            .args(["send", &name, &prompt])
-            .current_dir(&self.project.root)
-            .env(crate::agentcli::ENV_AGENT, &self.review.lead)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()?;
-        let code = status.code().unwrap_or(-1);
+        let code = self.send(&self.review.lead, &name, &self.prompt(part));
         self.log(&format!("{part}: started in {} (send exit {code})", pane.0));
         Ok(Some((pane, code)))
+    }
+
+    /// The prompt of the part `part`.
+    fn prompt(&self, part: &str) -> String {
+        format!("/codereview part {part} {}", self.review.folder)
+    }
+
+    /// Tell each part that worked at the stop of the session to continue, 1 time: its pane has the
+    /// option `CONTINUE` until then. A part whose CLI session did not resume knows nothing of its
+    /// work: it gets its prompt again. `ready` has the time since the input line of a pane shows.
+    fn continue_parts(&self, ready: &mut BTreeMap<String, Instant>) -> Result<()> {
+        let clis = catalog::clis()?;
+        let panes = self
+            .tmux
+            .panes(self.project.session(), &[CONTINUE, PART, LEAD, CLI])?;
+        let marked = panes
+            .iter()
+            .filter(|pane| !pane.options[0].is_empty() && pane.options[2] == self.review.lead);
+        for pane in marked {
+            let cli = clis.get(&pane.options[3]);
+            if !cli.is_some_and(|cli| self.ready(&pane.id, cli, ready)) {
+                continue;
+            }
+            let part = &pane.options[1];
+            let text = if pane.options[0] == "new" {
+                self.prompt(part)
+            } else {
+                RESTORED.to_string()
+            };
+            let name = format!("{}-{part}", self.review.lead);
+            let code = self.send(RUNNER, &name, &text);
+            self.log(&format!("{part}: continues (send exit {code})"));
+            // Exit 3: the text is in the input line. A new send cannot type it again.
+            if code == 0 || code == 3 {
+                let _ = workspace::clear(&self.tmux, &pane.id, CONTINUE);
+            }
+        }
+        Ok(())
+    }
+
+    /// True when a text can go into the pane `pane`: its empty input line shows for `settle_ms` of
+    /// its screen. After its input line, a CLI can still ask a question.
+    fn ready(&self, pane: &PaneId, cli: &Cli, since: &mut BTreeMap<String, Instant>) -> bool {
+        let screen = self.tmux.capture_escaped(pane).unwrap_or_default();
+        if !takes_text(cli, &screen) {
+            since.remove(&pane.0);
+            return false;
+        }
+        let start = since.entry(pane.0.clone()).or_insert_with(Instant::now);
+        start.elapsed() >= Duration::from_millis(cli.screen.settle_ms)
     }
 
     /// Close each part window of the lead: also a part that is complete, because the review
@@ -884,78 +1085,168 @@ impl Runner {
         Ok(())
     }
 
-    fn run(&self) -> Result<()> {
+    fn run(&self, gates: &mut Gates) -> Result<()> {
+        // The review can stop while the runner waits for its lock.
+        if self.halted()? {
+            return Ok(());
+        }
+        if let Ok(text) = std::fs::read_to_string(self.folder.join(MESSAGE_FILE)) {
+            // The session stopped before the lead got the message of the end.
+            return self.end(&text);
+        }
+        let state = load_state(&self.folder).context("no state.json")?;
+        let gate_done = matches!(step_status(&state, "gate"), "green" | "incomplete");
+        if !gate_done {
+            self.start_gates(gates)?;
+        }
+        let (waiting, running) = self.plan_parts(&state)?;
+        if self.rounds(gates, gate_done, waiting, running)? {
+            let state = load_state(&self.folder).context("no state.json")?;
+            self.end(&done_message(&self.review, &state))?;
+        }
+        Ok(())
+    }
+
+    /// End the review: write the state of the runner, and tell the lead.
+    fn end(&self, text: &str) -> Result<()> {
+        self.keep_message(text);
+        set_step(&self.folder, "runner", |step| {
+            step.status = "done".to_string();
+            step.ended = now();
+        })?;
+        if self.restored {
+            self.wait_for_lead()?;
+        }
+        self.tell_lead(text);
+        Ok(())
+    }
+
+    /// Start the gate of each service. A gate that ran at the stop of the session starts again.
+    fn start_gates(&self, gates: &mut Gates) -> Result<()> {
+        // A computer that stopped can leave the file.
+        let _ = std::fs::remove_file(self.folder.join(GATE_STOP_FILE));
         let started = now();
         set_step(&self.folder, "gate", |step| {
             step.status = "running".to_string();
             step.started = started;
         })?;
         self.log("gate: start, with the parts");
-        let mut jobs: Vec<(String, JoinHandle<GateOf>)> = self
-            .review
-            .services
-            .iter()
-            .map(|service| (service.name.clone(), self.gate(service)))
-            .collect();
-        let mut waiting = self.plan_parts()?;
-        let limit = self.project.config.reviewers.part_limit.max(1);
-        let timeout = self.project.config.reviewers.part_timeout_minutes * 60.0;
-        let mut running: Running = BTreeMap::new();
-        let mut gate_done = false;
-        loop {
-            if self.stopped() {
-                self.log("stopped");
-                set_step(&self.folder, "runner", |step| {
-                    step.status = "stopped".to_string();
-                    step.ended = now();
-                })?;
-                return Ok(());
-            }
-            let mut state = load_state(&self.folder).context("no state.json")?;
-            state.alive = now();
-            save_state(&self.folder, &state)?;
-            if !gate_done && jobs.iter().all(|(_, job)| job.is_finished()) {
-                gate_done = true;
-                if self.gate_end(&mut jobs, &mut running, &mut waiting)? {
-                    return Ok(());
-                }
-            }
-            self.start_parts(&mut waiting, &mut running, gate_done, limit)?;
-            self.check_running(&mut running, timeout)?;
-            if gate_done && waiting.is_empty() && running.is_empty() {
-                break;
-            }
-            std::thread::sleep(Duration::from_secs_f64(poll()));
-        }
-        let state = load_state(&self.folder).context("no state.json")?;
-        set_step(&self.folder, "runner", |step| {
-            step.status = "done".to_string();
-            step.ended = now();
-        })?;
-        self.tell_lead(&done_message(&self.review, &state));
+        gates.extend(
+            self.review
+                .services
+                .iter()
+                .map(|service| (service.name.clone(), self.gate(service))),
+        );
         Ok(())
     }
 
-    /// Write the state of each part: waiting, or skipped with its cause. The result is the parts
-    /// that wait.
-    fn plan_parts(&self) -> Result<Vec<&'static str>> {
-        let mut waiting = Vec::new();
-        for part in PARTS {
-            let cause = self.skip_cause(part);
-            set_step(&self.folder, part, |step| {
-                step.status = if cause.is_empty() {
-                    "waiting"
-                } else {
-                    "skipped"
+    /// Stop the gates of a session that ended, and wait for their end: the runner of the restored
+    /// session starts them again, and 2 gates of 1 service must not run at the same time.
+    fn stop_gates(&self, gates: Gates) {
+        let file = self.folder.join(GATE_STOP_FILE);
+        let _ = std::fs::write(&file, "");
+        for (_, gate) in gates {
+            let _ = gate.join();
+        }
+        let _ = std::fs::remove_file(&file);
+    }
+
+    /// Read the state of the review again and again, and do its next steps. True when each step is
+    /// complete, and false when the review or its session stopped, or when the gate ended the
+    /// review.
+    fn rounds(
+        &self,
+        gates: &mut Gates,
+        mut gate_done: bool,
+        mut waiting: Vec<&'static str>,
+        mut running: Running,
+    ) -> Result<bool> {
+        let limit = self.project.config.reviewers.part_limit.max(1);
+        let timeout = self.project.config.reviewers.part_timeout_minutes * 60.0;
+        let mut ready = BTreeMap::new();
+        while !self.halted()? {
+            let mut state = load_state(&self.folder).context("no state.json")?;
+            state.alive = now();
+            save_state(&self.folder, &state)?;
+            // The results come after this read of the gate and before `gate_end`: a part that wrote
+            // its result before the end of a red gate keeps it. They also come before
+            // `continue_parts`: a part can write its result before the stop of the session.
+            let gate_ends = !gate_done && gates.iter().all(|(_, gate)| gate.is_finished());
+            self.check_running(&mut running, timeout)?;
+            if gate_ends {
+                gate_done = true;
+                if self.gate_end(gates, &mut running, &mut waiting)? {
+                    return Ok(false);
                 }
-                .to_string();
-                step.detail = cause.to_string();
-            })?;
-            if cause.is_empty() {
-                waiting.push(part);
+            }
+            if self.restored {
+                self.continue_parts(&mut ready)?;
+            }
+            self.start_parts(&mut waiting, &mut running, gate_done, limit)?;
+            if gate_done && waiting.is_empty() && running.is_empty() {
+                return Ok(true);
+            }
+            std::thread::sleep(Duration::from_secs_f64(poll()));
+        }
+        Ok(false)
+    }
+
+    /// True when the session of the runner ended, or when the review stopped: then the runner has
+    /// the status `stopped`.
+    fn halted(&self) -> Result<bool> {
+        if self.ended() {
+            return Ok(true);
+        }
+        if !self.stopped() {
+            return Ok(false);
+        }
+        self.log("stopped");
+        set_step(&self.folder, "runner", |step| {
+            step.status = "stopped".to_string();
+            step.ended = now();
+        })?;
+        Ok(true)
+    }
+
+    /// The parts that wait and the parts that run, with their state in `state.json`. A part with a
+    /// result keeps it. A part that worked at the stop of the session works again, and its time limit
+    /// starts again. Each other part waits, or it is skipped with its cause.
+    fn plan_parts(&self, state: &State) -> Result<(Vec<&'static str>, Running)> {
+        let mut open: BTreeMap<String, PaneId> =
+            part_panes(&self.tmux, self.project.session(), &self.review.lead)?
+                .into_iter()
+                .collect();
+        let (mut waiting, mut running) = (Vec::new(), Running::new());
+        for part in PARTS {
+            match (step_status(state, part), open.remove(part)) {
+                ("running", Some(pane)) => {
+                    set_step(&self.folder, part, |step| step.started = now())?;
+                    running.insert(part, (Instant::now(), pane));
+                }
+                ("" | "waiting" | "running", _) if self.plan_part(part)? => waiting.push(part),
+                // The old runner can complete a part after the restore read the state.
+                (_, Some(pane)) => {
+                    let _ = workspace::clear(&self.tmux, &pane, CONTINUE);
+                }
+                _ => {}
             }
         }
-        Ok(waiting)
+        Ok((waiting, running))
+    }
+
+    /// Write the state of the part `part`: waiting, or skipped with its cause. True when it waits.
+    fn plan_part(&self, part: &str) -> Result<bool> {
+        let cause = self.skip_cause(part);
+        let status = if cause.is_empty() {
+            "waiting"
+        } else {
+            "skipped"
+        };
+        set_step(&self.folder, part, |step| {
+            step.status = status.to_string();
+            step.detail = cause.to_string();
+        })?;
+        Ok(cause.is_empty())
     }
 
     /// The cause that the part `part` does not run, or an empty text when it runs.
@@ -983,7 +1274,7 @@ impl Runner {
     /// not pass skips the tests part.
     fn gate_end(
         &self,
-        jobs: &mut Vec<(String, JoinHandle<GateOf>)>,
+        jobs: &mut Gates,
         running: &mut Running,
         waiting: &mut Vec<&'static str>,
     ) -> Result<bool> {
@@ -1023,11 +1314,7 @@ impl Runner {
                     step.detail = format!("the gate is {overall}");
                 })?;
             }
-            set_step(&self.folder, "runner", |step| {
-                step.status = "done".to_string();
-                step.ended = now();
-            })?;
-            self.tell_lead(&gate_message(&self.review, &verdicts, overall));
+            self.end(&gate_message(&self.review, &verdicts, overall))?;
             return Ok(true);
         }
         if verdicts.values().any(|gate| gate.tests != "pass") {
@@ -1078,6 +1365,9 @@ impl Runner {
             let Some((pane, code)) = self.start_part(part)? else {
                 break;
             };
+            if self.ended() {
+                bail!("the session ended");
+            }
             if self.stopped() {
                 let _ = self.tmux.kill_window(&pane);
                 break;
@@ -1098,7 +1388,7 @@ impl Runner {
                 step.status = "running".to_string();
                 step.started = started;
             })?;
-            running.insert(part, (std::time::Instant::now(), pane));
+            running.insert(part, (Instant::now(), pane));
         }
         Ok(())
     }
@@ -1115,6 +1405,7 @@ impl Runner {
                     step.ended = ended;
                 })?;
                 self.log(&format!("{part}: done, {findings} findings"));
+                let _ = workspace::clear(&self.tmux, pane, CONTINUE);
                 complete.push(*part);
             } else if begin.elapsed().as_secs_f64() >= timeout {
                 let ended = now();

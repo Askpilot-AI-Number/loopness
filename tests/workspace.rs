@@ -760,28 +760,6 @@ fn sc473_a_pane_that_cannot_come_back() {
         "{text}"
     );
     assert_eq!(names(&server, "shop"), ["@board", "api", "architect"]);
-
-    // A reviewer: its review box, its lead and its parts.
-    success(&person(&sandbox, &server, &["--stop"]));
-    let mut saved: serde_json::Value =
-        serde_json::from_str(&read(&sandbox.path(WORKSPACE))).unwrap();
-    let reviewer = serde_json::json!([
-        {"name": "codereview-api", "kind": "box", "window": "agents"},
-        {"name": "codereview-api", "kind": "lead", "window": "hidden"},
-        {"name": "tests", "kind": "part", "window": "hidden",
-         "options": {"@loopness-review-lead": "codereview-api"}},
-        {"name": "codereview-web", "kind": "part", "window": "hidden"},
-    ]);
-    let panes = saved["panes"].as_array_mut().unwrap();
-    panes.extend(reviewer.as_array().unwrap().iter().cloned());
-    write(&sandbox.path(WORKSPACE), &saved.to_string());
-    let text = success(&person(&sandbox, &server, &["--no-attach"]));
-    for reviewer in ["codereview-api", "codereview-web"] {
-        let note =
-            format!("{reviewer}: its pane did not come back: slice B restores the reviewers.");
-        assert_eq!(text.matches(&note).count(), 1, "{text}");
-    }
-    assert_eq!(names(&server, "shop"), ["@board", "api", "architect"]);
 }
 
 #[test]
