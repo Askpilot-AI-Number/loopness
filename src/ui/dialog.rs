@@ -504,6 +504,8 @@ pub(crate) enum Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scroll {
     Rows(i64),
+    /// A turn of the mouse wheel: its rows, and the column and the row of the pointer (from 1).
+    Wheel(i64, usize, usize),
     PageUp,
     PageDown,
     Home,
@@ -584,8 +586,8 @@ fn mouse_event(mouse: &[u8], last: u8) -> Option<Event> {
         (b'M', [button, x, y]) if button & 32 != 0 && button & 64 == 0 => {
             Some(Event::Motion(*x, *y))
         }
-        (b'M', [64, _, _]) => Some(Event::Scroll(Scroll::Rows(-WHEEL_ROWS))),
-        (b'M', [65, _, _]) => Some(Event::Scroll(Scroll::Rows(WHEEL_ROWS))),
+        (b'M', [64, x, y]) => Some(Event::Scroll(Scroll::Wheel(-WHEEL_ROWS, *x, *y))),
+        (b'M', [65, x, y]) => Some(Event::Scroll(Scroll::Wheel(WHEEL_ROWS, *x, *y))),
         _ => None,
     }
 }
@@ -801,7 +803,7 @@ impl LogView {
         let now = self.first_row() as i64;
         let page = (self.rows as i64 - 1).max(1);
         let now = match change {
-            Scroll::Rows(rows) => now + rows,
+            Scroll::Rows(rows) | Scroll::Wheel(rows, _, _) => now + rows,
             Scroll::PageUp => now - page,
             Scroll::PageDown => now + page,
             Scroll::Home => 0,

@@ -191,16 +191,19 @@ fn sc151_the_frame_of_the_service_list() {
         branches: vec![Some((1, 0)), Some((2, 0))],
         files: Some(3),
         fetched: true,
+        branch: Some("main".to_string()),
     };
     let web = State {
         branches: vec![Some((0, 0)), Some((0, 0))],
         files: Some(0),
         fetched: true,
+        branch: None,
     };
     let worker = State {
         branches: vec![Some((0, 2)), None],
         files: None,
         fetched: false,
+        branch: None,
     };
     let titles: Vec<String> = ["develop", "main", "files"]
         .iter()
@@ -213,16 +216,22 @@ fn sc151_the_frame_of_the_service_list() {
                 name: "api",
                 cell: Cell::Waiting,
                 state: Some(&api),
+                main_open: false,
+                folder: "~/shop/api".to_string(),
             },
             ServiceRow {
                 name: "web",
                 cell: Cell::Open,
                 state: Some(&web),
+                main_open: false,
+                folder: String::new(),
             },
             ServiceRow {
                 name: "worker",
                 cell: Cell::Closed,
                 state: Some(&worker),
+                main_open: false,
+                folder: String::new(),
             },
         ],
         agents: &agents,
@@ -257,16 +266,20 @@ fn sc151_the_frame_of_the_service_list() {
     assert_eq!(plain[2], "─".repeat(60));
     // The cells: red, green and dark grey.
     assert!(lines[3].contains("\x1b[38;5;196m▇") && plain[3].starts_with(" ▇ api"));
-    assert!(lines[4].contains("\x1b[38;5;46m▇") && plain[4].starts_with(" ▇ web"));
-    assert!(lines[5].contains("\x1b[38;5;234m▇") && plain[5].starts_with(" ▇ worker"));
+    assert!(lines[6].contains("\x1b[38;5;46m▇") && plain[6].starts_with(" ▇ web"));
+    assert!(lines[9].contains("\x1b[38;5;234m▇") && plain[9].starts_with(" ▇ worker"));
+    // Below each service: the branch and the path of its main folder (SC500).
+    assert_eq!(plain[4], "   main");
+    assert_eq!(plain[5], "   ~/shop/api");
+    assert_eq!(plain[7], "   -", "no branch read yet");
     // The values: yellow numbers, a green check, a red file count, grey when not fetched.
     assert!(plain[3].ends_with("↑1       ↑2      3"), "{:?}", plain[3]);
     assert!(lines[3].contains("\x1b[33m↑1") && lines[3].contains("\x1b[31m3"));
-    assert!(plain[4].ends_with("✓        ✓      0"), "{:?}", plain[4]);
-    assert!(lines[4].contains("\x1b[32m✓") && lines[4].contains("\x1b[90m0"));
-    assert!(plain[5].ends_with("↓2        -      -"), "{:?}", plain[5]);
+    assert!(plain[6].ends_with("✓        ✓      0"), "{:?}", plain[6]);
+    assert!(lines[6].contains("\x1b[32m✓") && lines[6].contains("\x1b[90m0"));
+    assert!(plain[9].ends_with("↓2        -      -"), "{:?}", plain[9]);
     assert!(
-        lines[5].contains("\x1b[90m↓2"),
+        lines[9].contains("\x1b[90m↓2"),
         "a value of a failed fetch is grey"
     );
     assert_eq!(
@@ -275,14 +288,14 @@ fn sc151_the_frame_of_the_service_list() {
         "the columns end before the edge"
     );
     // The Architect and codereview below a dark grey line, with no cell and no columns.
-    assert!(lines[6].starts_with("\x1b[38;5;237;48;5;16m─"));
-    assert_eq!(plain[7], " architect");
-    assert_eq!(plain[8], " codereview");
+    assert!(lines[12].starts_with("\x1b[38;5;237;48;5;16m─"));
+    assert_eq!(plain[13], " architect");
+    assert_eq!(plain[14], " codereview");
     // The last row: the version in grey.
-    assert_eq!(plain[9], "─".repeat(60));
-    assert_eq!(plain[10], " loopness v0.0.1");
-    assert!(lines[10].starts_with("\x1b[90;48;5;16m"));
-    assert_eq!(lines.len(), 11);
+    assert_eq!(plain[15], "─".repeat(60));
+    assert_eq!(plain[16], " loopness v0.0.1");
+    assert!(lines[16].starts_with("\x1b[90;48;5;16m"));
+    assert_eq!(lines.len(), 17);
 
     // A narrower pane: the short titles. A very narrow pane: no columns.
     let narrow: Vec<String> = frame::services(&list(30, ""))
@@ -300,6 +313,8 @@ fn sc151_the_frame_of_the_service_list() {
             name: "api",
             cell: Cell::Open,
             state: Some(&many),
+            main_open: false,
+            folder: String::new(),
         }],
         ..list(30, "")
     });
@@ -372,15 +387,20 @@ fn work_states() -> (
         branches: vec![Some((0, 0))],
         files: Some(0),
         fetched: true,
+        branch: None,
     };
     let worktree = State {
         branches: vec![Some((1, 1))],
         files: Some(1),
         fetched: true,
+        branch: None,
     };
     let worktrees = [(
         "api".to_string(),
-        (".loopness/works/fix/tree/api".to_string(), Some(worktree)),
+        (
+            "~/work/shop/.loopness/works/fix/tree/api".to_string(),
+            Some(worktree),
+        ),
     )]
     .into_iter()
     .collect();
@@ -397,11 +417,15 @@ fn sc246_the_service_list_of_a_work() {
                 name: "api",
                 cell: Cell::Open,
                 state: Some(&clean),
+                main_open: false,
+                folder: String::new(),
             },
             ServiceRow {
                 name: "web",
                 cell: Cell::Closed,
                 state: Some(&clean),
+                main_open: false,
+                folder: String::new(),
             },
         ]
     };
@@ -416,7 +440,10 @@ fn sc246_the_service_list_of_a_work() {
             .clone()
     };
     let api = row(" + api");
-    let tree = row("   .loopness/works/fix/tree/api");
+    let tree = row("   ~/work/shop/.loopness/works/fix/tree/api");
+    // The 3 lines of the main folder and of the branch of the worktree come between them.
+    let index = |text: &String| lines.iter().position(|line| line == text).unwrap();
+    assert_eq!(index(&tree), index(&api) + 4, "{lines:#?}");
     let web = row(" - web");
     let at = |text: &str, column: usize| text.chars().nth(column - 1);
     let magenta = frame::sync_column(70);
@@ -462,9 +489,11 @@ fn sc247_the_cells_of_a_worktree() {
         name: "api",
         cell: Cell::Open,
         state: Some(&clean),
+        main_open: false,
+        folder: String::new(),
     }];
     let list = work_list(rows, &titles, &worktrees, true);
-    let shown = frame::pane(&loopness::board::Board::default(), &[], &list, 30, 0);
+    let shown = frame::pane(&loopness::board::Board::default(), &[], &list, 40, 0, 0);
     let row_of = |key: &str| {
         *shown
             .rows
@@ -487,7 +516,7 @@ fn sc247_the_cells_of_a_worktree() {
 
     let tip = |x: usize, key: &str| frame::tooltip(x, row_of(key), 70, &shown, &tips);
 
-    assert_eq!(row_of("worktree:api"), row_of("api") + 1);
+    assert_eq!(row_of("worktree:api"), row_of("api") + 4);
     assert_eq!(
         tip(magenta, "api"),
         "Sync the worktree of api with origin/main: 1 new commit. Fast-forward only."
@@ -528,6 +557,7 @@ fn sc311_the_edges_of_the_frame() {
         branches: vec![Some((13, 12))],
         files: Some(0),
         fetched: true,
+        branch: None,
     };
     let worktrees = [(
         "api".to_string(),
@@ -541,10 +571,12 @@ fn sc311_the_edges_of_the_frame() {
             name: "api",
             cell: Cell::Open,
             state: Some(&clean),
+            main_open: false,
+            folder: String::new(),
         }]
     };
     let list = work_list(rows(), &titles, &worktrees, true);
-    let shown = frame::pane(&Board::default(), &[], &list, 30, 0);
+    let shown = frame::pane(&Board::default(), &[], &list, 30, 0, 0);
     let api = *shown
         .rows
         .iter()
@@ -585,6 +617,7 @@ fn sc311_the_edges_of_the_frame() {
         branches: vec![Some((1, 1))],
         files: Some(0),
         fetched: true,
+        branch: None,
     };
     let even_trees = [(
         "api".to_string(),
@@ -616,7 +649,7 @@ fn sc311_the_edges_of_the_frame() {
         .find(|line| line.contains(".loopness/works/fix/tree/api"))
         .unwrap_or_else(|| panic!("no worktree row: {lines:#?}"));
     assert_eq!(tree.trim_end(), "   .loopness/works/fix/tree/api");
-    let shown = frame::pane(&Board::default(), &[], &bare, 30, 0);
+    let shown = frame::pane(&Board::default(), &[], &bare, 30, 0, 0);
     assert!(
         !shown.rows.values().any(|name| name == "architect"),
         "{:?}",
@@ -646,6 +679,7 @@ fn sc165_the_frame_of_the_hover_row_and_of_a_tooltip() {
         branches: vec![Some((0, 0))],
         files: Some(0),
         fetched: true,
+        branch: None,
     };
     let titles = vec!["main".to_string(), "files".to_string()];
     let rows = || {
@@ -654,11 +688,15 @@ fn sc165_the_frame_of_the_hover_row_and_of_a_tooltip() {
                 name: "api",
                 cell: Cell::Open,
                 state: Some(&state),
+                main_open: false,
+                folder: String::new(),
             },
             ServiceRow {
                 name: "web",
                 cell: Cell::Closed,
                 state: Some(&state),
+                main_open: false,
+                folder: String::new(),
             },
         ]
     };
@@ -673,12 +711,12 @@ fn sc165_the_frame_of_the_hover_row_and_of_a_tooltip() {
         lines[3]
     );
     assert!(
-        lines[4].starts_with("\x1b[38;5;231;48;5;16m"),
+        lines[6].starts_with("\x1b[38;5;231;48;5;16m"),
         "{:?}",
-        lines[4]
+        lines[6]
     );
     // The blue cell is the last cell of the row, after 2 empty cells, also for an agent.
-    for at in [3, 4, 6, 7] {
+    for at in [3, 6, 10, 11] {
         assert!(lines[at].contains("\x1b[38;2;0;0;255m▇"), "{:?}", lines[at]);
         assert_eq!(
             plain[at].chars().count(),
@@ -734,11 +772,15 @@ fn sc166_the_tooltip_of_each_button_of_the_board() {
             name: "api",
             cell: Cell::Open,
             state: Some(&state),
+            main_open: false,
+            folder: String::new(),
         },
         ServiceRow {
             name: "web",
             cell: Cell::Closed,
             state: Some(&state),
+            main_open: false,
+            folder: String::new(),
         },
     ];
     let width = 50;
@@ -747,6 +789,7 @@ fn sc166_the_tooltip_of_each_button_of_the_board() {
         &[],
         &pane_list(rows, &titles, width, None, ""),
         30,
+        0,
         0,
     );
     let row_of = |key: &str| *shown.rows.iter().find(|(_, k)| *k == key).unwrap().0;
@@ -812,6 +855,363 @@ fn sc372_the_time_of_the_next_pass() {
     // 50 ms or more.
     assert_eq!(next(None, Some(now), None), ms(50));
     assert_eq!(next(None, None, Some(99.0)), ms(50));
+}
+
+/// The git state of a folder at origin, on the branch `branch`.
+fn on_branch(branch: &str) -> State {
+    State {
+        branches: vec![Some((0, 0))],
+        files: Some(0),
+        fetched: true,
+        branch: Some(branch.to_string()),
+    }
+}
+
+/// The row of the service `name` of the project `~/shop`.
+fn shop_row<'a>(name: &'a str, cell: Cell, state: &'a State, main_open: bool) -> ServiceRow<'a> {
+    ServiceRow {
+        name,
+        cell,
+        state: Some(state),
+        main_open,
+        folder: format!("~/shop/{name}"),
+    }
+}
+
+/// The index of the first line of `plain` that starts with `start`.
+fn index_of(plain: &[String], start: &str) -> usize {
+    plain
+        .iter()
+        .position(|line| line.starts_with(start))
+        .unwrap_or_else(|| panic!("no line {start:?}: {plain:#?}"))
+}
+
+#[test]
+fn sc500_the_lines_of_a_service_in_the_main_session() {
+    let api = on_branch("feat/x");
+    let web = on_branch("main");
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = vec![
+        shop_row("api", Cell::Open, &api, true),
+        shop_row("web", Cell::Closed, &web, false),
+    ];
+
+    let lines = frame::services(&pane_list(rows, &titles, 70, None, ""));
+
+    let plain: Vec<String> = lines.iter().map(|line| strip(line)).collect();
+    let api_row = index_of(&plain, " ▇ api");
+    let web_row = index_of(&plain, " ▇ web");
+    assert_eq!(plain[api_row + 1], "   feat/x");
+    assert_eq!(plain[api_row + 2], "   ~/shop/api");
+    assert_eq!(plain[web_row + 1], "   main");
+    assert_eq!(plain[web_row + 2], "   ~/shop/web");
+    // No worktree line: the next service, then the line above the agents.
+    assert_eq!(web_row, api_row + 3);
+    assert_eq!(plain[web_row + 3], "─".repeat(70));
+    assert!(
+        lines[api_row + 1].contains("\x1b[38;5;136mfeat/x"),
+        "dark yellow: {:?}",
+        lines[api_row + 1]
+    );
+    assert!(lines[web_row + 1].contains("\x1b[90mmain"), "grey");
+    for row in [api_row + 2, web_row + 2] {
+        assert!(lines[row].contains("\x1b[90m~/shop/"), "{:?}", lines[row]);
+        assert!(!lines[row].contains("\x1b[38;2;0;0;255m"), "no blue cell");
+    }
+    // The row of each service keeps its cell, its git columns and its blue cell.
+    assert!(lines[api_row].contains("\x1b[38;5;46m▇"));
+    assert!(lines[web_row].contains("\x1b[38;5;234m▇"));
+    for row in [api_row, web_row] {
+        assert!(plain[row].ends_with("✓      0  ▇"), "{:?}", plain[row]);
+        assert!(lines[row].contains("\x1b[38;2;0;0;255m▇"));
+    }
+}
+
+/// The worktree of `api` in the work `fix`, with its folder for a person.
+fn tree_of(
+    folder: &str,
+    state: State,
+) -> std::collections::BTreeMap<String, (String, Option<State>)> {
+    [("api".to_string(), (folder.to_string(), Some(state)))]
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn sc501_the_lines_of_a_service_in_a_work() {
+    let main = on_branch("main");
+    let tree = State {
+        branches: vec![Some((1, 1))],
+        files: Some(1),
+        ..on_branch("work/fix")
+    };
+    let worktrees = tree_of("~/shop/.loopness/works/fix/tree/api", tree);
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = vec![
+        shop_row("api", Cell::Open, &main, false),
+        shop_row("web", Cell::Closed, &main, false),
+    ];
+
+    let lines = frame::services(&Services {
+        color: true,
+        ..work_list(rows, &titles, &worktrees, true)
+    });
+
+    let plain: Vec<String> = lines.iter().map(|line| strip(line)).collect();
+    let api_row = index_of(&plain, " ▇ api");
+    let web_row = index_of(&plain, " ▇ web");
+    assert_eq!(plain[api_row + 1], "   main");
+    assert_eq!(plain[api_row + 2], "   ~/shop/api");
+    assert_eq!(plain[api_row + 3], "   work/fix");
+    let tree_row = &plain[api_row + 4];
+    assert!(
+        tree_row.starts_with("   ~/shop/.loopness/works/fix/tree/api ")
+            && tree_row.contains("↑1↓1"),
+        "{tree_row:?}"
+    );
+    assert!(
+        lines[api_row + 4].contains("\x1b[38;5;196m▇"),
+        "the red cell"
+    );
+    assert_eq!(web_row, api_row + 5);
+    assert_eq!(plain[web_row + 1], "   main");
+    assert_eq!(plain[web_row + 2], "   ~/shop/web");
+    assert_eq!(plain[web_row + 3], "─".repeat(70), "no worktree line");
+    assert!(
+        lines[api_row + 3].contains("\x1b[38;5;28mwork/fix"),
+        "dark green: {:?}",
+        lines[api_row + 3]
+    );
+    assert!(lines[api_row + 1].contains("\x1b[90mmain"), "grey");
+}
+
+#[test]
+fn sc505_a_path_with_no_room() {
+    let long = "~/a-long-folder-name-of-40-characters-here/shop";
+    let main = State {
+        branch: Some("feature/a-branch-with-a-very-long-name-and-its-end".to_string()),
+        ..on_branch("")
+    };
+    let worktrees = tree_of(
+        &format!("{long}/.loopness/works/fix/tree/api"),
+        on_branch("work/fix"),
+    );
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = vec![ServiceRow {
+        folder: format!("{long}/api"),
+        ..shop_row("api", Cell::Open, &main, true)
+    }];
+
+    let lines = frame::services(&Services {
+        width: 40,
+        ..work_list(rows, &titles, &worktrees, true)
+    });
+
+    let api = index_of(&lines, " + api");
+    // The last cell of the git columns: 3 cells before the magenta cell.
+    let end = frame::sync_column(40) - 3;
+    assert!(
+        lines[api]
+            .chars()
+            .nth(end - 1)
+            .is_some_and(|c| c.is_ascii_digit())
+    );
+    let folder = &lines[api + 2];
+    assert!(
+        folder.starts_with("   …") && folder.ends_with("/shop/api"),
+        "{folder:?}"
+    );
+    assert_eq!(folder.chars().count(), end, "{folder:?}");
+    // The worktree row: its path, 1 empty cell, then its git columns (main 7, 2 spaces, files 5).
+    let tree = &lines[api + 4];
+    let path = end - (7 + 2 + 5) - 1;
+    let head: String = tree.chars().take(path).collect();
+    assert!(
+        head.starts_with("   …") && head.ends_with("/tree/api"),
+        "{tree:?}"
+    );
+    assert_eq!(tree.chars().nth(path), Some(' '), "{tree:?}");
+    let branch = &lines[api + 1];
+    assert!(
+        branch.starts_with("   …") && branch.ends_with("-and-its-end"),
+        "{branch:?}"
+    );
+    assert_eq!(branch.chars().count(), end, "{branch:?}");
+}
+
+/// The names of the 8 services of SC506.
+const EIGHT: [&str; 8] = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"];
+
+/// A board with 30 tasks of `s1`: more lines than each pane of the tests.
+fn long_board() -> Board {
+    Board {
+        next: 31,
+        items: (1..=30)
+            .map(|number| item(&format!("B{number}"), "s1", "A task", Status::Planned))
+            .collect(),
+    }
+}
+
+/// The frame of a board pane of `height` rows with the services `names` of the main session, in
+/// the text form, 50 cells wide.
+fn main_frame(
+    names: &[&'static str],
+    height: usize,
+    scroll: usize,
+    services_scroll: usize,
+) -> frame::PaneFrame {
+    let state = on_branch("main");
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = names
+        .iter()
+        .map(|name| shop_row(name, Cell::Closed, &state, false))
+        .collect();
+    let list = Services {
+        color: false,
+        ..pane_list(rows, &titles, 50, None, "")
+    };
+    frame::pane(&long_board(), &[], &list, height, scroll, services_scroll)
+}
+
+#[test]
+fn sc506_the_limit_of_the_service_box() {
+    let shown = main_frame(&EIGHT, 40, 0, 0);
+
+    let lines = &shown.lines;
+    assert_eq!(lines.len(), 40);
+    // The task list has the first 20 rows: its own `lines:` row is the last of them.
+    assert!(lines[19].starts_with(" lines: 0 above,"), "{lines:#?}");
+    // The service box is the last 20 rows.
+    assert_eq!(lines[20], "", "{lines:#?}");
+    assert!(lines[21].starts_with(" SERVICES"), "{lines:#?}");
+    assert_eq!(shown.services_top, 21);
+    // The area: the first 11 rows of the services, then the `lines:` row.
+    assert!(lines[23].starts_with(" - s1"), "{lines:#?}");
+    assert!(lines[32].starts_with(" - s4"), "{lines:#?}");
+    assert_eq!(lines[33], "   main");
+    assert_eq!(lines[34], " lines: 0 above, 13 below");
+    assert!(lines[36].starts_with(" architect"), "{lines:#?}");
+    assert!(lines[37].starts_with(" codereview"), "{lines:#?}");
+    assert_eq!(lines[39], " loopness v0.0.1");
+}
+
+#[test]
+fn sc507_a_box_that_needs_fewer_rows() {
+    let shown = main_frame(&EIGHT[..2], 40, 0, 0);
+
+    let lines = &shown.lines;
+    assert_eq!(lines.len(), 40);
+    assert!(lines[25].starts_with(" lines: 0 above,"), "{lines:#?}");
+    assert_eq!(lines[26], "", "{lines:#?}");
+    assert!(lines[27].starts_with(" SERVICES"), "{lines:#?}");
+    assert_eq!(shown.services_top, 27);
+    assert!(
+        !lines[26..].iter().any(|line| line.contains("lines:")),
+        "{lines:#?}"
+    );
+    assert_eq!(lines[39], " loopness v0.0.1");
+}
+
+#[test]
+fn sc508_the_wheel_on_the_service_box() {
+    let start = main_frame(&EIGHT, 40, 0, 0);
+
+    let shown = main_frame(&EIGHT, 40, 0, 3);
+
+    assert_eq!(shown.lines[34], " lines: 3 above, 10 below");
+    assert!(shown.lines[23].starts_with(" - s2"), "{:#?}", shown.lines);
+    assert_eq!(shown.services_scroll, 3);
+    assert_eq!(
+        shown.lines[..20],
+        start.lines[..20],
+        "the task list does not move"
+    );
+    let end = main_frame(&EIGHT, 40, 0, 13);
+    assert_eq!(end.lines[34], " lines: 13 above, 0 below");
+    let past = main_frame(&EIGHT, 40, 0, 16);
+    assert_eq!(past.lines, end.lines, "1 more step changes nothing");
+    assert_eq!(past.services_scroll, 13);
+    // The task list moves with its own scroll position, and the rows of the services do not.
+    let tasks = main_frame(&EIGHT, 40, 3, 0);
+    assert!(
+        tasks.lines[19].starts_with(" lines: 3 above,"),
+        "{:#?}",
+        tasks.lines
+    );
+    assert_eq!(tasks.lines[20..], start.lines[20..]);
+}
+
+#[test]
+fn sc509_the_click_areas_after_a_scroll() {
+    let shown = main_frame(&EIGHT, 40, 0, 3);
+
+    let key = |row: usize| shown.rows.get(&row).map(String::as_str);
+    // A row counts from 1: the line with the index 23 is the row 24.
+    assert!(shown.lines[23].starts_with(" - s2"));
+    assert_eq!(key(24), Some("s2"));
+    assert_eq!(shown.lines[24], "   main");
+    assert_eq!(key(25), None, "line 1 has no key");
+    assert!(shown.lines[34].starts_with(" lines:"));
+    assert_eq!(key(35), None, "the `lines:` row has no key");
+    assert_eq!(key(37), Some("architect"));
+
+    // In the board of a work, the worktree row has its key at its row on the screen.
+    let (clean, worktrees) = work_states();
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = vec![
+        shop_row("api", Cell::Open, &clean, false),
+        shop_row("web", Cell::Closed, &clean, false),
+    ];
+    let list = work_list(rows, &titles, &worktrees, true);
+    let work = frame::pane(&Board::default(), &[], &list, 30, 0, 2);
+    let at = work
+        .lines
+        .iter()
+        .position(|line| line.contains("tree/api"))
+        .unwrap_or_else(|| panic!("no worktree row: {:#?}", work.lines));
+    assert_eq!(
+        work.rows.get(&(at + 1)).map(String::as_str),
+        Some("worktree:api"),
+        "{:?}",
+        work.rows
+    );
+    assert!(
+        work.lines
+            .iter()
+            .any(|line| line.starts_with(" lines: 2 above,"))
+    );
+}
+
+#[test]
+fn sc510_a_low_pane() {
+    let state = on_branch("main");
+    let mut worktrees = tree_of("~/shop/.loopness/works/fix/tree/api", on_branch("work/fix"));
+    worktrees.insert(
+        "web".to_string(),
+        (
+            "~/shop/.loopness/works/fix/tree/web".to_string(),
+            Some(on_branch("work/fix")),
+        ),
+    );
+    let titles = vec!["main".to_string(), "files".to_string()];
+    let rows = vec![
+        shop_row("api", Cell::Open, &state, false),
+        shop_row("web", Cell::Open, &state, false),
+    ];
+    let list = work_list(rows, &titles, &worktrees, true);
+
+    let shown = frame::pane(&Board::default(), &[], &list, 20, 0, 0);
+
+    let lines = &shown.lines;
+    assert_eq!(lines.len(), 20, "{lines:#?}");
+    assert!(lines[8].starts_with(" SERVICES"), "{lines:#?}");
+    assert!(lines[10].starts_with(" + api"), "{lines:#?}");
+    assert_eq!(lines[11], " lines: 0 above, 9 below");
+    assert!(lines[13].starts_with(" architect"), "{lines:#?}");
+    assert!(lines[14].starts_with(" codereview"), "{lines:#?}");
+    assert_eq!(lines[16], " work: fix");
+    assert_eq!(lines[17], " ~/work/shop/.loopness/works/fix");
+    assert_eq!(lines[19], " loopness v0.0.1");
 }
 
 #[cfg(unix)]
@@ -1241,6 +1641,8 @@ mod sandbox {
                 name: "api",
                 cell: Cell::Open,
                 state: states.get("api"),
+                main_open: false,
+                folder: String::new(),
             }],
             agents: &[],
             titles: &titles,
@@ -1693,7 +2095,7 @@ mod sandbox {
         let (_, services) = terminal.find_in("SERVICES", "SERVICES");
         // The board reads its file each 2 seconds. With only a part of the 30 tasks on the screen,
         // the list can have fewer than 3 rows to move.
-        let (_, row) = terminal.find_in("lines: 0 above, 22 below", "lines:");
+        let (_, row) = terminal.find_in("lines: 0 above, 24 below", "lines:");
         let board = board_pane(&server).unwrap();
 
         terminal.wheel(board.left + 5, 5, true);
@@ -2337,6 +2739,191 @@ mod sandbox {
         assert_eq!(api.branches[1], Some((0, 0)), "{:?}", api.branches);
     }
 
+    /// The rows of the service list of `loopness board show` below the row of `service`.
+    fn shown_below(output: &str, service: &str) -> Vec<String> {
+        let lines: Vec<&str> = output.lines().collect();
+        let at = lines
+            .iter()
+            .position(|line| line.starts_with(&format!(" - {service} ")))
+            .unwrap_or_else(|| panic!("no row of {service}: {output}"));
+        lines[at + 1..]
+            .iter()
+            .map(|line| line.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn sc503_a_new_branch_shows() {
+        let (sandbox, root) = git_project();
+        let config = config::load(&root).unwrap();
+        sandbox.git("work/shop/api", &["checkout", "--quiet", "main"]);
+        assert_eq!(state(&root, &config, "api").branch.as_deref(), Some("main"));
+
+        sandbox.git("work/shop/api", &["switch", "--quiet", "-c", "feat/y"]);
+        let api = state(&root, &config, "api");
+
+        assert_eq!(api.branch.as_deref(), Some("feat/y"));
+        let titles = git::titles(&config);
+        let lines = frame::services(&Services {
+            rows: vec![ServiceRow {
+                name: "api",
+                cell: Cell::Closed,
+                state: Some(&api),
+                main_open: false,
+                folder: "~/shop/api".to_string(),
+            }],
+            agents: &[],
+            titles: &titles,
+            width: 60,
+            color: false,
+            version: "loopness v0.0.1",
+            newer: None,
+            message: "",
+            buttons: false,
+            hover: None,
+            tooltip: "",
+            work: None,
+        });
+        assert_eq!(lines[4], "   feat/y", "{lines:#?}");
+    }
+
+    #[test]
+    fn sc504_a_folder_with_no_branch() {
+        let (sandbox, root) = git_project();
+        let config = config::load(&root).unwrap();
+        sandbox.git("work/shop/api", &["checkout", "--quiet", "--detach"]);
+        let short = git_out(&sandbox, "work/shop/api", &["rev-parse", "--short", "HEAD"]);
+        let plain = project();
+        let plain_root = plain.real("work/shop");
+        let plain_config = config::load(&plain_root).unwrap();
+
+        let api = state(&root, &config, "api");
+        let web = git::state(
+            &plain_root,
+            &plain_config,
+            plain_config.service("web").unwrap(),
+            false,
+        );
+
+        assert_eq!(api.branch, Some(format!("detached at {short}")));
+        assert_eq!(web.branch, None, "a folder in no repository");
+        let lines = frame::services(&Services {
+            rows: vec![ServiceRow {
+                name: "web",
+                cell: Cell::Closed,
+                state: Some(&web),
+                main_open: true,
+                folder: "~/shop/web".to_string(),
+            }],
+            agents: &[],
+            titles: &[],
+            width: 60,
+            color: true,
+            version: "loopness v0.0.1",
+            newer: None,
+            message: "",
+            buttons: false,
+            hover: None,
+            tooltip: "",
+            work: None,
+        });
+        assert!(lines[4].contains("\x1b[90m-\x1b[K"), "{:?}", lines[4]);
+    }
+
+    #[test]
+    fn sc505_a_project_outside_the_home_folder() {
+        // HOME is the folder `home` of the sandbox: the project is outside it.
+        let sandbox = project();
+
+        let output = success(&board(&sandbox, &["show"]));
+
+        let below = shown_below(&output, "api");
+        assert_eq!(below[0], "   -", "{output}");
+        assert!(
+            (below[1].starts_with("   /") || below[1].starts_with("   …"))
+                && below[1].ends_with("/work/shop/api"),
+            "{output}"
+        );
+        assert!(!output.contains('~'), "{output}");
+    }
+
+    #[test]
+    fn sc508_the_wheel_below_the_pointer() {
+        let services = ["api", "web", "s3", "s4", "s5", "s6", "s7", "s8"];
+        let (_sandbox, server, terminal) = attached(&services, 30);
+        settled(&terminal, &server);
+        let (_, title) = terminal.find_in("SERVICES", "SERVICES");
+        // The `lines:` row of the task list (above the title) and of the service box (below it).
+        let markers = || -> (String, String) {
+            let (mut tasks, mut box_row) = (String::new(), String::new());
+            for (index, line) in terminal.screen().lines().enumerate() {
+                if let Some(at) = line.find("lines: ") {
+                    let text = line[at..].trim_end().to_string();
+                    if index + 1 < title {
+                        tasks = text;
+                    } else {
+                        box_row = text;
+                    }
+                }
+            }
+            (tasks, box_row)
+        };
+        until("the 2 lines: rows", || {
+            let (tasks, box_row) = markers();
+            tasks.starts_with("lines: 0 above") && box_row.starts_with("lines: 0 above")
+        });
+        let board = board_pane(&server).unwrap();
+
+        terminal.wheel(board.left + 5, title + 3, true);
+
+        until("a scroll of the services", || {
+            markers().1.starts_with("lines: 3 above")
+        });
+        assert!(markers().0.starts_with("lines: 0 above"), "{:?}", markers());
+        terminal.wheel(board.left + 5, 5, true);
+        until("a scroll of the task list", || {
+            markers().0.starts_with("lines: 3 above")
+        });
+        assert!(markers().1.starts_with("lines: 3 above"), "{:?}", markers());
+
+        // An arrow key moves the task list, also with the pointer on the service box: a key has no
+        // pointer position. The rows count from 1 in the pane: its last rows are the service box.
+        board_input(
+            &server,
+            &board,
+            &format!("\x1b[<35;5;{}M", board.height - 3),
+        );
+        board_input(&server, &board, "\x1b[B");
+        until("a key Down", || markers().0.starts_with("lines: 4 above"));
+        assert!(markers().1.starts_with("lines: 3 above"), "{:?}", markers());
+        board_input(&server, &board, "\x1b[A");
+        until("a key Up", || markers().0.starts_with("lines: 3 above"));
+        assert!(markers().1.starts_with("lines: 3 above"), "{:?}", markers());
+    }
+
+    #[test]
+    fn sc511_the_board_as_text() {
+        let sandbox = project();
+
+        // HOME holds the project: the paths start with `~`.
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("HOME", sandbox.real(""))
+            .env("LOOPNESS_AGENT", "architect")
+            .args(["board", "show"])
+            .output()
+            .unwrap();
+
+        let output = success(&output);
+        for service in ["api", "web"] {
+            let below = shown_below(&output, service);
+            assert_eq!(below[0], "   -", "{output}");
+            assert_eq!(below[1], format!("   ~/work/shop/{service}"), "{output}");
+        }
+        assert!(!output.contains("lines:"), "{output}");
+    }
+
     #[test]
     fn sc314_the_edges_of_the_board_pane_commands() {
         let (sandbox, server) = session(&["api", "web"]);
@@ -2606,7 +3193,8 @@ mod sandbox {
         let json = sandbox.path("work/shop/.loopness/state/board.json");
         let tasks = read(&json);
         write(&json, "not json\n");
-        // The message starts with the path of the board file, and the pane cuts its end.
+        // The message starts with the path of the board file, and the pane cuts its end. It has 1
+        // space before it, and the path line of a service has 3.
         let start: String = sandbox
             .real("")
             .display()
@@ -2614,7 +3202,7 @@ mod sandbox {
             .chars()
             .take(24)
             .collect();
-        wait_for(&server.tmux, &board.id, &format!(" {start}"));
+        wait_for(&server.tmux, &board.id, &format!("\n {start}"));
         write(&json, &tasks);
 
         // A model that the catalog of the board does not have: a CLI of the person gets it after
