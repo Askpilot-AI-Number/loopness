@@ -18,6 +18,7 @@
 - A pane or a CLI session that cannot come back does not stop the restore: Loopness shows 1 note for each. A layout that cannot come back gives 1 note too (SC512). The reviewers do not come back in this version. A workspace that Loopness cannot read gives a new session, and the file stays as `workspace.unreadable.json` (SC472, SC473, SC479).
 - After a restore, the Architect gets `RESTORED <session>: <agent>, <agent> worked at the stop.` when agents worked at the stop. The skill `delegate` tells it to look at their panes and continue the loop (SC475).
 - `loopness --stop` and the popup of the red button of the Architect tell that the next `loopness` restores the session (SC480).
+- The CI job `mutants` of Loopness fails on each missed mutant, also when a timeout occurs in the same job, and its log names each missed mutant and each timeout. The new job `mutants-baseline` runs the tests with no mutant first: if a test fails, the `mutants` jobs do not start (SC513 to SC516).
 
 ## 0.3.3 — 2026-12-20
 

@@ -37,7 +37,7 @@ A pull request runs only the mutants of its changed code. This is the method for
 - In S13d2, 2 test processes used 147 GB. A mutant of `events` made an endless loop that adds to a list.
 - In S13d3, 6 tmux servers of the tests used 395 GB, 3 minutes after the start. The mutants of that time changed the sizes of the layout. A guard that stops a mutated process above 2 GB ran, but tmux is not a mutated process. Each server needed only some seconds, so a guard that looks at the processes is too slow.
 
-1. **The workflow.** Put a temporary workflow on your branch, and delete it before the merge. It starts on a push of your branch. Use the steps of the job `mutants` of `.github/workflows/ci.yml` for the checkout, the tools and the results. Do not copy its `if` and its step "The changed code": they need a pull request.
+1. **The workflow.** Put a temporary workflow on your branch, and delete it before the merge. It starts on a push of your branch. Copy the job `mutants-baseline` of `.github/workflows/ci.yml`, with no `if`. For the shards, use the `needs` of the job `mutants`, and its steps for the checkout, the tools and the results. Do not copy its `if` and its step "The changed code": they need a pull request.
 2. **The number of shards.** With all tests, 1 mutant takes about 4.4 minutes on `ubuntu-latest` with 2 CPUs. GitHub stops a job after 6 hours, so a shard can run about 80 mutants. `cargo mutants --list -f <file>` gives the number of mutants. It runs no mutant, so it is safe on macOS.
 3. **The memory limit and the run.** Linux stops a process when the processes of a control group use more than the limit of the group. The limit of 5 GB is for a computer with 8 GB. Put these steps in place of the step "The mutants" of `ci.yml`:
 
@@ -57,7 +57,7 @@ A pull request runs only the mutants of its changed code. This is the method for
        python3 -c "x = b'1' * (6 * 2**30)" || code=$?
        test "$code" -eq 137
        grep -qx 'oom_kill 1' "$group/memory.events"
-   # Exit code 2: a mutant survived. Exit code 3: only timeouts. The results have the names.
+   # A missed mutant fails the job, as in ci.yml. The log and the results have the names.
    - name: The mutants
      run: |
        group=/sys/fs/cgroup/mutants
@@ -66,10 +66,10 @@ A pull request runs only the mutants of its changed code. This is the method for
        cargo mutants -f <file> --sharding round-robin --shard ${{ matrix.shard }}/8 \
          --baseline=skip --timeout 600 --output "$RUNNER_TEMP" -- --no-fail-fast || code=$?
        cat "$group/memory.events"
-       case "$code" in 0 | 2 | 3) ;; *) exit "$code" ;; esac
+       sh scripts/mutants-result.sh "$code" "$RUNNER_TEMP/mutants.out"
    ```
 
-   - The job is green when a mutant survives. Read `missed.txt` and `timeout.txt` in the results of each shard.
+   - The job is red when a mutant survives, also with a timeout in the same shard. Keep `fail-fast: false` of the job `mutants`, so that the other shards continue. The log names each missed mutant and each timeout, and `missed.txt` and `timeout.txt` in the results have the same names.
    - When `oom_kill` is more than 1 at the end, the limit stopped a process of a mutant.
    - Without `--no-fail-fast`, `cargo test` stops at the first test program that fails. Then a test that fails under the load can hide the real catch.
 4. **The check of the catches.** Read the failed tests in the log of each caught mutant. A catch is real when a failed test runs the mutated code and its panic comes from the change.
@@ -111,9 +111,23 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
   - The job writes the JSON to `coverage.json` on the branch `badges`, and shields.io reads it there. The branch has only this file. The job makes the branch when it does not exist, and it makes no commit when the number did not change. Do not merge the branch, and do not delete it.
   - Only this job has `contents: write`. It runs no code of the repository.
 - **The job `mutants`** runs on each pull request, in 8 shards. Each shard runs its part of the mutants of the changed code: `cargo mutants --in-diff`.
-  - A surviving mutant fails the job. A timeout passes: the mutant made a test hang, so the tests did not pass.
+  - A surviving mutant fails the job, also when a timeout occurred in the same shard. A timeout alone passes: the mutant made a test hang, so the tests did not pass.
+  - `scripts/mutants-result.sh` makes this decision from the exit code of cargo-mutants and its result files. The log names each missed mutant (`MISSED`) and each timeout (`TIMEOUT`) (SC513 to SC515).
+  - The exit codes of cargo-mutants 27.1.0 (`src/exit_code.rs` and `src/outcome.rs` of its source):
+
+    | Code | Meaning |
+    |---|---|
+    | 0 | cargo-mutants missed no mutant, and no timeout occurred. The code is also 0 when the diff or the shard has no mutant |
+    | 2 | 1 missed mutant or more, and no timeout |
+    | 3 | 1 timeout or more. **The code is also 3 when cargo-mutants missed a mutant** |
+    | 4 | The tests failed with no mutant (only with the baseline run of cargo-mutants) |
+    | 1, 5, 6, 70 | An error: the arguments, a diff that does not agree with the code, a diff that is not correct, an internal error |
+
+  - The folder `mutants.out` has the files `missed.txt`, `timeout.txt`, `caught.txt` and `unviable.txt`, with 1 mutant on each line. A list with no mutant is an empty file. When the diff has no mutant, there is no folder.
   - cargo-mutants does not read `cfg`. So a mutant of code behind `cfg(windows)` or `cfg(not(unix))` survives on Linux, and the job fails. If your change has such code, add an exclusion with its reason to `.cargo/mutants.toml`, and name it in the pull request.
-  - The shards skip the test run with no mutant, because the job `checks` does it.
+  - The shards skip the test run with no mutant (`--baseline=skip`), because the job `mutants-baseline` does it 1 time. If a test fails there, GitHub skips the shards (SC516). The cause: a test that fails with no mutant counts as a catch of each mutant.
+  - The job `mutants-baseline` has the tmux 3.7c of the shards. The job `checks` has tmux 3.4, so it cannot prove that the tests pass in a shard. The shards start about 6 to 7 minutes later than with no such job.
+  - GitHub counts a skipped job as passed for a required check. If a branch rule makes a `mutants` job a required check, make `mutants baseline` a required check too.
   - The results are in the artifacts `mutants-0` to `mutants-7`.
 
 ## The numbers
