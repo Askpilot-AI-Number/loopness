@@ -11,10 +11,10 @@ use crate::output::result;
 use crate::session::panes::{self, HEIGHT};
 use crate::session::workspace::{self, Kind, Pane, WORKED, Workspace};
 use crate::session::{
-    Project, agent_pane, agent_window, apply_tree, board_of, grid, make, resume_pane,
+    Project, agent_pane, agent_window, apply_tree, board_of, grid, layout, make, resume_pane,
     set_agent_options, start_first_run, start_job,
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -89,7 +89,10 @@ pub fn run(tmux: &Tmux, project: &Project, workspace: &Workspace) -> Result<()> 
     restore.board()?;
     // The layout finds each pane by its agent name: the options come first.
     restore.options()?;
-    restore.places()?;
+    if let Err(error) = restore.places() {
+        let note = format!("the layout did not come back: {error:#}.");
+        restore.notes.push(note);
+    }
     workspace::set_ready(tmux, project)?;
     restore.check();
     let architect = &restore.opened[0];
@@ -252,24 +255,41 @@ impl<'a> Restore<'a> {
         board_of(&panes).map_or(Ok(()), |board| self.tmux.kill_pane(&board.id))
     }
 
-    /// Give the window the layout of the workspace, then the focus and the zoom.
-    fn places(&self) -> Result<()> {
+    /// Give the window the layout of the workspace. The workspace can have no place for the
+    /// Architect: its pane was closed, and a restore always opens it.
+    fn arrange(&self, window: &str, numbers: &BTreeMap<String, u32>) -> Result<()> {
         let cell = &self.workspace.layout;
+        let mut tree = grid::node_of(cell, numbers).context("the workspace has no pane")?;
+        let placed = layout::panes(&tree);
+        let missing: Vec<&str> = numbers
+            .iter()
+            .filter(|(_, number)| !placed.contains(number))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if !missing.is_empty() {
+            bail!("the workspace has no place for {}", missing.join(", "));
+        }
+        let (_, width, height) = self.tmux.layout(window)?;
+        apply_tree(self.tmux, window, &mut tree, width, height)
+    }
+
+    /// Give the window the layout of the workspace, then the focus and the zoom, also with no
+    /// layout: the panes then stay where they opened.
+    fn places(&self) -> Result<()> {
         let (window, panes) = agent_window(self.tmux, self.project.session())?;
         let numbers: BTreeMap<String, u32> = panes
             .iter()
             .map(|pane| (grid::name(pane, &panes), panes::number(&pane.id)))
             .collect();
-        let mut tree = grid::node_of(cell, &numbers).context("the workspace has no pane")?;
-        let (_, width, height) = self.tmux.layout(&window)?;
-        apply_tree(self.tmux, &window, &mut tree, width, height)?;
+        let arranged = self.arrange(&window, &numbers);
         let pane_of = |name: &Option<String>| {
             name.as_ref()
                 .and_then(|name| numbers.get(name))
                 .map(|number| PaneId(format!("%{number}")))
         };
         pane_of(&self.workspace.focus).map_or(Ok(()), |pane| self.tmux.focus(&pane))?;
-        pane_of(&self.workspace.zoom).map_or(Ok(()), |pane| self.tmux.zoom(&pane))
+        pane_of(&self.workspace.zoom).map_or(Ok(()), |pane| self.tmux.zoom(&pane))?;
+        arranged
     }
 
     /// The pane options of each agent pane: its title and model, the state `idle`, its height from

@@ -14,7 +14,7 @@
 - `loopness` with no session that runs restores the stopped session: each pane at its place, the board, the zoom and the focus, and each CLI in its CLI session of before. This works in the main session and in each work, also after a reboot, and in a terminal of a different size (SC467 to SC470, SC474, SC476 to SC478, SC481).
 - The hook of each CLI keeps the ID of its CLI session in the pane. `[clis.resume]` of the CLI catalog has the key of the ID and the resume arguments of Claude Code, Codex, Grok Build, Mistral Vibe and Antigravity CLI. A subagent does not change the ID (SC468, SC482, SC490). A resumed Codex keeps your own writable roots (SC492).
 - `loopness --new` starts a new session and forgets the workspace. When the session runs, it gives the exit code 2 (SC471).
-- A pane or a CLI session that cannot come back does not stop the restore: Loopness shows 1 note for each. The reviewers do not come back in this version. A workspace that Loopness cannot read gives a new session, and the file stays as `workspace.unreadable.json` (SC472, SC473, SC479).
+- A pane or a CLI session that cannot come back does not stop the restore: Loopness shows 1 note for each. A layout that cannot come back gives 1 note too (SC500). The reviewers do not come back in this version. A workspace that Loopness cannot read gives a new session, and the file stays as `workspace.unreadable.json` (SC472, SC473, SC479).
 - After a restore, the Architect gets `RESTORED <session>: <agent>, <agent> worked at the stop.` when agents worked at the stop. The skill `delegate` tells it to look at their panes and continue the loop (SC475).
 - `loopness --stop` and the popup of the red button of the Architect tell that the next `loopness` restores the session (SC480).
 

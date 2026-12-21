@@ -1902,3 +1902,58 @@ fn sc499_a_cli_that_the_person_changed_after_the_stop() {
     let args = last_args(&sandbox, "work/shop/web");
     assert!(!args.contains("resume"), "{args}");
 }
+
+#[test]
+fn sc500_a_workspace_with_no_architect() {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    three_agents(&sandbox, &server);
+    server.raw(&["kill-pane", "-t", &pane_of(&server, "shop", "architect").0]);
+    let api = pane_of(&server, "shop", "api");
+    server.raw(&["select-pane", "-t", &api.0]);
+    success(&person(&sandbox, &server, &["--stop"]));
+    let saved = read(&sandbox.path(WORKSPACE));
+    assert!(!saved.contains("\"architect\""), "{saved}");
+
+    let text = success(&person(&sandbox, &server, &["--no-attach"]));
+
+    let layout = "the layout did not come back: the workspace has no place for architect.";
+    let architect = "architect: its CLI session did not resume. A new CLI session started.";
+    for note in [layout, architect] {
+        assert_eq!(text.matches(note).count(), 1, "{text}");
+    }
+    assert_eq!(text.matches(" did not ").count(), 2, "{text}");
+    assert!(
+        text.contains("The session shop is restored: 3 agents."),
+        "{text}"
+    );
+    let all = ["@board", "api", "architect", "web"];
+    assert_eq!(names(&server, "shop"), all);
+    let args = last_args(&sandbox, "work/shop/api");
+    assert!(args.contains("--resume A2"), "{args}");
+    let api = pane_of(&server, "shop", "api");
+    assert_eq!(
+        server.raw(&["display-message", "-p", "-t", &api.0, "#{pane_active}"]),
+        "1"
+    );
+
+    // The new workspace has a place for the Architect.
+    success(&person(&sandbox, &server, &["--stop"]));
+    let text = success(&person(&sandbox, &server, &["--no-attach"]));
+    assert!(!text.contains("the layout did not come back"), "{text}");
+    assert_eq!(names(&server, "shop"), all);
+
+    // The zoom comes back with no layout too.
+    server.raw(&["kill-pane", "-t", &pane_of(&server, "shop", "architect").0]);
+    let api = pane_of(&server, "shop", "api");
+    server.raw(&["resize-pane", "-Z", "-t", &api.0]);
+    success(&person(&sandbox, &server, &["--stop"]));
+    let text = success(&person(&sandbox, &server, &["--no-attach"]));
+    assert!(text.contains(layout), "{text}");
+    let api = pane_of(&server, "shop", "api");
+    let format = "#{window_zoomed_flag} #{pane_active}";
+    assert_eq!(
+        server.raw(&["display-message", "-p", "-t", &api.0, format]),
+        "1 1"
+    );
+}

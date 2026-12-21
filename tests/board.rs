@@ -2833,7 +2833,9 @@ mod sandbox {
                 .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
                 .env("LOOPNESS_VERSION_CHECK", "1")
                 .env("LOOPNESS_RELEASES", releases)
-                .arg("--no-attach")
+                // The 2 starts use 1 state folder: the watcher of the first start can write its
+                // workspace.
+                .args(["--new", "--no-attach"])
                 .output()
                 .unwrap();
             success(&output);

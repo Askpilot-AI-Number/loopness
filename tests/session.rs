@@ -341,8 +341,9 @@ fn sc304_the_edges_of_the_session() {
     sandbox.link("tmux");
 
     // The hidden command `first-run`: a CLI that is not in the catalog, a pane that is gone, and a
-    // pane with no input line until the end of its time.
-    success(&run(&["--no-attach"]));
+    // pane with no input line until the end of its time. `--new`: the watcher of the first start can
+    // have written a workspace with no board.
+    success(&run(&["--new", "--no-attach"]));
     let error = failure(&program(&["first-run", "--pane", "%0", "--cli", "nope"]));
     assert!(error.contains("no CLI `nope` in the catalog"), "{error}");
     success(&program(&[
@@ -394,9 +395,10 @@ fn sc304_the_edges_of_the_session() {
         "{error}"
     );
 
-    // The folder of an agent is gone.
+    // The folder of an agent is gone. `--new`: the workspace has the panes of the last read of the
+    // watcher, because the stop finds no agent pane.
     success(&run(&["--stop"]));
-    success(&run(&["--no-attach"]));
+    success(&run(&["--new", "--no-attach"]));
     std::fs::remove_dir_all(sandbox.path("work/shop/api")).unwrap();
     let error = failure(&architect(&["pane", "open", "api"]));
     assert!(

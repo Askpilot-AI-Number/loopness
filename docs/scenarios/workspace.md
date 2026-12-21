@@ -301,3 +301,15 @@ Given the workspace of SC467, where `web` runs Codex with the session `A3`, and 
 When the person runs `loopness`
 Then the start command of `web` has no resume arguments
 And the output has `web: its CLI session did not resume. A new CLI session started.`
+
+### SC500 — A workspace with no Architect
+
+A restore always opens the pane of the Architect. When the pane of the Architect was closed before the stop, the layout of the workspace has no place for it.
+
+Given the workspace of a session with `api` and `web`, where the pane of the Architect was closed before the stop, and `api` had the focus
+When the person runs `loopness`
+Then the session starts with the Architect, `api`, `web` and the board, and `api` continues its CLI session
+And the output has 2 notes: `architect: its CLI session did not resume. A new CLI session started.` and `the layout did not come back: the workspace has no place for architect.`
+And `api` has the focus again
+And after 1 more stop and start, the output has no note about the layout
+And when `api` filled the window at the stop, it fills the window again
