@@ -52,10 +52,27 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo publish --dry-run --locked
 
+  # The tests of the code with no mutant, with the tmux of the job `mutants`. A test that fails with
+  # no mutant counts as a catch of each mutant, so the job `mutants` waits for this job
+  # (docs/quality.md).
+  mutants-baseline:
+    name: mutants baseline
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Install tmux 3.7c
+        run: sh scripts/install-tmux.sh
+      - name: Tests
+        run: cargo test --locked
+
   # The mutants of the changed code of a pull request (docs/quality.md), in 8 shards. The job
-  # `checks` runs the tests of the code with no mutant, so each shard skips that run.
+  # `mutants-baseline` runs the tests of the code with no mutant, so each shard skips that run.
   mutants:
     name: mutants (${{ matrix.shard }} of 8)
+    needs: mutants-baseline
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     strategy:
@@ -77,18 +94,14 @@ jobs:
           tool: cargo-mutants@27.1.0
       - name: The changed code
         run: git diff "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/pr.diff"
-      # Exit code 2: a mutant survived. Exit code 3: only timeouts. A timeout passes: the mutant made
-      # a test hang, so the tests did not pass.
+      # A missed mutant fails the job. A timeout alone passes: the mutant made a test hang, so the
+      # tests did not pass.
       - name: The mutants
         run: |
           code=0
           cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/8 \
             --baseline=skip --timeout 600 --output "$RUNNER_TEMP" || code=$?
-          if [ "$code" -eq 3 ]; then
-            echo "Only timeouts: they pass."
-            exit 0
-          fi
-          exit "$code"
+          sh scripts/mutants-result.sh "$code" "$RUNNER_TEMP/mutants.out"
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v7

@@ -11,7 +11,7 @@ The quality bar is for the code of Loopness itself, not for the projects that Lo
 - **The base:** `sh scripts/quality.sh` gives the check the start of the branch on `origin/main`. The debt list must not grow after it. A new function earlier in a file can change the `#n` of a key, so the check compares the entries of the same name with no `#n`: their number and their highest CC must not grow. A new exception gives a note with its reason.
 - **The check** reuses the CRAP code of the gate, and each file of `src/` counts as a new file. `sh scripts/quality.sh` makes the coverage report with `cargo llvm-cov`, and then runs the check.
 
-The tests of SC291 to SC294 and SC297 are in `tests/quality.rs`, and they run on each system. The test of SC295 runs only in a coverage build, so only in `sh scripts/quality.sh` and in the CI job `quality`. The test of SC296 is the check itself: it has `#[ignore]`, because it needs the coverage report. The tests of SC401 to SC403 are there too, and they run on Linux and macOS.
+The tests of SC291 to SC294 and SC297 are in `tests/quality.rs`, and they run on each system. The test of SC295 runs only in a coverage build, so only in `sh scripts/quality.sh` and in the CI job `quality`. The test of SC296 is the check itself: it has `#[ignore]`, because it needs the coverage report. The tests of SC401 to SC403 and SC513 to SC516 are there too, and they run on Linux and macOS.
 
 ### SC291 — A function under the bar
 
@@ -89,3 +89,35 @@ And with 10,000 of 10,000 lines, the message is `100%`
 Given a report that does not exist, or that has no line data
 When `scripts/coverage-badge.sh` reads it
 Then it fails with the cause on the error output, and it prints no JSON
+
+## The mutants of a pull request
+
+The CI job `mutants` runs the mutants of the changed code (`docs/quality.md`). The tests of SC513 to SC515 run the step "The mutants" of `.github/workflows/ci.yml` with result files of the test, and with a `cargo` that only gives an exit code. No test runs cargo-mutants.
+
+### SC513 — Missed mutants and a timeout in 1 job
+
+Given the results of a `mutants` job with 2 missed mutants and 1 timeout: cargo-mutants gives the exit code 3
+When the step "The mutants" ends
+Then the job fails
+And its log names each missed mutant and the timeout
+
+### SC514 — Only timeouts
+
+Given the results of a `mutants` job with 0 missed mutants and 1 timeout
+When the step "The mutants" ends
+Then the job passes, and its log names the timeout
+
+### SC515 — Only missed mutants, and no mutant at all
+
+Given the results of a `mutants` job with 1 missed mutant and 0 timeouts
+When the step "The mutants" ends
+Then the job fails, and its log names the missed mutant
+And with 0 missed mutants and 0 timeouts, the job passes
+And with no mutant in the diff, cargo-mutants makes no result files, and the job passes
+And when cargo-mutants gives an other error code, the job fails with that code
+
+### SC516 — The tests fail with no mutant
+
+Given a pull request whose tests fail on Ubuntu with no mutant
+When the CI runs
+Then no `mutants` job reports success: the jobs `mutants` wait for the job `mutants-baseline`, which runs all the tests with the tmux of the jobs `mutants`, and GitHub skips them when it fails
