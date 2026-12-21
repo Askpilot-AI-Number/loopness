@@ -258,7 +258,9 @@ fn act(tmux: &Tmux, action: Action, pane: &PaneId, client: &str) -> Result<()> {
     let files = session::work::state(Path::new(root), work.as_deref());
     let busy = state == "busy" && dead != "1";
     match action {
-        Action::Close if agent == "architect" => close_session(tmux, session, client, &files),
+        Action::Close if agent == "architect" => {
+            close_session(tmux, session, client, (root, work), &files)
+        }
         Action::Close if review_box == "1" => close_reviewer(tmux, client, root, agent),
         Action::Back => back(tmux, session, agent, lead),
         Action::Close => close_agent(tmux, client, root, agent, work, busy),
@@ -347,7 +349,13 @@ fn clear_board(tmux: &Tmux, client: &str, files: &Path) -> Result<()> {
 }
 
 /// The close button of the Architect: a question, then the end of the full session.
-fn close_session(tmux: &Tmux, session: &str, client: &str, files: &Path) -> Result<()> {
+fn close_session(
+    tmux: &Tmux,
+    session: &str,
+    client: &str,
+    (root, work): (&str, Option<String>),
+    files: &Path,
+) -> Result<()> {
     let (_, panes) = agent_window(tmux, session)?;
     let busy: Vec<&str> = panes
         .iter()
@@ -362,12 +370,16 @@ fn close_session(tmux: &Tmux, session: &str, client: &str, files: &Path) -> Resu
             busy.join(", ")
         ),
     };
-    detail.push_str("Each pane stops. The files stay.");
+    detail.push_str(
+        "Each pane stops. The files stay. The next start of `loopness` restores the session.",
+    );
     let popup = Popup::Question {
         question: format!("Close the full session {session}?"),
         detail,
     };
     if ui::ask(tmux, client, &popup)? == ui::dialog::YES {
+        // The workspace comes first: the next start restores it (`docs/scenarios/workspace.md`).
+        let _ = session::workspace::save_at(tmux, Path::new(root), work);
         // Write the line before the end: this command is a job of the tmux server, and a server with
         // no session ends with its jobs.
         log::write(

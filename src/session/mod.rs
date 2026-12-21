@@ -8,13 +8,15 @@ pub mod grid;
 pub mod layout;
 pub mod panes;
 pub mod position;
+pub mod restore;
 pub mod reviewer;
 pub mod work;
+pub mod workspace;
 
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::label::pane_label;
-use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
-use crate::agentcli::start::start_command;
+use crate::agentcli::screen::{InputState, input_state_escaped, plain};
+use crate::agentcli::start::{StartCommand, resume_command, start_command};
 use crate::agentcli::{AGENT, CLI, MODEL, TITLE};
 use crate::catalog::{self, Cli, Clis};
 use crate::config::registry::{self, Registry};
@@ -279,19 +281,45 @@ pub fn agent_pane<'a>(
         .context("the runtime has a CLI of the catalog")?;
     let tasks = crate::project::tasks_folder(&project.root);
     let start = start_command(cli, &runtime, &folder, &tasks, agent, None);
+    Ok((pane_spec(tmux, project, folder, start), runtime, cli))
+}
+
+/// The program of the pane of `agent` in `folder` that resumes the CLI session `session`
+/// (`docs/scenarios/workspace.md`). None when the CLI has no resume arguments.
+pub fn resume_pane(
+    tmux: &Tmux,
+    project: &Project,
+    (cli, runtime): (&Cli, &config::Runtime),
+    folder: &Path,
+    agent: &str,
+    session: &str,
+) -> Option<PaneSpec> {
+    let tasks = crate::project::tasks_folder(&project.root);
+    let home = registry::home();
+    let start = resume_command(
+        cli,
+        runtime,
+        folder,
+        &tasks,
+        agent,
+        session,
+        home.as_deref(),
+    )?;
+    Some(pane_spec(tmux, project, folder.to_path_buf(), start))
+}
+
+/// The program of a pane in `folder` with the start command `start`, and the variables of the
+/// session.
+fn pane_spec(tmux: &Tmux, project: &Project, folder: PathBuf, start: StartCommand) -> PaneSpec {
     let mut env = start.env;
     env.extend(project.environment(tmux));
     let mut command = vec![start.program];
     command.extend(start.args);
-    Ok((
-        PaneSpec {
-            dir: folder,
-            command,
-            env,
-        },
-        runtime,
-        cli,
-    ))
+    PaneSpec {
+        dir: folder,
+        command,
+        env,
+    }
 }
 
 /// The names of the agents of the config: the Architect, the reviewers, then the services.
@@ -323,6 +351,8 @@ pub struct Start<'a> {
     pub stop: bool,
     /// Close the work (`--work NAME --close`).
     pub close: bool,
+    /// Start a new session, and forget the workspace (`--new`).
+    pub new: bool,
 }
 
 /// `loopness`: start the session of the project or of a work, or attach to it. `stop` stops it.
@@ -349,12 +379,12 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
     if flags.stop {
         return stop(&tmux, &project, &session, runs);
     }
+    refuse_new(&session, runs, flags.new)?;
     if !runs {
         if let Some(work) = &project.work {
             work::sync_at_start(&project, work);
         }
-        make(&tmux, &project)?;
-        log::write(&project.state(), &format!("the session {session} started"));
+        begin(&tmux, &project, flags.new)?;
     }
     if !flags.attach {
         result(
@@ -366,27 +396,127 @@ pub fn start(cwd: &Path, name: Option<&str>, flags: &Start) -> Result<u8> {
     tmux.attach(&session).map(|()| 0)
 }
 
+/// The error of `loopness --new` when the session `session` runs: the session does not change.
+fn refuse_new(session: &str, runs: bool, new: bool) -> Result<()> {
+    if runs && new {
+        bail!(
+            "the session {session} runs. `loopness --new` starts a new session only when no session runs: `loopness --stop` stops it first"
+        );
+    }
+    Ok(())
+}
+
 /// `loopness --stop`: stop the session `session` of the project, if it runs. The result is the exit
 /// code.
 fn stop(tmux: &Tmux, project: &Project, session: &str, runs: bool) -> Result<u8> {
     if runs {
+        // The workspace comes first: the next start restores it.
+        if let Err(error) = workspace::save(tmux, project) {
+            output::error(
+                "note",
+                &format!("the workspace of the session was not saved ({error:#})."),
+            );
+        }
         tmux.kill_session(session)?;
         log::write(&project.state(), &format!("the session {session} stopped"));
-        result("ok", &format!("The session {session} stopped."));
+        result(
+            "ok",
+            &format!(
+                "The session {session} stopped. `loopness` restores it, and `loopness --new` starts a new session."
+            ),
+        );
     } else {
         result("note", &format!("The session {session} does not run."));
     }
     Ok(0)
 }
 
-/// Make the session of the project with the Architect pane.
-fn make(tmux: &Tmux, project: &Project) -> Result<()> {
-    let clis = catalog::clis()?;
+/// Start the session with no session that runs (`docs/scenarios/workspace.md`): restore the
+/// workspace, or make a new session. `new` forgets the workspace first.
+fn begin(tmux: &Tmux, project: &Project, new: bool) -> Result<()> {
+    if new {
+        workspace::forget(project)?;
+    }
+    match workspace::load(project) {
+        workspace::Loaded::Ready(saved) => restore::run(tmux, project, &saved)?,
+        loaded => {
+            if let workspace::Loaded::Unreadable(cause) = loaded {
+                let kept = workspace::keep(project)?;
+                let show = |path: &Path| {
+                    path.strip_prefix(&project.root)
+                        .unwrap_or(path)
+                        .display()
+                        .to_string()
+                };
+                result(
+                    "note",
+                    &format!(
+                        "the workspace {} cannot be read: {cause}. A new session started, and the old file is {}.",
+                        show(&workspace::path(project)),
+                        show(&kept)
+                    ),
+                );
+            }
+            let clis = catalog::clis()?;
+            let (spec, runtime, cli) = agent_pane(tmux, project, &clis, "architect")?;
+            let pane = make(tmux, project, &spec, &runtime, cli)?;
+            workspace::set_ready(tmux, project)?;
+            start_first_run(tmux, project, &pane, cli)?;
+            let session = project.session();
+            log::write(&project.state(), &format!("the session {session} started"));
+        }
+    }
+    Ok(())
+}
+
+/// Start loopness with the arguments `args` as a job of the tmux server, with the mark of a program
+/// command.
+fn start_job(tmux: &Tmux, args: &[&str]) -> Result<()> {
+    let program = std::env::current_exe().context("cannot find the loopness program")?;
+    let words: Vec<String> = args.iter().map(|arg| shell_quote(arg)).collect();
+    let command = format!(
+        "{ENV_PROGRAM}={MARK} {} {}",
+        shell_quote(&program.to_string_lossy()),
+        words.join(" ")
+    );
+    // tmux reads `#` in the command of a job as the start of a format.
+    tmux.run_background(&command.replace('#', "##"))
+}
+
+/// Start the watcher of the workspace of the session.
+fn start_watcher(tmux: &Tmux, project: &Project) -> Result<()> {
+    let root = project.root.to_string_lossy();
+    let mut args = vec!["workspace-watch", "--root", &root];
+    if let Some(work) = &project.work {
+        args.extend(["--work", work]);
+    }
+    start_job(tmux, &args)
+}
+
+/// Start the first run in the new CLI session of the Architect pane `pane`, when no
+/// `/loopness-init` ran. A work comes after the first run of the main session: it types nothing.
+fn start_first_run(tmux: &Tmux, project: &Project, pane: &PaneId, cli: &Cli) -> Result<()> {
+    if project.work.is_some() || project.root.join(INITIALIZED).is_file() {
+        return Ok(());
+    }
+    start_job(tmux, &["first-run", "--pane", &pane.0, "--cli", &cli.key])
+}
+
+/// Make the session of the project with the Architect pane `spec`. The result is the Architect pane.
+/// The watcher of the workspace starts first: a session that runs has it, also when the start stops
+/// early.
+fn make(
+    tmux: &Tmux,
+    project: &Project,
+    spec: &PaneSpec,
+    runtime: &config::Runtime,
+    cli: &Cli,
+) -> Result<PaneId> {
     let session = project.session();
-    let (spec, runtime, cli) = agent_pane(tmux, project, &clis, "architect")?;
     // The size of the terminal of the person: a window that grows at the attach gives each pane
     // the same part of the new width (tmux 3.7c), and the board then is too wide.
-    let pane = tmux.create_session(session, WINDOW, ui::terminal_size(), &spec)?;
+    let pane = tmux.create_session(session, WINDOW, ui::terminal_size(), spec)?;
+    start_watcher(tmux, project)?;
     let window = format!("={session}:{WINDOW}");
     tmux.set_option(Scope::Session(session), "mouse", "on")?;
     tmux.set_option(Scope::Session(session), "status", "off")?;
@@ -408,10 +538,9 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
     if let Some(work) = &project.work {
         tmux.set_option(Scope::Session(session), work::OPTION, work)?;
     }
-    tmux.set_option(Scope::Window(&window), "remain-on-exit", "on")?;
     // Shift+Enter makes a new line in an AI agent CLI only with extended keys on (tmux 3.2).
     tmux.set_option(Scope::Server, "extended-keys", "on")?;
-    set_agent_options(tmux, &pane, "architect", &runtime, cli)?;
+    set_agent_options(tmux, &pane, "architect", runtime, cli)?;
     // A board pane that does not open does not stop the session.
     if let Err(error) = crate::board::pane::place(tmux, project, &pane) {
         output::error(
@@ -421,18 +550,7 @@ fn make(tmux: &Tmux, project: &Project) -> Result<()> {
             ),
         );
     }
-    // A work comes after the first run of the main session: it types no `/loopness-init`.
-    if project.work.is_none() && !project.root.join(INITIALIZED).is_file() {
-        let program = std::env::current_exe().context("cannot find the loopness program")?;
-        let command = format!(
-            "{ENV_PROGRAM}={MARK} {} first-run --pane {} --cli {}",
-            shell_quote(&program.to_string_lossy()),
-            pane.0,
-            shell_quote(&cli.key)
-        );
-        tmux.run_background(&command)?;
-    }
-    Ok(())
+    Ok(pane)
 }
 
 /// `text` in single quotes for `sh`.
@@ -443,30 +561,66 @@ pub(crate) fn shell_quote(text: &str) -> String {
 /// The hidden command `first-run`: wait until the input line of the CLI of `pane` shows, then
 /// type the call of `/loopness-init`. Type nothing while a dialog shows. Stop when the pane ends.
 pub fn first_run(pane: &str, cli: &str) -> Result<()> {
+    type_when_ready(pane, cli, None).map(drop)
+}
+
+/// The hidden command `restored`: type `text` into the Architect pane `pane` as `first-run` does,
+/// then remove the marks of the agents that worked at the stop, and write the loop log line in the
+/// state folder `state` (`docs/scenarios/workspace.md`).
+pub fn restored(pane: &str, cli: &str, state: &Path, text: &str) -> Result<()> {
+    if type_when_ready(pane, cli, Some(text))? {
+        workspace::clear_worked(&Tmux::loopness(), pane)?;
+        log::write(state, &format!("{text} The text went to the Architect."));
+    }
+    Ok(())
+}
+
+/// True when a text can go into the pane with the screen `escaped`: an empty input line, no dialog,
+/// and no failed resume.
+fn takes_text(cli: &Cli, escaped: &str) -> bool {
+    let screen = plain(escaped, false);
+    !cli.resume
+        .as_ref()
+        .is_some_and(|resume| resume.failed(&screen))
+        && input_state_escaped(&cli.screen, escaped) == InputState::Submitted
+}
+
+/// Wait until the input line of the CLI `cli` of `pane` shows, then type `text`, or the call of
+/// `/loopness-init` with no `text`. Type nothing while a dialog shows. After its input line, a CLI
+/// can still ask a question for `settle_ms` of its screen: type only after that time. Stop when the
+/// pane ends. True when it typed the text.
+fn type_when_ready(pane: &str, cli: &str, text: Option<&str>) -> Result<bool> {
     let tmux = Tmux::loopness();
     let clis = catalog::clis()?;
     let Some(entry) = clis.get(cli) else {
         bail!("no CLI `{cli}` in the catalog");
     };
     let pane = PaneId(pane.to_string());
-    let text = entry.skill_call.replace("<skill>", "loopness-init");
+    let text = text.map_or_else(
+        || entry.skill_call.replace("<skill>", "loopness-init"),
+        str::to_string,
+    );
     let limit = reviewer::seconds(ENV_FIRST_RUN_TIMEOUT, FIRST_RUN_TIMEOUT);
+    let settle = Duration::from_millis(entry.screen.settle_ms);
     let start = Instant::now();
+    let mut ready_at: Option<Instant> = None;
     while start.elapsed().as_secs_f64() < limit {
         std::thread::sleep(Duration::from_millis(500));
         let Ok(escaped) = tmux.capture_escaped(&pane) else {
-            return Ok(());
+            return Ok(false);
         };
-        if shows_dialog(&entry.screen, &plain(&escaped, false)) {
+        if !takes_text(entry, &escaped) {
+            ready_at = None;
             continue;
         }
-        if input_state_escaped(&entry.screen, &escaped) == InputState::Submitted {
+        if ready_at.get_or_insert_with(Instant::now).elapsed() >= settle {
             tmux.send_text(&pane, &text)?;
             std::thread::sleep(Duration::from_millis(300));
-            return tmux.send_enter(&pane);
+            tmux.send_enter(&pane)?;
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 /// The pane option of the board pane (`docs/scenarios/board.md`).
@@ -632,4 +786,22 @@ pub fn running(cwd: &Path) -> Result<(Project, Tmux)> {
         );
     }
     Ok((project, tmux))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_screen_that_takes_a_text() {
+        let clis = catalog::clis_with(None).unwrap();
+        let vibe = clis.get("vibe").unwrap();
+        let rule = "─".repeat(40);
+        let line = format!("{rule}\n> \n{rule}\n");
+        assert!(takes_text(vibe, &line));
+        assert!(!takes_text(vibe, ""));
+        let failed = "Error: Failed to resume session: Session not found";
+        assert!(!takes_text(vibe, &format!("{failed}\n{line}")));
+        assert!(!takes_text(vibe, &format!("{line}Trust this folder?\n")));
+    }
 }

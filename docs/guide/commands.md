@@ -25,7 +25,7 @@ You use these commands for each usual task: install, start, update, check, and a
 
 ### `loopness`
 
-Start the session of the project, or attach to it. These options go only with no command.
+Start the session of the project, or attach to it. With no session that runs, `loopness` restores the stopped session ([The session](session.md#stop-and-restore)). These options go only with no command.
 
 ```text
 loopness [OPTIONS]
@@ -35,7 +35,8 @@ loopness [OPTIONS]
 |---|---|
 | `--project <NAME>` | Use the project NAME of `loopness projects`. Use it in a folder that is not in that project. |
 | `--no-attach` | Make the session, and do not attach to it. |
-| `--stop` | Stop the session of the project. With `--work`, stop the session of the work. |
+| `--stop` | Stop the session of the project. With `--work`, stop the session of the work. The next `loopness` restores the session. |
+| `--new` | Start a new session with only the Architect and the board, and forget the state of the session before. With no session that runs only: else the exit code is 2. It goes with `--work` and `--project`, and not with `--stop` or `--close`. |
 | `--work <NAME>` | Start the session of the work NAME, or attach to it. If the work does not exist, Loopness makes it first, as `loopness work open NAME` does. |
 | `--close` | Close the work, as `loopness work close NAME` does. It needs `--work`. It does not go with `--stop` or `--no-attach`. |
 | `-V, --version` | Print the version. |

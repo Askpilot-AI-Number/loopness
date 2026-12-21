@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 const GRID_FILE: &str = "grid.json";
 const PREVIOUS_FILE: &str = "grid.previous.json";
 /// The name of the board pane in the grid. No agent name can be this text.
-const BOARD_NAME: &str = "@board";
+pub(crate) const BOARD_NAME: &str = "@board";
 
 /// The name of a pane in the grid: its agent, or `@board`.
-fn name(pane: &crate::mux::PaneInfo, panes: &[crate::mux::PaneInfo]) -> String {
+pub(crate) fn name(pane: &crate::mux::PaneInfo, panes: &[crate::mux::PaneInfo]) -> String {
     match session::board_of(panes) {
         Some(board) if board.id == pane.id => BOARD_NAME.to_string(),
         _ => pane.options[0].clone(),
@@ -68,7 +68,7 @@ fn load(project: &Project) -> Result<Option<Cell>> {
 }
 
 /// The cell of a layout node, with the agent names of the pane numbers.
-fn cell_of(node: &Node, names: &BTreeMap<u32, String>) -> Result<Cell> {
+pub(crate) fn cell_of(node: &Node, names: &BTreeMap<u32, String>) -> Result<Cell> {
     Ok(match &node.kind {
         Kind::Pane(id) => {
             let Some(agent) = names.get(id) else {
@@ -104,7 +104,7 @@ fn cell_of(node: &Node, names: &BTreeMap<u32, String>) -> Result<Cell> {
 
 /// The layout node of a cell, with the pane numbers of the agent names. A cell of an agent with no
 /// pane is not in the result.
-fn node_of(cell: &Cell, panes: &BTreeMap<String, u32>) -> Option<Node> {
+pub(crate) fn node_of(cell: &Cell, panes: &BTreeMap<String, u32>) -> Option<Node> {
     if let Some(agent) = &cell.agent {
         return panes.get(agent).map(|id| Node::pane(*id, cell.w, cell.h));
     }

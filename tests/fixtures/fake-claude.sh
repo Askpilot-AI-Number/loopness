@@ -9,20 +9,42 @@
 #
 # With a file `.fake-dialog` in its folder, it shows the trust question of Claude Code and waits.
 # With a file `.fake-late-dialog`, it shows its input line after 1.5 seconds, then the trust
-# question 1 second after the input line.
+# question 1 second after the input line. With a file `.fake-dialog-twice` too, the question goes away
+# after 1.5 seconds, and `Second question` comes 1 second after the new input line.
 # With a file `.fake-stuck`, Enter does not submit: the text stays in the input line. With a file
 # `.fake-quiet`, it shows no input line at its start. With a file `.fake-suggestion`, each empty input
 # line shows a suggestion in dim text, as Claude Code 2.1.346 does. With a file `.fake-slow`, the
 # first Enter of a text does not submit it, and the second Enter does. With a file `.fake-clear`, a
 # submit clears the screen, and no input line comes after it. The text `/lines N` prints N rows.
+# With a file `.fake-args`, it adds its arguments as 1 line to that file (docs/scenarios/workspace.md).
+# With a file `.fake-no-session`, a start with resume arguments (`--resume ID`, or `resume ID` first)
+# ends with exit 1, as Claude Code 2.1.353 and Codex 0.179.0 do for a session that they do not have.
+# With a file `.fake-resume-error`, such a start shows the error of Mistral Vibe 3.2.7, and it goes on.
+# With a file `.fake-late`, it shows its input line 1 second after its start.
 printf 'fake claude: agent=%s cli=%s\n' "$LOOPNESS_AGENT" "$LOOPNESS_CLI"
 [ -z "$LOOPNESS_WORK" ] || printf 'fake claude: work=%s\n' "$LOOPNESS_WORK"
+[ ! -f .fake-args ] || printf '%s\n' "$*" >> .fake-args
+case " $* " in
+  *" --resume "* | " resume "*)
+    if [ -f .fake-no-session ]; then
+      printf 'No conversation found with session ID\n'
+      exit 1
+    fi
+    [ ! -f .fake-resume-error ] || printf 'Error: Failed to resume session: Session not found\n'
+    ;;
+esac
 if [ -f .fake-late-dialog ]; then
   /bin/sleep 1.5
   printf '──────────────────────────────\n❯ \n──────────────────────────────\n'
   /bin/sleep 1
   printf 'Quick safety check: Is this a project you created or one you trust?\n'
   printf '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'
+  if [ -f .fake-dialog-twice ]; then
+    /bin/sleep 1.5
+    printf '\033[2J\033[H──────────────────────────────\n❯ \n──────────────────────────────\n'
+    /bin/sleep 1
+    printf 'Second question\nenter to confirm · esc to cancel\n'
+  fi
   exec /bin/sleep 600
 fi
 if [ -f .fake-dialog ]; then
@@ -64,6 +86,7 @@ text_of() {
   printf '%s' "$t" | tr '\r' '|'
 }
 stty -icanon -echo -icrnl min 1 time 0
+[ ! -f .fake-late ] || /bin/sleep 1
 [ -f .fake-quiet ] || empty_box
 buffer=''
 while :; do

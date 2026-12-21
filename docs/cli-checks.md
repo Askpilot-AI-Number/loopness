@@ -28,6 +28,40 @@ The sample project (`scripts/sample.sh`) on a private tmux server (`LOOPNESS_TMU
 
 `docs/loop-check.md` has the record of 1 full loop in the sample project, with Claude Code 2.1.346, Codex 0.172.0, Grok Build 1.0.112, Mistral Vibe 3.1.5 and Antigravity CLI 1.5.30. Its new facts are in the rows of Codex and Grok Build below.
 
+## The resume check of the workspace (2026-12-21)
+
+The facts of `[clis.resume]` (`docs/scenarios/workspace.md`). Each CLI ran in a new temporary folder on a private tmux server (tmux 3.7c), with the hooks of loopness in their usual form. The hook command added its input to a file. Each CLI got 2 or 3 short prompts: "Reply with the word OK only.", then after the resume "What word did I ask you to reply with? Answer in 1 word." Each resumed CLI answered "OK".
+
+| CLI | The session ID in the hook input | The resume | After the resume | An unknown session ID | `/clear` |
+|---|---|---|---|---|---|
+| Claude Code 2.1.353 | `session_id` | `claude --resume <ID>` | the same ID; `SessionStart` with `source` `resume` | a UUID: "No conversation found with session ID: <ID>" for about 0.5 seconds, then exit 1. A text that is not a UUID opens the picker "Resume session" | `SessionEnd` (`reason` `clear`) with the old ID, then `SessionStart` (`source` `clear`) with a new ID |
+| Codex 0.179.0 | `session_id` | `codex resume <ID>`, then the other arguments: `-m` and `-c model_reasoning_effort=…` work after it | the same ID; `SessionStart` with `source` `resume` | exit 1: "ERROR: No saved session found with ID <ID>. Run `codex resume` without an ID to choose from existing sessions." | a new ID at the next prompt (`SessionStart`, `source` `clear`). No `SessionEnd` |
+| Grok Build 1.0.116 | `session_id`, also `sessionId` | `grok --resume <ID>` | the same ID; `SessionStart` with `source` `load` | exit 1: "Error: No saved copy of session <ID> was found remotely." | a new ID at once (`SessionStart`, `source` `new`) |
+| Mistral Vibe 3.2.7 | `session_id` | `vibe --resume <ID>` | the same ID; `session_start` with `source` `resume` | no exit: the TUI shows "✕ Error: Failed to resume session: Session not found: <ID>" and an empty input line, with no hook event | `session_end` (`reason` `clear`) with the old ID, then `session_start` (`source` `clear`) with a new ID |
+| Antigravity CLI 1.6.1 | `rootConversationId`, also `conversationId` (in a subagent, the ID of the subagent) | `agy --conversation <ID>` | the same ID, but no hook event at the resume: `SessionStart` comes at the first prompt | no exit and no text: a new conversation starts. Only the log of the CLI has "Conversation <ID> not found, ignoring --conversation flag" | a new ID at the next prompt. No hook event at `/clear` |
+
+More facts of the check:
+
+- Codex 0.179.0 refuses `--add-dir` on a resume: "Error: Cannot confirm --add-dir in the current workspace before resuming." The pane ended with exit 1. 5 forms gave the same result: the flag after `resume <ID>`, a folder that exists, the flag before `resume`, no `-c`, and `--no-daemon`.
+- On a resume, `-c sandbox_workspace_write.writable_roots=["<folder>"]` makes the folder writable with no question. With no writable root, Codex refused a write to a new folder in the home folder ("outside the permitted writable directories"). A folder that does not exist does not stop the resume. A folder in `/tmp` is writable with no root: the sandbox of Codex permits `/tmp`.
+- `--add-dir` adds a folder to the writable roots of the person. `-c` does not: Codex takes the list from 1 place only. `-c` wins over `.codex/config.toml` of the agent folder, and that file wins over `~/.codex/config.toml` (`codex sandbox -c 'sandbox_mode="workspace-write"'`, with a control for each case). In a file, `~/` is the home folder, and a relative path starts at the folder of the file. So the resume command of loopness has the roots of the person and the task folder (`[clis.resume.roots]`). loopness does not read a profile file, `CODEX_HOME`, or the config of a folder between the agent folder and the root of its repository.
+- A Codex resume keeps the model of the last turn of the session when the command has no `-m`.
+- Mistral Vibe 3.2.7 refuses `--model` and `--thinking` on a resume: "Error: --model only applies to a new session" and "Error: --thinking only applies to a new session" (exit 1). So a resumed Vibe pane keeps the model of its CLI session.
+- Grok Build 1.0.116 at `/exit` after `/clear`: `SessionEnd` for the old and for the new ID, then `Stop` for each. The pane can then keep the old ID.
+- Each CLI ends with `/exit` and exit 0, and it prints its resume command.
+
+### The session ID in a subagent and in a different thread
+
+The same day, each CLI ran 1 subagent ("Reply with the word OK only."), with a hook command on each event of the catalog and on `SubagentStart` and `SubagentStop`. The hook keeps an ID only from an event of the main session.
+
+| CLI | The hook events of the subagent | The ID in them | How loopness finds them |
+|---|---|---|---|
+| Claude Code 2.1.353 | `PreToolUse`, `PostToolUse` and `SubagentStop`, with `agent_id` | the ID of the main session | no condition necessary |
+| Codex 0.179.0 | `SubagentStart` and `SubagentStop`, with `agent_id` | the ID of the main session | no condition necessary. The thread that makes the session title has its own ID and `"transcript_path": null`: `ignore_null` |
+| Grok Build 1.0.116 | `UserPromptSubmit`, `SubagentStop` and `SessionEnd` | the ID of the subagent | `subagentType` has a value: `child_key` |
+| Mistral Vibe 3.2.7 | `pre_agent`, `pre_llm`, `post_llm` and `post_agent` | the ID of the subagent (`child-…`) | `parent_session_id` is not null: `child_key` |
+| Antigravity CLI 1.6.1 | each event, also `SessionStart` and `Stop` | `conversationId` has the ID of the subagent, and `rootConversationId` has the ID of the main conversation | `session_key` is `rootConversationId` |
+
 ## Claude Code 2.1.345
 
 | Fact | Source |

@@ -1,5 +1,6 @@
 //! `loopness pane open|close|list` (`docs/scenarios/panes.md`).
 
+use crate::agentcli::CLI_SESSION;
 use crate::agentcli::screen::{InputState, input_state, shows_dialog};
 use crate::catalog::{self, Cli};
 use crate::messaging::log;
@@ -8,7 +9,7 @@ use crate::output::{dim, result};
 use crate::say;
 use crate::session::{
     self, Project, agent_names, agent_pane, agent_window, apply_tree, grid, layout,
-    set_agent_options,
+    set_agent_options, workspace,
 };
 use anyhow::{Result, bail};
 use std::path::Path;
@@ -56,6 +57,8 @@ pub fn open(cwd: &Path, agents: &[String]) -> Result<()> {
                 continue;
             }
             Some(pane) => {
+                // The new CLI gives the ID of its new session. Until then, the pane has none.
+                workspace::clear(&tmux, &pane.id, CLI_SESSION)?;
                 tmux.respawn(&pane.id, &spec)?;
                 result(
                     "note",
@@ -254,7 +257,7 @@ pub fn close_pane(
 }
 
 /// The pane option that keeps the height of a pane before its minimize.
-const HEIGHT: &str = "@loopness-height";
+pub(crate) const HEIGHT: &str = "@loopness-height";
 
 /// `loopness pane minimize AGENT`.
 pub fn minimize(cwd: &Path, agent: &str) -> Result<()> {

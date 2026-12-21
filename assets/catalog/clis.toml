@@ -87,6 +87,24 @@
 #
 # [clis.statusline] The JSON paths of the model and the effort in the status line input.
 #
+# [clis.resume]     How the CLI resumes its CLI session at the restore of a session
+#                   (docs/scenarios/workspace.md). No table: the CLI cannot resume.
+#   session_key     The JSON path of the session ID in the hook input. The hook keeps it in the pane.
+#   child_key       Optional. A key that has a value only in the hook input of a subagent with a
+#                   session ID of its own. The hook does not keep that ID. An event with a key of
+#                   `ignore_null` of [clis.hooks] equal to null gives no ID too.
+#   args            The resume arguments. <session> is the session ID. No args: no resume.
+#   first           Optional. true when the resume arguments come before the other arguments.
+#   start           Optional. The templates of the start command of a resume, in the form of
+#                   [clis.start]. It replaces [clis.start] on a resume. It can have 1 more part:
+#                   <roots-toml> (the writable roots of [clis.resume.roots] and the folder of the
+#                   task bundles, as a TOML list).
+#   [clis.resume.roots]  Optional. The writable roots of the person: `files` are the TOML config files
+#                   of the CLI (`~/` is the home folder, a relative path is in the agent folder), and
+#                   `key` is the path of the list. The last file that has the list wins.
+#   failed_marks    Optional. A text on the screen that shows that the resume failed. A CLI that ends
+#                   before its input line shows also failed. loopness then starts a new CLI session.
+#
 # [clis.screen]     The marks of the screen of a pane. loopness reads them with no case difference.
 #   input           "box": the input line is the last row with `prompt_mark` under a row that starts
 #                   with `box_top` and has `rule_min` or more `rule_char`; its text goes down to a row
@@ -217,6 +235,11 @@ action = "wait"
 [clis.statusline]
 model = "model.id"
 effort = "effort.level"
+# Claude Code 2.1.353: `session_id` in each hook input. An unknown ID ends the CLI with exit 1
+# (docs/cli-checks.md).
+[clis.resume]
+session_key = "session_id"
+args = ["--resume", "<session>"]
 [clis.screen]
 input = "box"
 prompt_mark = "❯"
@@ -318,6 +341,23 @@ dialog_marks = ["Press enter to confirm", "enter confirm ·", "enter continue ·
 # Codex 0.172.0 shows its input line about 400 ms after its start, and "Hooks need review" about
 # 1 second later (S11a, docs/cli-checks.md).
 settle_ms = 2000
+# Codex 0.179.0: `session_id` in each hook input, also of a subagent: the ID of the main session. The
+# title thread has its own ID, and `ignore_null` finds it. `resume <ID>` comes first. A resume refuses
+# `--add-dir` ("Cannot confirm --add-dir in the current workspace before resuming"). A list of
+# writable roots in the command replaces the list of the config files, so the command has the roots of
+# the person too. An unknown ID ends the CLI with exit 1 (docs/cli-checks.md).
+[clis.resume]
+session_key = "session_id"
+args = ["resume", "<session>"]
+first = true
+[clis.resume.start]
+model = ["-m", "<model>"]
+effort = ["-c", "model_reasoning_effort=\"<effort>\""]
+trust = ["-c", "projects={<folder-toml>={trust_level=\"trusted\"}}"]
+args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "-c", "check_for_update_on_startup=false", "-c", "sandbox_workspace_write.writable_roots=<roots-toml>", "--no-alt-screen"]
+[clis.resume.roots]
+files = ["~/.codex/config.toml", ".codex/config.toml"]
+key = "sandbox_workspace_write.writable_roots"
 
 [[clis]]
 key = "grok"
@@ -367,6 +407,12 @@ border = "│"
 busy_marks = ["Thinking…", "Responding…", "Running…", "Ctrl+c:cancel"]
 trust_marks = ["Do you trust the contents of this directory"]
 dialog_marks = ["Tab:next option", "e:edit pattern", "Enter:save", "Always allow:", "Do you trust the contents of this directory", "Approve in your browser"]
+# Grok Build 1.0.116: `session_id` (and `sessionId`) in each hook input. A subagent has its own ID, and
+# `subagentType`. An unknown ID ends the CLI with exit 1 (docs/cli-checks.md).
+[clis.resume]
+session_key = "session_id"
+child_key = "subagentType"
+args = ["--resume", "<session>"]
 
 [[clis]]
 key = "vibe"
@@ -420,6 +466,17 @@ prompt_mark = ">"
 busy_marks = ["to interrupt)"]
 trust_marks = ["Trust this folder?"]
 dialog_marks = ["Enter select", "Esc reject", "Trust this folder?", "↑↓/jk navigate"]
+# Mistral Vibe 3.2.7: `session_id` in each hook input. A subagent has its own ID, and
+# `parent_session_id` is null only in the main session. A resume refuses `--model` and `--thinking`
+# ("--model only applies to a new session"). An unknown ID shows an error in the TUI, and the CLI
+# does not end (docs/cli-checks.md).
+[clis.resume]
+session_key = "session_id"
+child_key = "parent_session_id"
+args = ["--resume", "<session>"]
+failed_marks = ["Failed to resume session"]
+[clis.resume.start]
+trust = ["--trust"]
 
 [[clis]]
 key = "antigravity"
@@ -475,3 +532,9 @@ placeholders = ["(shift+tab to cycle)"]
 busy_marks = ["Generating..."]
 trust_marks = ["Do you trust the contents of this project?"]
 dialog_marks = ["↑/↓ Navigate", "Run this command?", "Do you trust the contents of this project?"]
+# Antigravity CLI 1.6.1: `rootConversationId` in each hook input, from the first prompt: the ID of the
+# main conversation, also in a subagent (`conversationId` is then the ID of the subagent). An unknown ID
+# starts a new conversation with no text on the screen (docs/cli-checks.md).
+[clis.resume]
+session_key = "rootConversationId"
+args = ["--conversation", "<session>"]

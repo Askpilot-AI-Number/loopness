@@ -41,6 +41,10 @@ pub struct Cli {
     /// Close the work: `loopness work close NAME`.
     #[arg(long, requires = "work", conflicts_with_all = ["stop", "no_attach"])]
     pub close: bool,
+    /// Start a new session with only the Architect and the board, and forget the workspace of the
+    /// session before. With no `--new`, a start restores the workspace.
+    #[arg(long, conflicts_with_all = ["stop", "close"])]
+    pub new: bool,
 }
 
 /// The commands of loopness, in 5 groups. The help shows the commands of each group as commands
@@ -294,6 +298,25 @@ pub enum LoopCommand {
         pane: String,
         #[arg(long)]
         cli: String,
+    },
+    /// The watcher of the workspace of a session: it writes the workspace when it changed.
+    #[command(hide = true)]
+    WorkspaceWatch {
+        #[arg(long)]
+        root: PathBuf,
+        #[arg(long)]
+        work: Option<String>,
+    },
+    /// After a restore: type the message RESTORED into the Architect pane.
+    #[command(hide = true)]
+    Restored {
+        #[arg(long)]
+        pane: String,
+        #[arg(long)]
+        cli: String,
+        #[arg(long)]
+        state: PathBuf,
+        text: String,
     },
 }
 

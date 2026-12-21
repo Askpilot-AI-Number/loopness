@@ -2,7 +2,7 @@
 
 [← README](../../README.md)
 
-A session shows your agents in 1 tmux window, with a pane for each agent. The reviewers work in hidden windows, and you see their review boxes. `loopness` starts the session of the project with the Architect and the board, or attaches to it. `--no-attach` only starts it, and `--stop` stops it.
+A session shows your agents in 1 tmux window, with a pane for each agent. The reviewers work in hidden windows, and you see their review boxes. `loopness` starts the session of the project, or attaches to it. `--no-attach` only starts it, and `--stop` stops it. The next `loopness` restores the stopped session: see "Stop and restore" below.
 
 ```
 ┌───────────────┬─────────┬────────────────┬────────────────┐
@@ -25,9 +25,18 @@ A session shows your agents in 1 tmux window, with a pane for each agent. The re
 
 ## The buttons of a title line
 
-- The buttons of a title line: red closes the pane, yellow makes it small, green makes it fill the window, blue moves it to a different position. The red button of the Architect closes the full session. A question comes first in a popup.
+- The buttons of a title line: red closes the pane, yellow makes it small, green makes it fill the window, blue moves it to a different position. The red button of the Architect closes the full session, and the next `loopness` restores it. A question comes first in a popup.
 - A right-click on a button shows what it does, in the last row of the board.
 - The buttons need tmux 3.7 or newer. tmux 3.2 to 3.6 shows no buttons: tell the Architect to close, minimize, zoom or move a pane. `loopness --stop` closes the full session.
+
+## Stop and restore
+
+- Loopness keeps the state of the session in `.loopness/state/workspace.json`: each pane, its place and size, the zoom, the focus, and the ID of the CLI session of each agent. It writes the file when the session changes, in 2 seconds or less, and before a stop.
+- `loopness` with no session that runs restores the session: each pane comes back at its place, and each CLI continues its conversation of before. In a terminal of a different size, each pane keeps its part of the window. A stop of your computer gives the same result.
+- `loopness --new` starts a new session with only the Architect and the board, and forgets the state of before. When the session runs, `--new` gives an error and changes nothing.
+- Loopness shows a note for each pane that does not come back fully. A CLI session that the CLI cannot resume gives a new CLI session in the same pane. A service that you removed from `loopness.toml`, or whose folder is gone, does not come back, and its neighbor gets its space. When the pane of the Architect was closed before the stop, the Architect comes back, but the panes lose their places of before. In this version, the reviewers do not come back.
+- When agents worked at the stop, the Architect gets the message `RESTORED <session>: <agent>, <agent> worked at the stop.` after its CLI is ready. Their work stopped with the session: the Architect looks at their panes and continues the loop.
+- A `workspace.json` that this Loopness cannot read, for example after an update to a newer format, gives a new session with a note. The old file stays as `workspace.unreadable.json`.
 
 ## The positions of the panes
 

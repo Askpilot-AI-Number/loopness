@@ -92,7 +92,8 @@ pub trait Mux {
     fn version(&self) -> Result<String>;
 
     /// Make the session `name` with 1 window `window` and 1 pane that runs `spec`. `size` is the
-    /// width and the height of the window: None for the default of the multiplexer.
+    /// width and the height of the window: None for the default of the multiplexer. The panes of the
+    /// window stay open when their programs end, also a program that ends at once.
     fn create_session(
         &self,
         name: &str,
