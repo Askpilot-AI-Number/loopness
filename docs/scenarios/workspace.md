@@ -302,7 +302,7 @@ When the person runs `loopness`
 Then the start command of `web` has no resume arguments
 And the output has `web: its CLI session did not resume. A new CLI session started.`
 
-### SC500 — A workspace with no Architect
+### SC512 — A workspace with no Architect
 
 A restore always opens the pane of the Architect. When the pane of the Architect was closed before the stop, the layout of the workspace has no place for it.
 

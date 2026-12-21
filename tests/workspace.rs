@@ -1904,7 +1904,7 @@ fn sc499_a_cli_that_the_person_changed_after_the_stop() {
 }
 
 #[test]
-fn sc500_a_workspace_with_no_architect() {
+fn sc512_a_workspace_with_no_architect() {
     let sandbox = shop();
     let server = TmuxServer::new();
     three_agents(&sandbox, &server);
