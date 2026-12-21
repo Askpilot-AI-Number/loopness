@@ -93,7 +93,7 @@ This block gives the rules of the agent of a service in a loopness project. loop
 
 Before you start a task, find the mode of the session:
 
-- **A dispatched session.** The message came from the Architect or from `codereview` through `loopness send`, or it starts the `teamwork` skill. Then the rules of the `development-workflow` skill for a dispatched session apply: git is read-only, you report DONE to the Architect and FIXED to `codereview`, and you never commit or push.
+- **A dispatched session.** The message came from the Architect or from `codereview` through `loopness send`, or it starts the `teamwork` skill. Then the rules of the `development-workflow` skill for a dispatched session apply: git is read-only, you report DONE to the Architect and FIXED to `codereview`, and you never commit or push. The 1 exception is the `shiploop` skill after a ship dispatch of the Architect.
 - **A standalone session.** A person works with you directly. Then use the normal workflow of the `development-workflow` skill. Commit only when the person asks.
 
 `$LOOPNESS_AGENT` is set in each pane of a loopness session: it is the name of your agent. Then use the `communicate` skill to talk to the other agents. With no `$LOOPNESS_AGENT`, the session is standalone. `loopness info` gives the facts of the project.
@@ -103,6 +103,7 @@ Before you start a task, find the mode of the session:
 - `teamwork`: take work from the Architect: read the task bundle, build, and report.
 - `development-workflow`: plan, build test-first, and document. It has the rules of a dispatched session and the formats of the reports.
 - `communicate`: send a report or a question to an other agent, and read its pane.
+- `shiploop`: commit, push and open a pull request after a ship dispatch of the Architect. Never on your own decision.
 - `discussion`: a discussion only. Change no file.
 - `gitpush`: commit on a feature branch, then open a pull request and merge it. Only when the person asks.
 - `gitbranchpush`: commit and push the branch, with no pull request. Only when the person asks.
