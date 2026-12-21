@@ -166,6 +166,7 @@ When the session runs
 Then the right end of the title line of the board pane shows ` 0 ` in white on grey (`#585858`)
 And the title line of each other pane has no such icon
 And while nothing changes and the mouse does not move, the client gets no output for more than 1 period of the board (2 seconds)
+And in this time, the board waits the rest of its period between 2 reads of the panes: it makes no other pass
 
 ### SC539 — A pane waits
 

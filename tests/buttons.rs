@@ -901,11 +901,28 @@ fn sc538_the_icon_with_no_pane_that_waits() {
             .unwrap_or_else(|| panic!("{keys}"));
         assert!(line.contains(&format!("{command} needs-you ")), "{line}");
     }
+    // The board reads its size with `stty size` at a pass, 1 time each 0.5 seconds or less often. This
+    // `stty` writes its pane and its arguments into a log: the review box uses `stty` too.
+    let log = sandbox.path("stty.log");
+    let real = loopness::detect::program::find("stty").expect("the tests need stty");
+    sandbox.fake(
+        "stty",
+        &format!(
+            "echo \"$TMUX_PANE $*\" >> '{}'\nexec '{}' \"$@\"",
+            log.display(),
+            real.display()
+        ),
+    );
+    let passes = || {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let line = format!("{} size", own.0);
+        text.lines().filter(|read| *read == line).count()
+    };
     // Nothing changes: the client gets no output for 3 seconds, more than 1 period of the board. The
     // full frames after the new size of the board come first (3 seconds).
     let written = || server.raw(&["list-clients", "-F", "#{client_written}"]);
     let start = Instant::now();
-    let (mut bytes, mut since) = (written(), Instant::now());
+    let (mut bytes, mut since, mut before) = (written(), Instant::now(), passes());
     while since.elapsed() < Duration::from_secs(3) {
         assert!(
             start.elapsed() < Duration::from_secs(20),
@@ -914,9 +931,13 @@ fn sc538_the_icon_with_no_pane_that_waits() {
         sleep(Duration::from_millis(100));
         let now = written();
         if now != bytes {
-            (bytes, since) = (now, Instant::now());
+            (bytes, since, before) = (now, Instant::now(), passes());
         }
     }
+    // In these 3 seconds, the board waits the rest of its period of 2 seconds between 2 passes: 1 or
+    // 2 passes. A board that does not wait reads its size 5 times or more.
+    let count = passes() - before;
+    assert!((1..=3).contains(&count), "{count} passes in 3 seconds");
 }
 
 #[test]
