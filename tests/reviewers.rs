@@ -1163,6 +1163,55 @@ fn sc212_a_red_gate() {
 }
 
 #[test]
+fn sc528_a_result_during_the_start_of_a_part() {
+    let (sandbox, server) = parts_session(
+        "",
+        &[
+            ("lint", "printf 'calc.py:1:1: E1 a problem\\n'; exit 1"),
+            (
+                "tests",
+                "while [ ! -e ../go ]; do sleep 0.1 || exit 1; done; echo ok",
+            ),
+        ],
+    );
+    sandbox.link("sleep");
+    // The CLI of a part shows its input line after 1 second: the runner waits for it.
+    write(
+        &sandbox.path("work/shop/.loopness/codereview/.fake-late"),
+        "",
+    );
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review", "start", "api", "--folder", "r1", "--skip", "tests",
+        ],
+    ));
+    let folder = review_folder(&sandbox, "r1");
+    wait_until(20, "the security part", || {
+        windows(&server).contains(&"codereview-api-security".to_string())
+    });
+
+    write(&folder.join("part-security.md"), "Findings: 2.\n");
+    write(&sandbox.path("work/shop/go"), "");
+
+    // The gate has its report before the end of the start of the part.
+    wait_until(20, "the report of the gate", || {
+        folder.join("gate-api/gate.json").is_file()
+    });
+    let lead = pane(&server, "codereview-api");
+    wait_until(30, "GATE RED", || {
+        joined(&server, &lead).contains("got: GATE RED")
+    });
+    let security = step(&sandbox, "r1", "security");
+    assert_eq!(security["status"], "done", "{security}");
+    assert_eq!(security["findings"], 2);
+    assert_eq!(step(&sandbox, "r1", "correctness")["status"], "skipped");
+}
+
+#[test]
 fn sc213_the_part_limit_and_the_timeout() {
     let (sandbox, server) = parts_session(
         "part_limit = 1\npart_timeout_minutes = 0.1\n",

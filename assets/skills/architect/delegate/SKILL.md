@@ -182,7 +182,9 @@ A stopped session comes back with `loopness`: each pane at its place, and each C
 RESTORED <session>: <agent>, <agent> worked at the stop.
 ```
 
-The stop ended the turn of each named agent, and each agent is `idle` now. Your name can be in the list. Do these steps:
+The stop ended the turn of each named agent, and each agent is `idle` now. Your name can be in the list. The name `<reviewer>/<part>`, for example `codereview-api/tests`, is a part of a review: its pane has the name `<reviewer>-<part>`.
+
+When the review of the part ran at the stop, loopness tells the part to continue. Do not send a message to a part. If the review was complete and the part did a check again, tell its reviewer to send the check again. Do these steps for each other agent:
 
 1. Look at the pane of each named agent: `loopness capture <agent>`. Find the step at which its work stopped.
 2. Run `loopness board list`, and read the task of each named agent.

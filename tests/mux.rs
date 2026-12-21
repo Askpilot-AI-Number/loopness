@@ -4,7 +4,7 @@
 mod common;
 
 use common::{TmuxServer, fake_agent, wait_for};
-use loopness::mux::{Mux, PaneId};
+use loopness::mux::{Mux, PaneId, PaneSpec};
 
 /// A session `name` on `server` with the fake agent CLI, after the agent is ready.
 fn start(server: &TmuxServer, name: &str) -> PaneId {
@@ -74,4 +74,28 @@ fn sc37_a_pane_option() {
         server.tmux.pane_option(&pane, "@loopness-none").unwrap(),
         None
     );
+}
+
+#[test]
+fn sc529_a_new_window_that_is_not_complete() {
+    let server = TmuxServer::new();
+    start(&server, "alpha");
+    let spec = PaneSpec {
+        dir: std::env::temp_dir(),
+        command: vec!["sleep".to_string(), "60".to_string()],
+        env: Vec::new(),
+    };
+
+    let error = server.tmux.new_window("alpha", "a.b", &spec).unwrap_err();
+
+    assert!(
+        error.to_string().starts_with("tmux new-window failed"),
+        "{error}"
+    );
+    let windows = || server.raw(&["list-windows", "-t", "=alpha", "-F", "#{window_name}"]);
+    assert_eq!(windows().lines().count(), 1, "{}", windows());
+    // With no session, tmux makes no window.
+    assert!(server.tmux.new_window("beta", "a", &spec).is_err());
+    server.tmux.new_window("alpha", "a", &spec).unwrap();
+    assert_eq!(windows().lines().count(), 2, "{}", windows());
 }

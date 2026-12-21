@@ -307,9 +307,27 @@ impl Mux for Tmux {
     fn new_window(&self, session: &str, name: &str, spec: &PaneSpec) -> Result<PaneId> {
         // `-d`: the window of the person stays the window that it sees (checked with tmux 3.7c).
         let target = format!("={session}:");
-        let args = ["new-window", "-d", "-t", &target, "-n", name];
-        let id = self.ok_spec(&args, spec, &["-P", "-F", "#{pane_id}"])?;
-        Ok(PaneId(id.trim().to_string()))
+        let mut args = vec!["new-window", "-d", "-t", &target, "-n", name];
+        let spec_args = Tmux::spec_args(spec)?;
+        args.extend(spec_args.iter().map(String::as_str));
+        args.extend(["-P", "-F", "#{pane_id}", "--"]);
+        args.extend(spec.command.iter().map(String::as_str));
+        // The option is in the same call, as in `create_session`: the window of a program that ends
+        // at once is gone before the next call (tmux 3.7c).
+        let window = format!("={session}:={name}");
+        args.extend([";", "set-option", "-w", "-t", &window]);
+        args.extend(["remain-on-exit", "on"]);
+        let output = self.run(&args)?;
+        let pane = PaneId(String::from_utf8_lossy(&output.stdout).trim().to_string());
+        if !output.status.success() {
+            // tmux makes the window before the option fails, for example for a name with a `.`.
+            if !pane.0.is_empty() {
+                let _ = self.kill_window(&pane);
+            }
+            let error = String::from_utf8_lossy(&output.stderr);
+            bail!("tmux new-window failed: {}", error.trim());
+        }
+        Ok(pane)
     }
 
     fn kill_window(&self, pane: &PaneId) -> Result<()> {

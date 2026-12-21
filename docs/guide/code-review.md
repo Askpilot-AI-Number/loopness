@@ -36,6 +36,15 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 - With `[reviewers] mode = "parts"`, 4 part sessions do them at the same time as the gate, for a change of `small_diff_lines` (default 80) or more. The reviewer then merges their findings.
 - The blue cell of `codereview` in the board opens the reviewers popup. Each part can have its own CLI, model and effort level: [The board](board.md) tells how.
 
+## After a stop of the session
+
+- The restore of a session brings each reviewer back, with its services, its time and its report ([The session](session.md#stop-and-restore)).
+- In parts mode, a review that ran at the stop continues. A part that is complete keeps its result. A gate that ran at the stop starts again.
+- Loopness tells each part that worked at the stop 1 time to continue, and the time limit of the part starts again. A part whose CLI cannot resume its conversation starts its part again.
+- A review continues only when its review folder is in `tasks/` of the codereview folder. If the reviewer used a folder in a different place, it comes back with a note, and it must start the review again.
+- A reviewer that waited for its close closes when it is idle.
+- Loopness does not tell the reviewer itself to continue: the Architect gets its name in the message `RESTORED`.
+
 ## The findings and the verdict
 
 - Each finding has a location, a failure scenario, the evidence and a severity level.
