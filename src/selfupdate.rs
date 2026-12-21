@@ -15,17 +15,13 @@ const INSTALLER: &str = "loopness-installer.sh";
 
 /// Run `loopness self-update`. The result is the exit code.
 pub fn run() -> Result<u8> {
-    let program = std::env::current_exe().context("cannot find the loopness program")?;
-    let program = std::fs::canonicalize(&program).unwrap_or(program);
-    if let Some(text) = manager(&program) {
-        result(
-            "note",
-            &format!("loopness {} came from {text}", version::INSTALLED),
-        );
+    let program = program()?;
+    if let Some(text) = managed(&program) {
+        result("note", &text);
         return Ok(0);
     }
     let repository = version::repository();
-    let Some(latest) = version::latest(&repository) else {
+    let Some(latest) = version::latest(&repository, version::TIMEOUT) else {
         bail!(
             "cannot read the version tags of {repository}. Check the network, or the repository in {}",
             version::ENV_RELEASES
@@ -43,6 +39,18 @@ pub fn run() -> Result<u8> {
         .context("the loopness program has no folder")?;
     install(&repository, &newer, folder)?;
     Ok(0)
+}
+
+/// The path of the program that runs, with no link in it.
+pub(crate) fn program() -> Result<PathBuf> {
+    let program = std::env::current_exe().context("cannot find the loopness program")?;
+    Ok(std::fs::canonicalize(&program).unwrap_or(program))
+}
+
+/// The text for a program of Homebrew or of cargo: where it came from, and the command that updates
+/// it. None: `install` can update the program.
+pub(crate) fn managed(program: &Path) -> Option<String> {
+    manager(program).map(|text| format!("loopness {} came from {text}", version::INSTALLED))
 }
 
 /// Where the program `program` came from, and how to update it: Homebrew or cargo. None: the program
@@ -77,7 +85,7 @@ fn manager(program: &Path) -> Option<String> {
 
 /// Download the installer of the release `version` with `curl`, and run it with `sh`. The installer
 /// replaces the program in `folder`, and it does not change the shell profiles again.
-fn install(repository: &str, version: &str, folder: &Path) -> Result<()> {
+pub(crate) fn install(repository: &str, version: &str, folder: &Path) -> Result<()> {
     let url = format!(
         "{}/releases/download/v{version}/{INSTALLER}",
         download_base(repository)

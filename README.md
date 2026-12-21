@@ -41,7 +41,7 @@ You need git, tmux 3.2 or newer, and 1 of the 5 AI agent CLIs, for example Claud
 loopness self-update
 ```
 
-After that, run `loopness update` in the folder of a project: it brings the new skills and rules into the project.
+`loopness` also offers a new version when it starts a session. After an update, run `loopness update` in the folder of a project: it brings the new skills and rules into the project.
 
 ## $\color{#0a84ff}{\rule{0.33em}{0.71em}}\hspace{0.4em}$ How to use
 

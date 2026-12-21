@@ -232,7 +232,7 @@ Git does not keep the board and the loop log: they are in `.loopness/state/`.
 3. Commit the changed files in each service.
 4. Stop each session that runs with `loopness --stop`, and start it again with `loopness`. The agents read the new rules at their start. In a session from before the update, the buttons of the title lines and the board can stop working: that session starts the new program in the old way.
 
-The last row of the board turns red when a new version is out.
+The last row of the board turns red when a new version is out. The next start of a session with `loopness` also offers the new version: with `y`, it does step 1 for you ([The update offer](session.md#the-update-offer)).
 
 ## When something does not work
 

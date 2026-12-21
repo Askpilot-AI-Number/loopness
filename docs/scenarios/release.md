@@ -2,7 +2,7 @@
 
 `dist` 0.34.0 builds the releases (`dist-workspace.toml`, `.github/workflows/release.yml`). Its shell installer `loopness-installer.sh` installs into `~/.local/bin`. `LOOPNESS_INSTALL_DIR` gives an other folder, and `LOOPNESS_NO_MODIFY_PATH=1` leaves the shell profiles as they are. `docs/release.md` has these facts and the steps of a release.
 
-The tests of SC282 to SC284 are in `tests/selfupdate.rs` (Linux and macOS). A local git repository with version tags takes the place of the repository of the releases (`LOOPNESS_RELEASES`), and a file in it takes the place of the installer.
+The tests of SC282 to SC284, SC368 and SC513 to SC520 are in `tests/selfupdate.rs` (Linux and macOS). A local git repository with version tags takes the place of the repository of the releases (`LOOPNESS_RELEASES`), and a file in it takes the place of the installer.
 
 ### SC282 — `self-update` installs a newer version
 
@@ -139,3 +139,78 @@ When a person runs `uninstall.sh` in a terminal
 Then the output has the banner, the changed shell profiles and the removed program, each with a green `✓`
 And an uninstall that stops shows its cause with a red `✗`
 And `loopness`, `install.sh` and `uninstall.sh` show the same banner
+
+## The update offer at the start of a session
+
+- **The start of a session:** `loopness` with no command makes a tmux session that did not run. An attach to a session that runs is not a start.
+- **The installed version:** the version of the program that runs (`<installed>` in a text).
+- A test terminal is a pane of a second private tmux server (`docs/scenarios/buttons.md`).
+
+### SC513 — A newer version, and the answer Yes
+
+Given an installed Loopness from the installer of a release, and the repository of the releases with the tag `v99.0.0` and its installer
+And no session of the project runs
+When the person runs `loopness` in the project, in a terminal
+Then before the session starts, Loopness prints `loopness v99.0.0 is available. The installed version is v<installed>.`
+And it asks `Update now? [y/N]`
+And after `y`, it runs the installer of `v99.0.0` with the rules of `self-update` (SC282)
+And then the program of its folder starts again with the same arguments, and the session starts
+And the new start asks no second question
+
+### SC514 — The answer No
+
+Given the state of SC513
+When the person answers `n`, or presses Enter with no text
+Then no installer runs, and the session starts with the installed program
+And at the next start of a session, the question comes again
+
+### SC515 — No newer version at the start of a session
+
+Given a repository of the releases whose newest tag is the installed version
+When the person runs `loopness` in a terminal, and no session of the project runs
+Then Loopness asks no question, and the session starts
+
+### SC516 — Only the start of a session runs the check
+
+Given a repository of the releases with the tag `v99.0.0`
+When the session of the project runs, and the person runs `loopness` in a terminal
+Then Loopness asks no question, and it attaches to the session
+And `loopness --no-attach`, `loopness --stop` and a start with no terminal on the input ask no question, and they do not read the tags
+And with `LOOPNESS_VERSION_CHECK=0`, a start in a terminal asks no question
+And `loopness --work fix` in a terminal, with no session of the work, asks the question
+
+### SC517 — A check with no answer
+
+The check of the board waits 15 seconds for a slow network (`TIMEOUT` of `src/board/version.rs`). A start must not wait that long.
+
+Given a repository of the releases that gives no answer
+When the person runs `loopness` in a terminal, and no session of the project runs
+Then the check stops after 3 seconds at most
+And the session starts with no question and no error text
+
+### SC518 — The update fails
+
+Given the state of SC513, and an installer of `v99.0.0` that ends with the exit code 3
+When the person answers `y`
+Then Loopness prints `the installer of v99.0.0 failed (exit status: 3)`
+And it prints `Press Enter to start the session with v<installed>.`
+And after Enter, the session starts with the installed program
+
+### SC519 — The offer for a program of Homebrew or of cargo
+
+Given a program in `…/Cellar/loopness/…/bin/`, and a repository of the releases with the tag `v99.0.0`
+When the person runs `loopness` in a terminal, and no session of the project runs
+Then Loopness prints the new version and ``Run `brew upgrade loopness` to update it.``
+And it asks `Start the session with v<installed>? [Y/n]`
+And Enter or `y` starts the session, and `n` ends with the exit code 0 and no session
+And Loopness downloads nothing
+
+### SC520 — A session that starts while the question waits
+
+The question has no time limit. A different terminal can start the session in that time (the review of the update offer).
+
+Given the state of SC513, and the question shows in a terminal
+When a different terminal starts the session of the project, and then the person answers `n`
+Then Loopness makes no second session, and it attaches to the session that runs
+And with `loopness --new`, the exit code is 2, and the error says that the session runs
+And the session that runs keeps its `workspace.json`

@@ -221,7 +221,7 @@ pub fn show(cwd: &Path) -> Result<()> {
         &git::lines(root, config),
         &options,
     );
-    let newer = version::check();
+    let newer = version::check(version::TIMEOUT);
     lines.extend(frame::services(&Services {
         rows: rows(root, config, (&cells, &main_cells), &states),
         agents: &AGENTS,
@@ -377,7 +377,7 @@ fn watch_version(store: Arc<Mutex<Option<String>>>) {
         return;
     }
     loop {
-        if let Some(latest) = version::latest(&version::repository())
+        if let Some(latest) = version::latest(&version::repository(), version::TIMEOUT)
             && let Ok(mut store) = store.lock()
         {
             *store = version::newer(version::INSTALLED, &latest);
