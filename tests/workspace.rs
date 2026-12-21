@@ -119,6 +119,12 @@ fn command(
 
 /// The number of the watchers of the session of the project folder `folder`, or of its work.
 fn watchers(sandbox: &Sandbox, folder: &str, work: Option<&str>) -> usize {
+    watcher_pids(sandbox, folder, work).len()
+}
+
+/// The process IDs of the watchers. `ps` of Linux can show a program that a watcher starts with the
+/// command line of the watcher, until its `exec`. So wait with `until` for a number of watchers.
+fn watcher_pids(sandbox: &Sandbox, folder: &str, work: Option<&str>) -> Vec<String> {
     let mut wanted = format!(
         "{} workspace-watch --root {}",
         env!("CARGO_BIN_EXE_loopness"),
@@ -128,12 +134,14 @@ fn watchers(sandbox: &Sandbox, folder: &str, work: Option<&str>) -> usize {
         wanted.push_str(&format!(" --work {work}"));
     }
     let output = Command::new("ps")
-        .args(["-axww", "-o", "command="])
+        .args(["-axww", "-o", "pid=,command="])
         .output();
     String::from_utf8_lossy(&output.expect("run ps").stdout)
         .lines()
-        .filter(|line| line.trim() == wanted)
-        .count()
+        .filter_map(|line| line.trim().split_once(' '))
+        .filter(|(_, command)| command.trim() == wanted)
+        .map(|(pid, _)| pid.to_string())
+        .collect()
 }
 
 /// The entry of the CLI `key` in the local catalog: the fake CLI with its screen.
@@ -1217,7 +1225,9 @@ fn sc483_the_watcher_of_a_session() {
         watchers(&sandbox, "work/shop", Some("fix")) == 0
     });
     assert_eq!(read(&sandbox.path(work_state)), stopped);
-    assert_eq!(watchers(&sandbox, "work/shop", None), 1);
+    until("1 watcher of the main session", || {
+        watchers(&sandbox, "work/shop", None) == 1
+    });
     // A new main session, while the server runs: the watcher of the session before ends.
     success(&person(
         &sandbox,
@@ -1290,7 +1300,7 @@ fn sc484_a_restore_that_stops_early() {
         &pane,
         "got: RESTORED shop: api worked at the stop.",
     );
-    assert_eq!(watchers(&sandbox, "work/shop", None), 1);
+    until("1 watcher", || watchers(&sandbox, "work/shop", None) == 1);
     success(&architect(&sandbox, &server, &["pane", "open", "web"]));
     workspace_has(&sandbox, WORKSPACE, &["\"web\""]);
 }
@@ -1505,4 +1515,106 @@ fn sc491_a_cli_that_ends_at_once() {
         cli_session(&sandbox, &server, "shop", "architect", "claude", "A1");
         success(&person(&sandbox, &server, &["--stop"]));
     }
+}
+
+#[test]
+fn sc493_a_start_directly_after_a_stop() {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    let with_period = |args: &[&str], program: &str| {
+        let mut command = command(&sandbox, &server, "work/shop", "", args);
+        command
+            .env(PROGRAM.0, program)
+            .env("LOOPNESS_WORKSPACE_PERIOD", "5");
+        command
+    };
+    success(&with_period(&["--no-attach"], "").output().unwrap());
+    // `dash` as `/bin/sh` keeps the old watcher alive after the end of the server, and `bash` does
+    // not. So the test starts a watcher that no server ends. It writes the file after it read the
+    // session, then it sleeps.
+    std::fs::remove_file(sandbox.path(WORKSPACE)).ok();
+    let root = sandbox.real("work/shop").display().to_string();
+    let mut old = with_period(&["workspace-watch", "--root", &root], PROGRAM.1)
+        .spawn()
+        .unwrap();
+    workspace_has(&sandbox, WORKSPACE, &["\"architect\""]);
+
+    success(&person(&sandbox, &server, &["--stop"]));
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    let start = Instant::now();
+    while old.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(10) {
+            old.kill().unwrap();
+            panic!("the watcher of the old session does not end");
+        }
+        sleep(Duration::from_millis(50));
+    }
+    until("1 watcher", || watchers(&sandbox, "work/shop", None) == 1);
+}
+
+#[test]
+fn sc494_the_end_of_the_server_directly_after_a_start() {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    let file = sandbox.path(WORKSPACE);
+    let seen = sandbox.path("seen");
+    // Each new pane opens after 1 second, 5 periods of the watcher. `seen` gets the workspace of that
+    // time. `end` comes before the real tmux.
+    let slow = |end: &str| {
+        let real = loopness::detect::program::find("tmux").expect("tmux on the PATH");
+        write(&seen, "");
+        sandbox.fake(
+            "tmux",
+            &format!(
+                "case \"$*\" in *split-window*)\n  /bin/sleep 1\n  /bin/cat '{}' >> '{}' 2>/dev/null\n  \
+                 echo split >> '{}'\n  {end} ;;\nesac\nexec '{}' \"$@\"",
+                file.display(),
+                seen.display(),
+                seen.display(),
+                real.display()
+            ),
+        );
+    };
+
+    slow("");
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    let started = Instant::now();
+    assert_eq!(read(&seen), "split\n", "no workspace before the board");
+    workspace_has(&sandbox, WORKSPACE, &["\"@board\""]);
+    // The mark of the start gives the workspace, not the limit of 5 seconds.
+    assert!(started.elapsed() < Duration::from_secs(3));
+
+    success(&architect(&sandbox, &server, &["pane", "open", "api"]));
+    workspace_has(&sandbox, WORKSPACE, &["\"@board\"", "\"api\""]);
+    server.tmux.kill_server().unwrap();
+    slow("");
+    let before = read(&file);
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    server.tmux.kill_server().unwrap();
+    assert_eq!(read(&seen), format!("{before}split\n").repeat(2));
+    sandbox.link("tmux");
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    assert_eq!(names(&server, "shop"), ["@board", "api", "architect"]);
+
+    // A start that stops before the board opens.
+    success(&person(&sandbox, &server, &["--stop"]));
+    slow("exit 1");
+    let mut start = command(
+        &sandbox,
+        &server,
+        "work/shop",
+        "",
+        &["--new", "--no-attach"],
+    )
+    .stdout(Stdio::null())
+    .spawn()
+    .unwrap();
+    until("the session", || {
+        server.tmux.has_session("shop").unwrap_or(false)
+            && names(&server, "shop").contains(&"architect".to_string())
+    });
+    start.kill().unwrap();
+    start.wait().unwrap();
+    assert!(!file.exists(), "no workspace before the limit");
+    workspace_has(&sandbox, WORKSPACE, &["\"architect\""]);
 }

@@ -112,6 +112,7 @@ fn sc467_the_resume_arguments_of_each_cli() {
 }
 
 /// The writable roots in the resume command of Codex.
+#[cfg(unix)]
 fn roots(home: Option<&Path>, folder: &Path) -> toml::Value {
     let args = resume("codex", home, folder).unwrap().args;
     let list = args
@@ -122,6 +123,8 @@ fn roots(home: Option<&Path>, folder: &Path) -> toml::Value {
     table["roots"].clone()
 }
 
+/// Only for Unix: the roots go to a CLI session in tmux, and `/data/a` is no absolute path on Windows.
+#[cfg(unix)]
 #[test]
 fn sc492_the_writable_roots_of_the_person() {
     let dir = tempfile::TempDir::new().unwrap();

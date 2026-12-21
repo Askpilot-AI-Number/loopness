@@ -6,6 +6,7 @@ The tests are in `tests/workspace.rs`, and SC482 and SC492 are in `tests/agentcl
 - loopness keeps the state of each session in `workspace.json` of the state folder of the session: `.loopness/state/` for the main session, and `.loopness/works/<work>/state/` for a work.
 - A watcher job of the tmux server writes the workspace when the session changes. A test gives it a short period with `LOOPNESS_WORKSPACE_PERIOD`.
 - A start with no session that runs restores the workspace: each pane at its place, and each AI agent CLI in its CLI session.
+- The start sets the session option `@loopness-ready` when each pane is open and has its place. The watcher writes no workspace before that.
 - The hook program keeps the ID of the CLI session in the pane option `@loopness-cli-session`. The key of the ID in the hook input is in `[clis.resume]` of the CLI catalog.
 - The fake AI agent CLI of the tests (`tests/fixtures/fake-claude.sh`) adds its arguments to the file `.fake-args` of its folder when that file exists.
 - The sample project is `shop`, with the services `api` and `web`.
@@ -228,3 +229,22 @@ When Codex resumes its session
 Then the list in the start command has the roots of the person and the tasks folder
 And the list of the agent folder wins over the list of the home folder, and a relative path starts at the folder of its file
 And with no list, or with a file that is not valid, the list has only the tasks folder
+
+### SC493 — A start directly after a stop
+
+tmux 3.7c starts a job with `/bin/sh`, and it ends this process with the server. `dash`, the `/bin/sh` of Debian and Ubuntu, stays between tmux and the watcher. Then the watcher lives after the end of the server. A new tmux server gives its first session the ID `$0` again.
+
+Given the session `shop` with its watcher, and `shop` is the only session of the tmux server
+When the person runs `loopness --stop`, and then `loopness` before the old watcher reads the session again
+Then the session `shop` has 1 watcher
+And the watcher of the old session ends at its next read
+
+### SC494 — The end of the server directly after a start
+
+The watcher starts before the board and the other panes open. SC321 found a restore with no board: the watcher wrote the workspace before the board opened, and the server ended before the next read.
+
+Given a start of the session `shop` whose panes open slowly
+When the start, or the restore, opens its panes
+Then the watcher writes no workspace: at a restore, the workspace from before stays
+And when the server ends directly after the restore, the next `loopness` gives the board and `api` again
+And when the start stops before it is complete, the watcher writes the workspace after 5 seconds

@@ -90,6 +90,7 @@ pub fn run(tmux: &Tmux, project: &Project, workspace: &Workspace) -> Result<()> 
     // The layout finds each pane by its agent name: the options come first.
     restore.options()?;
     restore.places()?;
+    workspace::set_ready(tmux, project)?;
     restore.check();
     let architect = &restore.opened[0];
     if architect.fresh.is_none() {

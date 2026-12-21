@@ -2435,17 +2435,18 @@ mod sandbox {
     }
 
     /// Send `input` to the board until `done`. A new size of the board pane drops a click until the
-    /// board draws its new frame (SC335), so the input goes again after 2 seconds.
+    /// board draws its new frame (SC335), so the input goes again after 2 seconds. Each try makes the
+    /// input again: the rows of the new frame are different.
     fn input_until(
         server: &TmuxServer,
         board: &PaneInfo,
-        input: &str,
+        input: impl Fn() -> String,
         what: &str,
         mut done: impl FnMut() -> bool,
     ) {
         let start = Instant::now();
         loop {
-            board_input(server, board, input);
+            board_input(server, board, &input());
             let sent = Instant::now();
             while sent.elapsed() < Duration::from_secs(2) {
                 if done() {
@@ -2483,16 +2484,13 @@ mod sandbox {
         // goes again until the pane of `web` shows: then the board took the clicks before it too.
         // A click on a pane that opens or that is open opens no pane.
         let before = panes(&server).len();
-        let architect = board_row(&server, &board, " architect");
-        let web = board_row(&server, &board, "▇ web");
-        let input = format!(
-            "{}{}x\x1b[<0;3;1m{}{}",
-            press(3, 1),
-            press(3, architect),
-            press(3, web),
-            press(3, web)
-        );
-        input_until(&server, &board, &input, "the pane of web", || {
+        let web = || board_row(&server, &board, "▇ web");
+        let input = || {
+            let web = press(3, web());
+            let architect = press(3, board_row(&server, &board, " architect"));
+            format!("{}{architect}x\x1b[<0;3;1m{web}{web}", press(3, 1))
+        };
+        input_until(&server, &board, input, "the pane of web", || {
             web_panes() > 0
         });
         sleep(Duration::from_millis(1500));
@@ -2504,8 +2502,8 @@ mod sandbox {
             "*select-window*",
             &format!("kill-pane -t {}", agent(&server, "api").id.0),
         );
-        let api = board_row(&server, &board, "▇ api");
-        input_until(&server, &board, &press(3, api), "the error", || {
+        let api = || press(3, board_row(&server, &board, "▇ api"));
+        input_until(&server, &board, api, "the error", || {
             screen().contains("api: tmux select-window failed")
         });
         sandbox.link("tmux");
@@ -2516,7 +2514,7 @@ mod sandbox {
         until("no web", || web_panes() == 0);
         // The board reads the panes again: `web` has no pane now.
         sleep(Duration::from_millis(4000));
-        board_input(&server, &board, &press(3, web));
+        board_input(&server, &board, &press(3, web()));
         wait_for(
             &server.tmux,
             &board.id,

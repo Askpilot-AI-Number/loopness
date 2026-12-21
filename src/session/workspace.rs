@@ -6,7 +6,7 @@
 use crate::agentcli::{AGENT, CLI, CLI_SESSION, MODEL, STATE, TITLE, is_cli_session};
 use crate::catalog::{self, Clis};
 use crate::config;
-use crate::mux::{Mux, PaneId, PaneInfo, PaneOption, Tmux};
+use crate::mux::{Mux, PaneId, PaneInfo, PaneOption, Scope, Tmux};
 use crate::session::grid::{self, Cell};
 use crate::session::panes::{self, HEIGHT};
 use crate::session::reviewer::{self, LEAD, REVIEW};
@@ -17,7 +17,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The file of the workspace in the state folder of the session.
 pub const FILE: &str = "workspace.json";
@@ -29,6 +29,11 @@ pub const VERSION: u64 = 1;
 /// `LOOPNESS_WORKSPACE_PERIOD`.
 const PERIOD: f64 = 2.0;
 const ENV_PERIOD: &str = "LOOPNESS_WORKSPACE_PERIOD";
+/// The session option of a session whose start is complete: each pane is open and has its place. The
+/// watcher starts before that, and a workspace of that time would lose panes at the next restore.
+const READY: &str = "@loopness-ready";
+/// The time that the watcher waits for `READY`: a start that stops early does not set it.
+const READY_LIMIT: Duration = Duration::from_secs(5);
 /// The pane option of an agent that worked at the stop, until the Architect gets the message
 /// `RESTORED`: a stop before the message does not lose the agent.
 pub const WORKED: &str = "@loopness-worked";
@@ -387,12 +392,27 @@ pub fn clear(tmux: &Tmux, pane: &PaneId, option: &'static str) -> Result<()> {
     tmux.update_pane_options(pane, &[PaneOption::Unset(option)])
 }
 
-/// The ID of the tmux session `session` (`$3`). A new session with the same name has a new ID. None
-/// with no such session: tmux 3.7c then gives an empty text and exit 0.
+/// The PID of the tmux server and the ID of the tmux session `session` (`4711 $3`). A new session
+/// with the same name has a new ID, but a new server starts its IDs at `$0` again. None with no such
+/// session: tmux 3.7c then gives an empty text and exit 0.
 fn session_id(tmux: &Tmux, session: &str) -> Option<String> {
-    tmux.display(&format!("={session}:"), "#{session_id}")
-        .ok()
-        .filter(|id| !id.is_empty())
+    tmux.display(
+        &format!("={session}:"),
+        "#{?session_id,#{pid} #{session_id},}",
+    )
+    .ok()
+    .filter(|id| !id.is_empty())
+}
+
+/// Mark the session of `project`: its start is complete, so its watcher can write the workspace.
+pub fn set_ready(tmux: &Tmux, project: &Project) -> Result<()> {
+    tmux.set_option(Scope::Session(project.session()), READY, "1")
+}
+
+/// True when the start of the tmux session `session` is complete.
+fn is_ready(tmux: &Tmux, session: &str) -> bool {
+    tmux.display(&format!("={session}:"), &format!("#{{{READY}}}"))
+        .is_ok_and(|value| value == "1")
 }
 
 /// Write the workspace of the session when its text is not `last`. The result is the new text.
@@ -424,10 +444,16 @@ pub fn watch(root: &Path, work: Option<&str>) -> Result<()> {
     );
     let id = session_id(&tmux, project.session());
     let period = Duration::from_secs_f64(reviewer::seconds(ENV_PERIOD, PERIOD));
+    let start = Instant::now();
+    let mut ready = false;
     let mut last = String::new();
     while id.is_some() && session_id(&tmux, project.session()) == id {
-        // An error is not the end: for example, a person edits the config now, and it is not valid.
-        last = refresh(&tmux, root, work, &clis, &last).unwrap_or(last);
+        ready = ready || start.elapsed() >= READY_LIMIT || is_ready(&tmux, project.session());
+        if ready {
+            // An error is not the end: for example, a person edits the config now, and it is not
+            // valid.
+            last = refresh(&tmux, root, work, &clis, &last).unwrap_or(last);
+        }
         std::thread::sleep(period);
     }
     Ok(())

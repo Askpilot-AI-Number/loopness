@@ -460,6 +460,7 @@ fn begin(tmux: &Tmux, project: &Project, new: bool) -> Result<()> {
             let clis = catalog::clis()?;
             let (spec, runtime, cli) = agent_pane(tmux, project, &clis, "architect")?;
             let pane = make(tmux, project, &spec, &runtime, cli)?;
+            workspace::set_ready(tmux, project)?;
             start_first_run(tmux, project, &pane, cli)?;
             let session = project.session();
             log::write(&project.state(), &format!("the session {session} started"));
