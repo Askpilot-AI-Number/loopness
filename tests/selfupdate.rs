@@ -1,4 +1,4 @@
-//! The scenarios SC282 to SC284, SC368 and SC513 to SC520 of `docs/scenarios/release.md`:
+//! The scenarios SC282 to SC284, SC368 and SC517 to SC524 of `docs/scenarios/release.md`:
 //! `loopness self-update`, and the update offer at the start of a session.
 #![cfg(unix)]
 
@@ -311,7 +311,7 @@ fn git_with_tags(sandbox: &Sandbox, body: &str) {
 }
 
 #[test]
-fn sc513_a_newer_version_and_the_answer_yes() {
+fn sc517_a_newer_version_and_the_answer_yes() {
     let (sandbox, server) = shop(&[&format!("v{INSTALLED}"), "v99.0.0"]);
     let program = copy_program(&sandbox, PROGRAM);
     // The new program of the installer: a script that writes its arguments, then runs the old
@@ -379,7 +379,7 @@ fn sc513_a_newer_version_and_the_answer_yes() {
 }
 
 #[test]
-fn sc514_the_answer_no() {
+fn sc518_the_answer_no() {
     let (sandbox, server) = shop(&["v99.0.0"]);
     let program = copy_program(&sandbox, PROGRAM);
     let command = program.display().to_string();
@@ -398,7 +398,7 @@ fn sc514_the_answer_no() {
 }
 
 #[test]
-fn sc515_no_newer_version_at_the_start() {
+fn sc519_no_newer_version_at_the_start() {
     let (sandbox, server) = shop(&["v0.0.1", &format!("v{INSTALLED}")]);
     let program = copy_program(&sandbox, PROGRAM);
 
@@ -411,7 +411,7 @@ fn sc515_no_newer_version_at_the_start() {
 }
 
 #[test]
-fn sc516_only_the_start_of_a_session_runs_the_check() {
+fn sc520_only_the_start_of_a_session_runs_the_check() {
     let (sandbox, server) = shop(&["v99.0.0"]);
     let program = copy_program(&sandbox, PROGRAM);
     let program = program.display();
@@ -477,7 +477,7 @@ fn sc516_only_the_start_of_a_session_runs_the_check() {
 }
 
 #[test]
-fn sc517_a_check_with_no_answer() {
+fn sc521_a_check_with_no_answer() {
     let (sandbox, server) = shop(&["v99.0.0"]);
     let program = copy_program(&sandbox, PROGRAM).display().to_string();
     let waits = sandbox.path("waits");
@@ -523,7 +523,7 @@ fn sc517_a_check_with_no_answer() {
 }
 
 #[test]
-fn sc518_the_update_fails() {
+fn sc522_the_update_fails() {
     let (sandbox, server) = shop(&["v99.0.0"]);
     let program = copy_program(&sandbox, PROGRAM);
     let installer = sandbox.path("releases/releases/download/v99.0.0/loopness-installer.sh");
@@ -558,7 +558,7 @@ fn sc518_the_update_fails() {
 }
 
 #[test]
-fn sc519_the_offer_for_a_program_of_homebrew_or_of_cargo() {
+fn sc523_the_offer_for_a_program_of_homebrew_or_of_cargo() {
     let (sandbox, server) = shop(&["v99.0.0"]);
     sandbox.recorder("curl", "exit 1");
     let question = format!("Start the session with v{INSTALLED}? [Y/n]");
@@ -613,7 +613,7 @@ fn sc519_the_offer_for_a_program_of_homebrew_or_of_cargo() {
 }
 
 #[test]
-fn sc520_a_session_that_starts_while_the_question_waits() {
+fn sc524_a_session_that_starts_while_the_question_waits() {
     let (sandbox, server) = shop(&["v99.0.0"]);
     let program = copy_program(&sandbox, PROGRAM).display().to_string();
     let starts = || {

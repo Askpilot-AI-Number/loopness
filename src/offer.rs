@@ -1,4 +1,4 @@
-//! The update offer at the start of a session (`docs/scenarios/release.md`, SC513 to SC520): a newer
+//! The update offer at the start of a session (`docs/scenarios/release.md`, SC517 to SC524): a newer
 //! version of loopness, and a question before the session starts.
 
 use crate::board::version::{self, INSTALLED};
