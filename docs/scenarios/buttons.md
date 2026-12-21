@@ -216,3 +216,4 @@ Then the board pane shows the tooltip `Show the panes that wait for you.`
 Given a tmux that gives `tmux 3.6` for `tmux -V`
 When the session starts
 Then the title line of the board pane has no icon, and the server has no binding for it
+And the default bindings of tmux do not change: tmux 3.8a has its own `MouseDown1Control7`, and tmux 3.7c does not

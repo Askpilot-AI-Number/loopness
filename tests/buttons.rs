@@ -1132,6 +1132,9 @@ fn sc544_the_tooltip_of_the_icon() {
 
 #[test]
 fn sc545_the_icon_with_an_older_tmux() {
+    // tmux 3.8a has a default binding for the mouse range of the icon, and tmux 3.7c has none. The
+    // fake tmux makes one after the start of the session. A tmux with no such key refuses it.
+    const TMUX_BINDING: [&str; 5] = ["bind-key", "-T", "root", "MouseDown1Control7", "break-pane"];
     let sandbox = Sandbox::complete();
     sandbox.project("shop", &["api"]);
     write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
@@ -1139,8 +1142,12 @@ fn sc545_the_icon_with_an_older_tmux() {
     sandbox.fake(
         "tmux",
         &format!(
-            "for arg in \"$@\"; do [ \"$arg\" = -V ] && {{ printf 'tmux 3.6\\n'; exit 0; }}; done\nexec {} \"$@\"",
-            real.display()
+            "for arg in \"$@\"; do [ \"$arg\" = -V ] && {{ printf 'tmux 3.6\\n'; exit 0; }}; done\n\
+             case \"$*\" in *new-session*)\n  {real} \"$@\" || exit\n  \
+             {real} -L \"$LOOPNESS_TMUX_SOCKET\" {} >/dev/null 2>&1\n  exit 0 ;;\nesac\n\
+             exec {real} \"$@\"",
+            TMUX_BINDING.join(" "),
+            real = real.display()
         ),
     );
     let server = TmuxServer::new();
@@ -1153,5 +1160,9 @@ fn sc545_the_icon_with_an_older_tmux() {
     assert!(!title.contains(" 0 "), "{title}");
     let keys = server.raw(&["list-keys", "-T", "root"]);
     assert!(!keys.contains("needs-you"), "{keys}");
-    assert!(!keys.contains("Control7"), "{keys}");
+    // The bindings are the bindings of a server of the same tmux where loopness did not run.
+    let other = TmuxServer::new();
+    other.raw(&["new-session", "-d", "/bin/sleep 600"]);
+    other.raw(&TMUX_BINDING);
+    assert_eq!(keys, other.raw(&["list-keys", "-T", "root"]));
 }
