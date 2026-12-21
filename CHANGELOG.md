@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released
+
+- The "needs you" icon: the right end of the title line of the board shows the number of the panes that wait for you, bright red with 1 pane or more and grey with 0. The reviewers and their parts in the hidden windows count too. A click shows the list of these panes, and a click on a row goes to the pane. The icon needs tmux 3.7 or newer (SC538 to SC545).
+- The board reads the state of the panes each 2 seconds, also while the mouse moves on it. Before, a movement of the mouse could make a read 2 seconds later (SC539).
+
 ## 0.4.0 — 2026-12-21
 
 - The ship loop: the agents can commit and merge the `SHIP` work through a pull request. The new key `ship` of `[git]` in `loopness.toml` selects the way: `person` (you commit, the default and the way of before), `ask` (the Architect asks you after `SHIP`) or `auto`. The loop needs GitHub and `gh` (SC438, SC455).

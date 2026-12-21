@@ -1,10 +1,12 @@
 # Scenarios: the buttons of the title line and the popups
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/buttons.rs` (Linux and macOS). SC127 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system.
+The tests are in `tests/buttons.rs` (Linux and macOS). SC127, and 1 test of SC541 and of SC543, use no tmux: they are in `tests/dialog.rs`, and they run on each system.
 
 - The title line of each agent pane has 4 buttons: close (red), minimize (yellow) and zoom (green) at the left, and move (blue) at the right end. The pane of the Architect has no move button.
 - A button is a mouse range of tmux (`#[range=control|N]`). tmux 3.7 added these ranges to the title line of a pane (the CHANGES file of tmux). With a tmux older than 3.7, the title line has no buttons. Then commands do the same actions: `pane close`, `pane minimize`, `pane zoom`, `position` and `loopness --stop`.
+- The title line of the board pane has the "needs you" icon at its right end: 1 space, the number of the panes of the session that wait for a person, and 1 space. It is bright red (`#ff0000`) with 1 pane or more, and grey (`#585858`) with 0.
+- A pane waits when the pane of an agent has the waiting mark (`@loopness-waiting` = 1) and its program runs. The Architect, each service, and each reviewer lead and each part in a hidden window count. A review box and a task of the board do not count. At each read of the panes, the board pane compares the number with its pane option `@loopness-needs-you`, and it writes the option only when the number is different: tmux 3.7c draws the full screen of each client again for each write.
 - A click runs the hidden command `loopness button`. A question or a refusal shows in a popup in the middle of the screen. The popup stays until the person selects a button: Escape, C-c and a click out of the popup buttons do nothing.
 - The tests of a click use a test terminal: a pane of a second private tmux server attaches to the session. A test sends the mouse events to that pane, and reads its screen. A click test needs tmux 3.7 or newer. With an older tmux, it stops with a note, and SC119 tests the fallback.
 
@@ -156,3 +158,63 @@ And when tmux gives more facts for the pane than the button reads, the button gi
 And when the data of the refusal needs a temporary file that the folder cannot take, no popup shows, and the button ends
 And Back in the window of a lead whose box is gone shows the window of the agents
 And the close button of a review box asks a question: No keeps the reviewer, and Yes closes it
+
+### SC538 — The icon with no pane that waits
+
+Given tmux 3.7 or newer, and the session `shop` with the panes of the Architect, `api` and the board, and no pane waits
+When the session runs
+Then the right end of the title line of the board pane shows ` 0 ` in white on grey (`#585858`)
+And the title line of each other pane has no such icon
+And while nothing changes and the mouse does not move, the client gets no output for more than 1 period of the board (2 seconds)
+And in this time, the board waits the rest of its period between 2 reads of the panes: it makes no other pass
+
+### SC539 — A pane waits
+
+Given the session of SC538
+When the CLI of `api` waits for a person
+Then in 3 seconds or less, the icon shows ` 1 ` in white bold on bright red (`#ff0000`)
+And when `api` does not wait any more, the icon shows ` 0 ` on grey again in 3 seconds or less
+And a movement of the mouse on the board between 2 reads of the panes does not make this time longer
+
+### SC540 — The panes of the hidden windows count
+
+Given the session of SC538 with the reviewer `codereview-api`, and `api`, the lead of the reviewer and its part `tests` wait
+When the board pane reads the panes
+Then the icon shows ` 3 `
+And a task of the board with the status `you` does not change the number
+And a pane whose program ended and a pane of a different session do not change the number
+
+### SC541 — The popup of the icon
+
+Given the state of SC540, in a test terminal
+When the person clicks the icon
+Then a popup shows the heading `NEEDS YOU  3`, the rows `api`, `codereview-api` and `codereview-api · tests`, and the button Close
+And Escape and a click out of the rows and the button do not close the popup
+And a click on Close closes the popup, and the active pane does not change
+
+### SC542 — A click on a row of the popup
+
+Given the popup of SC541
+When the person clicks the row `api`
+Then the popup closes, and the pane of `api` is the active pane
+And after a click on the row `codereview-api · tests`, the client shows the hidden window of that part
+And a click on the row of a pane that closed gives a refusal that tells that the pane of that row closed
+
+### SC543 — The popup with no pane that waits
+
+Given the session of SC538, in a test terminal
+When the person clicks the icon
+Then a popup shows the heading `NEEDS YOU  0`, the text `No pane waits for you.`, and the button Close
+
+### SC544 — The tooltip of the icon
+
+Given the session of SC538, in a test terminal
+When the person right-clicks the icon
+Then the board pane shows the tooltip `Show the panes that wait for you.`
+
+### SC545 — The icon with an older tmux
+
+Given a tmux that gives `tmux 3.6` for `tmux -V`
+When the session starts
+Then the title line of the board pane has no icon, and the server has no binding for it
+And the default bindings of tmux do not change: tmux 3.8a has its own `MouseDown1Control7`, and tmux 3.7c does not

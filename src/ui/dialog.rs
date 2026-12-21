@@ -1,9 +1,11 @@
-//! The 3 popups: the question, the refusal and the move map (`docs/scenarios/buttons.md`).
+//! The 4 popups: the question, the refusal, the move map and the panes that wait for a person
+//! (`docs/scenarios/buttons.md`).
 //!
 //! This module draws the rows of a popup and reads its input. It runs no tmux and no terminal. A
 //! popup has a black area, and a dark footer with its buttons at the bottom. The positive button
 //! (Yes, OK) is orange at the left, and the negative button (No, Cancel) is grey at the right. The
-//! refusal and the move map have an orange heading. The border is the border of tmux.
+//! refusal, the move map and the list of the panes have an orange heading. The border is the border
+//! of tmux.
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +44,8 @@ pub enum Popup {
     Refusal { title: String, reason: String },
     /// The map of a window: the person selects the new place of a pane.
     Move(MoveMap),
+    /// The panes that wait for a person: 1 row for each text, and Close.
+    NeedsYou { panes: Vec<String> },
 }
 
 /// The data of the move map.
@@ -108,6 +112,9 @@ const COLUMN_GAP: usize = 2;
 const MAP_MIN_WIDTH: usize = 60;
 const BOTTOM_LABEL: &str = "+ bottom";
 const NEW_COLUMN_LABEL: &str = "+ new column";
+/// The cells around the text of a row of a pane that waits: 3 at the left and 3 at the right.
+const PANE_MARGIN: usize = 6;
+const NO_PANE: &str = "No pane waits for you.";
 
 impl Popup {
     /// The width and the height that the popup needs, in the border of tmux.
@@ -146,6 +153,13 @@ impl Popup {
                     3 + HEADING_GAP + hint + 1 + (2 * tallest - 1) + 1 + FOOTER_ROWS,
                 )
             }
+            Popup::NeedsYou { panes } => {
+                let longest = panes.iter().map(|text| text.chars().count()).max();
+                (
+                    WIDTH.max(longest.unwrap_or(0) + PANE_MARGIN),
+                    3 + HEADING_GAP + panes.len().max(1) + 1 + FOOTER_ROWS,
+                )
+            }
         }
     }
 
@@ -175,6 +189,11 @@ impl Popup {
             Popup::Move(map) => {
                 let (rows, areas) = map_rows(map, width);
                 (rows, areas, Vec::new(), vec![(CANCEL, "Cancel")])
+            }
+            Popup::NeedsYou { panes } => {
+                let (rows, areas) = pane_rows(panes, width);
+                // Not the code 100 of the other Close: it is the code of the row 35 too.
+                (rows, areas, vec![(CANCEL, "Close")], Vec::new())
             }
         };
         fit(body, body_areas, &positive, &negative, width, height)
@@ -477,6 +496,25 @@ fn map_rows(map: &MoveMap, width: usize) -> (Vec<String>, Vec<(i32, Area)>) {
         rows.push(row(&parts));
         rows.push(row(&[]));
     }
+    (rows, areas)
+}
+
+/// The rows of the panes that wait for a person above the footer, and the area of each row.
+fn pane_rows(panes: &[String], width: usize) -> (Vec<String>, Vec<(i32, Area)>) {
+    let mut rows = heading(&[format!("NEEDS YOU  {}", panes.len())], width);
+    if panes.is_empty() {
+        rows.push(centered(NO_PANE, width, TEXT));
+    }
+    let size = width.saturating_sub(PANE_MARGIN);
+    let mut areas = Vec::new();
+    for (answer, text) in (CHOICE..).zip(panes) {
+        rows.push(row(&[
+            ("  ".to_string(), BASE),
+            (format!(" {text:<size$.size$} "), PANE),
+        ]));
+        areas.push((answer, (3, size + 4, rows.len(), rows.len())));
+    }
+    rows.push(row(&[]));
     (rows, areas)
 }
 

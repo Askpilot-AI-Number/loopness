@@ -246,6 +246,87 @@ fn sc127_the_frames_of_the_popups() {
     );
 }
 
+fn needs_you(panes: &[&str]) -> Popup {
+    Popup::NeedsYou {
+        panes: panes.iter().map(|pane| pane.to_string()).collect(),
+    }
+}
+
+#[test]
+fn sc541_the_frame_of_the_popup_of_the_icon() {
+    let popup = needs_you(&["api", "codereview-api", "codereview-api · tests"]);
+
+    // The 3 rows of the heading, 2 empty rows, 3 panes, 1 empty row and the 4 rows of the footer.
+    assert_eq!(popup.size(), (64, 13));
+    let frame = popup.frame(64, 13);
+    let plain: Vec<String> = frame.rows.iter().map(|row| strip(row)).collect();
+    assert_eq!(plain[1], format!("{}NEEDS YOU  3", " ".repeat(26)));
+    assert_eq!(
+        plain[5..9],
+        [
+            "   api",
+            "   codereview-api",
+            "   codereview-api · tests",
+            ""
+        ]
+    );
+    assert_eq!(plain[11], "      Close");
+    // A row has its color from the third cell to the third last cell.
+    assert!(
+        frame.rows[5].contains(&format!("m api{}\x1b", " ".repeat(56))),
+        "{:?}",
+        frame.rows[5]
+    );
+    assert_eq!(
+        frame.areas,
+        [
+            (CHOICE, (3, 62, 6, 6)),
+            (CHOICE + 1, (3, 62, 7, 7)),
+            (CHOICE + 2, (3, 62, 8, 8)),
+            (CANCEL, (3, 16, 11, 13)),
+        ]
+    );
+    for answer in [CHOICE, CHOICE + 1, CHOICE + 2, CANCEL] {
+        assert_eq!(
+            popup.answer(&press(&frame, answer), &frame.areas).0,
+            Some(answer)
+        );
+    }
+    // Escape, C-c, Enter and a press out of the rows and the button give no answer.
+    for input in ["\x1b\x1b", "\x03", "\r", "\x1b[<0;2;6M", "\x1b[<0;30;9M"] {
+        assert_eq!(
+            popup.answer(input.as_bytes(), &frame.areas).0,
+            None,
+            "{input:?}"
+        );
+    }
+    assert_eq!(popup.gone(), NO);
+
+    // The popup gets the width of a long text, with 3 cells at each side. In a narrower popup, the
+    // text loses its end.
+    let long = needs_you(&[&"x".repeat(60)]);
+    assert_eq!(long.size(), (66, 11));
+    let row = |width: usize| strip(&long.frame(width, 11).rows[5]);
+    assert_eq!(row(66), format!("   {}", "x".repeat(60)));
+    assert_eq!(row(40), format!("   {}", "x".repeat(34)));
+}
+
+#[test]
+fn sc543_the_frame_of_the_popup_with_no_pane() {
+    let popup = needs_you(&[]);
+
+    assert_eq!(popup.size(), (64, 11));
+    let frame = popup.frame(64, 11);
+    let plain: Vec<String> = frame.rows.iter().map(|row| strip(row)).collect();
+    assert_eq!(plain[1], format!("{}NEEDS YOU  0", " ".repeat(26)));
+    assert_eq!(
+        plain[5],
+        format!("{}No pane waits for you.", " ".repeat(21))
+    );
+    assert_eq!(plain[6], "");
+    assert_eq!(frame.areas, [(CANCEL, (3, 16, 9, 11))]);
+}
+
 /// The move map with a third column, `worker`: with the place "+ new column", 4 columns.
 fn wide_map() -> Popup {
     let Popup::Move(mut data) = map() else {

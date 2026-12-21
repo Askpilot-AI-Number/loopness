@@ -722,6 +722,14 @@ pub fn named_panes(tmux: &Tmux, session: &str) -> Result<Vec<PaneInfo>> {
     Ok(panes)
 }
 
+/// The panes of `named_panes` that wait for a person: the pane has the waiting mark, and its program
+/// runs.
+pub fn waiting_panes(tmux: &Tmux, session: &str) -> Result<Vec<PaneInfo>> {
+    let mut panes = named_panes(tmux, session)?;
+    panes.retain(|pane| pane.options[2] == "1" && !pane.dead);
+    Ok(panes)
+}
+
 /// The style of the hidden window of the pane `pane`: a title line with the back button, and the
 /// pane stays open when its program ends.
 pub fn hidden_window(tmux: &Tmux, pane: &PaneId) -> Result<()> {
