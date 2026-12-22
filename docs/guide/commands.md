@@ -2,7 +2,7 @@
 
 [← README](../../README.md)
 
-These are the commands of version 0.5.0. Each command and each subcommand has `-h, --help`: it shows the arguments and the options. `loopness help COMMAND` shows the same text.
+These are the commands of version 0.6.0. Each command and each subcommand has `-h, --help`: it shows the arguments and the options. `loopness help COMMAND` shows the same text.
 
 In a terminal, a command shows the Loopness banner and few colors: green `✓` is OK, yellow `•` is a note, and red `✗` is a problem. `NO_COLOR=1` gives the same output with no color. With a pipe, and in the pane of an agent, the output is plain text: use it in a script. `--json` gives only the data, also in a terminal.
 
