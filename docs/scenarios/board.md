@@ -708,7 +708,7 @@ When the board gets the time between 2 reads of a pull request
 Then the time is 30 seconds
 And with `LOOPNESS_PR_PERIOD=1`, the time is 1 second
 
-## The branch and folder lines (version 0.5.0)
+## The branch and folder lines (version 0.4.0)
 
 These are the rules of the lines below each service, and of the limit of the service box (2026-12-20):
 
