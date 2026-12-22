@@ -40,7 +40,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/cli.rs` | S0 | The definition of the command line (clap) |
 | `build.rs` | S1 | Puts each file of `assets/` into the binary |
 | `src/config/` | S1, S2 | `loopness.toml` and the lock file (S1); the edit that keeps the comments of the person, and the global project registry (S2) |
-| `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3). It also reads the model cache of a CLI: the model list of the account of the person, and the file of Mistral Vibe that hides models of that list. The hook program and the status line program do not read the model cache (rule 11 of `AGENTS.md`) |
+| `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3). It also reads the model cache of a CLI: the model list of the account of the person, and the file of Mistral Vibe that hides models of that list. For a CLI with a model command, it reads the kept list of `src/board/models.rs`. The hook program and the status line program read no model list (rule 11 of `AGENTS.md`) |
 | `src/detect/` | S1 | The system, the tools, the git user, the GitHub account and its organizations, the AI agent CLIs, the languages, Docker; `doctor` |
 | `src/assets/` | S1 | The embedded skills and templates, the render of a template, the sync with the lock file |
 | `src/mux/` | S1 | The `Mux` trait and the tmux backend |
@@ -55,7 +55,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/ui/` | S4b, S6b, S8d, S9b | The title-line buttons and their tooltips (`buttons.rs`), the frames and the answers of the popups (`dialog.rs`), the CLI, model and effort popup (`model.rs`), the program in a popup and the call of a popup (`mod.rs`), the reviewers popup (`reviewers.rs`, S8d), the live view of a sync and the sync popup (`sync.rs`, S9b), the close popup of a worktree (`worktree.rs`, S9b), the question form with its rows and keys (`form.rs`, S15), and the loop of the form and the question with yes or no (`mod.rs`, S15) |
 | `src/messaging/` | S5 | The message commands, the read of a pane and the change of the active pane (`send.rs`), the ship rules: who can send a ship dispatch, which skills only a person starts, and which task can get the status `pr` (`ship.rs`), the loop log (`log.rs`) |
 | `src/exec/` | S5, S8b | The exec modes: host, docker-exec, compose-run. `exec::command` builds the command of a service for the agents and for the gate (S8b) |
-| `src/board/` | S6a, S6b, S9b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the watch of the pull requests of the `pr` tasks (`pull.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`); the worktree rows, the work rows and the 2 cells of a work (S9b) |
+| `src/board/` | S6a, S6b, S9b | The board file and its commands, the commit check of a SHIP task (`mod.rs`), the watch of the pull requests of the `pr` tasks (`pull.rs`), the lines and the tooltips of the pane (`frame.rs`), the git state and the fetch (`git.rs`), the program of the board pane (`pane.rs`), the version check (`version.rs`), the model check (`models.rs`: the model command of a CLI in the background, and its kept list); the worktree rows, the work rows and the 2 cells of a work (S9b) |
 | `src/review/` | S8b, S8c, S8d, S10a | The gate (`gate.rs`) and the locations in the output of a tool (`forms.rs`, S8b); the start of a review, the runner of parts mode (`parts.rs`) and the review box (`boxes.rs`, S8c); the review events and `review numbers` (`numbers.rs`), and the task index (`index.rs`, S8d); the CRAP check of the gate: the CC of each function with tree-sitter and the rules of `languages.toml` (`complexity.rs`), the 4 coverage formats (`coverage.rs`), the rows, ΔCC and the table (`crap.rs`, S10a) |
 | `src/packs/` | S10b | The optional packs: `pack list\|show\|on\|off\|set` and the check of `[packs.<pack>]` (`mod.rs`), and the data of the pack `release-status` (`release.rs`) |
 | `assets/skills/` | S7a, S7b, S7c, S8a, S10b | The skills of the Architect (S7a, and `loopness-init` with its `pack-template.md` in S7c), of a service (S7b), the shared skills of both (`shared/`, S7b), the skills of a reviewer (`codereview/`, S8a), the skills of the optional packs (`packs/<pack>/architect\|service/`, S10b) |
@@ -136,6 +136,20 @@ coverage_report = "coverage.xml"          # the file of the coverage command: th
 
 The registry `$XDG_CONFIG_HOME/loopness/projects.toml`, else `~/.config/loopness/projects.toml`, has the name and the absolute root of each project on the computer. A name belongs to 1 root.
 
+The kept model lists are in the folder `model-lists/` next to the registry: 1 file `<CLI>.json` for each CLI with a `[clis.model_command]`, for example Antigravity CLI. Loopness writes it with a temporary file and a rename. A file that Loopness cannot read has no effect, and the next check writes it again.
+
+```json
+{
+  "good": 1797957248,
+  "run": 1797957248,
+  "models": [{ "id": "gemini-helium", "efforts": ["high", "low"] }]
+}
+```
+
+- `good` is the time of the last good run, and `run` the time of the last run, in seconds since 1970. Loopness writes `run` before it starts the command, so 2 sessions do 1 run. After a failed run, `run` is newer than `good`, and the models stay.
+- The next run comes 1 day after a good run, and 1 hour after a failed run.
+- A small process of Loopness starts the command with no terminal. It stops the command and its children at the limit, and when the board pane closes.
+
 The answers file of `loopness init --answers FILE` has the keys of `loopness.toml` that the person gives, and an `[init]` table: `install` (the keys of the tools and CLIs to install), `new_services`, `github` and `visibility`.
 
 ```toml
@@ -169,7 +183,7 @@ The sync (`src/assets/sync.rs`) has 2 steps. `plan` compares the package with th
 ## Design rules
 
 1. **The multiplexer is behind a trait.** Only `src/mux/` controls a tmux server. Each other module uses the `Mux` trait. (`doctor` runs `tmux -V` only to read the version.) Loopness runs its own tmux server (`tmux -L loopness`). The server reads the `~/.tmux.conf` of the person, then Loopness sets its own options. `LOOPNESS_TMUX_SOCKET` and `LOOPNESS_TMUX_CONFIG` give a different server name and a different config file: the tests use them. Each pane gets the 2 variables, so a command in a pane uses the same server. Loopness needs tmux 3.2 or newer.
-2. **An AI agent CLI is data first.** `assets/catalog/clis.toml` holds the program, the flags for the model and the effort, the models, the file with the model list of the account, the effort levels, the skills folder, the marks of its screen and its hook events. An adapter has code only for a behavior that data cannot describe.
+2. **An AI agent CLI is data first.** `assets/catalog/clis.toml` holds the program, the flags for the model and the effort, the models, the file or the command with the model list of the account, the effort levels, the skills folder, the marks of its screen and its hook events. An adapter has code only for a behavior that data cannot describe.
 3. **A pane has its state in tmux pane options.** The hook of each CLI sets them: `@loopness-state` (busy or idle), `@loopness-prompts` (the number of prompts), `@loopness-waiting` (1 when the CLI waits for a person), `@loopness-cli-session` (the ID of the main CLI session, at the key of `[clis.resume]`). The status line command sets `@loopness-model`. The launcher sets `@loopness-agent`, `@loopness-cli` and `@loopness-title` (the title line). No command reads a state file for them. A hook acts only in a pane with `LOOPNESS_CLI` equal to its CLI, so the hooks of 1 CLI that a different CLI reads change nothing.
 4. **A message has a delivery check.** The send command looks at the pane before it types. It types nothing into a pane that waits for a person. After Enter, it makes sure that the CLI took the message. The exit code tells the result. The exit code 7 tells that the ship rules refused the message, and that nothing was typed: a ship dispatch that does not meet its conditions, or a git skill that only a person starts (`docs/scenarios/ship.md`). These rules read the skill call in the form of each CLI of the catalog. A message to all the agents gets the same exit code for the 2 cases: a ship dispatch goes to 1 service.
 5. **A skill is the same in each project.** A skill and a block have no absolute path and no value of a session. `loopness info` and `loopness where` give the values at run time. So `loopness update` can replace a skill, and a worktree needs no changed copy. A block has only the CLI table of the catalog and the writing rule of the project.

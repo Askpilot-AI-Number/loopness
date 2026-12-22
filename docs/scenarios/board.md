@@ -33,6 +33,7 @@ The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166,
 - The hover row: the row below the mouse pointer has a dark grey background. tmux sends no event when the pointer leaves the pane. So the hover row goes 0.4 seconds after a last movement on an edge cell of the pane, and 20 seconds after a movement on a different cell.
 - A tooltip takes the place of the last row while the pointer is on a button of the board. tmux runs no command for a pointer on a title line, so a right-click on a title-line button shows its tooltip in the board for 8 seconds.
 - The version check: the board pane runs `git ls-remote --tags` of the Loopness repository at its start and each 10 minutes. `LOOPNESS_RELEASES` gives a different repository, and `LOOPNESS_VERSION_CHECK=0` stops the check.
+- The model check: the board pane runs the model command of a CLI 1 time a day, for example `agy models`, and it keeps the list. `LOOPNESS_MODEL_CHECK=0` stops the check. The scenarios are SC564 to SC569 of `docs/scenarios/catalog.md`.
 - A SHIP task: the board records the HEAD of the service folder at the status `ship`. When the folder has no uncommitted file and its HEAD is a different commit, the person committed the work. The board pane checks each 30 seconds. `loopness board check` checks at once.
 
 ## Scenarios

@@ -10,7 +10,7 @@ use crate::agentcli::label::pane_label;
 use crate::agentcli::{AGENT, TITLE, WAITING, model};
 use crate::board::frame::{self, Cell, GitLine, ServiceRow, Services};
 use crate::board::git::{self, State};
-use crate::board::{self, Board, version};
+use crate::board::{self, Board, models, version};
 use crate::catalog::{self, Clis};
 use crate::config::edit::{self, AgentChange};
 use crate::config::{self, Config};
@@ -54,6 +54,8 @@ const EDGE_TIME: Duration = Duration::from_millis(400);
 const HOVER_TIME: Duration = Duration::from_secs(20);
 /// The time between 2 version checks.
 const VERSION_PERIOD: Duration = Duration::from_secs(600);
+/// The time between 2 looks at the kept model lists: a look reads 1 small file.
+const MODELS_PERIOD: Duration = Duration::from_secs(2);
 /// The pane option of the board pane with the tooltip of a title-line button, and how long the
 /// tooltip stays.
 pub const TOOLTIP: &str = "@loopness-tooltip";
@@ -384,6 +386,17 @@ fn watch_version(store: Arc<Mutex<Option<String>>>) {
             *store = version::newer(version::INSTALLED, &latest);
         }
         std::thread::sleep(VERSION_PERIOD);
+    }
+}
+
+/// The thread of the model check: it runs the model command of each CLI of `catalog` when its kept
+/// list is old.
+fn watch_models(catalog: Clis) {
+    loop {
+        for cli in &catalog.clis {
+            let _ = models::check(cli);
+        }
+        std::thread::sleep(MODELS_PERIOD);
     }
 }
 
@@ -848,12 +861,11 @@ impl Watch {
         }
     }
 
-    /// Read the config and the model caches again: `loopness model` or a person can change the config
-    /// while the pane runs, and a CLI can change the model list of the account. A config that is not
-    /// valid now keeps the config from before.
+    /// Read the config and the model lists of the account again: `loopness model` or a person can
+    /// change the config while the pane runs, and a CLI or the model check can change a model list. A
+    /// config that is not valid now keeps the config from before.
     fn read_config(&mut self) {
-        let home = config::registry::home();
-        self.clis = self.catalog.with_model_caches(home.as_deref());
+        self.clis = self.catalog.with_account_lists();
         if let Ok(config) = config::load(&self.project.root) {
             self.runtimes = runtimes(&config, &self.clis);
             self.project.config = config;
@@ -1208,7 +1220,7 @@ impl Watch {
 pub fn watch(cwd: &Path) -> Result<()> {
     let project = session::project(cwd, None)?;
     let catalog = catalog::clis_without_caches()?;
-    let clis = catalog.with_model_caches(config::registry::home().as_deref());
+    let clis = catalog.with_account_lists();
     let tmux = Tmux::loopness();
     let saved = ui::stty(&["-g"])?;
     // No line mode, no echo, no signals and no flow control, as in a popup (`src/ui/mod.rs`).
@@ -1251,6 +1263,10 @@ pub fn watch(cwd: &Path) -> Result<()> {
     {
         let newer = Arc::clone(&newer);
         std::thread::spawn(move || watch_version(newer));
+    }
+    {
+        let catalog = catalog.clone();
+        std::thread::spawn(move || watch_models(catalog));
     }
     let input = read_input();
     let titles = git::titles(&project.config);

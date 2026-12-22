@@ -6,12 +6,15 @@ use super::{
     AnswerNewService, Answers, GithubAnswer, SHIP_OPTIONS, SHIP_QUESTION, folder_in, service_name,
 };
 use crate::agentcli::label::model_label;
+use crate::board::models;
 use crate::catalog::{Cli, Clis, Docker, Program};
 use crate::config::registry::Registry;
 use crate::config::{self, Config, Exec, Flow, Service, Ship};
 use crate::init::docker_exec;
 use crate::ui::form::{Choice, Given, Kind, Question};
 use clap::ValueEnum;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const TOOLS: &str = "Tools";
@@ -40,6 +43,9 @@ pub struct Facts<'a> {
     /// The services of the config, and the git folders that init found.
     pub candidates: Vec<Service>,
     pub docker: &'a Docker,
+    /// The CLIs that the person selected, each with the model list of the account. The model command
+    /// of a CLI runs 1 time.
+    pub selected_clis: RefCell<BTreeMap<String, Cli>>,
 }
 
 fn choice(value: &str, label: &str, detail: &str) -> Choice {
@@ -389,6 +395,23 @@ impl Facts<'_> {
         (id, cli)
     }
 
+    /// `cli` with the model list of its model command, after the answer that selects it: the question
+    /// of the CLI, or with 1 usable CLI, the last question before the agents.
+    fn with_models(&self, cli: &Cli, id: &str, given: &Given) -> Cli {
+        let id = if self.usable(given).len() > 1 {
+            id
+        } else {
+            "new"
+        };
+        if !given.contains_key(id) {
+            return cli.clone();
+        }
+        let mut selected = self.selected_clis.borrow_mut();
+        let listed = || models::listed(cli).unwrap_or_else(|_| cli.clone());
+        let cli = selected.entry(cli.key.clone()).or_insert_with(listed);
+        cli.clone()
+    }
+
     fn agents(&self, given: &Given) -> Vec<Question<'_>> {
         let question = |id: String, title: &str, help: &str, choices, default: &str| Question {
             id,
@@ -401,6 +424,7 @@ impl Facts<'_> {
         let mut questions = Vec::new();
         let usable = self.usable(given);
         let (id, cli) = self.cli(given);
+        let cli = self.with_models(cli, &id, given);
         if usable.len() > 1 {
             let choices = usable
                 .iter()

@@ -48,7 +48,7 @@ const AGENT_COMMANDS: [(&str, &[&str]); 33] = [
 ];
 
 /// Each program command that has no own scenario, with arguments that are correct.
-const PROGRAM_COMMANDS: [(&str, &[&str]); 10] = [
+const PROGRAM_COMMANDS: [(&str, &[&str]); 11] = [
     ("board watch", &[]),
     ("button", &["close", "%0", "client"]),
     ("tooltip", &["close", "%0", "client"]),
@@ -61,6 +61,7 @@ const PROGRAM_COMMANDS: [(&str, &[&str]); 10] = [
         ],
     ),
     ("workspace-watch", &["--root", "/nowhere"]),
+    ("model-check", &["antigravity", "1000", "0"]),
     ("reviewer close-when-idle", &["codereview-api"]),
     ("review run", &["r1"]),
     ("review box", &["codereview-api"]),

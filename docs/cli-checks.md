@@ -221,6 +221,8 @@ The check of the model list on 2026-12-22, with the installed version and its Py
 |---|---|
 | `agy models` lists `gemini-helium` and `gemini-4-hydrogen`, each with the efforts low, medium, high and xhigh in the ID: `gemini-helium-high`, a tab, then the label. | live (2026-12-22) |
 | `--model gemini-helium` with `--effort` low, medium, high and xhigh: 4 of 4 replies OK with `-p`. | live (2026-12-22) |
+| `agy models` with no terminal (a new session, `setsid`) and with an empty input gives the exit code 0, 1 line for each model and effort, and the line "Fetching available models..." on the standard error. It needs about 2 seconds, and it uses the network and the login of the person. | live (2026-12-22) |
+| With no login, `agy models` tells "Please sign in to view available models. Launch the CLI without arguments to sign in." The change log in the program says that `agy models` does not open `/dev/tty`. Nobody signed out for a live check, so the exit code with no login is not known. A run with no model line is a failed run, also with the exit code 0. | program text (1.6.2) |
 
 ## Antigravity CLI 1.5.29
 

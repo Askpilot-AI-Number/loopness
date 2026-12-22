@@ -43,6 +43,11 @@ pub fn path() -> Result<PathBuf> {
     Ok(base.join("loopness").join("projects.toml"))
 }
 
+/// The folder of the kept model lists: `model-lists` in the folder of the registry.
+pub fn model_lists() -> Result<PathBuf> {
+    Ok(path()?.with_file_name("model-lists"))
+}
+
 impl Registry {
     /// Read the registry at `path`. With no file, the registry is empty.
     pub fn load(path: &Path) -> Result<Registry> {

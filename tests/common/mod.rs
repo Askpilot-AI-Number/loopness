@@ -221,6 +221,8 @@ mod unix {
                 // The first command starts the server, and each pane gets the variables of the
                 // server. No board of a test goes to GitHub.
                 .env("LOOPNESS_VERSION_CHECK", "0")
+                // No board of a test runs a program of the person for its model list.
+                .env("LOOPNESS_MODEL_CHECK", "0")
                 .output()
                 .expect("run tmux");
             String::from_utf8_lossy(&output.stdout)
@@ -824,7 +826,9 @@ esac"#;
                 .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 // No test goes to GitHub: SC169 turns the version check on with a local repository.
-                .env("LOOPNESS_VERSION_CHECK", "0");
+                .env("LOOPNESS_VERSION_CHECK", "0")
+                // Only the tests of the model command turn the model check on.
+                .env("LOOPNESS_MODEL_CHECK", "0");
             if let Some(profile) = env::var_os("LLVM_PROFILE_FILE") {
                 command.env("LLVM_PROFILE_FILE", profile);
             }

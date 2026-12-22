@@ -385,6 +385,9 @@ fn loop_command(command: LoopCommand, cwd: &Path) -> Result<u8> {
         LoopCommand::WorkspaceWatch { root, work } => {
             loopness::session::workspace::watch(&root, work.as_deref())?
         }
+        LoopCommand::ModelCheck { cli, limit, seen } => {
+            loopness::board::models::run(&cli, limit, seen)?
+        }
         LoopCommand::Restored {
             pane,
             cli,

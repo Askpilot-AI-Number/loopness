@@ -20,17 +20,19 @@ You need your own account for each CLI that you use. [docs/cli-checks.md](../cli
 - A click on the blue cell of an agent in the board opens a popup. You select the CLI, then the model and the effort level. `loopness model AGENT` does the same in a terminal.
 - Each CLI has its own flags for the model and the effort level. Loopness knows them, so you only select the values.
 - The models of each CLI are in a catalog file. You can add a model or a full CLI in your own catalog file `~/.config/loopness/clis.toml`, and no new Loopness version is necessary. A local entry with the key of a CLI changes only the values that it gives.
-- The models of Codex, Grok Build and Mistral Vibe come from your account. These 3 CLIs keep their model list in a file in your home folder, and Loopness only reads it:
+- The models of Codex, Grok Build, Mistral Vibe and Antigravity CLI come from your account. The first 3 CLIs keep their model list in a file in your home folder, and Loopness only reads it. Antigravity CLI has no such file, but it has a command:
 
   | CLI | The model list |
   |---|---|
   | Codex | `~/.codex/models_cache.json` |
   | Grok Build | `~/.grok/models_cache.json` |
   | Mistral Vibe | `~/.vibe/model_catalog_cache.json`, and `~/.vibe/experiment_eval_cache.json` for the models that Vibe hides |
-  | Claude Code, Antigravity CLI | no file: Loopness has a fixed list |
+  | Antigravity CLI | the command `agy models`. Loopness keeps its result in `~/.config/loopness/model-lists/antigravity.json` |
+  | Claude Code | no file and no command: Loopness has a fixed list |
 
+- The board runs `agy models` 1 time a day in the background, with your login of Antigravity CLI. `loopness init` runs it when you select Antigravity CLI and there is no list from before. When the command fails, for example with no network, the list from before stays, and Loopness tries again after 1 hour. `LOOPNESS_MODEL_CHECK=0` stops these runs: Loopness then uses the list that it has, else its fixed list.
 - The popup and `loopness init` offer the models that the CLI lists. A model that the CLI hides stays valid in `loopness.toml`, but the CLI can refuse it: Mistral Vibe does not start with such a model.
-- With no such file, or with a file that Loopness cannot read, Loopness uses the fixed list of its own catalog for that CLI.
+- With no such list, or with a file that Loopness cannot read, Loopness uses the fixed list of its own catalog for that CLI.
 - Mistral Vibe keeps 1 list for each API key. Loopness reads no API key, so it takes the newest list. If you use 2 Mistral accounts, this can be the list of the other account. Start Vibe with the account that you want, and Vibe then updates the list of that account when it is old.
 - A `models` list for a CLI in your own catalog file turns off the list of the account for that CLI: Loopness then offers only your list. Remove `models` from that entry to use the list of the account again.
 - If your `models` list for a CLI does not have the default model of Loopness, and the entry has no `default_model`, the first model of your list is the default.

@@ -312,6 +312,15 @@ pub enum LoopCommand {
         #[arg(long)]
         work: Option<String>,
     },
+    /// 1 run of the model command of a CLI, for its kept model list.
+    #[command(hide = true)]
+    ModelCheck {
+        cli: String,
+        /// The limit in milliseconds.
+        limit: u64,
+        /// The time of the last run that the caller saw.
+        seen: u64,
+    },
     /// After a restore: type the message RESTORED into the Architect pane.
     #[command(hide = true)]
     Restored {
