@@ -38,6 +38,8 @@ In a dispatched session, never run:
 
 Never start the skills `gitpush`, `gitbranchpush`, `gitpr` or `gitbranchpr`. The person commits and merges the work later, after their own checks. A commit of an agent takes away their review of the working tree, and they cannot undo a push.
 
+**The 1 exception: the `shiploop` skill.** The Architect can send a ship dispatch: a message that starts the `shiploop` skill. Then that skill commits, pushes and opens a pull request. Only a ship dispatch of the Architect starts it. The 4 git skills stay forbidden in a dispatched session.
+
 Use git to read: `git status`, `git diff`, `git log`, `git show`, `git blame`, `git ls-files`, `git branch --list`.
 
 You can make a working branch. Do not commit to it. Leave your work as an uncommitted working tree, and say so in your report. If you think that a commit is necessary, say so in your report and stop. Do not commit and tell it later.

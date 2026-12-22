@@ -1665,3 +1665,217 @@ fn sc456_the_board_tells_no_merge_of_the_loop() {
     merged(&sandbox, &output, "main", Status::Done);
     assert!(!to_architect(&sandbox).contains("MERGED"));
 }
+
+/// Start the session of `shop` with `--new` and the flags `flags`, with the pane of `api` and with no
+/// board pane. The result has the output of the start.
+fn ship_session(sandbox: &Sandbox, flags: &[&str]) -> (TmuxServer, String) {
+    let server = TmuxServer::new();
+    let mut args = vec!["--no-attach", "--new"];
+    args.extend(flags);
+    let output = success(&sandbox.session(&server, "work/shop", &args));
+    server.raw(&[
+        "resize-window",
+        "-t",
+        "=shop:agents",
+        "-x",
+        "200",
+        "-y",
+        "50",
+    ]);
+    success(&architect(sandbox, &server, &["board", "pane", "close"]));
+    success(&architect(sandbox, &server, &["pane", "open", "api"]));
+    wait_for(
+        &server.tmux,
+        &pane(&server, "@loopness-agent", "api"),
+        "agent=api",
+    );
+    (server, output)
+}
+
+/// The lines of `loopness info` that start with `ship`.
+fn ship_lines(output: &Output) -> Vec<String> {
+    let text = success(output);
+    let lines = text.lines().filter(|line| line.starts_with("ship"));
+    lines.map(str::to_string).collect()
+}
+
+/// The agent of each pane of the session `shop`, with the pane.
+fn agent_panes(server: &TmuxServer) -> Vec<(PaneId, String)> {
+    let panes = server.tmux.panes("shop", &["@loopness-agent"]).unwrap();
+    let panes = panes.into_iter();
+    panes
+        .map(|pane| (pane.id, pane.options[0].clone()))
+        .collect()
+}
+
+/// True when the tmux server of the test has the session `session`.
+fn has_session(server: &TmuxServer, session: &str) -> bool {
+    server.tmux.has_session(session).unwrap_or(false)
+}
+
+#[test]
+fn sc549_the_flag_at_a_start() {
+    let sandbox = project(&["api"], "person");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let before = read(&sandbox.path(CONFIG));
+
+    let (server, output) = ship_session(&sandbox, &["--ship", "ask"]);
+
+    assert!(
+        output.contains("The ship way of the session shop is ask.\n"),
+        "{output}"
+    );
+    let lines = ["ship: ask", "ship of loopness.toml: person"];
+    assert_eq!(ship_lines(&architect(&sandbox, &server, &["info"])), lines);
+    assert_eq!(read(&sandbox.path(CONFIG)), before);
+    let output = architect(&sandbox, &server, &["send", "api", "/shiploop tasks/x/"]);
+    assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    // `board set <id> pr` has the same conditions as a ship dispatch.
+    board(&sandbox, &["add", "api", "Cart", "-s", "ship"]);
+    success(&architect(&sandbox, &server, &["board", "set", "B2", "pr"]));
+    assert_eq!(statuses(&sandbox), [Status::Pr, Status::Pr]);
+    // A terminal outside the session: no agent, and the same tmux server.
+    let outside = sandbox.session(&server, "work/shop", &["info"]);
+    assert_eq!(ship_lines(&outside), lines);
+}
+
+#[test]
+fn sc550_the_flag_turns_the_loop_off_for_a_session() {
+    let sandbox = project(&["api"], "auto");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+
+    let (server, _) = ship_session(&sandbox, &["--ship", "person"]);
+
+    let lines = ["ship: person", "ship of loopness.toml: auto"];
+    assert_eq!(ship_lines(&architect(&sandbox, &server, &["info"])), lines);
+    refused(
+        &sandbox,
+        &server,
+        "architect",
+        "/shiploop",
+        "the ship way of the session is `person`: the person commits",
+    );
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+    let output = architect(&sandbox, &server, &["board", "set", "B1", "pr"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 2, "{error}");
+    assert!(
+        error.contains("the ship way of the session is `person`: the person commits"),
+        "{error}"
+    );
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+    let output = architect(&sandbox, &server, &["pr", "merge", "api"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 2, "{error}");
+    assert!(
+        error.contains("the ship way of the session is `person`: the person merges"),
+        "{error}"
+    );
+}
+
+#[test]
+fn sc551_the_flag_with_a_session_that_runs() {
+    let sandbox = project(&["api"], "");
+    let server = start(&sandbox, &[]);
+    let panes = agent_panes(&server);
+    let info = || ship_lines(&architect(&sandbox, &server, &["info"]));
+    assert_eq!(info(), ["ship: person"]);
+
+    let output =
+        success(&sandbox.session(&server, "work/shop", &["--ship", "auto", "--no-attach"]));
+
+    assert!(
+        output.contains("The ship way of the session shop is auto.\n"),
+        "{output}"
+    );
+    assert_eq!(agent_panes(&server), panes);
+    assert_eq!(info(), ["ship: auto", "ship of loopness.toml: person"]);
+    let output =
+        success(&sandbox.session(&server, "work/shop", &["--ship", "person", "--no-attach"]));
+    assert!(
+        output.contains("The ship way of the session shop is person.\n"),
+        "{output}"
+    );
+    assert_eq!(info(), ["ship: person", "ship of loopness.toml: person"]);
+}
+
+#[test]
+fn sc552_a_start_with_no_flag() {
+    let sandbox = project(&["api"], "person");
+    let (server, _) = ship_session(&sandbox, &["--ship", "auto"]);
+    let info =
+        |agent: &str| ship_lines(&sandbox.session_as(&server, "work/shop", agent, &["info"]));
+    assert_eq!(
+        info("architect"),
+        ["ship: auto", "ship of loopness.toml: person"]
+    );
+
+    success(&sandbox.session(&server, "work/shop", &["--stop"]));
+    assert!(!has_session(&server, "shop"));
+    assert_eq!(info(""), ["ship: person"]);
+    success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+
+    // The session comes back from its workspace: the pane of `api` too.
+    until("the pane of api", || {
+        agent_panes(&server).iter().any(|(_, agent)| agent == "api")
+    });
+    assert_eq!(info("architect"), ["ship: person"]);
+}
+
+#[test]
+fn sc553_the_flag_in_a_work() {
+    let sandbox = project(&["api"], "");
+    let server = TmuxServer::new();
+    success(&sandbox.session(&server, "work/shop", &["work", "open", "fix", "api"]));
+
+    let output = sandbox.session(&server, "work/shop", &["--work", "fix", "--ship", "ask"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 2, "{error}");
+    assert!(
+        error.contains("the ship loop does not run in a work"),
+        "{error}"
+    );
+    assert!(!has_session(&server, "shop-fix"));
+    assert!(!has_session(&server, "shop"));
+}
+
+#[test]
+fn sc554_a_ship_way_that_is_not_correct() {
+    let sandbox = project(&["api"], "");
+    let server = TmuxServer::new();
+
+    let output = sandbox.session(&server, "work/shop", &["--ship", "yes", "--no-attach"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 2, "{error}");
+    for value in ["person", "ask", "auto"] {
+        assert!(error.contains(value), "{error}");
+    }
+    assert!(!has_session(&server, "shop"));
+    let help = success(&sandbox.loopness("work/shop", &["--help"]));
+    let flag = help.split("--ship <WAY>").nth(1).expect(&help);
+    for value in ["person", "ask", "auto"] {
+        assert!(flag.contains(value), "{help}");
+    }
+}
+
+#[test]
+fn sc555_a_session_of_a_different_project() {
+    let sandbox = project(&["api"], "ask");
+    let (server, _) = ship_session(&sandbox, &["--ship", "auto"]);
+    let other = "work/other/.loopness/loopness.toml";
+    write(
+        &sandbox.path(other),
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\
+         ship = \"person\"\n\n[agents]\ncli = \"claude\"\n",
+    );
+
+    let output = sandbox.session(&server, "work/other", &["info"]);
+
+    assert_eq!(ship_lines(&output), ["ship: person"]);
+    // The session `shop` of the first project keeps its way.
+    let lines = ["ship: auto", "ship of loopness.toml: ask"];
+    assert_eq!(ship_lines(&architect(&sandbox, &server, &["info"])), lines);
+}

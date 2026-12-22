@@ -4,7 +4,7 @@
 mod common;
 
 use common::{GH_SIGNED_IN, GH_SIGNED_OUT, Mode, Sandbox, TmuxServer, read, wait_for, write};
-use loopness::config::{self, Exec, Flow, Host, Vcs};
+use loopness::config::{self, Exec, Flow, Host, Ship, Vcs};
 use loopness::mux::{Mux, PaneId};
 use std::process::Output;
 
@@ -514,6 +514,7 @@ const NAME: &str = "The name of the project in your list";
 const FLOW: &str = "How does a change go to a release?";
 const RELEASE: &str = "The branch that has the released code.";
 const INTEGRATION: &str = "The branch that gets each change first.";
+const SHIP: &str = "Who commits and merges after SHIP?";
 const OWNER: &str = "The account or the organization of a new repository.";
 const SERVICES: &str = "Which folders are services of this project?";
 const FOLDERS: &str = "Give the path of each other folder";
@@ -545,6 +546,7 @@ fn sc59_init_in_a_terminal() {
         (FLOW, "2 Enter"),
         (RELEASE, "Enter"),
         (INTEGRATION, "BSpace*7 next Enter"),
+        (SHIP, "Enter"),
         (OWNER, "Enter"),
         (SERVICES, "Space Enter"),
         (FOLDERS, "docs Enter"),
@@ -608,6 +610,7 @@ fn sc351_answers_that_are_not_valid() {
         (FLOW, "9 Enter"),
         (RELEASE, "BSpace*4 Enter"),
         ("Give the name of a branch.", "main Enter"),
+        (SHIP, "Enter"),
         (OWNER, "Enter"),
         (SERVICES, "Enter"),
         (FOLDERS, "notes.txt Enter"),
@@ -665,6 +668,7 @@ fn sc351_answers_that_are_not_valid() {
         (NAME, "Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (OWNER, "Enter"),
     ];
     let none = [
@@ -729,6 +733,7 @@ fn sc390_the_form_of_a_project_that_exists() {
         ("❯ 2. Integration", "Enter"),
         ("❯ stable▏", "Enter"),
         ("❯ next▏", "Enter"),
+        ("❯ 1. person: you commit and merge", "Enter"),
         ("❯ 1. acme", "Enter"),
         ("■ shop  this folder", "Enter"),
         (FOLDERS, "Enter"),
@@ -777,6 +782,7 @@ fn sc390_the_form_of_a_project_that_exists() {
         (NAME, "Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (NEW, "api Enter"),
         ("✓ api", "Enter"),
         (GITHUB, "Enter"),
@@ -798,12 +804,15 @@ fn sc390_the_form_of_a_project_that_exists() {
         (NAME, "BSpace*4 market Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         ("■ market  this folder", "Left"),
+        (SHIP, "Left"),
         (RELEASE, "Left"),
         (FLOW, "Left"),
         (NAME, "BSpace*6 store Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         ("■ store  this folder", "Enter"),
         (FOLDERS, "Enter"),
         (NEW, "Enter"),
@@ -829,11 +838,13 @@ fn sc390_the_form_of_a_project_that_exists() {
         (NAME, "Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (NEW, "Enter"),
         (CLI, "2 Enter"),
         (MODEL, "Left"),
         (CLI, "Left"),
         (NEW, "Left"),
+        (SHIP, "Left"),
         (RELEASE, "Left"),
         (FLOW, "Left"),
         (NAME, "Left"),
@@ -841,6 +852,7 @@ fn sc390_the_form_of_a_project_that_exists() {
         (NAME, "Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (NEW, "Enter"),
     ];
     let text = init_in_terminal(&sandbox, &[&steps[..], &END].concat());
@@ -874,6 +886,7 @@ fn sc391_the_form_gives_the_same_config_as_an_answers_file() {
         // Back to the trunk flow: the question of the integration branch goes.
         (FLOW, "Up Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (SERVICES, "Enter"),
         (FOLDERS, "Enter"),
         ("init found a Docker file in api.", "Enter"),
@@ -1058,6 +1071,7 @@ fn sc395_a_github_answer_for_each_new_service_in_the_form() {
         (NAME, "Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (OWNER, "Enter"),
         (NEW, "api Enter"),
         ("✓ api", "web Enter"),
@@ -1171,6 +1185,7 @@ fn sc399_a_service_that_the_person_removes_from_the_list() {
         (NAME, "Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (OWNER, "Enter"),
         (NEW, "api Enter"),
         ("✓ api", "web Enter"),
@@ -1397,6 +1412,7 @@ fn sc424_init_offers_the_listed_models() {
         (NAME, "Enter"),
         (FLOW, "Enter"),
         (RELEASE, "Enter"),
+        (SHIP, "Enter"),
         (SERVICES, "Enter"),
         (FOLDERS, "Enter"),
         (NEW, "Enter"),
@@ -1432,4 +1448,113 @@ fn sc432_init_with_no_terminal_keeps_a_hidden_model() {
     let saved = common::read(&sandbox.path("work/.loopness/loopness.toml"));
     assert!(saved.contains("model = \"gpt-c\""), "{text}\n{saved}");
     assert!(saved.contains("effort = \"low\""), "{saved}");
+}
+
+/// The table `[git]` of the config of `work`.
+fn git_table(sandbox: &Sandbox) -> String {
+    let text = read(&sandbox.path("work/.loopness/loopness.toml"));
+    let git = text.split("[git]\n").nth(1).expect(&text);
+    git.split("\n\n").next().unwrap_or_default().to_string()
+}
+
+/// The steps of a new project in the empty folder `work`, with `ship` at the question of the ship
+/// way. Each other question gets its default.
+fn ship_steps(ship: (&'static str, &'static str)) -> Vec<(&'static str, &'static str)> {
+    let steps = [
+        (NAME, "Enter"),
+        (FLOW, "Enter"),
+        (RELEASE, "Enter"),
+        ship,
+        (NEW, "Enter"),
+    ];
+    [&steps[..], &END].concat()
+}
+
+#[test]
+fn sc546_the_question_of_the_ship_way() {
+    let sandbox = Sandbox::complete();
+
+    // The cursor is on `person` when the question shows: it is the default.
+    let text = init_in_terminal(
+        &sandbox,
+        &ship_steps(("❯ 1. person: you commit and merge", "2 Enter")),
+    );
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert!(git_table(&sandbox).contains("ship = \"ask\""), "{text}");
+    let info = success(&sandbox.loopness("work", &["info"]));
+    assert!(info.lines().any(|line| line == "ship: ask"), "{info}");
+    let summary = text.split("Your answers").nth(1).expect(&text);
+    assert!(
+        summary
+            .lines()
+            .any(|line| line.trim_start().starts_with("Ship way ")
+                && line.ends_with(" ask: the Architect asks you after each SHIP")),
+        "{text}"
+    );
+}
+
+#[test]
+fn sc547_the_ship_way_in_an_answers_file() {
+    let sandbox = Sandbox::complete();
+
+    let text = success(&init(&sandbox, "[git]\nship = \"auto\"\n"));
+
+    assert!(git_table(&sandbox).contains("ship = \"auto\""), "{text}");
+    assert_eq!(
+        config::load(&sandbox.path("work")).unwrap().git.ship,
+        Ship::Auto
+    );
+    // The answer of the file, with no option list: no question.
+    assert!(
+        text.contains("  ? Who commits and merges after SHIP? auto\n"),
+        "{text}"
+    );
+    assert!(!text.contains("person: you commit and merge"), "{text}");
+
+    let sandbox = Sandbox::complete();
+    success(&init(&sandbox, "[project]\nname = \"shop\"\n"));
+    assert!(git_table(&sandbox).contains("ship = \"person\""));
+
+    let sandbox = Sandbox::complete();
+    let output = init(&sandbox, "[git]\nship = \"yes\"\n");
+    assert_eq!(output.status.code(), Some(2));
+    let error = String::from_utf8_lossy(&output.stderr);
+    for value in ["person", "ask", "auto"] {
+        assert!(error.contains(&format!("`{value}`")), "{error}");
+    }
+    assert!(!sandbox.path("work/.loopness/loopness.toml").exists());
+}
+
+#[test]
+fn sc548_init_in_a_project_that_has_the_key_ship() {
+    let sandbox = Sandbox::complete();
+    success(&init(&sandbox, "[project]\nname = \"shop\"\n"));
+    let path = sandbox.path("work/.loopness/loopness.toml");
+    let text = read(&path).replace("ship = \"person\"\n", "ship = \"ask\" # my way\n");
+    write(&path, &text);
+    let before = git_table(&sandbox);
+    assert!(before.contains("ship = \"ask\" # my way"), "{before}");
+
+    let text = init_in_terminal(
+        &sandbox,
+        &ship_steps(("❯ 2. ask: the Architect asks you after each SHIP", "Enter")),
+    );
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert_eq!(git_table(&sandbox), before);
+
+    let text = init_in_terminal(&sandbox, &ship_steps((SHIP, "3 Enter")));
+    assert!(text.contains("\nexit=0"), "{text}");
+    let after = git_table(&sandbox);
+    assert_eq!(
+        after,
+        before.replace("ship = \"ask\" # my way", "ship = \"auto\" # my way")
+    );
+
+    // With no terminal, the question gets its default.
+    let text = success(&init(&sandbox, ""));
+    let default = "  ? Who commits and merges after SHIP? auto: the agents commit and merge through a pull request\n";
+    assert!(text.contains(default), "{text}");
+    assert_eq!(git_table(&sandbox), after);
 }

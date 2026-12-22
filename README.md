@@ -116,7 +116,7 @@ Then the total is 34.90 EUR
 
 **7. You commit.** You look at the result, and you commit it. An agent never commits work that the Architect sent. The board sees your commit, and it marks the task as done.
 
-The key `ship` of `[git]` in `loopness.toml` can give this step to the agents. With `ask`, the Architect asks you after `SHIP`. With `auto`, it does not ask. Then the service opens a pull request, and the Architect merges it after the checks of GitHub. With `person`, the default, you commit. [The project](docs/guide/project.md#the-ship-way) tells more.
+The ship way can give this step to the agents. With `ask`, the Architect asks you after `SHIP`. With `auto`, it does not ask. Then the service opens a pull request, and the Architect merges it after the checks of GitHub. With `person`, the default, you commit. 3 places select the way: the question `Who commits and merges after SHIP?` of `loopness init`, the key `ship` of `[git]` in `loopness.toml`, and `loopness --ship <person|ask|auto>` for 1 session. [The project](docs/guide/project.md#the-ship-way) tells more.
 
 ```
  you ── request ──▶ ARCHITECT ── task ──▶ SERVICE AGENTS

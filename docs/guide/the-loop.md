@@ -109,7 +109,7 @@ With the ship way `person` (the default), you look at the result, and you commit
 
 ## The ship loop
 
-With the ship way `ask` or `auto` ([The project](project.md#the-ship-way)), the agents commit and merge the `SHIP` work:
+With the ship way `ask` or `auto` ([The project](project.md#the-ship-way)), the agents commit and merge the `SHIP` work. The question of `loopness init` and the key `ship` of `loopness.toml` select the way. `loopness --ship <person|ask|auto>` gives 1 session a different way, for example `person` for 1 day of work that you commit yourself.
 
 1. With `ask`, the Architect asks you first: "Ship `api`: commit, pull request, merge. Yes or no?" With `auto`, it does not ask.
 2. The Architect sends `/shiploop tasks/<bundle>/` to the service. The task gets the status `pull request` on the board.

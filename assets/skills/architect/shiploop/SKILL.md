@@ -16,7 +16,9 @@ REVIEW COMPLETE (SHIP) ──► ship dispatch ──► PUSHED <service> — <U
 
 ## 1. Find the way
 
-`loopness info` has the line `ship:`. Read it for each SHIP. Do not use it from memory: the person can change the key `ship` of `[git]` in `loopness.toml`.
+`loopness info` has the line `ship:`. Read it for each SHIP. Do not use it from memory: the person can change the key `ship` of `[git]` in `loopness.toml`, or give the session its own way with `loopness --ship`. Then `loopness info` has 1 more line, `ship of loopness.toml: <value>`. The line `ship:` is the way of the session: it applies.
+
+Only the person changes the way. Never run `loopness --ship`, and never change the key `ship` of `loopness.toml`. If you think that a different way is better, tell the person.
 
 | Value | What you do after SHIP |
 |---|---|

@@ -18,7 +18,7 @@ use crate::assets::sync;
 use crate::catalog::{self, Docker, Manager, Program};
 use crate::config::lock::Lock;
 use crate::config::registry::{self, Registry};
-use crate::config::{self, CONFIG_FILE, Config, Exec, Flow, Git, Host, Service, Vcs, edit};
+use crate::config::{self, CONFIG_FILE, Config, Exec, Flow, Git, Host, Service, Ship, Vcs, edit};
 use crate::detect::program::{self, Found};
 use crate::output::{dim, end, field, gap, line, result, section, step};
 use crate::ui::form::{Form, Head};
@@ -37,6 +37,19 @@ use std::process::Command;
 
 /// The question of the writing rule (decision D17).
 const STE_QUESTION: &str = "Do the agents write in Simplified Technical English (ASD-STE100)?";
+
+/// The question of the ship way (`docs/scenarios/ship.md`).
+pub(crate) const SHIP_QUESTION: &str = "Who commits and merges after SHIP?";
+
+/// The 3 ship ways, with the text of each option of the question.
+pub(crate) const SHIP_OPTIONS: [(Ship, &str); 3] = [
+    (Ship::Person, "person: you commit and merge"),
+    (Ship::Ask, "ask: the Architect asks you after each SHIP"),
+    (
+        Ship::Auto,
+        "auto: the agents commit and merge through a pull request",
+    ),
+];
 
 /// The 2 agent folders of each project, relative to the project root.
 pub const AGENT_FOLDERS: [&str; 2] = [".loopness/the-architect", ".loopness/codereview"];
@@ -79,6 +92,7 @@ struct AnswerGit {
     flow: Option<Flow>,
     release: Option<String>,
     integration: Option<String>,
+    ship: Option<Ship>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -809,8 +823,21 @@ fn git_flow(answers: &AnswerGit, current: Option<&Git>, ask: &Asker) -> Git {
         flow,
         release,
         integration,
-        ship: current.map(|git| git.ship).unwrap_or_default(),
+        ship: ship_way(answers.ship, current, ask),
     }
+}
+
+/// The ship way: from the answers file, or the answer to the question. The default is the value of
+/// the config, else `person`.
+fn ship_way(answer: Option<Ship>, current: Option<&Git>, ask: &Asker) -> Ship {
+    if let Some(ship) = answer {
+        ask.answered(SHIP_QUESTION, ship.as_str());
+        return ship;
+    }
+    let default = current.map(|git| git.ship).unwrap_or_default();
+    let options = SHIP_OPTIONS.map(|(_, text)| text.to_string());
+    // `SHIP_OPTIONS` has the order of `Ship`.
+    SHIP_OPTIONS[ask.choice(SHIP_QUESTION, &options, default as usize)].0
 }
 
 /// The current owner, then the account of gh and its organizations.

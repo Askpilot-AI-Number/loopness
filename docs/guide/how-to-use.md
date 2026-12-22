@@ -56,11 +56,12 @@ You have no code. Loopness makes the folders and the git repositories.
    loopness init
    ```
 
-   init asks 1 question at a time. The arrows or a number select an answer, and Enter records it. `←` goes back, and Ctrl-C stops init with no change. These 3 questions are important:
+   init asks 1 question at a time. The arrows or a number select an answer, and Enter records it. `←` goes back, and Ctrl-C stops init with no change. These 4 questions are important:
 
    | Question | Your answer |
    |---|---|
    | Git flow | `Trunk` for 1 branch (`main`). `Integration` for an integration branch and a release branch. |
+   | Ship way | `Who commits and merges after SHIP?` `person`: you commit and merge. `ask`: the Architect asks you after each `SHIP`. `auto`: the agents commit and merge through a pull request. [The ship way](project.md#the-ship-way) tells more. |
    | New services | The name of your first service, for example `api`, then Enter. Give the next name in the same way. Enter in the empty field goes on. |
    | `Apply this plan?` | Read the plan, then push Enter. Before this answer, init changes nothing in your project. |
 

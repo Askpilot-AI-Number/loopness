@@ -511,6 +511,7 @@ fn sc394_the_bar_of_a_question_with_yes_or_no() {
             "The name of the project in your list",
             "How does a change go to a release?",
             "The branch that has the released code.",
+            "Who commits and merges after SHIP?",
             "Which folders are services of this project?",
             "Give the path of each other folder",
             "init makes a folder with a git repository",

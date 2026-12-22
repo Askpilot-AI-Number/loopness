@@ -29,6 +29,7 @@ description: The first-run setup of a loopness project - check the project, then
 1. Run `loopness doctor`, and read all of its output. For each `fail` line, give the person the fix that the line names. If a tool or a CLI is missing, stop after the report: the person installs it.
 2. Run `loopness update --dry-run`. If it says "The managed files are up to date.", go on. If it shows a step (`add`, `update`, `changed`, `delete`, `rename`, `link`), run `loopness update`. With no terminal it asks nothing, and it keeps each file that a person changed.
 3. Run `loopness diff`. Report each file that a person changed. Do not replace it: the person decides.
+4. Run `loopness info`, and tell the person the line `ship:`: who commits and merges after SHIP. The question `Who commits and merges after SHIP?` of `loopness init` set it. Do not change it: the person runs `loopness init` again, or changes the key `ship` of `loopness.toml`.
 
 ### 2. The language of each service
 
