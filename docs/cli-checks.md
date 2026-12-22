@@ -104,6 +104,13 @@ The check of the model cache on 2026-12-20, with the installed version and with 
 | The efforts are different for each model: `gpt-6.3-astra` has low, medium, high, xhigh, max, ultra and persistent, and `gpt-6-luna` has low, medium, high, xhigh and max. | cache |
 | The cache hides `gpt-5.6-terra`, a model of the catalog of Loopness. | cache |
 
+The check of the model cache on 2026-12-22, with the installed version 0.179.0. The cache has `fetched_at` 2026-12-21.
+
+| Fact | Source |
+|---|---|
+| Codex retires `gpt-5.6-terra`. Its entry has `visibility = "hide"`, `upgrade.retirement_at = "2026-12-23T20:00:00Z"` and `upgrade.model = "gpt-6.1-terra"`. Its `upgrade.migration_markdown` is "GPT-5.6 Terra retires on December 23, 2026. Switch to GPT-6.1 Terra to continue working in Codex." So the catalog of Loopness does not have this model. | cache |
+| 8 models other than `gpt-5.6-terra` have `ultra` in their own efforts: 7 listed and 1 hidden. `gpt-6-luna` and `gpt-5.6-luna` do not have `ultra`. So the efforts of Codex in the catalog do not have `ultra`: a model of the cache has the efforts of the cache. | cache |
+
 ## Codex 0.172.0
 
 | Fact | Source |

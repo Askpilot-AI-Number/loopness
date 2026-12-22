@@ -942,6 +942,31 @@ fn sc89_the_hook_file_of_a_cli() {
 
 #[cfg(unix)]
 #[test]
+fn sc81_a_retired_codex_model_with_no_cache() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    let path = sandbox.path("work/shop/.loopness/loopness.toml");
+    let text = common::read(&path).replace(
+        "name = \"api\"\n",
+        "name = \"api\"\ncli = \"codex\"\nmodel = \"gpt-5.6-terra\"\n",
+    );
+    write(&path, &text);
+
+    let output = sandbox.loopness("work/shop", &["info"]);
+
+    assert!(!output.status.success(), "{output:?}");
+    let error = String::from_utf8_lossy(&output.stderr);
+    for want in [
+        "`gpt-5.6-terra` is not a model of codex",
+        "The models: gpt-6-luna, gpt-5.6-luna.",
+        "A local CLI catalog can add a model.",
+    ] {
+        assert!(error.contains(want), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn sc90_loopness_model() {
     let sandbox = Sandbox::complete();
     write(

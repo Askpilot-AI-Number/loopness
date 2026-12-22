@@ -91,7 +91,10 @@ And a local catalog with a key that the table `[clis.model_cache]` does not know
 
 Given no file at the path of the model cache of Codex
 When the popup draws the model row of Codex
-Then the row has the 3 models of `models`: `gpt-6-luna`, `gpt-5.6-terra`, `gpt-5.6-luna`
+Then the row has the 2 models of `models`: `gpt-6-luna`, `gpt-5.6-luna`
+And the row does not have `gpt-5.6-terra`. Codex retires this model on 2026-12-23 (`docs/cli-checks.md`)
+And `loopness init` offers the same 2 models for Codex
+And the default model of Codex is `gpt-6-luna`
 And Loopness prints no error
 
 ### SC429 — A cache that Loopness cannot use

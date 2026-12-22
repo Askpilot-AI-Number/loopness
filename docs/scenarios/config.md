@@ -122,8 +122,11 @@ And a model that is in the cache and in `models` of the catalog is in the model 
 
 ### SC426 — A hidden model and a catalog model stay valid
 
-Given the test cache of `docs/scenarios/catalog.md`
-And a config with `api` on Codex with `gpt-c`, and `web` on Codex with `gpt-5.6-terra`
-When Loopness reads the config
-Then the read gives no error
-And `loopness model api` shows `gpt-c`, and `loopness model web` shows `gpt-5.6-terra`
+Given the test cache of `docs/scenarios/catalog.md` with 2 changes: `gpt-5.6-terra` in place of `gpt-c`, and the effort `ultra` for `gpt-b`
+And a local catalog that gives Codex the model `gpt-mine` and the model cache of the binary
+And a config with `api` on Codex with `gpt-5.6-terra`, and `web` on Codex with `gpt-mine`
+When a person runs `loopness info`
+Then the command works: a hidden model of the cache and a model of the catalog are valid in a config
+And `loopness model api` shows `gpt-5.6-terra`, and `loopness model web` shows `gpt-mine`
+And the popup of an agent on Claude Code offers only `gpt-b` and `gpt-a` for Codex, not `gpt-5.6-terra`
+And the popup offers the effort `ultra` for `gpt-b`

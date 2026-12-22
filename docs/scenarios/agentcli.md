@@ -40,6 +40,8 @@ Given a config with the service `web` with `cli = "vibe"`, `model = "mistral-med
 When Loopness reads the config
 Then the read fails, and the error names the key and the efforts of that model (`none`, `high`)
 And a model that is not in the catalog also gives an error that names the key
+And with no model cache, a config that gives the Codex agent `api` the model `gpt-5.6-terra` makes `loopness info` fail. Codex retires this model
+And the error says that `gpt-5.6-terra` is not a model of codex. It names the models `gpt-6-luna` and `gpt-5.6-luna`, and the local CLI catalog
 
 ### SC82 — The action of each hook event
 
