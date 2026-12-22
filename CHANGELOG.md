@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.5.0 — 2026-12-22
 
 - `loopness init` asks for the ship way: `Who commits and merges after SHIP?` with `person`, `ask` and `auto`, directly after the questions of the git flow. The default is the value of `loopness.toml`, else `person`. An answers file gives it as `ship` in `[git]`. init writes the line `ship = "<value>"` in `[git]`, also for `person`, and it keeps the comment of the line (SC546 to SC548).
 - `loopness --ship <person|ask|auto>` gives 1 session its own ship way, at a start, at a restore, or with a session that runs. `loopness.toml` does not change. While the session runs, `loopness info`, a ship dispatch, `loopness board set <id> pr` and `loopness pr merge` use the value of the session. `loopness info` then also shows `ship of loopness.toml: <value>`. A stop removes the value. `--ship` with `--work` gives the exit code 2. A session of a different project with the same name gives no value (SC549 to SC555).
