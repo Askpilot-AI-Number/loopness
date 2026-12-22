@@ -128,8 +128,16 @@ impl Shop {
         screen
     }
 
+    /// Stop the session, and wait for the end of its workspace watcher: a write of the watcher
+    /// after the stop does not replace a workspace that the test writes.
     fn stop(&self) {
         self.run("", &["--stop"]);
+        let root = self.sandbox.real("work/shop").display().to_string();
+        let watcher = format!("workspace-watch --root {root}");
+        until("the end of the workspace watcher", || {
+            let ps = Command::new("ps").args(["-A", "-o", "args="]).output();
+            !String::from_utf8_lossy(&ps.unwrap().stdout).contains(&watcher)
+        });
     }
 
     fn open_reviewer(&self, service: &str) {
@@ -241,7 +249,7 @@ impl Shop {
 
     /// Wait until the step `name` has the status `status`.
     fn status(&self, folder: &str, name: &str, status: &str) {
-        until(&format!("{name} {status} in {folder}"), || {
+        self.wait_review(folder, &format!("{name} {status}"), || {
             self.step(folder, name)["status"] == status
         });
     }
@@ -249,9 +257,28 @@ impl Shop {
     /// Wait for the end of the runner of a session that stopped.
     fn runner_ended(&self, folder: &str) {
         let log = self.folder(folder).join("runner.log");
-        until("the end of the old runner", || {
+        self.wait_review(folder, "end of the old runner", || {
             read(&log).contains("runner: the session ended")
         });
+    }
+
+    /// Wait up to `WAIT` until `done` is true. A failure gives `runner.log` and `state.json` of the
+    /// review `folder`: the sandbox is gone after the test.
+    fn wait_review(&self, folder: &str, what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            if start.elapsed() >= common::WAIT {
+                let file = |name: &str| {
+                    std::fs::read_to_string(self.folder(folder).join(name)).unwrap_or_default()
+                };
+                panic!(
+                    "no {what} in {folder}\nrunner.log:\n{}\nstate.json:\n{}",
+                    file("runner.log"),
+                    file("state.json")
+                );
+            }
+            sleep(Duration::from_millis(50));
+        }
     }
 
     fn result(&self, folder: &str, part: &str, findings: usize) {
@@ -320,11 +347,11 @@ fn text(output: &Output) -> String {
     format!("{}{error}", String::from_utf8_lossy(&output.stdout))
 }
 
-/// Wait up to 20 seconds until `done` is true.
+/// Wait up to `WAIT` until `done` is true.
 fn until(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();
     while !done() {
-        assert!(start.elapsed() < Duration::from_secs(20), "no {what}");
+        assert!(start.elapsed() < common::WAIT, "no {what}");
         sleep(Duration::from_millis(50));
     }
 }

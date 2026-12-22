@@ -217,7 +217,7 @@ fn offered(clis: &Clis, key: &str) -> Vec<String> {
     cli.models.into_iter().map(|model| model.id).collect()
 }
 
-const CATALOG_MODELS: [&str; 3] = ["gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"];
+const CATALOG_MODELS: [&str; 2] = ["gpt-6-luna", "gpt-5.6-luna"];
 
 /// `loopness model api --cli codex` in a sandbox with the model cache `cache` works, and it prints
 /// no error.
@@ -283,6 +283,7 @@ fn sc428_no_cache_file() {
     let clis = clis_of(None, home.path());
 
     assert_eq!(offered(&clis, "codex"), CATALOG_MODELS);
+    assert_eq!(clis.get("codex").unwrap().default_model, "gpt-6-luna");
     #[cfg(unix)]
     no_error(None);
 }

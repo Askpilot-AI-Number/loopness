@@ -1435,6 +1435,23 @@ fn sc424_init_offers_the_listed_models() {
 }
 
 #[test]
+fn sc428_init_offers_the_models_of_the_catalog() {
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    sandbox.fake("codex", "echo 'codex-cli 0.179.0'");
+
+    let text = success(&init(&sandbox, ""));
+
+    assert!(
+        text.contains("      1. gpt-6-luna\n      2. gpt-5.6-luna\n  ? Model?"),
+        "{text}"
+    );
+    assert!(!text.contains("gpt-5.6-terra"), "{text}");
+    let saved = read(&sandbox.path("work/.loopness/loopness.toml"));
+    assert!(saved.contains("model = \"gpt-6-luna\""), "{saved}");
+}
+
+#[test]
 fn sc432_init_with_no_terminal_keeps_a_hidden_model() {
     let sandbox = codex_with_cache();
     let agents = "[agents]\ncli = \"codex\"\n";

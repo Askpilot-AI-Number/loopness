@@ -520,16 +520,16 @@ fn sc425_a_model_of_the_account_is_valid() {
     let clis = clis.with_model_caches(Some(home.path()));
     let codex = clis.get("codex").unwrap();
     let models: Vec<&str> = codex.models.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(
-        models,
-        [
-            "gpt-b",
-            "gpt-6-luna",
-            "gpt-c",
-            "gpt-5.6-terra",
-            "gpt-5.6-luna"
-        ]
-    );
+    let binary = loopness::catalog::clis_with(None).unwrap();
+    let only_catalog = binary.get("codex").unwrap().models.iter();
+    let only_catalog = only_catalog
+        .map(|m| m.id.as_str())
+        .filter(|id| *id != "gpt-6-luna");
+    let want: Vec<&str> = ["gpt-b", "gpt-6-luna", "gpt-c"]
+        .into_iter()
+        .chain(only_catalog)
+        .collect();
+    assert_eq!(models, want);
     assert_eq!(codex.efforts_of("gpt-6-luna"), ["low", "high"]);
 }
 
@@ -537,9 +537,30 @@ fn sc425_a_model_of_the_account_is_valid() {
 #[test]
 fn sc426_a_hidden_model_and_a_catalog_model_stay_valid() {
     let sandbox = with_cache();
+    let home = sandbox.path("home");
+    // The hidden model of the cache of Codex 0.179.0 of 2026-12-21, and a model with `ultra`.
+    let cache = common::MODEL_CACHE
+        .replace("gpt-c", "gpt-5.6-terra")
+        .replace(
+            "{ \"effort\": \"max\" }",
+            "{ \"effort\": \"max\" }, { \"effort\": \"ultra\" }",
+        );
+    write(&home.join(common::MODEL_CACHE_FILE), &cache);
+    // A model that only the catalog has: a model of the test, with the model cache of the binary.
+    let local = home.join(".config/loopness/clis.toml");
+    write(
+        &local,
+        "[[clis]]\nkey = \"codex\"\nmodels = [{ id = \"gpt-mine\", efforts = [\"low\", \"medium\"] }]\n\
+         [clis.model_cache]\nfile = \"~/.codex/models_cache.json\"\nmodels = \"models\"\nid = \"slug\"\n\
+         efforts = \"supported_reasoning_levels\"\neffort = \"effort\"\nlisted = [\"visibility\", \"list\"]\n\
+         order = \"priority\"\n",
+    );
+    // Each agent of this config is on Claude Code: the config of the popup below.
+    let config = config::load(&sandbox.path("work/shop")).unwrap();
     let path = sandbox.path("work/shop/.loopness/loopness.toml");
     let mut text = common::read(&path);
-    for (name, model) in [("api", "gpt-c"), ("web", "gpt-5.6-terra")] {
+    let agents = [("api", "gpt-5.6-terra"), ("web", "gpt-mine")];
+    for (name, model) in agents {
         let line = format!("name = \"{name}\"\n");
         text = text.replace(
             &line,
@@ -548,11 +569,26 @@ fn sc426_a_hidden_model_and_a_catalog_model_stay_valid() {
     }
     write(&path, &text);
 
-    for (name, model) in [("api", "gpt-c"), ("web", "gpt-5.6-terra")] {
-        let output = sandbox.loopness("work/shop", &["model", name]);
+    let output = sandbox.loopness("work/shop", &["info"]);
 
+    assert!(output.status.success(), "{output:?}");
+    for (name, model) in agents {
+        let output = sandbox.loopness("work/shop", &["model", name]);
         assert!(output.status.success(), "{output:?}");
         let shown = String::from_utf8_lossy(&output.stdout);
         assert!(shown.contains(&format!("{model} (")), "{shown}");
     }
+    // The popup of an agent on Claude Code offers the listed models of the cache for Codex.
+    let clis = loopness::catalog::clis_with(Some(&local)).unwrap();
+    let clis = clis.with_model_caches(Some(&home));
+    let result = PathBuf::from("result.json");
+    let choice = loopness::ui::model::choice(&config, &clis, "architect", false, result).unwrap();
+    let codex = choice
+        .clis
+        .into_iter()
+        .find(|cli| cli.key == "codex")
+        .unwrap();
+    let models: Vec<&str> = codex.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(models, ["gpt-b", "gpt-a"]);
+    assert_eq!(codex.models[0].efforts, ["low", "medium", "max", "ultra"]);
 }

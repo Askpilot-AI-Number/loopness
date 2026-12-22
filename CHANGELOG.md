@@ -2,6 +2,7 @@
 
 ## 0.5.0 — 2026-12-22
 
+- The Codex model list of the binary has no `gpt-5.6-terra`: Codex retires it on 2026-12-23. This list applies when Codex has no model cache. A config with that model then gives an error: name an other model, for example `gpt-6-luna` (SC81, SC426, SC428).
 - `loopness init` asks for the ship way: `Who commits and merges after SHIP?` with `person`, `ask` and `auto`, directly after the questions of the git flow. The default is the value of `loopness.toml`, else `person`. An answers file gives it as `ship` in `[git]`. init writes the line `ship = "<value>"` in `[git]`, also for `person`, and it keeps the comment of the line (SC546 to SC548).
 - `loopness --ship <person|ask|auto>` gives 1 session its own ship way, at a start, at a restore, or with a session that runs. `loopness.toml` does not change. While the session runs, `loopness info`, a ship dispatch, `loopness board set <id> pr` and `loopness pr merge` use the value of the session. `loopness info` then also shows `ship of loopness.toml: <value>`. A stop removes the value. `--ship` with `--work` gives the exit code 2. A session of a different project with the same name gives no value (SC549 to SC555).
 - The skill `shiploop` of the Architect tells that only the person changes the ship way, and the skill `loopness-init` names the question of init.
