@@ -11,7 +11,7 @@ The quality bar is for the code of Loopness itself, not for the projects that Lo
 - **The base:** `sh scripts/quality.sh` gives the check the start of the branch on `origin/main`. The debt list must not grow after it. A new function earlier in a file can change the `#n` of a key, so the check compares the entries of the same name with no `#n`: their number and their highest CC must not grow. A new exception gives a note with its reason.
 - **The check** reuses the CRAP code of the gate, and each file of `src/` counts as a new file. `sh scripts/quality.sh` makes the coverage report with `cargo llvm-cov`, and then runs the check.
 
-The tests of SC291 to SC294 and SC297 are in `tests/quality.rs`, and they run on each system. The test of SC295 runs only in a coverage build, so only in `sh scripts/quality.sh` and in the CI job `quality`. The test of SC296 is the check itself: it has `#[ignore]`, because it needs the coverage report. The tests of SC401 to SC403 and SC513 to SC516 are there too, and they run on Linux and macOS.
+The tests of SC291 to SC294 and SC297 are in `tests/quality.rs`, and they run on each system. The test of SC295 runs only in a coverage build, so only in `sh scripts/quality.sh` and in the CI job `quality`. The test of SC296 is the check itself: it has `#[ignore]`, because it needs the coverage report. The tests of SC401 to SC403 and SC513 to SC516 and SC570 to SC573 are there too, and they run on Linux and macOS.
 
 ### SC291 — A function under the bar
 
@@ -121,3 +121,31 @@ And when cargo-mutants gives an other error code, the job fails with that code
 Given a pull request whose tests fail on Ubuntu with no mutant
 When the CI runs
 Then no `mutants` job reports success: the jobs `mutants` wait for the job `mutants-baseline`, which runs all the tests with the tmux of the jobs `mutants`, and GitHub skips them when it fails
+
+### SC570 — A merge before the shards start
+
+The tests of SC570 to SC573 run the step "The changed code" of the CI job `mutants` on a git repository of the test. No test can run a workflow, so SC573 also reads the text of the workflows.
+
+Given a pull request that changes 3 lines of `src/`, and its test merge commit
+When `main` gets the change before the step "The changed code" runs
+Then the diff has the 3 lines, the same as before the merge
+
+### SC571 — More commits in main
+
+Given a pull request that changes `src/a.rs`, and its test merge commit
+When `main` gets a change of `src/b.rs` from an other pull request before the step "The changed code" runs
+Then the diff has the lines of `src/a.rs`, and no line of `src/b.rs`
+
+### SC572 — An empty diff
+
+Given a commit with no change against its first parent, or a commit that is not a merge commit
+When the step "The changed code" runs for a pull request
+Then the step fails, and its text gives the cause
+And a pull request that changes only a document has a diff that is not empty: the step passes, and the job passes with 0 mutants
+
+### SC573 — The mutants of a merged change
+
+Given the merge commit of a pull request that is in `main`
+When a person starts the workflow `mutants.yml` by hand with that commit
+Then the shards test the mutants of the change of that commit, with the code of that commit, also when the commit is older than the workflow
+And a text that is not a commit ID of 40 characters stops the workflow with an error, and no part of the text runs as a command

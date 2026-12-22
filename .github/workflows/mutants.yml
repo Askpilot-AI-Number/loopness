@@ -1,0 +1,37 @@
+# The mutants of a merged change (docs/quality.md). A person starts this workflow by hand with the
+# merge commit of a pull request, for example when the merge came before the end of the shards.
+name: Mutants
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The merge commit of a pull request (40 characters)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # The input is a text from outside. This job stops the workflow when it is not a merge commit with
+  # a change, before a checkout uses it.
+  commit:
+    name: the commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The changed code
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: sh scripts/mutants-diff.sh > /dev/null
+
+  # The jobs `mutants-baseline` and `mutants` of the CI workflow, with the code of the commit.
+  mutants:
+    name: mutants
+    needs: commit
+    uses: ./.github/workflows/ci.yml
+    with:
+      commit: ${{ inputs.commit }}

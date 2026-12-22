@@ -4,12 +4,22 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Only mutants.yml calls this workflow: the jobs `mutants-baseline` and `mutants` then run for a
+  # merged change. In a called workflow, `github` has the event and the commit of the caller.
+  workflow_call:
+    inputs:
+      commit:
+        description: The merge commit of a pull request
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # `inputs.commit` is empty for a push and a pull request. With it, a push to `main` does not stop a
+  # run of mutants.yml.
+  group: ci-${{ github.ref }}-${{ inputs.commit }}
   cancel-in-progress: true
 
 env:
@@ -23,6 +33,7 @@ defaults:
 jobs:
   checks:
     name: checks (${{ matrix.os }})
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -57,10 +68,13 @@ jobs:
   # (docs/quality.md).
   mutants-baseline:
     name: mutants baseline
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
+      # With an empty `ref`, the checkout takes the test merge commit of the pull request.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
       - name: Install the Rust toolchain
         run: rustup toolchain install --no-self-update
       - name: Install tmux 3.7c
@@ -73,7 +87,7 @@ jobs:
   mutants:
     name: mutants (${{ matrix.shard }} of 8)
     needs: mutants-baseline
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -82,6 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.commit }}
           fetch-depth: 0
       - name: Install the Rust toolchain
         run: rustup toolchain install --no-self-update
@@ -92,8 +107,14 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants@27.1.0
+      # For a pull request, `github.sha` is its test merge commit. A merge into `main` does not
+      # change it. The script comes from the commit of the workflow: an older commit does not have it.
       - name: The changed code
-        run: git diff "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/pr.diff"
+        env:
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: |
+          git show "$GITHUB_SHA:scripts/mutants-diff.sh" > "$RUNNER_TEMP/mutants-diff.sh"
+          sh "$RUNNER_TEMP/mutants-diff.sh" > "$RUNNER_TEMP/pr.diff"
       # A missed mutant fails the job. A timeout alone passes: the mutant made a test hang, so the
       # tests did not pass.
       - name: The mutants
@@ -112,6 +133,7 @@ jobs:
 
   scan:
     name: leak scan
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
