@@ -350,13 +350,18 @@ fn fresh_start(sandbox: &Sandbox, folder: &str) {
     });
 }
 
-/// Wait up to 10 seconds until `done` is true.
+/// Wait up to `WAIT` until `done` is true.
 fn until(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();
     while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "no {what}");
+        assert!(start.elapsed() < common::WAIT, "no {what}");
         sleep(Duration::from_millis(50));
     }
+}
+
+/// The mark of the session `shop` whose start is complete (`@loopness-ready`).
+fn ready(server: &TmuxServer) -> String {
+    server.raw(&["display", "-p", "-t", "=shop:", "#{@loopness-ready}"])
 }
 
 /// Wait until the workspace file has each text of `texts`.
@@ -1681,6 +1686,7 @@ fn sc494_the_end_of_the_server_directly_after_a_start() {
     success(&person(&sandbox, &server, &["--no-attach"]));
     let started = Instant::now();
     assert_eq!(read(&seen), "split\n", "no workspace before the board");
+    assert_eq!(ready(&server), "1", "the mark of the start");
     workspace_has(&sandbox, WORKSPACE, &["\"@board\""]);
     // The mark of the start gives the workspace, not the limit of 5 seconds.
     assert!(started.elapsed() < Duration::from_secs(3));
@@ -1695,9 +1701,11 @@ fn sc494_the_end_of_the_server_directly_after_a_start() {
     assert_eq!(read(&seen), format!("{before}split\n").repeat(2));
     sandbox.link("tmux");
     success(&person(&sandbox, &server, &["--no-attach"]));
-    let started = Instant::now();
+    assert_eq!(ready(&server), "1", "the mark of the restore");
     assert_eq!(names(&server, "shop"), ["@board", "api", "architect"]);
     success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+    // The time has no command of the test: 1 period of the watcher and 1 snapshot.
+    let started = Instant::now();
     workspace_has(&sandbox, WORKSPACE, &["\"web\""]);
     // The mark of the restore gives the workspace, not the limit of 5 seconds.
     assert!(started.elapsed() < Duration::from_secs(3));

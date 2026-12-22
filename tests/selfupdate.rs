@@ -253,7 +253,7 @@ impl Person {
                 return screen;
             }
             assert!(
-                start.elapsed() < Duration::from_secs(10),
+                start.elapsed() < common::WAIT,
                 "no `{text}` on the screen:\n{screen}"
             );
             std::thread::sleep(Duration::from_millis(50));
@@ -282,7 +282,7 @@ fn attached(server: &TmuxServer, session: &str) {
         .is_empty()
     {
         assert!(
-            start.elapsed() < Duration::from_secs(15),
+            start.elapsed() < common::WAIT,
             "no client of the session {session}"
         );
         std::thread::sleep(Duration::from_millis(50));
@@ -448,15 +448,18 @@ fn sc520_only_the_start_of_a_session_runs_the_check() {
     ] {
         let person = Person::runs(&sandbox, &server, &[], &script);
         let start = Instant::now();
-        while !server.tmux.has_session("shop").unwrap() {
+        // The start is complete: a `--stop` before that refuses (a defect of the program).
+        let ready = ["display", "-p", "-t", "=shop:", "#{@loopness-ready}"];
+        while !server.tmux.has_session("shop").unwrap() || server.raw(&ready) != "1" {
             assert!(
-                start.elapsed() < Duration::from_secs(10),
+                start.elapsed() < common::WAIT,
                 "{name}: {}",
                 person.screen()
             );
             std::thread::sleep(Duration::from_millis(50));
         }
-        sandbox.session(&server, "work/shop", &["--stop"]);
+        let output = sandbox.session(&server, "work/shop", &["--stop"]);
+        assert_eq!(output.status.code(), Some(0), "{name}: {}", text(&output));
         quiet(&person, name);
     }
 

@@ -1272,12 +1272,14 @@ fn sc452_the_merge() {
     let output = merge(&sandbox);
     merged(&sandbox, &output, "develop", Status::Integrated);
 
-    // A pull request with no check: the second run comes after the wait.
+    // A pull request with no check: the second run comes after the wait. The first run refuses
+    // with a long wait: with the wait 0, a new clock second in the run ends the wait.
     let (sandbox, mut pull) = mergeable("trunk");
     pull.checks.clear();
     pull.show(&sandbox);
     merge_script(&sandbox, &pull, "");
-    assert_eq!(code(&merge_as(&sandbox, "architect", "0")).0, 2);
+    assert_eq!(code(&merge_as(&sandbox, "architect", "120")).0, 2);
+    // 1 whole second passes: the wait 0 is over.
     sleep(Duration::from_millis(1100));
     let output = merge_as(&sandbox, "architect", "0");
     merged(&sandbox, &output, "main", Status::Done);

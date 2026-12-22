@@ -7,6 +7,10 @@
 use std::fs;
 use std::path::Path;
 
+/// The time limit of a wait for a condition. A slow system does not get to it: the macOS job of
+/// GitHub needed more than 20 seconds for 1 wait. A condition that never comes fails the test.
+pub const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A home folder that does not exist, for the process of the tests.
 pub const NO_HOME: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-home");
 
@@ -446,8 +450,8 @@ mod unix {
         )
     }
 
-    /// Wait until the screen of the pane shows `text`, and give the screen. Stop the test after 10
-    /// seconds.
+    /// Wait until the screen of the pane shows `text`, and give the screen. Stop the test after
+    /// [`WAIT`](super::WAIT).
     pub fn wait_for(mux: &impl Mux, pane: &PaneId, text: &str) -> String {
         let start = Instant::now();
         loop {
@@ -456,7 +460,7 @@ mod unix {
                 return screen;
             }
             assert!(
-                start.elapsed() < Duration::from_secs(10),
+                start.elapsed() < super::WAIT,
                 "no `{text}` on the screen:\n{screen}"
             );
             thread::sleep(Duration::from_millis(50));
