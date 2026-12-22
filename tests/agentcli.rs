@@ -1395,17 +1395,25 @@ fn the_hook_and_status_line_programs_do_not_read_the_model_cache() {
         common::GROK_CACHE_FILE,
         common::VIBE_CACHE_FILE,
         common::VIBE_FILTER_FILE,
+        ".config/loopness/model-lists/antigravity.json",
     ] {
         let cache = sandbox.path("home").join(file);
         fs::create_dir_all(cache.parent().unwrap()).unwrap();
         let made = std::process::Command::new("mkfifo").arg(&cache).status();
         assert!(made.unwrap().success());
     }
-    for program in ["hook", "statusline"] {
+    sandbox.recorder("agy", "");
+    for (program, cli) in [
+        ("hook", "codex"),
+        ("statusline", "codex"),
+        ("hook", "antigravity"),
+        ("statusline", "antigravity"),
+    ] {
         let mut child = sandbox
             .command(env!("CARGO_BIN_EXE_loopness"))
-            .args([program, "codex"])
-            .env("LOOPNESS_CLI", "codex")
+            .args([program, cli])
+            .env("LOOPNESS_CLI", cli)
+            .env("LOOPNESS_MODEL_CHECK", "1")
             .env("TMUX_PANE", "%1")
             .stdin(std::process::Stdio::piped())
             .spawn()
@@ -1424,4 +1432,5 @@ fn the_hook_and_status_line_programs_do_not_read_the_model_cache() {
     }
     // The hook program read the catalog: the event changed the pane.
     assert!(!sandbox.calls("tmux").is_empty());
+    assert!(sandbox.calls("agy").is_empty());
 }

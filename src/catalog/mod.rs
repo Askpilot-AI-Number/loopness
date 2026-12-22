@@ -3,8 +3,8 @@
 //! A fact about a CLI, a tool or a language is data in these files, not code.
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
@@ -112,6 +112,7 @@ pub struct Cli {
     /// cache come first.
     pub models: Vec<Model>,
     pub model_cache: Option<ModelCache>,
+    pub model_command: Option<ModelCommand>,
     pub efforts: Vec<String>,
     pub default_model: String,
     pub default_effort: String,
@@ -225,7 +226,7 @@ pub struct Instructions {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
     pub id: String,
@@ -281,6 +282,19 @@ pub struct ModelFilter {
     pub default: String,
     /// The key of the list of the hidden model IDs in the value.
     pub hide: String,
+}
+
+/// `[clis.model_command]`: the command of a CLI that prints the model list of the account of the
+/// person, and the form of a line of its output: `<model><effort><an effort><end><other text>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelCommand {
+    /// The arguments of the program of the CLI.
+    pub args: Vec<String>,
+    /// The text after the ID. A line with no such text is an ID.
+    pub end: String,
+    /// The text between the model and the effort in an ID.
+    pub effort: String,
 }
 
 /// The argument templates of the start command.
@@ -457,20 +471,27 @@ impl Clis {
         let mut clis = self.clone();
         for cli in &mut clis.clis {
             let cache = cli.model_cache.as_ref();
-            let Some(mut models) = cache.and_then(|cache| cache.read(home, &cli.efforts)) else {
-                continue;
-            };
-            for model in cli.models.drain(..) {
-                if !models.iter().any(|known| known.id == model.id) {
-                    models.push(Model {
-                        hidden: true,
-                        ..model
-                    });
-                }
+            if let Some(models) = cache.and_then(|cache| cache.read(home, &cli.efforts)) {
+                cli.offer(models);
             }
-            cli.models = models;
         }
         clis
+    }
+
+    /// This catalog with the kept list in `folder` of each CLI with a model command.
+    pub fn with_kept_lists(&self, folder: &Path) -> Clis {
+        let mut clis = self.clone();
+        for cli in &mut clis.clis {
+            *cli = cli.with_kept_list(folder);
+        }
+        clis
+    }
+
+    /// This catalog with the model list of the account of the person for each CLI that has one.
+    pub fn with_account_lists(&self) -> Clis {
+        let clis = self.with_model_caches(crate::config::registry::home().as_deref());
+        let folder = crate::config::registry::model_lists();
+        clis.with_kept_lists(&folder.expect("the local catalog has a folder too"))
     }
 }
 
@@ -602,7 +623,84 @@ impl ModelFilter {
     }
 }
 
+impl ModelCommand {
+    /// The models of the output `text` of the command, in the order of the lines, each with its
+    /// efforts. `efforts` is the effort list of the CLI. A line with no model or with no effort of
+    /// this list does not count.
+    pub fn models(&self, text: &str, efforts: &[String]) -> Vec<Model> {
+        let mut models: Vec<Model> = Vec::new();
+        // The place of each ID in `models`, so a long output needs no search for each line.
+        let mut places: BTreeMap<&str, usize> = BTreeMap::new();
+        for line in text.lines() {
+            let id = line.split(&self.end).next().unwrap_or_default().trim();
+            let parts = efforts.iter().find_map(|effort| {
+                let model = id.strip_suffix(effort)?.strip_suffix(&self.effort)?;
+                (!model.is_empty()).then_some((model, effort))
+            });
+            let Some((id, effort)) = parts else {
+                continue;
+            };
+            let place = *places.entry(id).or_insert(models.len());
+            if place == models.len() {
+                models.push(Model {
+                    id: id.to_string(),
+                    efforts: Some(Vec::new()),
+                    hidden: false,
+                });
+            }
+            let efforts = &mut models[place].efforts;
+            efforts.get_or_insert_default().push(effort.clone());
+        }
+        models
+    }
+}
+
 impl Cli {
+    /// Offer `models`, the model list of the account. The other models of the CLI stay valid, but
+    /// they are hidden.
+    fn offer(&mut self, mut models: Vec<Model>) {
+        for model in self.models.drain(..) {
+            if !models.iter().any(|known| known.id == model.id) {
+                models.push(Model {
+                    hidden: true,
+                    ..model
+                });
+            }
+        }
+        self.models = models;
+    }
+
+    /// The file of the kept list in `folder`: the models that the model command gave
+    /// (`src/board/models.rs`).
+    pub fn kept_list(&self, folder: &Path) -> PathBuf {
+        folder.join(format!("{}.json", self.key))
+    }
+
+    /// This CLI with its kept list in `folder`. A CLI with no model command, or with no usable list,
+    /// does not change.
+    pub fn with_kept_list(&self, folder: &Path) -> Cli {
+        let mut cli = self.clone();
+        let text = |text: &str| text.to_string();
+        // The rules of a model cache apply to the kept list.
+        let list = ModelCache {
+            file: self.kept_list(folder).display().to_string(),
+            newest: None,
+            models: text("models"),
+            id: Some(text("id")),
+            efforts: text("efforts"),
+            effort: None,
+            listed: None,
+            hidden: None,
+            order: None,
+            filter: None,
+        };
+        let command = self.model_command.as_ref();
+        if let Some(models) = command.and_then(|_| list.read(None, &self.efforts)) {
+            cli.offer(models);
+        }
+        cli
+    }
+
     /// The CLI as a program to find on the PATH and to install.
     pub fn program(&self) -> Program {
         Program {
@@ -790,8 +888,7 @@ pub fn tools() -> Result<Tools> {
 /// The AI agent CLI catalog: the catalog of the binary, with the local catalog of the person and
 /// the model list of the account of the person.
 pub fn clis() -> Result<Clis> {
-    let home = crate::config::registry::home();
-    Ok(clis_without_caches()?.with_model_caches(home.as_deref()))
+    Ok(clis_without_caches()?.with_account_lists())
 }
 
 /// The catalog of [`clis`] with no read of a model cache: for the hook program and the status line
@@ -858,12 +955,13 @@ pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
 }
 
 /// Change the CLI `base` with the values of its local entry `mine`: a table or a list replaces the
-/// whole value. Its `models` with no `model_cache` turn off the model cache of the CLI. When its
-/// `models` do not have the default model of the binary, their first model is the default, so a new
-/// default of the binary does not break a local catalog.
+/// whole value. Its `models` turn off the `model_cache` and the `model_command` of the binary. When
+/// its `models` do not have the default model of the binary, their first model is the default, so a
+/// new default of the binary does not break a local catalog.
 fn change(base: &mut toml::Table, mine: &toml::Table) {
     if let Some(models) = mine.get("models") {
         base.remove("model_cache");
+        base.remove("model_command");
         let models = models.as_array().into_iter().flatten();
         let ids: Vec<&toml::Value> = models.filter_map(|model| model.get("id")).collect();
         let known = base

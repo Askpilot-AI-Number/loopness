@@ -427,6 +427,7 @@ fn ask_person(
         signed_in: matches!(account, Some(Account::SignedIn { .. })),
         candidates: candidates(root, &project, current)?,
         docker: &programs.tools.docker,
+        selected_clis: Default::default(),
         current,
         project,
     };

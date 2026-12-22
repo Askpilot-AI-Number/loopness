@@ -6,7 +6,7 @@ mod common;
 use common::{GH_SIGNED_IN, GH_SIGNED_OUT, Mode, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::config::{self, Exec, Flow, Host, Ship, Vcs};
 use loopness::mux::{Mux, PaneId};
-use std::process::Output;
+use std::process::{Command, Output};
 
 /// Run `loopness init` in `work`, with the answers file `answers` if it is not empty.
 fn init(sandbox: &Sandbox, answers: &str) -> Output {
@@ -1504,6 +1504,193 @@ fn sc562_init_does_not_offer_a_model_that_mistral_vibe_hides() {
         text.contains("      1. mistral-large-4-0\n      2. zai-glm-5-3\n  ? Model?"),
         "{text}"
     );
+}
+
+/// An `agy` that is the only AI agent CLI on the PATH, with the model command `body`.
+fn only_agy(body: &str) -> Sandbox {
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    sandbox.recorder("agy", body);
+    sandbox.link("kill");
+    sandbox.repository("work");
+    sandbox
+}
+
+const AGY_MODELS: &str = "printf 'gemini-helium-high\\tA\\ngemini-helium-low\\tB\\n\
+                          gemini-4-hydrogen-xhigh\\tC\\n'";
+/// The steps before the questions of the agents, in a folder that is a repository.
+const BEFORE_AGENTS: [(&str, &str); 7] = [
+    (NAME, "Enter"),
+    (FLOW, "Enter"),
+    (RELEASE, "Enter"),
+    (SHIP, "Enter"),
+    (SERVICES, "Enter"),
+    (FOLDERS, "Enter"),
+    (NEW, "Enter"),
+];
+const CLI: &str = "The CLI of each agent.";
+
+#[test]
+fn sc567_init_with_no_kept_list() {
+    let sandbox = only_agy(AGY_MODELS);
+    let steps = [
+        // The default model of the CLI.
+        ("❯ 2. Gemini Hydrogen 4", "Up"),
+        ("❯ 1. Gemini Helium", "Enter"),
+        ("❯ 2. high", "Up"),
+        ("❯ 1. low", "Enter"),
+    ];
+    let steps = [&BEFORE_AGENTS[..], &steps, &END[2..]].concat();
+    let text = init_in_terminal(&sandbox, &steps);
+    assert!(text.contains("\nexit=0"), "{text}");
+    let saved = read(&sandbox.path("work/.loopness/loopness.toml"));
+    assert!(saved.contains("model = \"gemini-helium\""), "{saved}");
+    assert!(saved.contains("effort = \"low\""), "{saved}");
+    assert_eq!(sandbox.calls("agy"), ["models"]);
+    // The kept list of before: no run.
+    std::fs::remove_dir_all(sandbox.path("work/.loopness")).unwrap();
+    let text = init_in_terminal(&sandbox, &steps);
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert_eq!(sandbox.calls("agy"), ["models"]);
+
+    // 2 CLIs: the command runs only when the person selects its CLI.
+    let sandbox = only_agy(AGY_MODELS);
+    sandbox.fake("claude", "echo '2.1.355 (Claude Code)'");
+    let steps = [
+        (CLI, "Enter"),
+        ("❯ 2. Opus 5.6", "Left"),
+        (CLI, "2 Enter"),
+        ("❯ 2. Gemini Hydrogen 4", "Enter"),
+        ("❯ 1. xhigh", "Enter"),
+    ];
+    let steps = [&BEFORE_AGENTS[..], &steps, &END[2..]].concat();
+    let text = init_in_terminal(&sandbox, &steps);
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert_eq!(sandbox.calls("agy"), ["models"]);
+    let sandbox = only_agy(AGY_MODELS);
+    sandbox.fake("claude", "echo '2.1.355 (Claude Code)'");
+    let steps = [&BEFORE_AGENTS[..], &[(CLI, "Enter")], &END].concat();
+    init_in_terminal(&sandbox, &steps);
+    assert_eq!(sandbox.calls("agy"), [""; 0]);
+}
+
+#[test]
+fn sc567_the_command_gives_no_answer() {
+    let sandbox = only_agy("exec /bin/sleep 600");
+    sandbox.fake("claude", "echo '2.1.355 (Claude Code)'");
+    let steps = [
+        (CLI, "2 Enter"),
+        // The same answer again: the form does not wait again.
+        ("❯ 1. Gemini Hydrogen 4", "Left"),
+        (CLI, "Enter"),
+        ("2. Gemini Helium", "Enter"),
+        ("❯ 3. high", "Enter"),
+    ];
+    let steps = [&BEFORE_AGENTS[..], &steps, &END[2..]].concat();
+    let script = format!("{} init", env!("CARGO_BIN_EXE_loopness"));
+
+    let text = in_terminal(&sandbox, &["LOOPNESS_MODEL_TIMEOUT=1"], &script, &steps);
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    let saved = read(&sandbox.path("work/.loopness/loopness.toml"));
+    assert!(saved.contains("model = \"gemini-4-hydrogen\""), "{saved}");
+    assert_eq!(sandbox.calls("agy"), ["models"]);
+}
+
+#[test]
+fn sc567_the_program_ignores_the_stop_signal() {
+    let sandbox = only_agy("");
+    let pids = sandbox.path("pids");
+    // The child ignores the signal too.
+    let body = format!(
+        "trap '' TERM\n/bin/sleep 600 &\necho \"$$ $!\" > '{}'\n\
+         while :; do /bin/sleep 1; done",
+        pids.display()
+    );
+    sandbox.recorder("agy", &body);
+    sandbox.link("stty");
+    let server = TmuxServer::new();
+    let script = format!("{} init", env!("CARGO_BIN_EXE_loopness"));
+    let limit = ["LOOPNESS_MODEL_TIMEOUT=1".to_string()];
+    let pane = sandbox.terminal_script(&server, "work", &limit, &script);
+    for (text, keys) in BEFORE_AGENTS {
+        wait_for(&server.tmux, &pane, text);
+        type_keys(&server, &pane, keys);
+    }
+    let start = std::time::Instant::now();
+
+    wait_for(&server.tmux, &pane, "❯ 1. Gemini Hydrogen 4");
+
+    // The limit is 1 second.
+    let time = start.elapsed();
+    assert!(time < std::time::Duration::from_secs(4), "{time:?}");
+    let pids = read(&pids);
+    assert_eq!(pids.split_whitespace().count(), 2, "{pids}");
+    for pid in pids.split_whitespace() {
+        let lives = || {
+            let output = Command::new("kill").args(["-0", pid]).output();
+            output.unwrap().status.success()
+        };
+        // The system removes an ended process some moments later.
+        while lives() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(8), "{pid}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+#[test]
+fn sc567_a_config_with_the_cli_of_the_command() {
+    let sandbox = only_agy(AGY_MODELS);
+    success(&init(&sandbox, "[agents]\ncli = \"antigravity\"\n"));
+    sandbox.fake("claude", "echo '2.1.355 (Claude Code)'");
+    // Antigravity CLI is the first CLI and the default. The person selects Claude Code.
+    let steps = [
+        ("❯ 1. Antigravity CLI", "2 Enter"),
+        ("❯ 2. Opus 5.6", "Enter"),
+    ];
+    let steps = [&BEFORE_AGENTS[..], &steps, &END[1..]].concat();
+
+    let text = init_in_terminal(&sandbox, &steps);
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    let saved = read(&sandbox.path("work/.loopness/loopness.toml"));
+    assert!(saved.contains("cli = \"claude\""), "{saved}");
+    assert_eq!(sandbox.calls("agy"), [""; 0]);
+}
+
+#[test]
+fn sc567_init_with_no_person_runs_no_command() {
+    let sandbox = only_agy(AGY_MODELS);
+    write(&sandbox.path("answers.toml"), "");
+    let answers = sandbox.path("answers.toml");
+    let answers = answers.to_str().unwrap();
+    for args in [&["init"][..], &["init", "--answers", answers]] {
+        let output = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work"))
+            .env("LOOPNESS_MODEL_CHECK", "1")
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let text = success(&output);
+        assert!(text.contains("1. gemini-4-hydrogen\n"), "{text}");
+    }
+    assert_eq!(sandbox.calls("agy"), [""; 0]);
+}
+
+#[test]
+fn sc568_init_with_no_model_check() {
+    let sandbox = only_agy(AGY_MODELS);
+    let steps = [("❯ 1. Gemini Hydrogen 4", "Enter")];
+    let steps = [&BEFORE_AGENTS[..], &steps, &END[1..]].concat();
+    let script = format!("{} init", env!("CARGO_BIN_EXE_loopness"));
+
+    let text = in_terminal(&sandbox, &["LOOPNESS_MODEL_CHECK=0"], &script, &steps);
+
+    assert!(text.contains("\nexit=0"), "{text}");
+    assert_eq!(sandbox.calls("agy"), [""; 0]);
 }
 
 #[test]

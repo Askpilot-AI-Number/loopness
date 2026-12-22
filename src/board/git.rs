@@ -8,6 +8,7 @@ use crate::vcs::git::{output, uncommitted};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// The longest time of 1 fetch: 60 seconds, or `LOOPNESS_FETCH_TIMEOUT` seconds.
@@ -273,57 +274,82 @@ pub fn quiet(folder: Option<&Path>) -> Command {
     if std::env::var_os("GIT_SSH_COMMAND").is_none() && config.is_none() {
         command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
-    // Its own process group: the stop reaches git and the ssh that it started.
+    // The stop reaches git and the ssh that it started.
+    own_group(&mut command);
+    command
+}
+
+/// Give `command` its own process group, so `stop` reaches each process of it.
+pub fn own_group(command: &mut Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    command
+    #[cfg(not(unix))]
+    let _ = command;
 }
 
 /// Run git with `args` in `folder` (None: the current folder), with no question, and stop it after
 /// `timeout`. The output when git ends with the exit code 0, else None.
 pub fn timed(folder: Option<&Path>, args: &[&str], timeout: Duration) -> Option<String> {
-    let mut command = quiet(folder);
-    command
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    let output = answer(quiet(folder).args(args), timeout, &|| true, &STOP)?;
+    Some(String::from_utf8(output).unwrap_or_default())
+}
+
+/// Run `command`, which has its own process group ([`own_group`]), and stop it after `timeout`, or
+/// when `go_on` gives false, with `signals` ([`stop_with`]). The output when the command ends with
+/// the exit code 0, else None.
+pub fn answer(
+    command: &mut Command,
+    timeout: Duration,
+    go_on: &dyn Fn() -> bool,
+    signals: &[&str],
+) -> Option<Vec<u8>> {
+    const STEP: Duration = Duration::from_millis(100);
+    command.stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().ok()?;
-    // A thread reads the output, so a long output does not stop git.
+    // A thread reads the output, so a long output does not stop the command.
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
-        text
+    let (sender, output) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stdout, &mut bytes);
+        let _ = sender.send(bytes);
     });
     let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let text = reader.join().unwrap_or_default();
-                return status.success().then_some(text);
-            }
-            Ok(None) if start.elapsed() < timeout => {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            _ => break,
+    while timeout.checked_sub(start.elapsed()).is_some() && go_on() {
+        let Ok(Some(status)) = child.try_wait() else {
+            std::thread::sleep(STEP);
+            continue;
+        };
+        // A child of the command can keep the output open: the limit applies to it too.
+        if let Ok(bytes) = output.recv_timeout(STEP) {
+            return status.success().then_some(bytes);
         }
     }
-    stop(&mut child);
+    stop_with(&mut child, signals);
     None
 }
 
-/// Stop git: SIGTERM first, so git removes its lock files, then SIGKILL. A lock file that stays
-/// stops each later fetch.
+/// The signals of [`stop`]: SIGTERM first, so git removes its lock files, then SIGKILL. A lock file
+/// that stays stops each later fetch.
+const STOP: [&str; 2] = ["-TERM", "-KILL"];
+
+/// Stop a command that has its own process group.
 pub fn stop(child: &mut std::process::Child) {
+    stop_with(child, &STOP);
+}
+
+/// Send `signals` to the process group of `child`, each one 5 seconds after the one before, until
+/// `child` ends.
+fn stop_with(child: &mut std::process::Child, signals: &[&str]) {
     #[cfg(unix)]
     {
         let group = format!("-{}", child.id());
-        for signal in ["-TERM", "-KILL"] {
+        for signal in signals {
             let _ = Command::new("kill")
-                .args([signal, "--", &group])
+                .args([*signal, "--", &group])
                 .stderr(Stdio::null())
                 .status();
             let start = Instant::now();
@@ -335,6 +361,8 @@ pub fn stop(child: &mut std::process::Child) {
             }
         }
     }
+    #[cfg(not(unix))]
+    let _ = signals;
     let _ = child.kill();
     let _ = child.wait();
 }

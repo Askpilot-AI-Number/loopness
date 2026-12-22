@@ -194,3 +194,77 @@ When a person runs `loopness model api`
 Then the model is `claude-opus-5-5`, the first model of the local list, and no command gives an error
 And when the local list has `claude-opus-5-6` at a different place, the model is `claude-opus-5-6`
 And when the local catalog gives `default_model`, that value applies
+
+## The model command of a CLI
+
+Antigravity CLI keeps no model file, but its command `agy models` prints the models of the account. Loopness runs this command in the background, and it keeps the result in its own file: the kept list.
+
+- A CLI of the catalog names its command and the form of the output as data: `[clis.model_command]`. The code has no name of a CLI for it.
+- The kept list is `model-lists/<CLI>.json` in the folder of the project registry. It has the time of the last good run, the time of the last run, and the models with their efforts. The rules of the model cache apply to it.
+- The board pane runs the command when the last good run is 1 day old, or when there is no kept list. After a failed run, the next run comes after 1 hour. The limit of a run is 15 seconds.
+- `loopness init` runs the command only when there is no kept list, and only for a person in the form. The limit is 5 seconds.
+- `LOOPNESS_MODEL_CHECK=0` stops each run. `LOOPNESS_MODEL_TIMEOUT` gives a different limit in seconds: the tests use it.
+- A failed run gives no message, and the loop log gets no line.
+- The hidden command `model-check` does 1 run. The board pane and `init` start it, and it lives on when the board pane closes. So it can stop the program.
+- `loopness hook` and `loopness statusline` do not read the kept list, and they run no model command.
+
+The tests are in `tests/models.rs`. The tests of `loopness init` (SC567, and a part of SC568) are in `tests/init.rs`. They run on Linux and macOS. Each test has its own `agy`: no test runs the real program.
+
+### SC564 — The first list
+
+Given `agy` on the PATH, no kept list, and `agy models` with the lines `gemini-helium-high`, `gemini-helium-low` and `gemini-4-hydrogen-xhigh`
+When the board pane of a session starts
+Then Loopness runs `agy models` 1 time in the background, and the board draws with no wait
+And after the run, the popup offers `gemini-helium` (`low`, `high`) and `gemini-4-hydrogen` (`xhigh`)
+And before the end of the run, the popup offers the fixed list
+And the program has no terminal, and its input is empty
+And a label that is not UTF-8 changes no model
+And a model that only the fixed list has is valid in a config
+And a local `models` list for the CLI turns off the kept list and the command
+
+### SC565 — 1 run a day
+
+Given a kept list that is 2 hours old
+When a second session starts
+Then Loopness does not run `agy models`, and the popup offers the kept list
+And with a kept list that is 25 hours old, Loopness runs it 1 time, also with 2 sessions that run
+And a run that a different session did after the look at the file does not run again
+
+### SC566 — The command fails
+
+Given a kept list of 2 days before, and `agy models` that gives the exit code 1
+When the board pane runs it
+Then the kept list stays, and the popup offers its models
+And a run with no model line, and a run that needs more time than its limit, give the same result
+And the next run comes after 1 hour, also in a board pane that runs
+And a run at its limit ends the program and its children
+And a board pane that closes ends the program and its children
+And a kept list that Loopness cannot read gives the fixed list, and a new run
+
+### SC567 — `loopness init` with no kept list
+
+Given `agy` on the PATH, and no kept list
+When a person selects Antigravity CLI in `loopness init`
+Then `init` runs `agy models` 1 time and offers its models
+And the result is the same when Antigravity CLI is the only CLI on the PATH
+And when the command gives no answer at the limit, `init` offers the fixed list and continues
+And the result is the same when the program ignores the stop signal: `init` does not wait longer, and no process stays
+And when Antigravity CLI is the CLI of the config and the person selects a different CLI, `init` runs no command
+And with a kept list, `init` offers its models and runs no command
+And with no terminal or with an answers file, `init` runs no command
+
+### SC568 — No run
+
+Given `LOOPNESS_MODEL_CHECK=0`
+When a session starts, or a person selects Antigravity CLI in `loopness init`
+Then Loopness does not run `agy models`
+And with no `agy` on the PATH, the result is the same, with no message
+
+### SC569 — A model with no effort
+
+Antigravity CLI does not support `--effort` for `gemini-3.8-flash` (`docs/cli-checks.md`).
+
+Given `agy models` with the lines `gemini-3.8-flash` and `gemini-helium-high`
+When the board pane runs it
+Then the popup offers `gemini-helium`, and not `gemini-3.8-flash`
+And a line with only an effort does not count

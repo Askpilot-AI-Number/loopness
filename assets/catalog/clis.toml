@@ -65,6 +65,17 @@
 #   default         The key of the value that counts when no rule has a value.
 #   hide            The key of the list of the hidden model IDs in the value.
 #
+# [clis.model_command]  Optional, for a CLI with no model file. The command that prints the model list
+#                   of the account of the person. loopness runs it 1 time a day in the background, with
+#                   no terminal, and it keeps the models in `model-lists/<key>.json` in the folder of
+#                   the project registry. The rules of [clis.model_cache] apply to this list. A local
+#                   entry with `models` and no `model_command` turns the command of that CLI off.
+#   args            The arguments of `program`.
+#   end             The text after the ID in a line of the output. The other text of the line does not
+#                   count.
+#   effort          The text between the model and the effort in an ID. An ID with no effort of
+#                   `efforts` at its end does not count.
+#
 # [clis.start]      The start command. A template is a list of arguments with these parts:
 #                   <model>, <effort>, <name>, <folder>, <folder-toml> (the folder as a TOML string),
 #                   <settings> (the JSON of [clis.settings]), <hooks-toml> (the hooks of loopness
@@ -545,6 +556,12 @@ skill_call = "/<skill>"
 paste_wait_ms = [500, 500, 5000]
 [clis.install]
 script = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+# Antigravity CLI 1.6.2 (docs/cli-checks.md). A line is for example `gemini-helium-high`, a tab, then
+# the label.
+[clis.model_command]
+args = ["models"]
+end = "\t"
+effort = "-"
 [clis.start]
 model = ["--model", "<model>"]
 effort = ["--effort", "<effort>"]
