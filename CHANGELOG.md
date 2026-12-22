@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.6.0 — 2026-12-22
 
 - The new default model of Claude Code is `claude-opus-5-6`, with the effort `high` as before. It applies to each agent on Claude Code whose config names no model. A config with `claude-opus-5-5` keeps that model (SC560).
 - If a `models` list of your own catalog file does not have the default model of Loopness, and the entry has no `default_model`, the first model of your list is the default. Before, a config with no model then gave an error (SC563).
