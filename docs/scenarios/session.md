@@ -16,7 +16,7 @@ Given a project `shop` with the Architect on Claude Code
 When a person runs `loopness --no-attach` in the project
 Then the server has the session `shop` with 1 window `agents` and 2 panes: the Architect, and the board at its right (`docs/scenarios/board.md`)
 And the pane of the Architect runs the start command of the Architect in `.loopness/the-architect`, with `LOOPNESS_CLI=claude` and `LOOPNESS_AGENT=architect`
-And the pane has `@loopness-agent = architect` and `@loopness-model = Opus 5.5 / high`
+And the pane has `@loopness-agent = architect` and `@loopness-model = Opus 5.6 / high`
 And the session has `mouse on` and `status off`, and the window has the title line on top and `remain-on-exit on`
 
 ### SC94 — The session runs already

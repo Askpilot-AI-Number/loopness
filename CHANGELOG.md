@@ -1,5 +1,14 @@
 # Changelog
 
+## Not released
+
+- The new default model of Claude Code is `claude-opus-5-6`, with the effort `high` as before. It applies to each agent on Claude Code whose config names no model. A config with `claude-opus-5-5` keeps that model (SC560).
+- If a `models` list of your own catalog file does not have the default model of Loopness, and the entry has no `default_model`, the first model of your list is the default. Before, a config with no model then gave an error (SC563).
+- The popup of the board and `loopness init` offer the Grok Build and Mistral Vibe models of your account, as for Codex. Loopness reads them from `~/.grok/models_cache.json` and `~/.vibe/model_catalog_cache.json`. A model that the CLI hides is not in the popup, and it stays valid in `loopness.toml`. With no such file, Loopness uses its fixed list (SC556 to SC559).
+- Mistral Vibe hides some models of its list for an account, and it does not start with them. Loopness reads these names from `~/.vibe/experiment_eval_cache.json`, and it does not offer the models (SC562).
+- The fixed lists have new models: `claude-opus-5-6` and `claude-sonnet-5-6` for Claude Code, `mistral-5-0-flash` and `mistral-5-0-nano` for Mistral Vibe, and `gemini-helium` for Antigravity CLI. No model goes away (SC560).
+- In your own catalog file, `[clis.model_cache]` has the new keys `newest` and `hidden` and the new table `filter`. A key can be a path, for example `info.hidden`, and `id` is optional. The keys of 0.5.0 stay valid (SC561).
+
 ## 0.5.0 — 2026-12-22
 
 - The Codex model list of the binary has no `gpt-5.6-terra`: Codex retires it on 2026-12-23. This list applies when Codex has no model cache. A config with that model then gives an error: name an other model, for example `gpt-6-luna` (SC81, SC426, SC428).

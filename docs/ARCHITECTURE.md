@@ -40,7 +40,7 @@ This file describes the design of version 0.1.0. The column "Session" of [The mo
 | `src/cli.rs` | S0 | The definition of the command line (clap) |
 | `build.rs` | S1 | Puts each file of `assets/` into the binary |
 | `src/config/` | S1, S2 | `loopness.toml` and the lock file (S1); the edit that keeps the comments of the person, and the global project registry (S2) |
-| `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3). It also reads the model cache of a CLI: the model list of the account of the person. The hook program and the status line program do not read the model cache (rule 11 of `AGENTS.md`) |
+| `src/catalog/` | S1, S3 | The CLIs, the tools and the languages: embedded TOML files (S1), and the local files of the person (S3). It also reads the model cache of a CLI: the model list of the account of the person, and the file of Mistral Vibe that hides models of that list. The hook program and the status line program do not read the model cache (rule 11 of `AGENTS.md`) |
 | `src/detect/` | S1 | The system, the tools, the git user, the GitHub account and its organizations, the AI agent CLIs, the languages, Docker; `doctor` |
 | `src/assets/` | S1 | The embedded skills and templates, the render of a template, the sync with the lock file |
 | `src/mux/` | S1 | The `Mux` trait and the tmux backend |
@@ -89,7 +89,7 @@ owner = "my-account"      # the account or an organization of a new repository
 
 [agents]                  # the default of each agent
 cli = "claude"            # a key of assets/catalog/clis.toml
-model = "claude-opus-5-5" # used only by the agents with the same CLI
+model = "claude-opus-5-6" # used only by the agents with the same CLI
 effort = "high"
 ste = true                # decision D17: the blocks have the rules of Simplified Technical English
 

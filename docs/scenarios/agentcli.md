@@ -81,9 +81,9 @@ And the output is empty, and the exit code is 0
 
 ### SC87 — The model label
 
-Given the model IDs `claude-opus-5-5`, `claude-sonnet-5-5[1m]`, `gpt-6-luna`, `claude-haiku-5-5-20271001` and the display name `Gemini 4 Hydrogen (Low)`
+Given the model IDs `claude-opus-5-5`, `claude-opus-5-6`, `claude-sonnet-5-6`, `mistral-5-0-flash`, `mistral-5-0-nano`, `gemini-helium`, `claude-sonnet-5-5[1m]`, `gpt-6-luna`, `claude-haiku-5-5-20271001` and the display name `Gemini 4 Hydrogen (Low)`
 When Loopness makes the label of each
-Then the labels are `Opus 5.5`, `Sonnet 5.5 [1m]`, `Gpt Luna 6`, `Haiku 5.5` and `Gemini 4 Hydrogen (Low)`
+Then the labels are `Opus 5.5`, `Opus 5.6`, `Sonnet 5.6`, `Mistral Flash 5.0`, `Mistral Nano 5.0`, `Gemini Helium`, `Sonnet 5.5 [1m]`, `Gpt Luna 6`, `Haiku 5.5` and `Gemini 4 Hydrogen (Low)`
 And with the effort `high`, the label of `claude-opus-5-5` is `Opus 5.5 / high`
 
 ### SC88 — The screen of a pane

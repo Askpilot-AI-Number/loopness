@@ -178,7 +178,7 @@ fn sc79_the_start_command() {
         claude.args[..5],
         [
             "--model",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "--effort",
             "high",
             "--settings"
@@ -396,6 +396,11 @@ fn sc87_the_model_label() {
         "Gemini 4 Hydrogen (Low)"
     );
     assert_eq!(pane_label("claude-opus-5-5", "high"), "Opus 5.5 / high");
+    assert_eq!(model_label("claude-opus-5-6"), "Opus 5.6");
+    assert_eq!(model_label("claude-sonnet-5-6"), "Sonnet 5.6");
+    assert_eq!(model_label("mistral-5-0-flash"), "Mistral Flash 5.0");
+    assert_eq!(model_label("mistral-5-0-nano"), "Mistral Nano 5.0");
+    assert_eq!(model_label("gemini-helium"), "Gemini Helium");
 }
 
 #[test]
@@ -987,7 +992,7 @@ fn sc90_loopness_model() {
     assert_eq!(code, 0);
     assert_eq!(
         output,
-        "agent: api\ncli: claude (agents.cli)\nmodel: claude-opus-5-5 (the catalog)\neffort: high (the catalog)\n"
+        "agent: api\ncli: claude (agents.cli)\nmodel: claude-opus-5-6 (the catalog)\neffort: high (the catalog)\n"
     );
 
     let (_, error, code) = run(&[
@@ -1385,10 +1390,17 @@ fn the_hook_and_status_line_programs_do_not_read_the_model_cache() {
     use std::io::Write as _;
     let sandbox = Sandbox::complete();
     sandbox.recorder("tmux", "exit 0");
-    let cache = sandbox.path("home").join(common::MODEL_CACHE_FILE);
-    fs::create_dir_all(cache.parent().unwrap()).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&cache).status();
-    assert!(made.unwrap().success());
+    for file in [
+        common::MODEL_CACHE_FILE,
+        common::GROK_CACHE_FILE,
+        common::VIBE_CACHE_FILE,
+        common::VIBE_FILTER_FILE,
+    ] {
+        let cache = sandbox.path("home").join(file);
+        fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&cache).status();
+        assert!(made.unwrap().success());
+    }
     for program in ["hook", "statusline"] {
         let mut child = sandbox
             .command(env!("CARGO_BIN_EXE_loopness"))

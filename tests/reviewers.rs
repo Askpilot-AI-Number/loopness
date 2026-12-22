@@ -1682,7 +1682,7 @@ fn sc219_a_part_starts_with_its_runtime() {
         model("tests")
     );
     assert!(
-        model("security").starts_with("Opus 5.5"),
+        model("security").starts_with("Opus 5.6"),
         "{}",
         model("security")
     );
