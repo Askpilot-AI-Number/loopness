@@ -10,6 +10,7 @@
 - In your own catalog file, the new table `[clis.model_command]` gives the model command of a CLI and the form of its output. A `models` list with no such table turns the command of that CLI off (SC564).
 - The fixed lists have new models: `claude-opus-5-6` and `claude-sonnet-5-6` for Claude Code, `mistral-5-0-flash` and `mistral-5-0-nano` for Mistral Vibe, and `gemini-helium` for Antigravity CLI. No model goes away (SC560).
 - In your own catalog file, `[clis.model_cache]` has the new keys `newest` and `hidden` and the new table `filter`. A key can be a path, for example `info.hidden`, and `id` is optional. The keys of 0.5.0 stay valid (SC561).
+- The CI job `mutants` of Loopness tests the change of its pull request also when the merge comes before its shards start. Before, the diff was then empty, and the job passed with 0 mutants. Now an empty diff fails the job. The new workflow `mutants.yml` runs the mutants of a merged pull request: a person starts it by hand with the merge commit (SC570 to SC573).
 
 ## 0.5.0 — 2026-12-22
 

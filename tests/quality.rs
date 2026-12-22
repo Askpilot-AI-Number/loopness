@@ -475,14 +475,49 @@ fn sc403_a_report_with_no_lines() {
 #[cfg(unix)]
 const CI: &str = include_str!("../.github/workflows/ci.yml");
 
-/// The lines of the job `id` of the CI workflow.
+/// The lines of the job `id` of the workflow with the text `workflow`.
 #[cfg(unix)]
-fn ci_job(id: &str) -> Vec<&'static str> {
-    CI.lines()
+fn job_of<'a>(workflow: &'a str, id: &str) -> Vec<&'a str> {
+    workflow
+        .lines()
         .skip_while(|line| *line != format!("  {id}:"))
         .skip(1)
         .take_while(|line| line.is_empty() || line.starts_with("   "))
         .collect()
+}
+
+/// The lines of the job `id` of the CI workflow.
+#[cfg(unix)]
+fn ci_job(id: &str) -> Vec<&'static str> {
+    job_of(CI, id)
+}
+
+/// The commands of the step `name` of the job with the lines `job`.
+#[cfg(unix)]
+fn commands_of(job: &[&str], name: &str) -> String {
+    let step: Vec<&str> = job
+        .iter()
+        .copied()
+        .skip_while(|line| *line != format!("      - name: {name}"))
+        .skip(1)
+        .take_while(|line| line.starts_with("       "))
+        .skip_while(|line| !line.starts_with("        run: "))
+        .collect();
+    let (first, rest) = step.split_first().expect("the step has commands");
+    match first.trim_start_matches("        run: ") {
+        "|" => rest.join("\n"),
+        command => command.to_string(),
+    }
+}
+
+/// bash as GitHub starts it for a step.
+#[cfg(unix)]
+fn step_shell(script: &str) -> Command {
+    let mut command = Command::new("bash");
+    command
+        .args(["--noprofile", "--norc", "-e", "-o", "pipefail", "-c"])
+        .arg(script);
+    command
 }
 
 /// Run the step "The mutants" of the CI job `mutants` as GitHub does. cargo-mutants gives the exit
@@ -495,19 +530,10 @@ fn mutants_step(code: i32, lists: Option<[&str; 2]>) -> (String, Option<i32>) {
         common::write(&folder.path().join("mutants.out/missed.txt"), missed);
         common::write(&folder.path().join("mutants.out/timeout.txt"), timeouts);
     }
-    let step: Vec<&str> = ci_job("mutants")
-        .into_iter()
-        .skip_while(|line| *line != "      - name: The mutants")
-        .skip(2)
-        .take_while(|line| line.starts_with("          "))
-        .collect();
-    assert!(!step.is_empty(), "the step has no commands");
-    let step = step.join("\n").replace("${{ matrix.shard }}", "4");
+    let step = commands_of(&ci_job("mutants"), "The mutants").replace("${{ matrix.shard }}", "4");
     // The function takes the place of cargo: no test runs cargo-mutants.
     let script = format!("cargo() {{ return {code}; }}\n{step}\n");
-    let output = Command::new("bash")
-        .args(["--noprofile", "--norc", "-e", "-o", "pipefail", "-c"])
-        .arg(script)
+    let output = step_shell(&script)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env("RUNNER_TEMP", folder.path())
         .output()
@@ -589,9 +615,10 @@ fn sc516_the_tests_fail_with_no_mutant() {
     // GitHub skips a job when a job of its `needs` failed. A status function in its `if`, for
     // example `always()`, turns that off.
     assert!(mutants.contains(&"    needs: mutants-baseline"));
-    let pull_request = "    if: github.event_name == 'pull_request'";
+    // A pull request, or a start by hand with mutants.yml.
+    let condition = "    if: github.event_name != 'push'";
     for (job, lines) in [("mutants", &mutants), ("mutants-baseline", &baseline)] {
-        assert!(lines.contains(&pull_request), "{job}");
+        assert!(lines.contains(&condition), "{job}");
         // The same system and the same tmux.
         assert!(lines.contains(&"    runs-on: ubuntu-latest"), "{job}");
         assert!(
@@ -605,6 +632,296 @@ fn sc516_the_tests_fail_with_no_mutant() {
             .iter()
             .any(|line| line.contains("continue-on-error"))
     );
+}
+
+/// A git repository with the pull requests of a test. `RUNNER_TEMP` of its steps is its parent folder.
+#[cfg(unix)]
+struct Merges {
+    folder: tempfile::TempDir,
+}
+
+#[cfg(unix)]
+impl Merges {
+    /// `main` has 1 commit: `src/a.rs` and `src/b.rs`, and `scripts/` of loopness when `scripts` is
+    /// true.
+    fn new(scripts: bool) -> Merges {
+        let merges = Merges {
+            folder: tempfile::tempdir().unwrap(),
+        };
+        std::fs::create_dir(merges.path("repo")).unwrap();
+        merges.git(&["init", "--quiet", "--initial-branch=main"]);
+        common::write(&merges.path("repo/src/a.rs"), "1\n2\n3\n4\n5\n");
+        common::write(&merges.path("repo/src/b.rs"), "1\n");
+        if scripts {
+            merges.add_scripts();
+        }
+        merges.commit("start");
+        merges
+    }
+
+    fn path(&self, relative: &str) -> std::path::PathBuf {
+        self.folder.path().join(relative)
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let output = self.with_git_config(Command::new("git").args(args));
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    /// Run `command` in the repository, with no git config of the person.
+    fn with_git_config(&self, command: &mut Command) -> std::process::Output {
+        command
+            .current_dir(self.path("repo"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .envs([("GIT_AUTHOR_NAME", "a"), ("GIT_AUTHOR_EMAIL", "a@b.c")])
+            .envs([
+                ("GIT_COMMITTER_NAME", "a"),
+                ("GIT_COMMITTER_EMAIL", "a@b.c"),
+            ])
+            .output()
+            .expect("run the command")
+    }
+
+    fn add_scripts(&self) {
+        let status = Command::new("cp")
+            .args(["-R", concat!(env!("CARGO_MANIFEST_DIR"), "/scripts")])
+            .arg(self.path("repo/scripts"))
+            .status();
+        assert!(status.expect("run cp").success());
+    }
+
+    /// Commit all the files. The result is the ID of the commit.
+    fn commit(&self, message: &str) -> String {
+        self.git(&["add", "--all"]);
+        self.git(&["commit", "--quiet", "--message", message]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    /// A branch from `main` that writes `text` into `file`.
+    fn branch(&self, name: &str, file: &str, text: &str) {
+        self.git(&["checkout", "--quiet", "-b", name, "main"]);
+        common::write(&self.path("repo").join(file), text);
+        self.commit(name);
+    }
+
+    /// The test merge commit of the branch `name`: GitHub makes it from `main` and the branch.
+    fn test_merge(&self, name: &str) -> String {
+        self.git(&["checkout", "--quiet", "--detach", "main"]);
+        self.git(&["merge", "--quiet", "--no-ff", "--message", "test", name]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    /// Merge the pull request of the branch `name` into `main`. The result is the merge commit.
+    fn merge(&self, name: &str) -> String {
+        self.git(&["checkout", "--quiet", "main"]);
+        self.git(&["merge", "--quiet", "--no-ff", "--message", "merge", name]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    /// Run the step "The changed code" of the job `mutants` for `commit`, after the checkout of
+    /// `commit`. `run` is the commit of the workflow run. The result is the diff, the error output
+    /// and the exit code.
+    fn changed_code(&self, commit: &str, run: &str) -> (String, String, Option<i32>) {
+        self.git(&["update-ref", "refs/remotes/origin/main", "main"]);
+        self.git(&["checkout", "--quiet", "--detach", commit]);
+        let step = commands_of(&ci_job("mutants"), "The changed code")
+            // The step before SC570 compared with this branch: the test shows that defect there.
+            .replace("${{ github.base_ref }}", "main");
+        let (_, error, code) = self.step(&step, commit, run);
+        (common::read(&self.path("pr.diff")), error, code)
+    }
+
+    /// Run the commands `step` with the text `commit` in `COMMIT`. The result is the output, the
+    /// error output and the exit code.
+    fn step(&self, step: &str, commit: &str, run: &str) -> (String, String, Option<i32>) {
+        let output = self.with_git_config(
+            step_shell(step)
+                .env("RUNNER_TEMP", self.folder.path())
+                .env("GITHUB_SHA", run)
+                .env("COMMIT", commit),
+        );
+        (
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+            output.status.code(),
+        )
+    }
+}
+
+/// The added and the removed lines of a diff, with no file names.
+#[cfg(unix)]
+fn changed_lines(diff: &str) -> Vec<&str> {
+    diff.lines()
+        .filter(|line| line.starts_with(['+', '-']))
+        .filter(|line| !line.starts_with("+++") && !line.starts_with("---"))
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn sc570_a_merge_before_the_shards_start() {
+    let merges = Merges::new(true);
+    merges.branch("topic", "src/a.rs", "1\n2\n3\n4\n5\nx\ny\nz\n");
+    let commit = merges.test_merge("topic");
+    let before = merges.changed_code(&commit, &commit);
+
+    merges.merge("topic");
+    let after = merges.changed_code(&commit, &commit);
+
+    assert_eq!(changed_lines(&after.0), ["+x", "+y", "+z"]);
+    assert_eq!((after.1.as_str(), after.2), ("", Some(0)));
+    assert_eq!(after, before);
+}
+
+#[cfg(unix)]
+#[test]
+fn sc571_more_commits_in_main() {
+    let merges = Merges::new(true);
+    merges.branch("topic", "src/a.rs", "1\n2\n3\n4\n5\nx\n");
+    merges.branch("other", "src/b.rs", "1\nother\n");
+    let commit = merges.test_merge("topic");
+
+    merges.merge("other");
+    let (diff, error, code) = merges.changed_code(&commit, &commit);
+
+    assert_eq!((error.as_str(), code), ("", Some(0)));
+    assert_eq!(changed_lines(&diff), ["+x"]);
+    assert!(diff.contains("+++ b/src/a.rs"), "{diff}");
+    assert!(!diff.contains("src/b.rs"), "{diff}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sc572_an_empty_diff() {
+    let merges = Merges::new(true);
+    merges.branch("topic", "src/a.rs", "x\n");
+    // A merge commit with the files of its first parent.
+    merges.git(&["checkout", "--quiet", "--detach", "main"]);
+    let ours = ["merge", "--quiet", "--strategy=ours", "--no-ff"];
+    merges.git(&[&ours[..], &["--message", "empty", "topic"]].concat());
+    let empty = merges.git(&["rev-parse", "HEAD"]);
+    let no_merge = merges.git(&["rev-parse", "topic"]);
+
+    for (commit, cause) in [
+        (&empty, "has no change against its first parent"),
+        (&no_merge, "is not a merge commit of this repository"),
+    ] {
+        let (diff, error, code) = merges.changed_code(commit, commit);
+        assert_eq!((diff.as_str(), code), ("", Some(1)), "{error}");
+        let start = format!("mutants-diff: {commit} {cause}");
+        assert!(error.starts_with(&start), "{start}: {error}");
+    }
+
+    merges.branch("document", "README.md", "text\n");
+    let commit = merges.test_merge("document");
+    let (diff, error, code) = merges.changed_code(&commit, &commit);
+    assert_eq!((error.as_str(), code), ("", Some(0)));
+    assert_eq!(changed_lines(&diff), ["+text"]);
+    // cargo-mutants gives 0 and makes no result files for a diff with no mutant.
+    let (log, code) = mutants_step(0, None);
+    assert_eq!(code, Some(0), "{log}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sc573_the_mutants_of_a_merged_change() {
+    let workflow = common::read(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.github/workflows/mutants.yml"
+    )));
+    let check = commands_of(&job_of(&workflow, "commit"), "The changed code");
+    // The merged change is older than the script.
+    let merges = Merges::new(false);
+    merges.branch("topic", "src/a.rs", "1\n2\n3\n4\n5\nx\n");
+    let commit = merges.merge("topic");
+    merges.add_scripts();
+    common::write(&merges.path("repo/src/b.rs"), "1\nlater\n");
+    let run = merges.commit("later");
+
+    let (_, error, code) = merges.step(&check, &commit, &run);
+    assert_eq!((error.as_str(), code), ("", Some(0)));
+    let (diff, error, code) = merges.changed_code(&commit, &run);
+
+    assert_eq!((error.as_str(), code), ("", Some(0)));
+    assert_eq!(changed_lines(&diff), ["+x"]);
+    assert!(diff.contains("+++ b/src/a.rs"), "{diff}");
+
+    // A text that is not a commit ID: an error with no part of the text, and nothing runs.
+    merges.git(&["checkout", "--quiet", "main"]);
+    let marker = merges.path("marker");
+    let command = format!("touch {}", marker.display());
+    for text in [
+        "",
+        "HEAD",
+        "main",
+        "--output=marker",
+        &commit[..39],
+        &format!("{commit}0"),
+        &commit
+            .to_uppercase()
+            .replace(|c: char| c.is_ascii_digit(), "A"),
+        &format!("{commit}\n{command}"),
+        &format!("{commit}; {command}"),
+        &format!("$({command})"),
+        &format!("`{command}`"),
+        &format!("\"; {command}; \""),
+    ] {
+        let (output, error, code) = merges.step(&check, text, &run);
+        assert_eq!((output.as_str(), code), ("", Some(1)), "{text:?}: {error}");
+        assert_eq!(
+            error, "mutants-diff: COMMIT is not a commit ID: 40 characters 0-9 and a-f\n",
+            "{text:?}"
+        );
+        assert!(!marker.exists(), "{text:?}");
+    }
+    // A commit ID that the repository does not have.
+    let (_, error, code) = merges.step(&check, &"0".repeat(40), &run);
+    assert_eq!(code, Some(1));
+    assert!(
+        error.contains("is not a merge commit of this repository"),
+        "{error}"
+    );
+
+    // The input is never in a command: GitHub puts the value into the text of a command.
+    let inputs = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|line| line.contains("${{") && line.contains("inputs"))
+            .map(|line| line.trim().to_string())
+            .collect()
+    };
+    assert_eq!(
+        inputs(&workflow),
+        [
+            "COMMIT: ${{ inputs.commit }}",
+            "commit: ${{ inputs.commit }}"
+        ]
+    );
+    assert_eq!(
+        inputs(CI),
+        [
+            "group: ci-${{ github.ref }}-${{ inputs.commit }}",
+            "ref: ${{ inputs.commit }}",
+            "ref: ${{ inputs.commit }}",
+            "COMMIT: ${{ inputs.commit || github.sha }}",
+        ]
+    );
+    // The tests with no mutant and the shards have the code of the commit.
+    for id in ["mutants-baseline", "mutants"] {
+        assert!(
+            ci_job(id).contains(&"          ref: ${{ inputs.commit }}"),
+            "{id}"
+        );
+    }
+    // A person starts the workflow. A bad input stops it before the jobs of the CI workflow.
+    assert!(workflow.contains("\non:\n  workflow_dispatch:\n    inputs:\n      commit:\n"));
+    let call = job_of(&workflow, "mutants");
+    assert!(call.contains(&"    needs: commit"));
+    assert!(call.contains(&"    uses: ./.github/workflows/ci.yml"));
+    // Only read permissions.
+    assert!(workflow.contains("\npermissions:\n  contents: read\n"));
+    assert!(!workflow.contains("write"), "{workflow}");
 }
 
 /// SC295 needs the coverage build of `cargo llvm-cov`: `sh scripts/quality.sh`.

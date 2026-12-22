@@ -37,7 +37,7 @@ A pull request runs only the mutants of its changed code. This is the method for
 - In S13d2, 2 test processes used 147 GB. A mutant of `events` made an endless loop that adds to a list.
 - In S13d3, 6 tmux servers of the tests used 395 GB, 3 minutes after the start. The mutants of that time changed the sizes of the layout. A guard that stops a mutated process above 2 GB ran, but tmux is not a mutated process. Each server needed only some seconds, so a guard that looks at the processes is too slow.
 
-1. **The workflow.** Put a temporary workflow on your branch, and delete it before the merge. It starts on a push of your branch. Copy the job `mutants-baseline` of `.github/workflows/ci.yml`, with no `if`. For the shards, use the `needs` of the job `mutants`, and its steps for the checkout, the tools and the results. Do not copy its `if` and its step "The changed code": they need a pull request.
+1. **The workflow.** Put a temporary workflow on your branch, and delete it before the merge. It starts on a push of your branch. Copy the job `mutants-baseline` of `.github/workflows/ci.yml`, with no `if`. For the shards, use the `needs` of the job `mutants`, and its steps for the checkout, the tools and the results. Do not copy its `if`, the `ref` of its checkout and its step "The changed code": they need a pull request or the merge commit of one.
 2. **The number of shards.** With all tests, 1 mutant takes about 4.4 minutes on `ubuntu-latest` with 2 CPUs. GitHub stops a job after 6 hours, so a shard can run about 80 mutants. `cargo mutants --list -f <file>` gives the number of mutants. It runs no mutant, so it is safe on macOS.
 3. **The memory limit and the run.** Linux stops a process when the processes of a control group use more than the limit of the group. The limit of 5 GB is for a computer with 8 GB. Put these steps in place of the step "The mutants" of `ci.yml`:
 
@@ -111,13 +111,16 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
   - The job writes the JSON to `coverage.json` on the branch `badges`, and shields.io reads it there. The branch has only this file. The job makes the branch when it does not exist, and it makes no commit when the number did not change. Do not merge the branch, and do not delete it.
   - Only this job has `contents: write`. It runs no code of the repository.
 - **The job `mutants`** runs on each pull request, in 8 shards. Each shard runs its part of the mutants of the changed code: `cargo mutants --in-diff`.
+  - `scripts/mutants-diff.sh` makes the diff: from the first parent of the test merge commit to that commit. GitHub makes this commit from `main` and the branch, and the run keeps it. So a merge of this or of an other pull request does not change the diff (SC570, SC571).
+  - An empty diff fails the job, and so does a commit that is not a merge commit: a pull request always has a change (SC572). A diff with no mutant is not an empty diff, for example a change of only a document: the job passes.
+  - Before SC570, the job compared the branch with `main` at the time of its step. Pull request 77 was merged before its shards started. The diff was then empty, and the 8 shards passed with 0 mutants.
   - A surviving mutant fails the job, also when a timeout occurred in the same shard. A timeout alone passes: the mutant made a test hang, so the tests did not pass.
   - `scripts/mutants-result.sh` makes this decision from the exit code of cargo-mutants and its result files. The log names each missed mutant (`MISSED`) and each timeout (`TIMEOUT`) (SC513 to SC515).
   - The exit codes of cargo-mutants 27.1.0 (`src/exit_code.rs` and `src/outcome.rs` of its source):
 
     | Code | Meaning |
     |---|---|
-    | 0 | cargo-mutants missed no mutant, and no timeout occurred. The code is also 0 when the diff or the shard has no mutant |
+    | 0 | cargo-mutants missed no mutant, and no timeout occurred. The code is also 0 when the diff or the shard has no mutant, and when the diff is empty |
     | 2 | 1 missed mutant or more, and no timeout |
     | 3 | 1 timeout or more. **The code is also 3 when cargo-mutants missed a mutant** |
     | 4 | The tests failed with no mutant (only with the baseline run of cargo-mutants) |
@@ -129,6 +132,18 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
   - The job `mutants-baseline` has the tmux 3.7c of the shards. The job `checks` has tmux 3.4, so it cannot prove that the tests pass in a shard. The shards start about 6 to 7 minutes later than with no such job.
   - GitHub counts a skipped job as passed for a required check. If a branch rule makes a `mutants` job a required check, make `mutants baseline` a required check too.
   - The results are in the artifacts `mutants-0` to `mutants-7`.
+- **The workflow `mutants.yml`** runs the mutants of a change that is in `main` already (SC573). A person starts it by hand with the merge commit of the pull request, for example when the job `mutants` did not end with a result:
+
+  ```sh
+  gh pr view <number> --json mergeCommit --jq .mergeCommit.oid
+  gh workflow run mutants.yml -f commit=<the 40 characters of the commit>
+  gh run list --workflow mutants.yml
+  ```
+
+  - The job `the commit` checks the input first. The workflow stops with an error when the text is not a commit ID of 40 characters, when the commit is not a merge commit of a branch or a tag, or when its diff is empty. A pull request that GitHub merged with squash or rebase has no merge commit, so the workflow cannot test it.
+  - Then the workflow calls `ci.yml`, so the jobs `mutants-baseline` and `mutants` are 1 time in the repository. They run with the code of the commit, and the jobs `checks` and `leak scan` do not run.
+  - The commit can be older than the workflow: `mutants-diff.sh` comes from the commit of the workflow. The other scripts come from the commit that you give, so it must have `scripts/mutants-result.sh` (since 2026-12-21).
+  - The workflow has only read permissions. A push to `main` does not stop it. A second start with the same commit stops the first run.
 
 ## The numbers
 
