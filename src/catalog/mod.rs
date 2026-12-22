@@ -237,24 +237,50 @@ pub struct Model {
 }
 
 /// `[clis.model_cache]`: the JSON file in which the CLI keeps the model list of the account of the
-/// person, and the keys of the file.
+/// person, and the keys of the file. A key can be a path, with `.` between the keys.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelCache {
     /// The path. `~` is the home folder of the person.
     pub file: String,
-    /// The key of the list of the models.
+    /// The file has 1 entry for each account, and the entry with the highest number at this key
+    /// counts. None: the file has 1 list.
+    pub newest: Option<String>,
+    /// The key of the models: a list, or an object with 1 key for each model.
     pub models: String,
-    /// The key of the ID of a model.
-    pub id: String,
+    /// The key of the ID of a model. None: the ID is the key of the model in the object.
+    pub id: Option<String>,
     /// The key of the list of the efforts of a model.
     pub efforts: String,
     /// The key of the name of an effort. None: an effort is a text.
     pub effort: Option<String>,
     /// The CLI lists a model when this key has this text. None: each model is listed.
     pub listed: Option<[String; 2]>,
+    /// The CLI hides a model when this key has a value other than `false` and null.
+    pub hidden: Option<String>,
     /// A number key: the models go from the low to the high number. None: the order of the file.
     pub order: Option<String>,
+    pub filter: Option<ModelFilter>,
+}
+
+/// `[clis.model_cache.filter]`: a second JSON file, with a feature that hides models of the list.
+/// The value of the feature is the forced value of its first rule that has one, else its default. It
+/// is an object, or a text that holds the JSON of the object.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelFilter {
+    /// The path. `~` is the home folder of the person.
+    pub file: String,
+    /// As in [`ModelCache::newest`].
+    pub newest: Option<String>,
+    /// The key of the list of the rules.
+    pub rules: String,
+    /// The key of the forced value of a rule.
+    pub force: String,
+    /// The key of the default value.
+    pub default: String,
+    /// The key of the list of the hidden model IDs in the value.
+    pub hide: String,
 }
 
 /// The argument templates of the start command.
@@ -431,7 +457,7 @@ impl Clis {
         let mut clis = self.clone();
         for cli in &mut clis.clis {
             let cache = cli.model_cache.as_ref();
-            let Some(mut models) = cache.and_then(|cache| cache.read(home)) else {
+            let Some(mut models) = cache.and_then(|cache| cache.read(home, &cli.efforts)) else {
                 continue;
             };
             for model in cli.models.drain(..) {
@@ -448,24 +474,61 @@ impl Clis {
     }
 }
 
+/// The JSON of the file `file` of a CLI. `~` is the home folder `home`. None with no home folder,
+/// with no file, or with no valid JSON.
+fn json_of(file: &str, home: Option<&Path>) -> Option<Value> {
+    let path = match file.strip_prefix("~/") {
+        Some(path) => home?.join(path),
+        None => PathBuf::from(file),
+    };
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+/// The value of `value` at `key`: 1 key, or a path with `.` between the keys. A null value is no
+/// value.
+fn at<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+    let path = || key.split('.').try_fold(value, |value, key| value.get(key));
+    value
+        .get(key)
+        .or_else(path)
+        .filter(|value| !value.is_null())
+}
+
+/// The entry of `file` with the highest number at `key`. With no `key`, the file has no entries: it
+/// is the full file.
+fn newest<'a>(file: &'a Value, key: Option<&str>) -> Option<&'a Value> {
+    let Some(key) = key else {
+        return Some(file);
+    };
+    file.as_object()?
+        .values()
+        .filter_map(|entry| Some((at(entry, key)?.as_f64()?, entry)))
+        .max_by(|(a, _), (b, _)| a.total_cmp(b))
+        .map(|(_, entry)| entry)
+}
+
 impl ModelCache {
-    /// The models of the cache: the listed models, then the hidden models. None for a cache that is
-    /// not usable: no home folder, no file, no JSON, no list of models, or no listed model.
-    fn read(&self, home: Option<&Path>) -> Option<Vec<Model>> {
-        let path = match self.file.strip_prefix("~/") {
-            Some(path) => home?.join(path),
-            None => PathBuf::from(&self.file),
-        };
-        let cache: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-        let mut entries: Vec<&Value> = cache.get(&self.models)?.as_array()?.iter().collect();
+    /// The models of the cache: the listed models, then the hidden models. `efforts` is the effort
+    /// list of the CLI. None for a cache that is not usable: no home folder, no file, no JSON, no
+    /// models, or no listed model.
+    fn read(&self, home: Option<&Path>, efforts: &[String]) -> Option<Vec<Model>> {
+        let file = json_of(&self.file, home)?;
+        let mut entries = self.entries(newest(&file, self.newest.as_deref())?);
         if let Some(key) = &self.order {
-            let number = |entry: &Value| entry.get(key).and_then(Value::as_f64);
-            let at = |entry: &Value| number(entry).unwrap_or(f64::INFINITY);
-            entries.sort_by(|a, b| at(a).total_cmp(&at(b)));
+            let number = |entry: &Value| at(entry, key).and_then(Value::as_f64);
+            let number = |entry: &Value| number(entry).unwrap_or(f64::INFINITY);
+            entries.sort_by(|(_, a), (_, b)| number(a).total_cmp(&number(b)));
         }
+        let filter = self.filter.as_ref();
+        let hide = filter.and_then(|filter| filter.read(home));
+        let hide = hide.unwrap_or_default();
         let mut models: Vec<Model> = entries
             .into_iter()
-            .filter_map(|entry| self.model(entry))
+            .filter_map(|(key, entry)| self.model(key, entry, efforts))
+            .map(|model| Model {
+                hidden: model.hidden || hide.contains(&model.id),
+                ..model
+            })
             .collect();
         models.sort_by_key(|model| model.hidden);
         models
@@ -474,28 +537,68 @@ impl ModelCache {
             .then_some(models)
     }
 
-    /// The model of the entry `entry`. None for an entry with no ID or with no effort: a model with
-    /// no effort cannot be in a valid config.
-    fn model(&self, entry: &Value) -> Option<Model> {
-        let id = entry.get(&self.id)?.as_str()?.to_string();
-        let efforts: Vec<String> = entry
-            .get(&self.efforts)?
+    /// The entries of the models of `cache`. An entry of an object comes with its key.
+    fn entries<'a>(&self, cache: &'a Value) -> Vec<(Option<&'a str>, &'a Value)> {
+        match at(cache, &self.models) {
+            Some(Value::Array(list)) => list.iter().map(|entry| (None, entry)).collect(),
+            Some(Value::Object(table)) => table
+                .iter()
+                .map(|(key, entry)| (Some(key.as_str()), entry))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The model of the entry `entry` with the key `key`. None for an entry with no ID or with no
+    /// effort: a model with no effort cannot be in a valid config. Its efforts have the order of
+    /// `order`, and the efforts that `order` does not have come after them.
+    fn model(&self, key: Option<&str>, entry: &Value, order: &[String]) -> Option<Model> {
+        let id = match &self.id {
+            Some(id) => at(entry, id)?.as_str()?,
+            None => key?,
+        };
+        let mut efforts: Vec<String> = at(entry, &self.efforts)?
             .as_array()?
             .iter()
             .filter_map(|effort| match &self.effort {
-                Some(key) => effort.get(key)?.as_str(),
+                Some(key) => at(effort, key)?.as_str(),
                 None => effort.as_str(),
             })
             .map(str::to_string)
             .collect();
-        let listed = self.listed.as_ref().is_none_or(|[key, text]| {
-            entry.get(key).and_then(Value::as_str) == Some(text.as_str())
+        efforts.sort_by_key(|effort| {
+            let place = order.iter().position(|known| known == effort);
+            place.unwrap_or(order.len())
         });
+        let listed = self.listed.as_ref().is_none_or(|[key, text]| {
+            at(entry, key).and_then(Value::as_str) == Some(text.as_str())
+        });
+        let hidden = self.hidden.as_ref().and_then(|key| at(entry, key));
         (!efforts.is_empty()).then_some(Model {
-            id,
+            id: id.to_string(),
             efforts: Some(efforts),
-            hidden: !listed,
+            hidden: !listed || hidden.is_some_and(|value| *value != Value::Bool(false)),
         })
+    }
+}
+
+impl ModelFilter {
+    /// The IDs of the models that the filter hides. None for a filter that is not usable: it then
+    /// hides no model.
+    fn read(&self, home: Option<&Path>) -> Option<Vec<String>> {
+        let file = json_of(&self.file, home)?;
+        let entry = newest(&file, self.newest.as_deref())?;
+        let rules = at(entry, &self.rules).and_then(Value::as_array);
+        let mut rules = rules.into_iter().flatten();
+        let value = rules
+            .find_map(|rule| at(rule, &self.force))
+            .or_else(|| at(entry, &self.default))?;
+        // The value can be a text that holds the JSON.
+        let text = value.as_str();
+        let parsed: Option<Value> = text.and_then(|text| serde_json::from_str(text).ok());
+        let value = parsed.as_ref().unwrap_or(value);
+        let hide = at(value, &self.hide)?.as_array()?.iter();
+        Some(hide.filter_map(Value::as_str).map(str::to_string).collect())
     }
 }
 
@@ -700,8 +803,7 @@ pub fn clis_without_caches() -> Result<Clis> {
 
 /// The CLI catalog of the binary, with the local catalog at `local` if the file exists. A local
 /// entry with a new key adds a CLI. A local entry with an existing key changes only the values that
-/// it gives: a table or a list replaces the whole value. Its `models` with no `model_cache` turn
-/// off the model cache of the CLI.
+/// it gives ([`change`]).
 pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
     let path = "catalog/clis.toml";
     let text = asset_text(path)?;
@@ -747,17 +849,31 @@ pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
                 .filter_map(toml::Value::as_table_mut)
                 .find(|base| base.get("key").and_then(toml::Value::as_str) == Some(key))
             {
-                Some(base) => {
-                    if table.contains_key("models") {
-                        base.remove("model_cache");
-                    }
-                    base.extend(table.clone());
-                }
+                Some(base) => change(base, table),
                 None => entries.push(entry.clone()),
             }
         }
     }
     toml::Value::Table(base).try_into().with_context(context)
+}
+
+/// Change the CLI `base` with the values of its local entry `mine`: a table or a list replaces the
+/// whole value. Its `models` with no `model_cache` turn off the model cache of the CLI. When its
+/// `models` do not have the default model of the binary, their first model is the default, so a new
+/// default of the binary does not break a local catalog.
+fn change(base: &mut toml::Table, mine: &toml::Table) {
+    if let Some(models) = mine.get("models") {
+        base.remove("model_cache");
+        let models = models.as_array().into_iter().flatten();
+        let ids: Vec<&toml::Value> = models.filter_map(|model| model.get("id")).collect();
+        let known = base
+            .get("default_model")
+            .is_some_and(|id| ids.contains(&id));
+        if let (false, Some(first)) = (known, ids.first()) {
+            base.insert("default_model".to_string(), (*first).clone());
+        }
+    }
+    base.extend(mine.clone());
 }
 
 /// The language catalog.

@@ -64,6 +64,45 @@ pub const MODEL_CACHE: &str = r#"{
 /// The path of the model cache of Codex in a home folder.
 pub const MODEL_CACHE_FILE: &str = ".codex/models_cache.json";
 
+/// The model file of Grok Build of the scenario SC556: the form of `~/.grok/models_cache.json` of
+/// Grok Build 1.0.116.
+pub const GROK_CACHE: &str = r#"{
+  "grok_version": "1.0.116",
+  "models": {
+    "grok-5": { "info": { "id": "grok-5", "hidden": false,
+      "reasoning_efforts": [{ "value": "xhigh" }, { "value": "high" }, { "value": "low" }] } },
+    "grok-old": { "info": { "id": "grok-old", "hidden": true,
+      "reasoning_efforts": [{ "value": "high" }] } },
+    "grok-4.7": { "info": { "id": "grok-4.7", "hidden": false,
+      "reasoning_efforts": [{ "value": "high" }, { "value": "low" }] } }
+  }
+}"#;
+
+/// The path of the model file of Grok Build in a home folder.
+pub const GROK_CACHE_FILE: &str = ".grok/models_cache.json";
+
+/// The path of the model file of Mistral Vibe in a home folder.
+pub const VIBE_CACHE_FILE: &str = ".vibe/model_catalog_cache.json";
+
+/// The path of the file with the model catalog filter of Mistral Vibe in a home folder.
+pub const VIBE_FILTER_FILE: &str = ".vibe/experiment_eval_cache.json";
+
+/// 1 entry of the model file of Mistral Vibe 3.2.7: its name, its time, and the ID and the efforts
+/// of each model.
+pub fn vibe_entry(name: &str, time: u64, models: &[(&str, &[&str])]) -> String {
+    let models: Vec<serde_json::Value> = models
+        .iter()
+        .map(|(id, efforts)| {
+            serde_json::json!({ "id": id, "parameters": { "reasoning": efforts }, "requires": null })
+        })
+        .collect();
+    let entry = serde_json::json!({
+        "stored_at_timestamp": time,
+        "payload": { "models": models },
+    });
+    format!("\"{name}\": {entry}")
+}
+
 /// Write `text` into `path`, and make its parent folders.
 pub fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().expect("a file has a parent folder"))

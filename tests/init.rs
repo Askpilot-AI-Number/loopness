@@ -743,7 +743,7 @@ fn sc390_the_form_of_a_project_that_exists() {
             "BSpace*4 Enter",
         ),
         ("❯ 1. Claude Code", "Enter"),
-        ("❯ 3. Sonnet 5.5", "Enter"),
+        ("❯ 5. Sonnet 5.5", "Enter"),
         ("❯ 1. low", "Enter"),
         ("❯ 2. No rule", "Enter"),
         (CHECK, "Enter"),
@@ -1275,7 +1275,7 @@ fn sc91_the_model_and_the_effort() {
     let agents = config::load(&sandbox.path("work")).unwrap().agents;
     assert_eq!(
         (agents.model.as_deref(), agents.effort.as_deref()),
-        (Some("claude-opus-5-5"), Some("high"))
+        (Some("claude-opus-5-6"), Some("high"))
     );
 }
 
@@ -1430,6 +1430,78 @@ fn sc424_init_offers_the_listed_models() {
     let text = success(&init(&sandbox, ""));
     assert!(
         text.contains("      1. gpt-b\n      2. gpt-a\n  ? Model?"),
+        "{text}"
+    );
+}
+
+/// The output of `loopness init` with `cli` as the only AI agent CLI, and with the files `files` in
+/// the home folder.
+fn init_with_files(cli: &str, files: &[(&str, &str)]) -> String {
+    let sandbox = Sandbox::complete();
+    sandbox.remove("claude");
+    sandbox.fake(cli, "echo '1.0.0'");
+    for (path, text) in files {
+        write(&sandbox.path("home").join(path), text);
+    }
+    success(&init(&sandbox, ""))
+}
+
+#[test]
+fn sc556_init_offers_the_models_of_the_grok_build_file() {
+    let text = init_with_files("grok", &[(common::GROK_CACHE_FILE, common::GROK_CACHE)]);
+
+    assert!(
+        text.contains("      1. grok-5\n      2. grok-4.7\n  ? Model?"),
+        "{text}"
+    );
+}
+
+#[test]
+fn sc557_init_offers_the_models_of_the_vibe_file() {
+    let entry = common::vibe_entry(
+        "a",
+        1,
+        &[
+            ("mistral-large-4-0", &["low", "medium", "high"]),
+            ("mistral-5-0-flash", &["low", "high", "max"]),
+        ],
+    );
+    let file = format!("{{ {entry} }}");
+
+    let text = init_with_files("vibe", &[(common::VIBE_CACHE_FILE, &file)]);
+
+    assert!(
+        text.contains("      1. mistral-large-4-0\n      2. mistral-5-0-flash\n  ? Model?"),
+        "{text}"
+    );
+}
+
+#[test]
+fn sc562_init_does_not_offer_a_model_that_mistral_vibe_hides() {
+    let entry = common::vibe_entry(
+        "a",
+        1,
+        &[
+            ("mistral-large-4-0", &["low", "medium", "high"]),
+            ("mistral-medium-latest", &["none", "high"]),
+            ("zai-glm-5-3", &["low", "high", "max"]),
+        ],
+    );
+    let file = format!("{{ {entry} }}");
+    let filter = r#"{ "a": { "stored_at_timestamp": 1, "payload": { "features": {
+        "vibe_cli_model_catalog_filter": { "defaultValue": { "hide": ["mistral-medium-latest"] } }
+    } } } }"#;
+
+    let text = init_with_files(
+        "vibe",
+        &[
+            (common::VIBE_CACHE_FILE, &file),
+            (common::VIBE_FILTER_FILE, filter),
+        ],
+    );
+
+    assert!(
+        text.contains("      1. mistral-large-4-0\n      2. zai-glm-5-3\n  ? Model?"),
         "{text}"
     );
 }

@@ -91,6 +91,15 @@ The same day, each CLI ran 1 subagent ("Reply with the word OK only."), with a h
 | 2.1.346 on a new account shows a suggestion in dim text (SGR 2) in its empty input line: `Try "fix typecheck errors"` at the start, and the next message after a reply, for example `check billing progress`. The words change. So `dim_suggestions = true`: Loopness reads the screen with its attributes (`capture-pane -e`), and an input line with only dim text is empty. | live (S12b: a Linux container and a new macOS account; `capture-pane -e` gave `ESC[2mTry "fix typecheck errors"ESC[0m` and `ESC[2mcheck billing progressESC[0m`), program text |
 | 2.1.346 on a new account asks 1 time in each new agent folder whether you trust it. A trusted parent folder of your own account hides this question. | live (S12b) |
 
+## Claude Code 2.1.355
+
+The check of 2026-12-22, with `claude -p` and the prompt "Reply with the word OK.".
+
+| Fact | Source |
+|---|---|
+| `--model claude-opus-5-6` and `--model claude-sonnet-5-6` start, each with `--effort` low, medium, high, xhigh and max: 10 of 10 replies OK, with no warning. `modelUsage` of the JSON output names the same model. | live |
+| An unknown effort gives a warning, and Claude Code uses its default effort: "Unknown --effort value 'bogus' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max." | live |
+
 ## Codex 0.179.0
 
 The check of the model cache on 2026-12-20, with the installed version and with its source: the tag `rust-v0.179.0` of `github.com/openai/codex`.
@@ -141,6 +150,16 @@ The check of the model cache on 2026-12-22, with the installed version 0.179.0. 
 | The approval dialog has "Would you like to run the following command?" and "Press enter to confirm". | devkit |
 | Codex reads the skills of `.agents/skills`. A skill starts with `$<name>`. | live |
 
+## Grok Build 1.0.116
+
+The check of the model list on 2026-12-22. The account of the check has 1 model, `grok-4.7`, and no hidden model.
+
+| Fact | Source |
+|---|---|
+| Grok Build keeps the models of the account in `~/.grok/models_cache.json`. `models` is an object with 1 key for each model. `info.hidden` is true or false, and `info.reasoning_efforts` is a list of tables with the key `value`. The efforts have the order xhigh, high, medium, low. | cache |
+| `-m` takes the key of the object or `info.model`: "unknown model id (not in models() by key or .model field)". For `grok-4.7`, the key, `info.id` and `info.model` have the same text, and `grok models` shows it. Loopness uses the key. | program text, cache, help |
+| `hidden` hides a model from the model picker, but `-m` still selects it: "Hide this model from the picker; `models.default` skips it, but `-m` still selects it." | program text |
+
 ## Grok Build 1.0.92
 
 Grok Build was not signed in on the computer of the check. So no prompt was possible, and the facts of a turn come from the devkit captures.
@@ -162,6 +181,21 @@ Grok Build was not signed in on the computer of the check. So no prompt was poss
 | 1.0.112: `-m grok-4.7` takes the efforts low, medium, high and xhigh. The input box shows `Grok 4.7 (<effort>)`. | live (1.0.112, 2026-12-13) |
 | 1.0.112: the banner "Help improve Grok [Opt out] [Opt in]" shows above the input line. It is not a dialog: `/clear` went in with exit 0. | live (1.0.112, the loop of S11b) |
 
+## Mistral Vibe 3.2.7
+
+The check of the model list on 2026-12-22, with the installed version and its Python source (the package `vibe`).
+
+| Fact | Source |
+|---|---|
+| Vibe keeps the models of the account in `~/.vibe/model_catalog_cache.json`: 1 entry for each API key, with `stored_at_timestamp` (seconds) and `payload.models`. A model has `id`, `parameters.reasoning` (a list of texts) and `requires`. | cache, `core/utils/keyed_json_cache.py` |
+| Vibe uses an entry for 30 days. At its start, it writes a new entry when the entry is older than 10 minutes. | `core/model_catalog/_constants.py`, `app_server/_model_catalog_service.py`, live |
+| `--model` does not take each `id` of the file. `mistral-medium-latest` and `zai-glm-5-3-flash` were in the file, and Vibe refused them: "Unknown model: mistral-medium-latest. Available: …". With `-p`, the exit code is 1. The TUI shows "Failed to initialize: session/start failed", and it stays open with no session. The other 5 models of the file work. | live |
+| The cause is the model catalog filter: the feature `vibe_cli_model_catalog_filter` in `~/.vibe/experiment_eval_cache.json`. The vendor sends it for an account. Vibe removes each model of its list `hide` from the picker and from `--model`. | `core/config/_catalog_filter.py`, cache, live |
+| The value of the feature is the `force` of the first rule that has one, else `defaultValue`. The value is an object, as in the file of the account, or a text that holds the JSON of the object: Vibe parses the text. The path is `payload.features.<feature>` in the entry of the API key, with `stored_at_timestamp` as in the model file. | `FeatureDefinition.resolved_value` in `core/experiments/models.py`, `_as_json_value` in `core/config/layers/growthbook.py`, `core/experiments/cache.py` |
+| The filter can also name a model by an alias of the model file. The filter of the account names only IDs, so Loopness compares the ID only. | `_apply_catalog_filter` in `core/config/_catalog_filter.py`, cache |
+| `requires` with `kind = "higher_plan"`: the picker shows the model to offer the plan, and Vibe refuses each turn on it ("… requires a plan upgrade"). With a different value, Vibe drops the model. No model of the account has a value in `requires`. | `core/config/layers/model_catalog.py`, `app_server/_unified_harness_backend_adapter.py`, cache |
+| `zai-glm-5-3-flash-vibe-free` was in the file of 2026-12-21. The file of 2026-12-22 does not have it, and Vibe refuses it. So the fixed list of Loopness does not have it. | cache, live |
+
 ## Mistral Vibe 3.1.5
 
 | Fact | Source |
@@ -180,6 +214,13 @@ Grok Build was not signed in on the computer of the check. So no prompt was poss
 | Vibe reads the skills of `.agents/skills`. | live |
 | A skill starts with `/<name>`. The file `vibe/app_server/_skill_invocation.py` of the installed package starts with "User-invoked skills: a leading ``/name`` command". | program text |
 | 3.2.3: `pane open` said "ready", `send` gave exit 0, the reply came, and the state went back to `idle`. The input line was the same as in 3.1.5. | live (S12b, a new macOS account) |
+
+## Antigravity CLI 1.6.2
+
+| Fact | Source |
+|---|---|
+| `agy models` lists `gemini-helium` and `gemini-4-hydrogen`, each with the efforts low, medium, high and xhigh in the ID: `gemini-helium-high`, a tab, then the label. | live (2026-12-22) |
+| `--model gemini-helium` with `--effort` low, medium, high and xhigh: 4 of 4 replies OK with `-p`. | live (2026-12-22) |
 
 ## Antigravity CLI 1.5.29
 

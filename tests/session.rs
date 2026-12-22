@@ -80,7 +80,7 @@ fn sc93_the_session_of_a_project() {
             .pane_option(&pane, "@loopness-model")
             .unwrap()
             .as_deref(),
-        Some("Opus 5.5 / high")
+        Some("Opus 5.6 / high")
     );
     assert_eq!(
         server.raw(&["show-options", "-v", "-t", "=shop:", "mouse"]),

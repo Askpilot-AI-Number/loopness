@@ -66,12 +66,13 @@ And a local catalog with `clis = [1]` gives "each entry of `clis` must be a tabl
 The model cache is the file in which a CLI keeps the model list of the account of the person. A listed model is a model of the cache that the CLI shows in its own model picker.
 
 - A CLI of the catalog can name its model cache as data.
-- With a cache that gives 1 listed model or more, the popup of the board and `init` offer the listed models, in the order of the CLI, with the efforts of the cache.
+- A model that the CLI hides, or that it refuses, is a hidden model. Mistral Vibe names some hidden models in a second file, its model catalog filter.
+- With a cache that gives 1 listed model or more, the popup of the board and `init` offer the listed models, in the order of the CLI, with the efforts of the cache. The efforts have the order of the effort list of the CLI, and an effort that this list does not have comes after them.
 - Each model of the cache and each model of `models` is valid in a config.
 - With no usable cache, the model list is `models` of the catalog.
 - `loopness hook` and `loopness statusline` do not read the cache. This requirement has 1 test in `tests/agentcli.rs`, and no scenario.
 
-SC423 to SC434 use this test cache of Codex. It has the form of `~/.codex/models_cache.json` of Codex 0.179.0. SC423, SC427, SC431, SC433 and SC434 are in `docs/scenarios/board.md`, SC424 and SC432 in `docs/scenarios/init.md`, and SC425 and SC426 in `docs/scenarios/config.md`.
+SC423 to SC434 use this test cache of Codex. SC556 to SC562 give their own files. It has the form of `~/.codex/models_cache.json` of Codex 0.179.0. SC423, SC427, SC431, SC433 and SC434 are in `docs/scenarios/board.md`, SC424 and SC432 in `docs/scenarios/init.md`, and SC425 and SC426 in `docs/scenarios/config.md`.
 
 | `slug` | `visibility` | `priority` | efforts |
 |---|---|---|---|
@@ -79,11 +80,13 @@ SC423 to SC434 use this test cache of Codex. It has the form of `~/.codex/models
 | `gpt-b` | `list` | 1 | `low`, `medium`, `max` |
 | `gpt-c` | `hide` | 3 | `low`, `medium` |
 
-### SC422 — The catalog names the model cache of Codex
+### SC422 — The catalog names the model cache of 3 CLIs
 
 Given the catalog `clis.toml` of the binary
 When Loopness reads it
 Then Codex has a model cache with the file `~/.codex/models_cache.json` and the keys of that file
+And Grok Build has a model cache with the file `~/.grok/models_cache.json` and the keys of that file
+And Mistral Vibe has a model cache with the file `~/.vibe/model_catalog_cache.json` and the keys of that file, and a filter with the file `~/.vibe/experiment_eval_cache.json`
 And no other CLI of the binary has a model cache
 And a local catalog with a key that the table `[clis.model_cache]` does not know gives an error
 
@@ -117,3 +120,77 @@ And a local catalog with a new CLI `mycli`, with `models` and its own `model_cac
 And a local entry of Codex with `models` and its own `model_cache` uses that cache
 And a local entry of Codex with no `models` keeps the cache of the binary
 And with no home folder, a cache with `~` in its path is not usable, and a cache with an absolute path is usable
+
+### SC556 — The Grok Build file
+
+Given a Grok file with `grok-5` (efforts `xhigh`, `high`, `low`), `grok-4.7` (`high`, `low`) and the hidden model `grok-old` (`high`)
+When a person opens the model popup of a Grok Build agent
+Then the popup offers `grok-5` and `grok-4.7`, and not `grok-old`
+And the efforts of `grok-5` show as `low`, `high`, `xhigh`
+And an effort that Loopness does not know for Grok Build comes after these efforts
+And `loopness init` offers the same 2 models
+And a config with `grok-old` is valid
+
+### SC557 — The Mistral Vibe file
+
+Given a Vibe file with 1 entry: `mistral-large-4-0` (`low`, `medium`, `high`) and `mistral-5-0-flash` (`low`, `high`, `max`)
+When a person opens the model popup of a Vibe agent
+Then the popup offers the 2 models in the order of the file, each with its efforts
+And `loopness init` offers the same 2 models
+And a model with a value in `requires` is a hidden model: Vibe refuses each turn on it
+
+### SC558 — 2 accounts in the Vibe file
+
+Mistral Vibe keeps 1 entry for each API key. Loopness reads no API key, so it takes the newest entry.
+
+Given a Vibe file with an entry of today with `model-new`, and an entry of 5 days before with `model-old`
+When a person opens the model popup of a Vibe agent
+Then the popup offers `model-new`, and not `model-old`
+And with only an entry of 40 days before, the popup offers the models of that entry
+
+### SC559 — A file of Grok Build or Mistral Vibe that Loopness cannot use
+
+Given a Grok file that is not JSON, and a Vibe file with 0 entries
+When a person runs `loopness info` and opens the model popup
+Then each command works, and the 2 CLIs offer their fixed lists
+And a file with a wrong type at a key gives the same result
+And a model with no ID or with no effort in such a file does not count
+
+### SC560 — The new models of the fixed lists
+
+Given a project whose config names no model for Claude Code
+When a person runs `loopness model api`
+Then the model is `claude-opus-5-6`
+And the popup offers `claude-fable-5-2`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-sonnet-5-6`, `claude-sonnet-5-5` and `claude-haiku-5-5`
+And a config with `claude-opus-5-5` keeps that model
+And the fixed list of Mistral Vibe has `mistral-5-0-flash` and `mistral-5-0-nano`, and the fixed list of Antigravity CLI has `gemini-helium`
+
+### SC561 — A local catalog of a person
+
+Given a local catalog with the key `vibe` and only a `models` list with `my-model`
+When a person opens the model popup of a Vibe agent
+Then the popup offers only `my-model`
+And a local catalog with a `[clis.model_cache]` in the form of Loopness 0.5.0 works as before, also with a key that has a `.` in it
+
+### SC562 — The models that Mistral Vibe hides
+
+Mistral Vibe 3.2.7 does not start with a model of the list `hide` of its model catalog filter (`docs/cli-checks.md`).
+
+Given a Vibe model file with `mistral-large-4-0`, `mistral-medium-latest` and `zai-glm-5-3`, and a filter file whose `hide` list has `mistral-medium-latest`
+When a person opens the model popup of a Vibe agent
+Then the popup offers `mistral-large-4-0` and `zai-glm-5-3`, and not `mistral-medium-latest`
+And `loopness init` offers the same 2 models
+And a config with `mistral-medium-latest` is valid
+And the `hide` list comes from the first rule with a `force` value, else from `defaultValue`, in the newest entry of the file. This value is an object, or a text that holds the JSON of the object
+And with no filter file, a filter file that is not JSON, or no `hide` list in it, the popup offers the 3 models
+And with no model file, the filter changes nothing: the popup offers the fixed list
+
+### SC563 — A local list with no default model
+
+A new default model of the binary must not break the local catalog of a person. The rule applies to each CLI.
+
+Given a local catalog with the key `claude` and only `models` with `claude-opus-5-5` and `claude-haiku-5-5`, and a project whose config names no model
+When a person runs `loopness model api`
+Then the model is `claude-opus-5-5`, the first model of the local list, and no command gives an error
+And when the local list has `claude-opus-5-6` at a different place, the model is `claude-opus-5-6`
+And when the local catalog gives `default_model`, that value applies
