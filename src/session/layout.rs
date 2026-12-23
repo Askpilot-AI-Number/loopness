@@ -690,6 +690,27 @@ pub fn resize_cell_beside(node: &mut Node, id: u32, height: usize, kept: &[u32])
     }
 }
 
+/// The swaps of 2 panes that change the order `order` into the order `wanted`. tmux gives the cells of
+/// a layout to the panes in the order of its list of the panes, and it ignores the IDs of the layout
+/// text. That order can be different from the layout, for example after a `join-pane` of a person.
+pub fn swaps(mut order: Vec<u32>, wanted: &[u32]) -> Result<Vec<(u32, u32)>> {
+    let (mut have, mut want) = (order.clone(), wanted.to_vec());
+    have.sort_unstable();
+    want.sort_unstable();
+    if have != want {
+        bail!("the panes of the window changed during the command");
+    }
+    let mut swaps = Vec::new();
+    for (index, id) in wanted.iter().enumerate() {
+        let at = order.iter().position(|other| other == id).unwrap_or(index);
+        if at != index {
+            swaps.push((*id, order[index]));
+            order.swap(index, at);
+        }
+    }
+    Ok(swaps)
+}
+
 /// True when the pane `id` is at the top of the window: its cell has its title line too
 /// (`min_height`).
 fn at_top(node: &Node, id: u32) -> bool {

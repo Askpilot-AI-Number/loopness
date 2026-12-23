@@ -2925,6 +2925,101 @@ fn solo_review(sandbox: &Sandbox, server: &TmuxServer) {
     success(&run(sandbox, server, "codereview-api", &args));
 }
 
+/// The box of the review of `api` needs 1 more row. `change` runs directly after the box read the
+/// layout for its new height, and before it writes. The result: the height of the box.
+fn change_before_the_write(
+    sandbox: &Sandbox,
+    server: &TmuxServer,
+    change: impl Fn(&PaneId) -> String,
+) -> impl Fn() -> String {
+    self::change(sandbox, &[("lint", "echo ok")]);
+    open(sandbox, server, &["api", "web"]);
+    reviewer(sandbox, server, "api");
+    let review_box = box_of(server, "codereview-api").expect("the review box");
+    let (tmux, own) = (server.tmux.clone(), review_box.0.clone());
+    let height = move || tmux.display(&own, "#{pane_height}").unwrap();
+    wait_until(10, "the box of 1 row", || height() == "1");
+    // Only the box reads the marks of the minimized panes in a list, after it read the layout.
+    sandbox.tmux_before("*list-panes*@loopness-height*", &change(&review_box));
+    solo_review(sandbox, server);
+    let done = sandbox.path("tmux-before.done");
+    wait_until(10, "the change before the write", || done.exists());
+    height
+}
+
+#[test]
+fn sc597_a_move_before_the_box_writes() {
+    let (sandbox, server) = session(&["api", "web"], "");
+    let web = || pane(&server, "web").0;
+
+    let height = change_before_the_write(&sandbox, &server, |own| {
+        format!("swap-pane -d -s {} -t {}", own.0, web())
+    });
+
+    // The next read of the box tries again.
+    wait_until(30, "the box of 2 rows", || height() == "2");
+    sleep(Duration::from_millis(2500));
+    assert_eq!(height(), "2");
+    // Before the move, the box was between the 2 services.
+    let column = ["architect", "api", "web", "codereview-api"];
+    assert_eq!(server.columns("shop"), [column]);
+}
+
+#[test]
+fn sc597_a_zoom_before_the_box_writes() {
+    let (sandbox, server) = session(&["api", "web"], "");
+    let api = || pane(&server, "api").0;
+    let zoomed = || server.raw(&["display", "-p", "-t", &api(), "#{window_zoomed_flag}"]);
+
+    let height = change_before_the_write(&sandbox, &server, |_| {
+        format!("resize-pane -Z -t {}", api())
+    });
+
+    sleep(Duration::from_millis(2500));
+    assert_eq!(zoomed(), "1");
+    server.raw(&["resize-pane", "-Z", "-t", &api()]);
+    wait_until(30, "the box of 2 rows after the zoom", || height() == "2");
+}
+
+/// A person moves `web` to `api` with `join-pane` and `flags`. Then the list of the panes in tmux can
+/// have an other order than the layout. The box of `api` gets 1 more row, and each pane keeps its
+/// place. The result: the columns.
+fn columns_after_a_join(flags: &[&str]) -> Vec<Vec<String>> {
+    let (sandbox, server) = session(&["api", "web"], "");
+    server.raw(&["resize-window", "-t", "=shop:agents", "-x", "300"]);
+    change(&sandbox, &[("lint", "echo ok")]);
+    open(&sandbox, &server, &["api", "web"]);
+    reviewer(&sandbox, &server, "api");
+    let review_box = box_of(&server, "codereview-api").expect("the review box");
+    let height = || server.raw(&["display", "-p", "-t", &review_box.0, "#{pane_height}"]);
+    wait_until(10, "the box of 1 row", || height() == "1");
+    let (api, web) = (pane(&server, "api").0, pane(&server, "web").0);
+    let join = [&["join-pane", "-d"], flags, &["-s", &web, "-t", &api]].concat();
+    server.raw(&join);
+    let columns = server.columns("shop");
+
+    solo_review(&sandbox, &server);
+
+    wait_until(30, "the box of 2 rows", || height() == "2");
+    sleep(Duration::from_millis(2500));
+    assert_eq!(height(), "2");
+    assert_eq!(server.columns("shop"), columns);
+    columns
+}
+
+#[test]
+fn sc597_a_box_after_a_join_with_full_height() {
+    let columns = columns_after_a_join(&["-f", "-h"]);
+    assert!(columns.contains(&vec!["web".to_string()]), "{columns:?}");
+}
+
+#[test]
+fn sc597_a_box_after_a_join_above() {
+    let columns = columns_after_a_join(&["-b", "-v"]);
+    let column = ["web", "api", "codereview-api"].map(str::to_string);
+    assert!(columns.contains(&column.to_vec()), "{columns:?}");
+}
+
 #[test]
 fn sc597_a_minimized_service_above_its_box() {
     let (sandbox, server) = session(&["api"], "");

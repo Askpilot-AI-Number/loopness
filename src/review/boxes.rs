@@ -20,7 +20,7 @@ use crate::agentcli::{STATE, WAITING};
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::review::parts::{self, PARTS, State, Step};
 use crate::session::reviewer::{CAUSE, COMPLETE, FOLDER, LEAD, MODE, PART};
-use crate::session::{self, BOX, apply_tree, layout, named_panes};
+use crate::session::{self, BOX, layout, named_panes};
 use crate::ui::dialog::{Event, events};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -400,8 +400,8 @@ fn fit(tmux: &Tmux, pane: &PaneId, rows: usize) -> Result<()> {
     let keeps = |other: &PaneInfo| {
         other.options[0] == "1" || (!other.options[1].is_empty() && other.height == 1)
     };
-    let kept: Vec<u32> = tmux
-        .panes(window, &[BOX, MINIMIZED])?
+    let panes = tmux.panes(window, &[BOX, MINIMIZED])?;
+    let kept: Vec<u32> = panes
         .iter()
         .filter(|other| other.id != *pane && keeps(other))
         .map(|other| session::panes::number(&other.id))
@@ -409,7 +409,12 @@ fn fit(tmux: &Tmux, pane: &PaneId, rows: usize) -> Result<()> {
     if !layout::fit_cell(&mut tree, own, rows, &kept)? {
         return Ok(());
     }
-    apply_tree(tmux, window, &mut tree, width, window_height)
+    layout::place(&mut tree, 0, 0, width, window_height)?;
+    // An other command can move a pane after the read of the layout, for example `reviewer open`. Then
+    // the old layout would move the pane back: the box writes nothing, and its next read tries again.
+    let order = panes.iter().map(|pane| session::panes::number(&pane.id));
+    let swaps = layout::swaps(order.collect(), &layout::panes(&tree))?;
+    tmux.change_layout(window, &text, &swaps, &layout::text(&tree))
 }
 
 /// Try to give the box the height of its `rows` when the terminal has a different `size`. The next read

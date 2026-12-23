@@ -842,31 +842,13 @@ pub fn apply_tree(
     height: usize,
 ) -> Result<()> {
     layout::place(tree, 0, 0, width, height)?;
-    let wanted = layout::panes(tree);
-    let session_panes = tmux.panes(window, &[])?;
-    let mut order: Vec<u32> = session_panes
+    let order = tmux
+        .panes(window, &[])?
         .iter()
-        .filter(|pane| pane.window == window)
-        .filter_map(|pane| pane.id.0.trim_start_matches('%').parse().ok())
+        .map(|pane| panes::number(&pane.id))
         .collect();
-    let (mut have, mut want) = (order.clone(), wanted.clone());
-    have.sort_unstable();
-    want.sort_unstable();
-    if have != want {
-        bail!("the panes of the window changed during the command");
-    }
-    for index in 0..wanted.len() {
-        if order[index] != wanted[index] {
-            tmux.swap(
-                &PaneId(format!("%{}", wanted[index])),
-                &PaneId(format!("%{}", order[index])),
-            )?;
-            let other = order
-                .iter()
-                .position(|id| *id == wanted[index])
-                .unwrap_or(index);
-            order.swap(index, other);
-        }
+    for (a, b) in layout::swaps(order, &layout::panes(tree))? {
+        tmux.swap(&PaneId(format!("%{a}")), &PaneId(format!("%{b}")))?;
     }
     tmux.select_layout(window, &layout::text(tree))
 }

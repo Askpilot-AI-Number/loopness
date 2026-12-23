@@ -139,6 +139,13 @@ pub trait Mux {
     /// Give the window the layout `text`: a checksum, a comma and the layout of the cells.
     fn select_layout(&self, window: &str, text: &str) -> Result<()>;
 
+    /// When the window still has the layout `from`, make the swaps `swaps`, then give it the layout
+    /// `to`, in 1 step of the multiplexer. With a different layout or a zoom, nothing changes, and that
+    /// is no error. After the swaps, the list of the panes must have the order of `to`
+    /// (`layout::swaps`): `select-layout` ignores the IDs in the text.
+    fn change_layout(&self, window: &str, from: &str, swaps: &[(u32, u32)], to: &str)
+    -> Result<()>;
+
     /// The 2 panes change places. The focus does not change.
     fn swap(&self, a: &PaneId, b: &PaneId) -> Result<()>;
 

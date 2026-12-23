@@ -392,3 +392,16 @@ fn sc597_the_title_line_of_a_box_at_the_top() {
     assert!(layout::fit_cell(&mut row, 2, 4, &[]).unwrap());
     assert_eq!(heights(&row), [28, 4, 3, 29]);
 }
+
+#[test]
+fn sc597_the_swaps_to_an_order() {
+    let swaps = |order: &[u32], wanted: &[u32]| layout::swaps(order.to_vec(), wanted);
+    assert_eq!(swaps(&[1, 2, 3], &[1, 2, 3]).unwrap(), []);
+    // Each swap puts 1 pane at its place: (the pane, the pane that is there).
+    assert_eq!(swaps(&[1, 3, 2], &[1, 2, 3]).unwrap(), [(2, 3)]);
+    assert_eq!(swaps(&[1, 2, 3], &[3, 1, 2]).unwrap(), [(3, 1), (1, 2)]);
+    // A pane opened or closed after the read of the layout.
+    let text = "the panes of the window changed during the command";
+    assert_eq!(error(swaps(&[1, 2, 3], &[1, 2])), text);
+    assert_eq!(error(swaps(&[1, 2], &[1, 2, 3])), text);
+}

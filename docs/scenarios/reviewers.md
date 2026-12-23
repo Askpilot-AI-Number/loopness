@@ -104,7 +104,7 @@ And `loopness send codereview-api "/codereview review api"` gives `$codereview r
   - A row that runs has a loader.
   - A complete row is green with no findings, yellow with findings, and red for an error.
   - A click on the row of the lead or of a part shows its window, and a click on the gate shows `gate.md` in a popup.
-  - The box fits its height to its rows. It compares the 2 each second. While they are different, it tries again: 1 lost try left the box at 1 row (SC597). A minimized box and a box in a zoomed window keep their size. The box gives no row to a minimized pane.
+  - The box fits its height to its rows. It compares the 2 each second. While they are different, it tries again: 1 lost try left the box at 1 row (SC597). A minimized box and a box in a zoomed window keep their size. The box gives no row to a minimized pane. The box writes its height only when the layout of the window is the same as at its read, and each pane keeps its place.
 - A test gives small times with `LOOPNESS_REVIEW_POLL` (seconds) and the config keys.
 
 ### SC208 — The lead in a hidden window
@@ -434,3 +434,9 @@ And a box with the correct height asks tmux for no new height
 And 2 boxes in 1 column do not take rows from each other: a box leaves the height of the other boxes as it is
 And a box at the top of a column has 2 rows too: its cell has the title line and the 2 rows
 And when only a minimized service is with the box in the column, the service stays minimized, and the box keeps the other rows. After the person opens the service again, the box has 2 rows
+
+Given a review box that reads the layout to correct its height
+When a different command moves the box before the box writes
+Then the box stays at the new place, and it has the height of its rows in 2 seconds or less
+And when a person zooms a pane before the box writes, the zoom stays
+And after a person moved a pane with `join-pane`, each pane keeps its place when the box gets a new height: tmux can then have the panes in an other order than the layout
