@@ -1,6 +1,7 @@
 //! The pull requests of the `pr` tasks (`docs/scenarios/ship.md`): the read of the pull request of
 //! a service, the messages of the board to the Architect, and the status changes of the ship loop.
 
+use crate::board::waits::{PullWait, Store};
 use crate::board::{Board, Item, Status, change, load, now, prune_done, tell_architect};
 use crate::config::Flow;
 use crate::messaging::log;
@@ -127,9 +128,14 @@ pub fn newer_tasks(project: &Project, service: &str, pull: &PullRequest) -> Resu
 
 /// The services with a `pr` task, each 1 time, in the order of the board.
 pub fn services(board: &Board) -> Vec<String> {
+    services_with(board, Status::Pr)
+}
+
+/// The services with a task of the status `status`, each 1 time, in the order of the board.
+pub fn services_with(board: &Board, status: Status) -> Vec<String> {
     let mut services: Vec<String> = Vec::new();
     for item in &board.items {
-        if item.status == Status::Pr && !services.contains(&item.service) {
+        if item.status == status && !services.contains(&item.service) {
             services.push(item.service.clone());
         }
     }
@@ -191,14 +197,15 @@ fn items_text(ids: &[String]) -> String {
 }
 
 /// Write the read of `pull` into the `pr` tasks of `service` whose work it can have. The result is
-/// the line for the Architect when the pull request has an event that the Architect did not get.
+/// the line for the Architect when the pull request has an event that the Architect did not get, and
+/// the read for the section `WAITS`.
 fn update(
     project: &Project,
     board: &mut Board,
     service: &str,
     branch: &str,
     pull: &PullRequest,
-) -> Option<String> {
+) -> (Option<String>, PullWait) {
     let mut seen = seen(board, service, branch, pull);
     let waits = rest_now(&seen.since) > 0;
     let new = event(service, pull, waits).filter(|(event, _)| !seen.told.contains(event));
@@ -212,8 +219,16 @@ fn update(
     }
     // The tasks can change between the read of the pull request and this write, and the pull request
     // can be older than the work of each task.
-    new.filter(|_| !ids.is_empty())
-        .map(|(_, line)| format!("{line} {}", items_text(&ids)))
+    let line = new
+        .filter(|_| !ids.is_empty())
+        .map(|(_, line)| format!("{line} {}", items_text(&ids)));
+    let wait = PullWait {
+        tasks: ids,
+        since: seen.since,
+        pull: Some(pull.clone()),
+        ..PullWait::none(service, branch)
+    };
+    (line, wait)
 }
 
 /// Write the problem `cause` into the `pr` tasks of `service`. The result is 1 loop log line for
@@ -230,8 +245,8 @@ fn problem(board: &mut Board, service: &str, cause: &str) -> Vec<String> {
 
 /// 1 round of the watch: read the pull request of each service with a `pr` task, 1 time for each
 /// service. The Architect gets 1 message with 1 line for each event, and the loop log gets 1 line
-/// for each event. No task changes its status.
-pub fn round(project: &Project) -> Result<()> {
+/// for each event. No task changes its status. `waits` gets each read.
+pub fn round(project: &Project, waits: &Store) -> Result<()> {
     let state = project.state();
     let reads: Vec<(String, Result<Read>)> = services(&load(&state)?)
         .into_iter()
@@ -241,23 +256,40 @@ pub fn round(project: &Project) -> Result<()> {
         })
         .collect();
     if reads.iter().all(|(_, read)| matches!(read, Ok((_, None)))) {
+        let none = reads.iter().filter_map(|(service, read)| {
+            let (branch, _) = read.as_ref().ok()?;
+            Some(PullWait::none(service, branch))
+        });
+        waits.change(|waits| waits.set_pulls(none.collect()));
         return Ok(());
     }
     // Read the board again, with the lock, just before the write, as the commit check does.
-    let (lines, notes) = change(&state, |board| {
+    let (lines, notes, found) = change(&state, |board| {
         let mut lines = Vec::new();
         let mut notes = Vec::new();
+        let mut found = Vec::new();
         for (service, read) in &reads {
-            match read {
+            found.push(match read {
                 Ok((branch, Some(pull))) => {
-                    lines.extend(update(project, board, service, branch, pull))
+                    let (line, wait) = update(project, board, service, branch, pull);
+                    lines.extend(line);
+                    wait
                 }
-                Ok((_, None)) => {}
-                Err(error) => notes.extend(problem(board, service, &format!("{error:#}"))),
-            }
+                Ok((branch, None)) => PullWait::none(service, branch),
+                Err(error) => {
+                    let cause = format!("{error:#}");
+                    notes.extend(problem(board, service, &cause));
+                    PullWait {
+                        service: service.clone(),
+                        problem: Some(cause),
+                        ..PullWait::default()
+                    }
+                }
+            });
         }
-        Ok((lines, notes))
+        Ok((lines, notes, found))
     })?;
+    waits.change(|waits| waits.set_pulls(found));
     for note in notes {
         log::write(&state, &note);
     }

@@ -5,6 +5,7 @@ pub mod git;
 pub mod github;
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// The state of the account of the person at the VCS host.
@@ -38,7 +39,7 @@ impl Visibility {
 }
 
 /// The state of a pull request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum PullState {
     Open,
@@ -48,7 +49,7 @@ pub enum PullState {
 }
 
 /// The result of a check of a pull request. The names are the buckets of `gh pr checks` (gh 2.100.0).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     #[serde(rename = "pass")]
     Success,
@@ -75,12 +76,17 @@ impl Outcome {
     }
 }
 
-/// A check of a pull request.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+/// A check of a pull request, in the form of `gh pr checks` (gh 2.100.0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     pub name: String,
     #[serde(rename = "bucket")]
     pub outcome: Outcome,
+    /// The start and the end. The end of a check that runs is in the year 1.
+    #[serde(rename = "startedAt", default)]
+    pub started: String,
+    #[serde(rename = "completedAt", default)]
+    pub ended: String,
 }
 
 /// The result of all the checks of a pull request.
@@ -96,7 +102,7 @@ pub enum Checks<'a> {
 }
 
 /// A pull request of a branch.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequest {
     pub number: u64,
     pub url: String,
@@ -116,20 +122,30 @@ impl PullRequest {
         if self.checks.is_empty() {
             return Checks::None;
         }
-        if self.checks.iter().any(|c| c.outcome == Outcome::Running) {
+        if self.ended() < self.checks.len() {
             return Checks::Running;
         }
-        let failed: Vec<&str> = self
-            .checks
-            .iter()
-            .filter(|check| matches!(check.outcome, Outcome::Failure | Outcome::Cancelled))
-            .map(|check| check.name.as_str())
-            .collect();
+        let failed = self.failed();
         if failed.is_empty() {
             Checks::Passed
         } else {
             Checks::Failed(failed)
         }
+    }
+
+    /// The number of the checks that ended, also the skipped ones.
+    pub fn ended(&self) -> usize {
+        let ended = |check: &&Check| check.outcome != Outcome::Running;
+        self.checks.iter().filter(ended).count()
+    }
+
+    /// The names of the checks that ended with no success.
+    pub fn failed(&self) -> Vec<&str> {
+        self.checks
+            .iter()
+            .filter(|check| matches!(check.outcome, Outcome::Failure | Outcome::Cancelled))
+            .map(|check| check.name.as_str())
+            .collect()
     }
 }
 

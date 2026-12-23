@@ -2155,6 +2155,11 @@ fn sc341_a_popup_whose_terminal_goes_away() {
             json(serde_json::json!({ "close": close_choice() })),
             CANCEL,
         ),
+        (
+            "wait",
+            json(serde_json::json!({ "wait": wait_choice("pull", folder.path()) })),
+            loopness::ui::dialog::CLOSE,
+        ),
     ];
     for (kind, data, answer) in &kinds {
         // The output goes away: the first draw fails.
@@ -2208,42 +2213,57 @@ fn sc341_a_popup_whose_terminal_goes_away() {
         server.raw(&["kill-window", "-t", &id]);
         assert_eq!(code(child), Some(CANCEL), "{root:?}");
     }
-    // The sync popup reads the size of its terminal each second. After a resize to 80 cells, it
-    // draws its frame again: the title has (80 - 14) / 2 = 33 cells before it.
-    let (tty, id) = window();
-    let out = folder.path().join("resize.out");
-    let data = json(serde_json::json!({ "sync": sync_choice() }));
-    std::fs::write(&stty_log, "").unwrap();
-    let begin = Instant::now();
-    let child = spawn(&data, &tty, std::fs::File::create(&out).unwrap().into());
-    drawn(&out);
-    std::thread::sleep(Duration::from_millis(1500));
-    server.raw(&["resize-window", "-t", &id, "-x", "80", "-y", "40"]);
-    let title = format!(
-        "m{}\x1b[38;2;255;255;255;48;2;255;136;0;1mWORK SYNC  api",
-        " ".repeat(33)
-    );
-    let start = Instant::now();
-    while !std::fs::read_to_string(&out)
-        .unwrap_or_default()
-        .contains(&title)
-    {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "no frame of 80 cells"
+    // The live popups read the size of their terminal each second. After a resize to 80 cells, they
+    // draw their frame again: the title of 14 cells has (80 - 14) / 2 = 33 cells before it.
+    let wait = wait_choice("pull", folder.path());
+    for (data, title, answer) in [
+        (
+            serde_json::json!({ "sync": sync_choice() }),
+            "WORK SYNC  api",
+            CANCEL,
+        ),
+        (
+            serde_json::json!({ "wait": wait }),
+            "WAITS FOR  api",
+            loopness::ui::dialog::CLOSE,
+        ),
+    ] {
+        let (tty, id) = window();
+        let out = folder.path().join("resize.out");
+        let data = json(data);
+        std::fs::write(&stty_log, "").unwrap();
+        let begin = Instant::now();
+        let child = spawn(&data, &tty, std::fs::File::create(&out).unwrap().into());
+        drawn(&out);
+        std::thread::sleep(Duration::from_millis(1500));
+        server.raw(&["resize-window", "-t", &id, "-x", "80", "-y", "40"]);
+        let title = format!(
+            "m{}\x1b[38;2;255;255;255;48;2;255;136;0;1m{title}",
+            " ".repeat(33)
         );
-        std::thread::sleep(Duration::from_millis(100));
+        let start = Instant::now();
+        while !std::fs::read_to_string(&out)
+            .unwrap_or_default()
+            .contains(&title)
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "no frame of 80 cells"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        server.raw(&["kill-window", "-t", &id]);
+        assert_eq!(code(child), Some(answer));
+        // It reads the size 1 time each second, not at each frame of the spinner (80 ms) or of the
+        // loader (150 ms).
+        let reads = std::fs::read_to_string(&stty_log)
+            .unwrap()
+            .lines()
+            .filter(|line| *line == "size")
+            .count();
+        let seconds = begin.elapsed().as_secs() as usize;
+        assert!(reads <= seconds + 2, "{reads} reads in {seconds} s");
     }
-    server.raw(&["kill-window", "-t", &id]);
-    assert_eq!(code(child), Some(CANCEL));
-    // It reads the size 1 time each second, not at each frame of the spinner (80 ms).
-    let reads = std::fs::read_to_string(&stty_log)
-        .unwrap()
-        .lines()
-        .filter(|line| *line == "size")
-        .count();
-    let seconds = begin.elapsed().as_secs() as usize;
-    assert!(reads <= seconds + 2, "{reads} reads in {seconds} s");
     // A close of a worktree whose command cannot start: its folder does not exist. The popup shows
     // the error, and it ends with its terminal.
     let data = json(serde_json::json!({
@@ -2320,6 +2340,13 @@ fn sc582_each_kind_of_popup_scrolls() {
     });
     close.commit_files = vec!["own.txt".to_string()];
     let folder = tempfile::TempDir::new().unwrap();
+    wait_board(folder.path(), "pr", "");
+    let checks: Vec<_> = (1..=20)
+        .map(|number| serde_json::json!({ "name": format!("check-{number}"), "bucket": "pass" }))
+        .collect();
+    let checks = serde_json::Value::from(checks);
+    let open = loopness::vcs::PullState::Open;
+    wait_pull(folder.path(), PULL_URL, open, checks, None);
     // The popup, a text of its first rows, a text of its last row, and the button of its footer.
     for (data, first, last, button) in [
         (question, "Go on?", "the-end", " Yes "),
@@ -2346,6 +2373,12 @@ fn sc582_each_kind_of_popup_scrolls() {
             "CLOSE WORKTREE",
             "own.txt",
             " OK",
+        ),
+        (
+            serde_json::json!({ "wait": wait_choice("pull", folder.path()) }),
+            "WAITS FOR",
+            "Next:",
+            " Open on GitHub",
         ),
     ] {
         let file = folder.path().join("data.json");
@@ -2429,4 +2462,421 @@ fn sc342_the_data_of_a_popup_that_is_not_valid() {
         error.contains("cannot read the data of the popup in"),
         "{error}"
     );
+}
+
+/// A click on a row of `WAITS` of `kind` in a project with the state folder `state`.
+fn wait_choice(kind: &str, state: &std::path::Path) -> loopness::ui::wait::WaitChoice {
+    serde_json::from_value(serde_json::json!({
+        "kind": kind, "service": "api", "folder": "~/shop/api", "tasks": ["B33"], "dispatch": false,
+        "state": state, "root": state,
+    }))
+    .unwrap()
+}
+
+/// Write the board file with the task B33 of `api`, and a task of a different service.
+fn wait_board(state: &std::path::Path, status: &str, note: &str) {
+    let task = |id: &str, service: &str, status: &str, note: &str| {
+        serde_json::json!({
+            "id": id, "service": service, "title": "Move the board", "status": status, "note": note,
+            "ship_at": "2026-12-12T11:39:00Z",
+            "created": "2026-12-12T10:00:00Z", "updated": "2026-12-12T11:00:00Z",
+        })
+    };
+    let items = [
+        task("B33", "api", status, note),
+        task("B34", "web", "pr", ""),
+    ];
+    let board = serde_json::json!({ "next": 35, "items": items });
+    std::fs::write(state.join("board.json"), board.to_string()).unwrap();
+}
+
+/// Write `waits.json` with the pull request 83 of `api`: its URL, its state, its checks and the
+/// problem of the last read.
+fn wait_pull(
+    state: &std::path::Path,
+    url: &str,
+    pull: loopness::vcs::PullState,
+    checks: serde_json::Value,
+    problem: Option<&str>,
+) {
+    let waits = serde_json::json!({ "pulls": [{
+        "service": "api", "branch": "feat/waits", "read": "2026-12-12T12:01:10Z",
+        "problem": problem, "tasks": ["B33"], "since": "2026-12-12T11:39:00Z",
+        "pull": { "number": 83, "url": url, "base": "main", "head": "abc", "state": pull,
+                  "mergeable": null, "merge_commit": null, "checks": checks },
+    }]});
+    std::fs::write(state.join("waits.json"), waits.to_string()).unwrap();
+}
+
+const PULL_URL: &str = "https://github.com/octo/api/pull/83";
+/// 2026-12-12T12:01:30Z.
+fn wait_now() -> i64 {
+    loopness::messaging::log::parse_stamp("2026-12-12T12:01:30Z").unwrap()
+}
+
+fn wait_frame(popup: &loopness::ui::wait::WaitPopup) -> Frame {
+    popup.frame(90, 34, wait_now(), std::time::Duration::ZERO)
+}
+
+/// The rows of the popup that have a text, with no space at the 2 ends.
+fn wait_texts(popup: &loopness::ui::wait::WaitPopup) -> Vec<String> {
+    let text = texts(&wait_frame(popup));
+    let rows = text.lines().map(|row| row.trim().to_string());
+    rows.filter(|row| !row.is_empty()).collect()
+}
+
+fn wait_check(name: &str, bucket: &str, start: &str, end: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": name, "bucket": bucket,
+        "startedAt": format!("2026-12-12T{start}:00Z"), "completedAt": end,
+    })
+}
+
+#[test]
+fn sc587_the_frame_of_the_popup_of_a_pull_request() {
+    use loopness::ui::wait::WaitPopup;
+    use loopness::vcs::PullState;
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    wait_board(state, "pr", "");
+    let year_1 = "0001-01-01T00:00:00Z";
+    wait_pull(
+        state,
+        PULL_URL,
+        PullState::Open,
+        serde_json::json!([
+            wait_check("checks (ubuntu)", "pass", "11:40", "2026-12-12T11:52:00Z"),
+            wait_check("mutants (2 of 8)", "pending", "11:46", year_1),
+            wait_check("docs", "skipping", "11:40", "2026-12-12T11:40:00Z"),
+            wait_check("quality", "fail", "11:40", "2026-12-12T11:48:00Z"),
+            wait_check("release", "skipping", "11:40", "2026-12-12T11:40:00Z"),
+            { "name": "old", "bucket": "cancel", "startedAt": year_1, "completedAt": year_1 },
+            { "name": "status", "bucket": "pass", "startedAt": "1970-01-01T00:00:00Z",
+              "completedAt": "2026-12-12T11:52:00Z" },
+        ]),
+        None,
+    );
+    // The local time is 1 hour east of UTC.
+    let mut popup = WaitPopup::new(wait_choice("pull", state), 3600);
+    popup.read();
+
+    let rows = wait_texts(&popup);
+
+    let expected = [
+        "WAITS FOR  api",
+        "The board waits for the checks of pull request 83.",
+        "Task:    B33 Move the board",
+        "Branch:  feat/waits",
+        PULL_URL,
+        "6 of 7 checks ended.  Since 12:39 (22 min).  Last read: 13:01:10.",
+        "✗ quality            8 min",
+        "✗ old",
+        "▂ mutants (2 of 8)  15 min",
+        "✓ checks (ubuntu)   12 min",
+        "✓ status",
+        "– 2 skipped",
+        "Next: the Architect gets CHECKS PASSED or CHECKS FAILED, and continues the loop.",
+    ];
+    assert_eq!(rows[..expected.len()], expected);
+    // The loader has the next character after 150 ms.
+    let later = popup.frame(90, 34, wait_now(), std::time::Duration::from_millis(150));
+    assert!(!texts(&later).contains("▂ mutants"));
+    assert!(texts(&later).contains("mutants (2 of 8)  15 min"));
+
+    // The 2 buttons, and their keys.
+    use loopness::ui::wait::WaitAnswer::{Close, Open};
+    let frame = wait_frame(&popup);
+    let answer = |input: &[u8]| popup.answer(input, &frame.areas).0;
+    assert_eq!(answer(&click_label(&frame, "Open on GitHub")), Some(Open));
+    assert_eq!(answer(&click_label(&frame, "Close")), Some(Close));
+    for (key, expected) in [
+        ("o", Some(Open)),
+        ("O", Some(Open)),
+        ("c", Some(Close)),
+        ("C", Some(Close)),
+        ("\r", Some(Close)),
+        ("\n", Some(Close)),
+        ("xo", Some(Open)),
+        ("x", None),
+    ] {
+        assert_eq!(answer(key.as_bytes()), expected, "{key:?}");
+    }
+    // Half a mouse sequence waits for its rest.
+    let (none, rest) = popup.answer(b"\x1b[<0;1", &frame.areas);
+    assert_eq!((none, rest), (None, b"\x1b[<0;1".to_vec()));
+
+    // A narrow popup cuts a long name, and the time stays.
+    let narrow = popup.frame(30, 60, wait_now(), std::time::Duration::ZERO);
+    // A long text after a label continues below its start.
+    let rows = texts(&narrow);
+    assert!(rows.contains("  Task:    B33 Move the"), "{rows}");
+    assert!(rows.contains("\n           board"), "{rows}");
+    assert!(
+        texts(&narrow).contains("▂ mutants (2 of   15 min"),
+        "{}",
+        texts(&narrow)
+    );
+}
+
+#[test]
+fn sc587_the_states_and_the_end_in_the_popup() {
+    use loopness::ui::wait::WaitPopup;
+    use loopness::vcs::PullState;
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    let mut popup = WaitPopup::new(wait_choice("pull", state), 0);
+    // A board file that is not valid changes nothing.
+    std::fs::write(state.join("board.json"), "{").unwrap();
+    popup.read();
+    assert!(!texts(&wait_frame(&popup)).contains("The wait ended."));
+    // No read yet, then a read with no pull request.
+    wait_board(state, "pr", "");
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(rows[1], "The board waits for the pull request of api.");
+    assert_eq!(
+        rows[3],
+        "Since 11:00 (1 h).  The board did not read it yet."
+    );
+    assert_eq!(
+        rows[4],
+        "Next: the service opens the pull request. Then the board waits for its checks."
+    );
+    assert!(!texts(&wait_frame(&popup)).contains("Open on GitHub"));
+    // The key does nothing with no URL.
+    popup.open();
+    popup.collect();
+
+    let pass = || serde_json::json!({ "name": "tests", "bucket": "pass" });
+    let fail = || serde_json::json!({ "name": "lint", "bucket": "fail" });
+    for (pull, checks, first, next) in [
+        (
+            PullState::Open,
+            serde_json::json!([]),
+            "The board waits for the checks of pull request 83.",
+            "Next: when no check comes in the 120 seconds",
+        ),
+        (
+            PullState::Open,
+            serde_json::json!([pass()]),
+            "The checks of pull request 83 passed. The Architect got CHECKS PASSED.",
+            "Next: the Architect merges the pull request, and the task ends.",
+        ),
+        (
+            PullState::Open,
+            serde_json::json!([pass(), fail()]),
+            "1 check of pull request 83 failed. The Architect got CHECKS FAILED.",
+            "Next: the Architect sends the cause to the service.",
+        ),
+        (
+            PullState::Merged,
+            serde_json::json!([pass()]),
+            "Pull request 83 is merged.",
+            "Next: the Architect ends the task.",
+        ),
+        (
+            PullState::Closed,
+            serde_json::json!([pass()]),
+            "Pull request 83 is closed with no merge.",
+            "Next: a person or the Architect decides.",
+        ),
+    ] {
+        let none = checks == serde_json::json!([]);
+        wait_pull(state, PULL_URL, pull, checks, Some("no network"));
+        popup.read();
+        let rows = wait_texts(&popup);
+        assert_eq!(rows[1], first);
+        assert!(!rows.iter().any(|row| row.contains("skipped")), "{rows:#?}");
+        let found = rows.iter().any(|row| row.starts_with(next));
+        assert!(found, "no `{next}` in {rows:#?}");
+        assert!(rows.contains(&"The board cannot read GitHub: no network".to_string()));
+        let start = if none { "Since 11:39" } else { "1 of 1 check " };
+        let start = if first.starts_with("1 check") {
+            "2 of 2 checks "
+        } else {
+            start
+        };
+        assert!(rows[5].starts_with(start), "{}", rows[5]);
+    }
+
+    // No check: the message to the Architect counts only for the head commit of the pull request.
+    let none = serde_json::json!([]);
+    wait_pull(state, PULL_URL, PullState::Open, none, None);
+    for (head, told, first, next) in [
+        (
+            "abc",
+            serde_json::json!([]),
+            "The board waits for",
+            "when no check",
+        ),
+        (
+            "old",
+            serde_json::json!(["nocheck"]),
+            "The board waits for",
+            "when no check",
+        ),
+        (
+            "abc",
+            serde_json::json!(["nocheck"]),
+            "Pull request 83 has no check. The Architect got CHECKS NONE.",
+            "the Architect merges the pull request, and the task ends.",
+        ),
+    ] {
+        let mut board = loopness::board::load(state).unwrap();
+        let seen = serde_json::json!({
+            "branch": "feat/waits", "head": head, "since": "2026-12-12T11:39:00Z", "told": told,
+        });
+        board.items[0].pull = Some(serde_json::from_value(seen).unwrap());
+        loopness::board::save(state, &board).unwrap();
+        popup.read();
+        let rows = wait_texts(&popup);
+        assert!(rows[1].starts_with(first), "{head} {told}: {rows:#?}");
+        let next = format!("Next: {next}");
+        assert!(rows.iter().any(|row| row.starts_with(&next)), "{rows:#?}");
+    }
+
+    // The end of the wait: the last read stays, also when a new read has a different pull request.
+    wait_board(state, "done", "merged abc1234");
+    std::fs::write(state.join("waits.json"), "{}").unwrap();
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(rows[1], "The wait ended.");
+    assert_eq!(rows[2], "Task:    B33 Move the board");
+    assert_eq!(rows[3], "B33 is done: merged abc1234");
+    assert!(rows.contains(&PULL_URL.to_string()), "{rows:#?}");
+    assert!(
+        !rows.iter().any(|row| row.starts_with("Next:")),
+        "{rows:#?}"
+    );
+    wait_board(state, "build", "");
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], "B33 is in build");
+    // The task is not on the board: the popup keeps its title.
+    std::fs::write(state.join("board.json"), r#"{"next": 35, "items": []}"#).unwrap();
+    popup.read();
+    let rows = wait_texts(&popup);
+    let expected = [
+        "The wait ended.",
+        "Task:    B33 Move the board",
+        "B33 is not on the board now.",
+    ];
+    assert_eq!(rows[1..4], expected);
+    assert!(!texts(&wait_frame(&popup)).contains("in build"));
+
+    // 1 of the 2 tasks of a wait is not on the board.
+    wait_board(state, "done", "merged abc1234");
+    let mut choice = wait_choice("pull", state);
+    choice.tasks.insert(0, "B7".to_string());
+    let mut popup = WaitPopup::new(choice, 0);
+    popup.read();
+    let expected = [
+        "The wait ended.",
+        "Task:    B33 Move the board",
+        "B7 is not on the board now.",
+        "B33 is done: merged abc1234",
+    ];
+    assert_eq!(wait_texts(&popup)[1..5], expected);
+}
+
+#[test]
+fn sc587_a_hostile_waits_file() {
+    use loopness::ui::wait::WaitPopup;
+    use loopness::vcs::PullState;
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    wait_board(state, "pr", "");
+    let hostile = "\u{1b}]0;MARK\u{7}\u{1b}[2Jna\nme\u{9b}31m";
+    for url in [
+        "https://github.com/octo/api/pull/83\u{1b}[31m",
+        "--web",
+        "http://github.com/octo/api/pull/83",
+        "https://github.com/octo/api/pull/",
+        "https://github.com/octo/api/pull/83/files",
+        "https://github.com/octo/api/issues/83",
+        "https://github.com//api/pull/83",
+        "https://git hub.com/octo/api/pull/83",
+        "https://github.com/octo/a?i/pull/83",
+        "file:///octo/api/pull/83",
+    ] {
+        assert!(!loopness::vcs::github::is_pull_url(url), "{url}");
+        let checks = serde_json::json!([{ "name": hostile, "bucket": "pass" }]);
+        wait_pull(state, url, PullState::Open, checks, Some(hostile));
+        let mut popup = WaitPopup::new(wait_choice("pull", state), 0);
+        popup.read();
+        let frame = wait_frame(&popup);
+        let rows = frame.rows.join("");
+        // Only the colors of the popup itself are escape sequences.
+        let own = |part: &str| {
+            let end = part.find(|c: char| c.is_ascii_alphabetic());
+            part.starts_with('[') && end.is_some_and(|at| "mKH".contains(&part[at..=at]))
+        };
+        assert!(rows.split('\x1b').skip(1).all(own), "{rows:?}");
+        assert!(!rows.contains(['\u{7}', '\u{9b}', '\n']), "{rows:?}");
+        assert!(texts(&frame).contains("]0;MARK[2Jname31m"));
+        assert!(!texts(&frame).contains("Open on GitHub"), "{url}");
+    }
+    for url in [PULL_URL, "https://git.example.com/a-b/c_d.e/pull/1"] {
+        assert!(loopness::vcs::github::is_pull_url(url), "{url}");
+    }
+}
+
+#[test]
+fn sc588_the_frame_of_the_popup_of_a_commit() {
+    use loopness::ui::wait::WaitPopup;
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    wait_board(state, "ship", "");
+    let mut popup = WaitPopup::new(wait_choice("commit", state), 0);
+    popup.read();
+    assert_eq!(
+        wait_texts(&popup)[4],
+        "Since 11:39 (22 min).  The board did not look yet."
+    );
+    let commit = |files: usize, problem: Option<&str>| {
+        let waits = serde_json::json!({ "commits": [{
+            "service": "api", "read": "2026-12-12T12:01:10Z", "files": files, "problem": problem,
+        }]});
+        std::fs::write(state.join("waits.json"), waits.to_string()).unwrap();
+    };
+    commit(4, None);
+    popup.read();
+
+    let rows = wait_texts(&popup);
+
+    let expected = [
+        "WAITS FOR  api",
+        "The board waits for your commit in api.",
+        "Task:    B33 Move the board",
+        "Folder:  ~/shop/api",
+        "4 uncommitted files.  Since 11:39 (22 min).  Last look: 12:01:10.",
+        "Next: The board looks each 30 seconds. After your commit, the task is done, and the",
+        "Architect gets COMMITTED.",
+    ];
+    assert_eq!(rows[..expected.len()], expected);
+    assert!(!texts(&wait_frame(&popup)).contains("Open on GitHub"));
+    commit(1, None);
+    popup.read();
+    assert!(wait_texts(&popup)[4].starts_with("1 uncommitted file.  Since"));
+    commit(0, Some("not a git repository"));
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert!(rows[4].starts_with("Since 11:39"), "{rows:#?}");
+    assert_eq!(
+        rows[5],
+        "The board cannot read the folder: not a git repository"
+    );
+
+    let mut choice = wait_choice("commit", state);
+    choice.dispatch = true;
+    let mut popup = WaitPopup::new(choice, 0);
+    popup.read();
+    assert_eq!(
+        wait_texts(&popup)[1],
+        "The board waits for the ship dispatch of the Architect, or for your commit in api."
+    );
+    wait_board(state, "done", "committed abc1234");
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(rows[1], "The wait ended.");
+    assert_eq!(rows[3], "B33 is done: committed abc1234");
 }

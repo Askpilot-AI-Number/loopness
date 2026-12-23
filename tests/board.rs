@@ -4,7 +4,7 @@
 
 mod common;
 
-use loopness::board::frame::{self, Cell, ServiceRow, Services, Tasks};
+use loopness::board::frame::{self, Cell, ServiceRow, Services, Tasks, WaitList};
 use loopness::board::git::State;
 use loopness::board::{Board, Item, Status, pane};
 use std::time::{Duration, Instant};
@@ -493,7 +493,15 @@ fn sc247_the_cells_of_a_worktree() {
         folder: String::new(),
     }];
     let list = work_list(rows, &titles, &worktrees, true);
-    let shown = frame::pane(&loopness::board::Board::default(), &[], &list, 40, 0, 0);
+    let shown = frame::pane(
+        &loopness::board::Board::default(),
+        &[],
+        &list,
+        &WaitList::default(),
+        40,
+        0,
+        0,
+    );
     let row_of = |key: &str| {
         *shown
             .rows
@@ -576,7 +584,15 @@ fn sc311_the_edges_of_the_frame() {
         }]
     };
     let list = work_list(rows(), &titles, &worktrees, true);
-    let shown = frame::pane(&Board::default(), &[], &list, 30, 0, 0);
+    let shown = frame::pane(
+        &Board::default(),
+        &[],
+        &list,
+        &WaitList::default(),
+        30,
+        0,
+        0,
+    );
     let api = *shown
         .rows
         .iter()
@@ -649,7 +665,15 @@ fn sc311_the_edges_of_the_frame() {
         .find(|line| line.contains(".loopness/works/fix/tree/api"))
         .unwrap_or_else(|| panic!("no worktree row: {lines:#?}"));
     assert_eq!(tree.trim_end(), "   .loopness/works/fix/tree/api");
-    let shown = frame::pane(&Board::default(), &[], &bare, 30, 0, 0);
+    let shown = frame::pane(
+        &Board::default(),
+        &[],
+        &bare,
+        &WaitList::default(),
+        30,
+        0,
+        0,
+    );
     assert!(
         !shown.rows.values().any(|name| name == "architect"),
         "{:?}",
@@ -788,6 +812,7 @@ fn sc166_the_tooltip_of_each_button_of_the_board() {
         &board,
         &[],
         &pane_list(rows, &titles, width, None, ""),
+        &WaitList::default(),
         30,
         0,
         0,
@@ -1070,7 +1095,15 @@ fn main_frame(
         color: false,
         ..pane_list(rows, &titles, 50, None, "")
     };
-    frame::pane(&long_board(), &[], &list, height, scroll, services_scroll)
+    frame::pane(
+        &long_board(),
+        &[],
+        &list,
+        &WaitList::default(),
+        height,
+        scroll,
+        services_scroll,
+    )
 }
 
 #[test]
@@ -1163,7 +1196,15 @@ fn sc509_the_click_areas_after_a_scroll() {
         shop_row("web", Cell::Closed, &clean, false),
     ];
     let list = work_list(rows, &titles, &worktrees, true);
-    let work = frame::pane(&Board::default(), &[], &list, 30, 0, 2);
+    let work = frame::pane(
+        &Board::default(),
+        &[],
+        &list,
+        &WaitList::default(),
+        30,
+        0,
+        2,
+    );
     let at = work
         .lines
         .iter()
@@ -1200,7 +1241,15 @@ fn sc510_a_low_pane() {
     ];
     let list = work_list(rows, &titles, &worktrees, true);
 
-    let shown = frame::pane(&Board::default(), &[], &list, 20, 0, 0);
+    let shown = frame::pane(
+        &Board::default(),
+        &[],
+        &list,
+        &WaitList::default(),
+        20,
+        0,
+        0,
+    );
 
     let lines = &shown.lines;
     assert_eq!(lines.len(), 20, "{lines:#?}");
@@ -1212,6 +1261,440 @@ fn sc510_a_low_pane() {
     assert_eq!(lines[16], " work: fix");
     assert_eq!(lines[17], " ~/work/shop/.loopness/works/fix");
     assert_eq!(lines[19], " loopness v0.0.1");
+}
+
+/// The data of the tests of the section `WAITS` (SC583 to SC590).
+mod waits_section {
+    use super::{item, long_board, on_branch, pane_list, shop_row, strip};
+    use loopness::board::frame::{self, Cell, PaneFrame, Services, Tips, WaitList};
+    use loopness::board::pull;
+    use loopness::board::waits::{self, CommitWait, Kind, PullWait, Store, Waits};
+    use loopness::board::{Board, Item, Status};
+    use loopness::config::Ship;
+    use loopness::messaging::log::parse_stamp;
+    use loopness::vcs::{Check, Outcome, PullRequest, PullState};
+    use std::time::Duration;
+
+    const HEAD: &str = "2026-12-12T11:39:00Z";
+    const NOW: &str = "2026-12-12T12:01:30Z";
+
+    pub fn check(name: &str, outcome: Outcome) -> Check {
+        Check {
+            name: name.to_string(),
+            outcome,
+            started: String::new(),
+            ended: String::new(),
+        }
+    }
+
+    /// Pull request 83 with `passed`, `failed`, `skipped` and `running` checks.
+    fn pull(passed: usize, failed: usize, skipped: usize, running: usize) -> PullRequest {
+        let mut checks = vec![check("tests", Outcome::Success); passed];
+        checks.extend(vec![check("quality", Outcome::Failure); failed]);
+        checks.extend(vec![check("docs", Outcome::Skipped); skipped]);
+        checks.extend(vec![check("mutants", Outcome::Running); running]);
+        PullRequest {
+            number: 83,
+            url: "https://github.com/octo/api/pull/83".to_string(),
+            base: "main".to_string(),
+            head: "a".repeat(40),
+            state: PullState::Open,
+            mergeable: None,
+            merge_commit: None,
+            checks,
+        }
+    }
+
+    fn read(pull: Option<PullRequest>) -> Waits {
+        Waits {
+            pulls: vec![PullWait {
+                tasks: vec!["B1".to_string()],
+                since: HEAD.to_string(),
+                pull,
+                ..PullWait::none("api", "feat/x")
+            }],
+            commits: Vec::new(),
+        }
+    }
+
+    fn board_of(items: Vec<Item>) -> Board {
+        Board { next: 9, items }
+    }
+
+    fn pr_board() -> Board {
+        board_of(vec![item("B1", "api", "Login", Status::Pr)])
+    }
+
+    /// The text of the only row.
+    fn text(board: &Board, waits: &Waits, ship: Ship) -> String {
+        let rows = waits::rows(board, waits, ship);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        rows[0].text.clone()
+    }
+
+    /// The pane of `height` rows and `width` cells with the service `api` and the section of `rows`.
+    fn pane(
+        board: &Board,
+        rows: Vec<waits::Row>,
+        (width, height): (usize, usize),
+        (scroll, waits_scroll): (usize, usize),
+        (color, hover): (bool, Option<&str>),
+    ) -> PaneFrame {
+        let state = on_branch("main");
+        let titles = vec!["main".to_string(), "files".to_string()];
+        let services = vec![shop_row("api", Cell::Closed, &state, false)];
+        let list = Services {
+            color,
+            ..pane_list(services, &titles, width, hover, "")
+        };
+        let waits = WaitList {
+            rows,
+            now: parse_stamp(NOW).unwrap(),
+            scroll: waits_scroll,
+        };
+        frame::pane(board, &[], &list, &waits, height, scroll, 0)
+    }
+
+    #[test]
+    fn sc583_the_section_in_the_frame() {
+        let mut board = long_board();
+        board.items.push(item("B40", "api", "Logout", Status::Pr));
+        board.items.push(item("B1", "api", "Login", Status::Pr));
+        let rows = waits::rows(&board, &read(Some(pull(14, 0, 1, 6))), Ship::Ask);
+        assert_eq!(rows.len(), 1, "2 tasks of 1 service have 1 row: {rows:?}");
+
+        for scroll in [0, 7] {
+            let shown = pane(&board, rows.clone(), (50, 40), (scroll, 0), (false, None));
+
+            let lines = &shown.lines;
+            assert_eq!(lines.len(), 40);
+            let title = lines.iter().position(|line| line == " WAITS (1)").unwrap();
+            assert_eq!(shown.waits_top, title + 1);
+            assert_eq!(
+                lines[title + 1],
+                " ▅ api  PR 83: 15 of 21 checks             22 min"
+            );
+            assert_eq!(lines[title + 1].chars().count(), 49);
+            assert_eq!(lines[title + 2], "");
+            assert!(lines[title + 3].starts_with(" SERVICES"), "{lines:#?}");
+            assert_eq!(shown.services_top, title + 3);
+            assert!(lines[title - 1].starts_with(&format!(" lines: {scroll} above,")));
+            let key = shown.rows.get(&(title + 2)).map(String::as_str);
+            assert_eq!(key, Some("wait:pr:api"));
+            assert_eq!(shown.rows.get(&(title + 1)), None, "the title is no row");
+        }
+
+        // The time goes away first, then the end of the text.
+        let narrow = |width: usize| {
+            let shown = pane(&board, rows.clone(), (width, 40), (0, 0), (false, None));
+            shown.lines[shown.waits_top].clone()
+        };
+        assert_eq!(narrow(41), " ▅ api  PR 83: 15 of 21 checks    22 min");
+        assert_eq!(narrow(39), " ▅ api  PR 83: 15 of 21 checks  22 min");
+        assert_eq!(narrow(38), " ▅ api  PR 83: 15 of 21 checks");
+        assert_eq!(narrow(20), " ▅ api  PR 83: 15 o");
+    }
+
+    #[test]
+    fn sc583_the_hover_row_and_the_tooltip() {
+        let board = board_of(vec![
+            item("B1", "api", "Login", Status::Pr),
+            item("B2", "api", "Logout", Status::Ship),
+        ]);
+        let rows = waits::rows(&board, &Waits::default(), Ship::Person);
+        let hover = Some("wait:pr:api");
+
+        let shown = pane(&board, rows, (60, 40), (0, 0), (true, hover));
+
+        let first = shown.waits_top;
+        let title = &shown.lines[first - 1];
+        assert!(title.starts_with("\x1b[38;5;231;48;5;16;1m WAITS (2)"));
+        assert!(shown.lines[first].starts_with("\x1b[38;5;231;48;5;237m"));
+        assert!(shown.lines[first + 1].starts_with("\x1b[38;5;231;48;5;16m"));
+        for at in [first, first + 1] {
+            assert!(shown.lines[at].contains("\x1b[38;5;214m▅"));
+        }
+        assert!(strip(&shown.lines[first]).starts_with(" ▅ api  the pull request"));
+        let tips = Tips {
+            agents: &["architect", "codereview"],
+            opened: &[],
+            board: &board,
+            runtimes: &Default::default(),
+            worktrees: None,
+            base: "main",
+        };
+        assert_eq!(
+            frame::tooltip(5, first + 1, 60, &shown, &tips),
+            "Show the pull request that the board waits for in api."
+        );
+        assert_eq!(
+            frame::tooltip(5, first + 2, 60, &shown, &tips),
+            "Show the commit that the board waits for in api."
+        );
+
+        // The loader: 1 character each 150 ms, over the cell of the loader of each row.
+        let at = |ms: u64| frame::loaders(&shown, hover, Duration::from_millis(ms));
+        let marks = loopness::review::boxes::LOADER;
+        let expected = |mark: char| {
+            format!(
+                "\x1b[{};2H\x1b[38;5;231;48;5;237;38;5;214m{mark}\x1b[0m\x1b[{};2H\x1b[38;5;231;48;5;16;38;5;214m{mark}\x1b[0m",
+                first + 1,
+                first + 2
+            )
+        };
+        assert_eq!(at(0), expected(marks[0]));
+        assert_eq!(at(149), expected(marks[0]));
+        assert_eq!(at(150), expected(marks[1]));
+        assert_eq!(at(1500), expected(marks[0]), "10 frames, then again");
+    }
+
+    #[test]
+    fn sc584_the_text_of_each_state() {
+        let board = pr_board();
+        let of = |waits: &Waits| text(&board, waits, Ship::Person);
+        assert_eq!(of(&Waits::default()), "the pull request");
+        assert_eq!(of(&read(None)), "the pull request");
+        for (pull, expected) in [
+            (pull(0, 0, 0, 0), "PR 83: no check yet"),
+            (pull(14, 0, 1, 6), "PR 83: 15 of 21 checks"),
+            (pull(13, 1, 1, 6), "PR 83: 15 of 21 checks, 1 failed"),
+            (pull(3, 0, 1, 0), "PR 83: passed, the merge is next"),
+            (pull(3, 1, 0, 0), "PR 83: 1 check failed"),
+            (pull(3, 2, 0, 0), "PR 83: 2 checks failed"),
+        ] {
+            assert_eq!(of(&read(Some(pull))), expected);
+        }
+        for (state, expected) in [
+            (PullState::Merged, "PR 83: merged"),
+            (PullState::Closed, "PR 83: closed"),
+        ] {
+            let pull = PullRequest {
+                state,
+                ..pull(1, 0, 0, 1)
+            };
+            assert_eq!(of(&read(Some(pull))), expected);
+        }
+
+        // A read that failed keeps the pull request of the last good read.
+        let failed = || PullWait {
+            service: "api".to_string(),
+            problem: Some("no network".to_string()),
+            ..PullWait::default()
+        };
+        let mut waits = read(Some(pull(1, 0, 0, 1)));
+        let before = waits.pulls[0].clone();
+        waits.set_pulls(vec![failed()]);
+        assert_eq!(of(&waits), "PR 83: cannot read GitHub");
+        assert_eq!(waits.pulls[0].read, before.read);
+        assert_eq!(waits.pulls[0].pull, before.pull);
+        waits.set_pulls(vec![before.clone()]);
+        assert_eq!(of(&waits), "PR 83: 1 of 2 checks");
+        let mut waits = Waits::default();
+        waits.set_pulls(vec![failed()]);
+        assert_eq!(of(&waits), "the pull request: cannot read GitHub");
+
+        // The pull request has the work of a different task.
+        let mut other = read(Some(pull(1, 0, 0, 1)));
+        other.pulls[0].tasks = vec!["B7".to_string()];
+        assert_eq!(of(&other), "the pull request");
+        other.pulls[0].service = "web".to_string();
+        assert_eq!(of(&other), "the pull request");
+    }
+
+    #[test]
+    fn sc584_the_time_of_the_wait() {
+        let mut board = pr_board();
+        let since =
+            |board: &Board, waits: &Waits| waits::rows(board, waits, Ship::Person)[0].since.clone();
+        let good = read(Some(pull(1, 0, 0, 1)));
+        assert_eq!(since(&board, &good), HEAD);
+        // No pull request: the last change of the oldest task.
+        assert_eq!(since(&board, &read(None)), "2026-12-12T10:00:00Z");
+        let mut second = item("B2", "api", "Logout", Status::Pr);
+        second.updated = "2026-12-12T09:00:00Z".to_string();
+        board.items.push(second);
+        assert_eq!(since(&board, &read(None)), "2026-12-12T09:00:00Z");
+        // After a start: the first read of the head commit, when the task did not change since.
+        board.items.truncate(1);
+        board.items[0].pull = Some(pull::Seen {
+            branch: "feat/x".to_string(),
+            head: "a".repeat(40),
+            since: HEAD.to_string(),
+            told: Vec::new(),
+        });
+        assert_eq!(since(&board, &Waits::default()), HEAD);
+        board.items[0].updated = NOW.to_string();
+        assert_eq!(since(&board, &Waits::default()), NOW);
+
+        let now = parse_stamp(NOW).unwrap();
+        assert_eq!(waits::time_text(HEAD, now), "22 min");
+        assert_eq!(waits::time_text("no time", now), "");
+        for (seconds, expected) in [
+            (-5, "0 min"),
+            (59, "0 min"),
+            (60, "1 min"),
+            (3599, "59 min"),
+            (3600, "1 h"),
+            (7199, "1 h"),
+            (7200, "2 h"),
+        ] {
+            assert_eq!(waits::span(seconds), expected);
+        }
+        assert!(waits::seconds_now() > now);
+    }
+
+    #[test]
+    fn sc585_the_text_of_a_ship_task() {
+        let mut board = board_of(vec![
+            item("B1", "api", "Login", Status::Ship),
+            item("B2", "api", "Logout", Status::Ship),
+        ]);
+        board.items[0].ship_at = Some(NOW.to_string());
+        board.items[1].ship_at = Some(HEAD.to_string());
+        let of = |ship: Ship| text(&board, &Waits::default(), ship);
+        assert_eq!(of(Ship::Person), "your commit");
+        assert_eq!(of(Ship::Ask), "the ship dispatch, or your commit");
+        assert_eq!(of(Ship::Auto), "the ship dispatch, or your commit");
+        let rows = waits::rows(&board, &Waits::default(), Ship::Person);
+        assert_eq!(rows[0].since, HEAD, "the oldest task");
+        assert_eq!(rows[0].key, "wait:ship:api");
+
+        // The pull requests come first, and each kind has its own row.
+        board.items.push(item("B3", "web", "Page", Status::Pr));
+        board.items.push(item("B4", "api", "Mail", Status::Pr));
+        let rows = waits::rows(&board, &Waits::default(), Ship::Person);
+        let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(keys, ["wait:pr:web", "wait:pr:api", "wait:ship:api"]);
+        assert_eq!(waits::of_key("wait:pr:web"), Some((Kind::Pull, "web")));
+        assert_eq!(waits::of_key("wait:ship:api"), Some((Kind::Commit, "api")));
+        for key in ["api", "wait:api", "wait:build:api", "worktree:api"] {
+            assert_eq!(waits::of_key(key), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn sc586_no_wait() {
+        let board = board_of(vec![
+            item("B1", "api", "Login", Status::Build),
+            item("B2", "api", "Logout", Status::Review),
+            item("B3", "web", "Page", Status::Planned),
+        ]);
+        let rows = waits::rows(&board, &read(Some(pull(1, 0, 0, 1))), Ship::Ask);
+        assert_eq!(rows, Vec::new());
+
+        let shown = pane(&board, rows, (50, 24), (0, 0), (false, None));
+
+        assert!(!shown.lines.iter().any(|line| line.contains("WAITS")));
+        assert_eq!(shown.lines.len(), 24);
+        assert_eq!(shown.waits_top, shown.services_top);
+        assert!(shown.lines[shown.services_top].starts_with(" SERVICES"));
+        assert_eq!(frame::loaders(&shown, None, Duration::ZERO), "");
+    }
+
+    #[test]
+    fn sc590_the_limit_of_the_section() {
+        let board = board_of(
+            super::EIGHT
+                .iter()
+                .enumerate()
+                .map(|(at, name)| item(&format!("B{at}"), name, "Work", Status::Ship))
+                .collect(),
+        );
+        let rows = waits::rows(&board, &Waits::default(), Ship::Person);
+        let section = |height: usize, scroll: usize| {
+            let shown = pane(
+                &board,
+                rows.clone(),
+                (60, height),
+                (0, scroll),
+                (false, None),
+            );
+            let lines = shown.lines[shown.waits_top - 1..shown.services_top - 1].to_vec();
+            (lines, shown)
+        };
+
+        let (lines, shown) = section(24, 0);
+        assert_eq!(shown.lines.len(), 24);
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[0], " WAITS (8)");
+        assert!(lines[4].starts_with(" ▅ s4  your commit"), "{lines:#?}");
+        assert_eq!(lines[5], " lines: 0 above, 4 below");
+        // The rows below the title have the keys, and the `lines:` row has none.
+        let keys = |shown: &PaneFrame| -> Vec<(usize, String)> {
+            let top = shown.waits_top;
+            let own = shown
+                .rows
+                .iter()
+                .filter(|(_, key)| key.starts_with("wait:"));
+            own.map(|(y, key)| (y - top, key.replace("wait:ship:", "")))
+                .collect()
+        };
+        let named = |names: [&str; 4]| -> Vec<(usize, String)> {
+            (1..).zip(names.map(str::to_string)).collect()
+        };
+        assert_eq!(keys(&shown), named(["s1", "s2", "s3", "s4"]));
+        // A scroll in its limits, with the keys of the rows that show.
+        let (lines, shown) = section(24, 99);
+        assert_eq!(shown.waits_scroll, 4);
+        assert_eq!(lines[5], " lines: 4 above, 0 below");
+        assert_eq!(keys(&shown), named(["s5", "s6", "s7", "s8"]));
+
+        // 1 row and the `lines:` row at least: each row can show in a low pane.
+        for height in [8, 11] {
+            let (lines, shown) = section(height, 2);
+            assert_eq!(lines.len(), 3, "{lines:#?}");
+            assert_eq!(lines[2], " lines: 2 above, 5 below");
+            assert!(lines[1].starts_with(" ▅ s3"), "{lines:#?}");
+            assert_eq!(keys(&shown), vec![(1, "s3".to_string())]);
+        }
+        assert_eq!(section(15, 0).0.len(), 3);
+        assert_eq!(section(16, 0).0.len(), 4);
+        // All rows fit.
+        let (lines, shown) = section(36, 0);
+        assert_eq!(lines.len(), 9);
+        assert!(lines[8].starts_with(" ▅ s8"), "{lines:#?}");
+        assert_eq!(keys(&shown).len(), 8, "the last row has its key too");
+    }
+
+    #[test]
+    fn sc591_the_file_of_the_reads() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let state = folder.path().join("state");
+        assert_eq!(waits::load(&state), Waits::default(), "no file");
+        std::fs::create_dir(&state).unwrap();
+        let file = state.join(waits::FILE);
+        for bad in ["", "[1", "{\"pulls\": 7}"] {
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(waits::load(&state), Waits::default(), "{bad}");
+        }
+
+        let good = read(Some(pull(1, 1, 1, 1)));
+        std::fs::write(&file, serde_json::to_string(&good).unwrap()).unwrap();
+        assert_eq!(waits::load(&state), good);
+        let store = Store::new(state.clone());
+
+        assert_eq!(waits::load(&state), Waits::default(), "an empty file");
+        assert_eq!(store.get(), Waits::default());
+        store.change(|waits| {
+            *waits = good.clone();
+            waits.commits.push(CommitWait {
+                service: "web".to_string(),
+                files: 4,
+                ..CommitWait::default()
+            });
+        });
+        assert_eq!(waits::load(&state), store.get());
+        assert_eq!(store.get().commit("web").map(|wait| wait.files), Some(4));
+        assert_eq!(store.get().commit("api"), None);
+        let names: Vec<_> = std::fs::read_dir(&state).unwrap().collect();
+        assert_eq!(names.len(), 1, "no temporary file: {names:?}");
+        // The same reads again: no write.
+        std::fs::remove_file(&file).unwrap();
+        store.change(|waits| waits.pulls = good.pulls.clone());
+        assert!(!file.exists());
+        store.change(|waits| waits.pulls.clear());
+        assert_eq!(waits::load(&state), store.get());
+    }
 }
 
 #[cfg(unix)]
@@ -2789,6 +3272,14 @@ mod sandbox {
             success(&board(&sandbox, &["check"])),
             "No SHIP task has a new commit.\n"
         );
+        // A commit in the second of the status `ship` is not later.
+        let mut same = file(&sandbox);
+        same.items[0].ship_at = Some("2000-01-01T00:00:00Z".to_string());
+        loopness::board::save(&state, &same).unwrap();
+        assert_eq!(
+            success(&board(&sandbox, &["check"])),
+            "No SHIP task has a new commit.\n"
+        );
         commit_at("2090-01-01T00:00:00Z", "new.txt");
         let text = success(&board(&sandbox, &["check"]));
         assert!(text.contains("B1"), "{text}");
@@ -3122,7 +3613,7 @@ mod sandbox {
         success(&run(&sandbox, &server, &["board", "pane", "close"]));
         says(&["board", "show"], " + api");
         sandbox.tmux_before(
-            "*'#{@loopness-agent}'?'#{@loopness-waiting}'",
+            "*'#{@loopness-agent}'?'#{@loopness-waiting}'?'#{@loopness-ship}'",
             "rename-session -t =shop other",
         );
         says(&["board", "show"], " - api");
@@ -3567,6 +4058,60 @@ mod sandbox {
             }
             assert!(start.elapsed() < Duration::from_secs(10), "{screen}");
         }
+        sandbox.link("tmux");
+    }
+
+    #[test]
+    fn sc588_a_click_on_a_wait_with_no_popup() {
+        let (sandbox, server) = session(&["api", "web"]);
+        for service in ["api", "web"] {
+            let args = ["board", "add", service, "One", "-s", "ship"];
+            success(&run(&sandbox, &server, &args));
+        }
+        let board = board_pane(&server).unwrap();
+        // The row of `api` has the first match in the section: the service list is below it.
+        let input = || press(8, board_row(&server, &board, " your commit"));
+        let shows = |text: &str| {
+            let screen = server.raw(&["capture-pane", "-p", "-t", &board.id.0]);
+            screen.contains(text)
+        };
+
+        // No tmux client.
+        let text = "api: no tmux client for the popup";
+        input_until(&server, &board, input, text, || shows(text));
+
+        // 2 clicks in 1 read open 1 popup: Close closes it, and no popup comes after it.
+        let terminal = Terminal::attach(&server, "shop", 200, 50);
+        // The message has the row of the version, so the test waits for a different row.
+        terminal.wait_for("SERVICES");
+        let clicks = || {
+            let api = board_row(&server, &board, " your commit");
+            format!("{}{}", press(8, api), press(8, api + 1))
+        };
+        input_until(&server, &board, clicks, "the popup", || {
+            terminal.screen().contains("WAITS FOR  api")
+        });
+        terminal.keys(&["c"]);
+        terminal.wait_gone("WAITS FOR  api");
+        sleep(Duration::from_millis(1500));
+        assert!(!terminal.screen().contains("WAITS FOR"));
+
+        // 1 click directly after Close opens the popup again, also when it comes before the next pass
+        // of the board: a pass comes each 2 seconds.
+        let api = board_row(&server, &board, " your commit");
+        for _ in 0..4 {
+            board_input(&server, &board, &press(8, api));
+            terminal.wait_for("WAITS FOR  api");
+            terminal.keys(&["c"]);
+            terminal.wait_gone("WAITS FOR  api");
+            sleep(Duration::from_millis(300));
+        }
+
+        // The client goes before the popup shows. A second click finds no client, and its message
+        // replaces the message of the first one: 1 click.
+        sandbox.tmux_before("*display-popup*", "detach-client -s =shop");
+        board_input(&server, &board, &press(8, api));
+        wait_for(&server.tmux, &board.id, "api: tmux display-popup failed");
         sandbox.link("tmux");
     }
 

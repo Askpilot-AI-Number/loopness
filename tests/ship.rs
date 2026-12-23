@@ -1,11 +1,11 @@
 //! The scenarios of `docs/scenarios/ship.md`, SC439 to SC445 of `messaging.md`, and SC446 to SC451,
-//! SC457, SC460, SC463 and SC464 of `board.md`. The git repositories have a local bare repository
-//! as `origin`, and `gh` is a program of the test: no test goes to GitHub.
+//! SC457, SC460, SC463, SC464 and SC583 to SC591 of `board.md`. The git repositories have a local
+//! bare repository as `origin`, and `gh` is a program of the test: no test goes to GitHub.
 #![cfg(unix)]
 
 mod common;
 
-use common::{Sandbox, TmuxServer, read, wait_for, write};
+use common::{Sandbox, Terminal, TmuxServer, read, wait_for, write};
 use loopness::board::{Board, Status};
 use loopness::mux::{Mux, PaneId};
 use loopness::process;
@@ -593,7 +593,8 @@ fn sc460_the_status_pr_by_hand() {
 }
 
 /// A `gh` with 1 pull request of the branch in `gh/branch`: `gh/list.json` and `gh/checks.json`.
-/// `gh pr merge` runs `gh/merge.sh` in the folder of the service. The board reads `api` first, and
+/// `gh pr merge` runs `gh/merge.sh` in the folder of the service, and `gh pr view` runs `gh/view.sh`.
+/// The board reads `api` first, and
 /// `web` gets the list that `api` got: so a write of a test does not go between the 2 reads of 1
 /// round. The board and `pr merge` can call it at the same time, so it writes that list in 1 step.
 fn fake_gh(sandbox: &Sandbox) {
@@ -601,6 +602,7 @@ fn fake_gh(sandbox: &Sandbox) {
     gh_file(sandbox, "branch", "feat/x");
     gh_file(sandbox, "list.json", "[]");
     gh_file(sandbox, "checks.json", "[]");
+    gh_file(sandbox, "view.sh", "");
     sandbox.recorder(
         "gh",
         &format!(
@@ -609,6 +611,7 @@ fn fake_gh(sandbox: &Sandbox) {
              if [ \"$4\" = \"$(/bin/cat '{folder}/branch')\" ]; then /bin/cat '{folder}/round.json'; else printf '[]'; fi ;;\n\
              'pr checks') /bin/cat '{folder}/checks.json' ;;\n\
              'pr merge') . '{folder}/merge.sh' ;;\n\
+             'pr view') . '{folder}/view.sh' ;;\n\
              *) exit 1 ;;\nesac"
         ),
     );
@@ -1974,4 +1977,461 @@ fn sc577_the_form_of_the_recipient_for_each_skill_call() {
             typed("/codereview review the changes")
         )
     );
+}
+
+/// The screen of the board pane.
+fn board_screen(server: &TmuxServer) -> String {
+    let board = pane(server, "@loopness-board", "1");
+    server.raw(&["capture-pane", "-p", "-t", &board.0])
+}
+
+/// Wait until 1 row of the board has `text` and a time at its end: at its start, the pane can be too
+/// narrow for the time. The result is the row with no loader, with 1 space between 2 words.
+fn board_row(server: &TmuxServer, text: &str) -> String {
+    let mut found = String::new();
+    until(text, || {
+        let screen = board_screen(server);
+        let row = screen
+            .lines()
+            .find(|line| line.contains(text) && line.trim_end().ends_with(" min"));
+        found = row.unwrap_or_default().to_string();
+        row.is_some()
+    });
+    let words: Vec<&str> = found.split_whitespace().collect();
+    words[1..].join(" ")
+}
+
+/// The loader of the row of the board that has `text`, read for 2 seconds: its characters.
+fn loader_of(server: &TmuxServer, text: &str) -> std::collections::BTreeSet<char> {
+    let start = Instant::now();
+    let mut found = std::collections::BTreeSet::new();
+    while start.elapsed() < Duration::from_secs(2) {
+        let screen = board_screen(server);
+        let row = screen.lines().find(|line| line.contains(text));
+        found.extend(row.and_then(|row| row.chars().nth(1)));
+    }
+    found
+}
+
+/// The buckets of `gh pr checks` for `ended` passed checks and `run` checks that run.
+fn checks(ended: usize, run: usize) -> Vec<(&'static str, &'static str)> {
+    let mut checks = vec![("tests", "pass"); ended];
+    checks.extend(vec![("mutants", "pending"); run]);
+    checks
+}
+
+#[test]
+fn sc583_the_checks_in_the_board() {
+    let (sandbox, server, head) = watched("120");
+    Pull::new(&head, &checks(15, 6)).show(&sandbox);
+
+    let row = board_row(&server, "PR 12: 15 of 21 checks");
+
+    assert_eq!(row, "api PR 12: 15 of 21 checks 0 min");
+    let screen = board_screen(&server);
+    let at = |text: &str| screen.lines().position(|line| line.contains(text));
+    let title = at(" WAITS (1)").expect("the title");
+    assert_eq!(at("PR 12:"), Some(title + 1), "{screen}");
+    // The first row of the service list is empty.
+    assert_eq!(at(" SERVICES"), Some(title + 3), "{screen}");
+    let loader = loader_of(&server, "PR 12:");
+    assert!(loader.len() > 3, "the loader moves: {loader:?}");
+    assert!(loader.iter().all(|c| ('▂'..='▇').contains(c)), "{loader:?}");
+    assert_eq!(to_architect(&sandbox), "", "no new message");
+}
+
+#[test]
+fn sc584_the_states_of_a_pull_request_in_the_board() {
+    let (sandbox, server, head) = watched("120");
+    assert_eq!(
+        board_row(&server, " the pull request"),
+        "api the pull request 0 min"
+    );
+    for (checks, text) in [
+        (vec![], "no check yet"),
+        (
+            vec![("tests", "fail"), ("lint", "pending")],
+            "1 of 2 checks, 1 failed",
+        ),
+        (
+            vec![("tests", "fail"), ("lint", "cancel")],
+            "2 checks failed",
+        ),
+        (
+            vec![("tests", "pass"), ("lint", "skipping")],
+            "passed, the merge is next",
+        ),
+    ] {
+        Pull::new(&head, &checks).show(&sandbox);
+        board_row(&server, &format!("PR 12: {text}"));
+    }
+    sandbox.recorder("gh", "printf 'no network\n' >&2; exit 1");
+    board_row(&server, "PR 12: cannot read GitHub");
+    // After a good read, the task keeps its old problem, but the row does not show it.
+    fake_gh(&sandbox);
+    Pull::new(&head, &checks(1, 1)).show(&sandbox);
+    board_row(&server, "PR 12: 1 of 2 checks");
+    assert!(saved(&sandbox).items[0].pull_problem.is_some());
+    // The branch has no pull request now.
+    gh_file(&sandbox, "list.json", "[]");
+    board_row(&server, "api  the pull request ");
+}
+
+#[test]
+fn sc584_a_pull_request_of_older_work_in_the_board() {
+    let sandbox = project(&["api"], "ask");
+    fake_gh(&sandbox);
+    let head = feature(&sandbox);
+    // The work is not in the head commit of the pull request.
+    write(&sandbox.path(&format!("{API}/new.txt")), "text\n");
+    add_pr(&sandbox, "api", "Login");
+    Pull::new(&head, &checks(1, 0)).show(&sandbox);
+    let server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    next_reads(&sandbox);
+    sleep(Duration::from_millis(2500));
+
+    assert_eq!(
+        board_row(&server, " the pull request"),
+        "api the pull request 0 min"
+    );
+    assert!(!board_screen(&server).contains("PR 12"));
+
+    // `gh` gives an error before a good read of the pull request of this work.
+    sandbox.recorder("gh", "printf 'no network\n' >&2; exit 1");
+    board_row(&server, "the pull request: cannot read GitHub");
+}
+
+#[test]
+fn sc585_a_commit_of_the_person_in_the_board() {
+    let sandbox = project(&["api"], "person");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = start(&sandbox, &[]);
+
+    assert_eq!(board_row(&server, " your commit"), "api your commit 0 min");
+    assert!(loader_of(&server, " your commit").len() > 3);
+
+    commit(&sandbox, API, "login.txt");
+    success(&architect(&sandbox, &server, &["board", "check"]));
+    until("no wait", || !board_screen(&server).contains("WAITS ("));
+    until("COMMITTED", || {
+        to_architect(&sandbox).contains("COMMITTED api: ")
+    });
+}
+
+#[test]
+fn sc585_the_ship_way_of_the_session_in_the_board() {
+    let sandbox = project(&["api"], "person");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = start(&sandbox, &[]);
+    board_row(&server, " your commit");
+
+    success(&sandbox.session(&server, "work/shop", &["--ship", "ask", "--no-attach"]));
+
+    board_row(&server, " the ship dispatch, or your commit");
+}
+
+/// 1 check in the JSON of `gh pr checks` (gh 2.100.0) that started `minutes` ago. A check that runs has
+/// an end in the year 1.
+fn check(name: &str, bucket: &str, minutes: u64, took: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let start = now - minutes * 60 - 5;
+    let end = match bucket {
+        "pending" => "0001-01-01T00:00:00Z".to_string(),
+        _ => loopness::messaging::log::utc_stamp(start + took * 60),
+    };
+    let start = loopness::messaging::log::utc_stamp(start);
+    format!(
+        "{{\"bucket\":\"{bucket}\",\"completedAt\":\"{end}\",\"name\":\"{name}\",\"startedAt\":\"{start}\"}}"
+    )
+}
+
+#[test]
+fn sc587_the_live_popup_of_a_pull_request() {
+    let (sandbox, server, head) = watched("120");
+    let end = [
+        check("quality", "pass", 10, 8),
+        check("docs", "skipping", 10, 0),
+    ];
+    let running = format!(
+        "[{},{},{}]",
+        check("mutants", "pending", 15, 0),
+        end[0],
+        end[1]
+    );
+    // The list tells that the pull request has checks.
+    Pull::new(&head, &checks(2, 1)).show(&sandbox);
+    gh_file(&sandbox, "checks.json", &running);
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+    terminal.wait_for("PR 12: 2 of 3 checks");
+
+    terminal.click_text("PR 12: 2 of 3 checks", "2 of 3");
+
+    terminal.wait_for("The board waits for the checks of pull request 12.");
+    for text in [
+        "WAITS FOR  api",
+        "B1 Login",
+        "feat/x",
+        "https://github.com/octo/api/pull/12",
+        "2 of 3 checks ended.",
+        "Last read: ",
+        "✓ quality",
+        "8 min",
+        "– 1 skipped",
+        "the Architect gets CHECKS PASSED or CHECKS FAILED",
+    ] {
+        terminal.wait_for(text);
+    }
+    let (_, row) = terminal.find_in(" mutants ", "mutants");
+    let line = terminal.screen().lines().nth(row - 1).unwrap().to_string();
+    assert!(line.contains("15 min"), "{line}");
+    // The button: a good run shows no error, and an error of `gh` shows.
+    terminal.click_text(" Open on GitHub", "Open on GitHub");
+    until("gh pr view", || calls(&sandbox, "view") == 1);
+    let call = "pr view https://github.com/octo/api/pull/12 --web";
+    assert!(sandbox.calls("gh").iter().any(|line| line == call));
+    gh_file(&sandbox, "view.sh", "echo 'no browser found' >&2; exit 1");
+    until("the error of gh", || {
+        terminal.keys(&["o"]);
+        sleep(Duration::from_millis(700));
+        terminal.screen().contains("no browser found")
+    });
+
+    // The last check passes while the popup is open. The board writes `waits.json` directly after the
+    // read. The time of that write has parts of a second, and the time `read` in the file has not.
+    let state = sandbox.path(STATE);
+    Pull::new(&head, &checks(3, 0)).show(&sandbox);
+    until("the read of the board", || {
+        let waits = loopness::board::waits::load(&state);
+        let pull = waits.pull("api").and_then(|wait| wait.pull.as_ref());
+        pull.is_some_and(|pull| pull.result() == loopness::vcs::Checks::Passed)
+    });
+    let file = std::fs::metadata(state.join("waits.json")).unwrap();
+    let read = file.modified().unwrap();
+    terminal.wait_for("The Architect got CHECKS PASSED.");
+    let time = read.elapsed().unwrap();
+    assert!(time <= Duration::from_secs(2), "{time:?}");
+    until("the message", || {
+        to_architect(&sandbox).contains("CHECKS PASSED")
+    });
+
+    // The task ends while the popup is open.
+    board(&sandbox, &["set", "B1", "done", "-n", "merged abc1234"]);
+    terminal.wait_for("The wait ended.");
+    terminal.wait_for("B1 is done: merged abc1234");
+    terminal.wait_for("https://github.com/octo/api/pull/12");
+    sleep(Duration::from_millis(1500));
+    terminal.click_text(" Close ", "Close");
+    terminal.wait_gone("The wait ended.");
+    until("no wait", || !board_screen(&server).contains("WAITS ("));
+}
+
+#[test]
+fn sc587_close_directly_after_open_on_github() {
+    let (sandbox, server, head) = watched("120");
+    Pull::new(&head, &checks(1, 1)).show(&sandbox);
+    let mark = sandbox.path("gh/opened");
+    let script = format!("/bin/sleep 2; echo ok > '{}'", mark.display());
+    gh_file(&sandbox, "view.sh", &script);
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+    terminal.click_text("PR 12: 1 of 2 checks", "1 of 2");
+    terminal.wait_for(" Open on GitHub");
+
+    terminal.keys(&["o"]);
+    until("gh pr view", || calls(&sandbox, "view") == 1);
+    terminal.keys(&["c"]);
+
+    terminal.wait_gone("WAITS FOR  api");
+    assert!(!mark.exists(), "gh does not hold the popup open");
+    until("the end of gh", || mark.exists());
+}
+
+#[test]
+fn sc588_the_live_popup_of_a_commit() {
+    let sandbox = project(&["api"], "person");
+    for number in 1..=4 {
+        write(&sandbox.path(&format!("{API}/new-{number}.txt")), "text\n");
+    }
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = start(&sandbox, &[]);
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+
+    terminal.click_text(" your commit", "your commit");
+
+    terminal.wait_for("The board waits for your commit in api.");
+    for text in [
+        "work/shop/api",
+        "4 uncommitted files.",
+        "B1 Login",
+        "The board looks each 30 seconds.",
+        "Architect gets COMMITTED",
+    ] {
+        terminal.wait_for(text);
+    }
+    assert!(!terminal.screen().contains("Open on GitHub"));
+    sandbox.git(API, &["add", "-A"]);
+    sandbox.git(API, &["commit", "--quiet", "-m", "Add the login"]);
+    success(&architect(&sandbox, &server, &["board", "check"]));
+    terminal.wait_for("The wait ended.");
+    terminal.wait_for("B1 is done: committed ");
+    terminal.click_text(" Close ", "Close");
+    terminal.wait_gone("The wait ended.");
+}
+
+/// Count the calls of `gh`, `git`, `tmux` and `stty` of the board for 10 seconds: the lines of each
+/// program.
+fn count_calls(sandbox: &Sandbox) -> Vec<Vec<String>> {
+    let lines = || ["gh", "git", "tmux", "stty"].map(|name| sandbox.calls(name));
+    let before = lines();
+    sleep(Duration::from_secs(10));
+    lines()
+        .into_iter()
+        .zip(before)
+        .map(|(after, before)| after[before.len()..].to_vec())
+        .collect()
+}
+
+#[test]
+fn sc589_the_cost_of_the_loader() {
+    let sandbox = project(&["api"], "ask");
+    let head = feature(&sandbox);
+    fake_gh(&sandbox);
+    Pull::new(&head, &checks(1, 1)).show(&sandbox);
+    for name in ["git", "tmux", "stty"] {
+        let real = loopness::detect::program::find(name).expect(name);
+        sandbox.recorder(name, &format!("exec '{}' \"$@\"", real.display()));
+    }
+    add_pr(&sandbox, "api", "Login");
+    let server = start(&sandbox, &[]);
+    // The test looks at the screen with its own tmux: the recorder does not count it.
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    board_row(&server, "PR 12: 1 of 2 checks");
+    // The board draws each pass again for 3 seconds after a new size.
+    sleep(Duration::from_secs(4));
+
+    let with = count_calls(&sandbox);
+    assert!(loader_of(&server, "PR 12:").len() > 3, "the loader moved");
+    terminal.click_text("PR 12: 1 of 2 checks", "1 of 2");
+    terminal.wait_for("WAITS FOR  api");
+    sleep(Duration::from_secs(1));
+    let mut popup = count_calls(&sandbox);
+    terminal.keys(&["c"]);
+    terminal.wait_gone("WAITS FOR  api");
+    board(&sandbox, &["set", "B1", "build"]);
+    until("no wait", || !board_screen(&server).contains("WAITS ("));
+    sleep(Duration::from_secs(1));
+    let without = count_calls(&sandbox);
+
+    let kinds = |calls: &Vec<String>| -> std::collections::BTreeSet<String> {
+        calls.iter().cloned().collect()
+    };
+    assert_eq!(with[0], Vec::<String>::new(), "gh");
+    assert_eq!(with[1], Vec::<String>::new(), "git");
+    // A pass of the board comes each 2 seconds: 1 pass more can be in the first 10 seconds.
+    assert_eq!(kinds(&with[2]), kinds(&without[2]), "tmux");
+    for (index, name) in [(2, "tmux"), (3, "stty")] {
+        let pass = without[index].len().div_ceil(4);
+        assert!(
+            with[index].len() <= without[index].len() + pass,
+            "{name}: {} calls with the loader, {} with no wait",
+            with[index].len(),
+            without[index].len()
+        );
+    }
+    // The popup reads its own size 1 time each second: 11 times at the most in 10 seconds.
+    let own = popup[3].len().saturating_sub(11);
+    popup[3].truncate(own);
+    for (index, name) in [(2, "tmux"), (3, "stty")] {
+        let pass = without[index].len().div_ceil(4);
+        assert!(
+            popup[index].len() <= without[index].len() + pass,
+            "{name}: {} calls of the board with the popup, {} with no wait",
+            popup[index].len(),
+            without[index].len()
+        );
+    }
+}
+
+#[test]
+fn sc590_many_waits_in_a_small_pane() {
+    let services = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"];
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &services);
+    write(&sandbox.path(&format!("{STATE}/initialized")), "");
+    for service in services {
+        board(&sandbox, &["add", service, "Work", "-s", "ship"]);
+    }
+    let server = start(&sandbox, &[]);
+    server.raw(&["resize-window", "-t", "=shop:", "-x", "160", "-y", "25"]);
+    let terminal = Terminal::attach(&server, "shop", 160, 26);
+    // The window has 25 rows, and the title of the pane has 1 of them.
+    board_row(&server, "s1 ");
+    let rows = || -> Vec<String> {
+        let screen = board_screen(&server);
+        let lines = screen
+            .lines()
+            .skip_while(|line| !line.contains("WAITS (8)"));
+        lines.take(6).map(str::to_string).collect()
+    };
+    until("the section of 6 rows", || {
+        let rows = rows();
+        rows.len() == 6 && rows[5].contains("lines: 0 above, 4 below") && rows[1].contains("s1 ")
+    });
+
+    let (x, y) = terminal.find_in("WAITS (8)", "WAITS");
+    // The title row is a row of the section too.
+    terminal.wheel(x, y, true);
+
+    until("the scroll", || {
+        rows()[5].contains("lines: 3 above, 1 below")
+    });
+    let rows = rows();
+    assert!(rows[1].contains("s4 "), "{rows:?}");
+    terminal.motion(x + 2, y + 2);
+    terminal.wait_for("Show the commit that the board waits for in s5.");
+    terminal.click(x + 2, y + 2);
+    terminal.wait_for("WAITS FOR  s5");
+}
+
+#[test]
+fn sc591_a_start_with_an_old_waits_file() {
+    let sandbox = project(&["api"], "ask");
+    fake_gh(&sandbox);
+    let head = feature(&sandbox);
+    add_pr(&sandbox, "api", "Login");
+    Pull::new(&head, &checks(2, 1)).show(&sandbox);
+    let env = [("LOOPNESS_PR_PERIOD", "1")];
+    let server = start(&sandbox, &env);
+    board_row(&server, "PR 12: 2 of 3 checks");
+    success(&sandbox.session(&server, "work/shop", &["--stop"]));
+    let file = sandbox.path(&format!("{STATE}/waits.json"));
+    let old = read(&file).replace(&head, &"f".repeat(40));
+    assert!(old.contains(&"f".repeat(40)), "{old}");
+    write(&file, &old);
+    // The answer of `gh` comes only after the file `gh/go`.
+    let gh = read(&sandbox.path("bin/gh"));
+    let go = sandbox.path("gh/go");
+    let folder = sandbox.path("").display().to_string();
+    let wait = format!(
+        "while [ ! -e '{}' ]; do [ -d '{folder}' ] || exit 1; /bin/sleep 0.05; done\n",
+        go.display()
+    );
+    sandbox.fake("gh", &format!("{wait}{gh}"));
+
+    let server = start(&sandbox, &env);
+
+    assert_eq!(
+        board_row(&server, " the pull request"),
+        "api the pull request 0 min"
+    );
+    sleep(Duration::from_millis(2500));
+    assert!(!board_screen(&server).contains("PR 12"));
+    assert!(!read(&file).contains(&"f".repeat(40)), "{}", read(&file));
+    write(&go, "");
+    board_row(&server, "PR 12: 2 of 3 checks");
 }

@@ -1,10 +1,13 @@
-//! The lines of the board: the task list, the GIT section and the service list
+//! The lines of the board: the task list, the GIT section, the section `WAITS` and the service list
 //! (`docs/scenarios/board.md`). This module runs no tmux and no git.
 
 use crate::board::git::State;
+use crate::board::waits::{self, Kind};
 use crate::board::{Board, Item, SECTIONS, Status, Tone};
+use crate::review::boxes::{FRAME, LOADER};
 use crate::ui::dialog::wrap;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 // The colors: the parameters of an SGR escape sequence.
 const GREEN: &str = "32";
@@ -58,11 +61,16 @@ const MAIN_BRANCH: &str = "38;5;136";
 /// The branch of a worktree when the session of the work has a live pane of the service: dark
 /// green.
 const TREE_BRANCH: &str = "38;5;28";
-/// The fewest rows of the area of the services in the pane: 1 row and the `lines:` row.
+/// The fewest rows of the area of the services, and of the rows of `WAITS`, in the pane: 1 row and the
+/// `lines:` row.
 const MIN_AREA: usize = 2;
 /// The key of a worktree row in the rows of the pane: this text and the service. A service name has
 /// no `:`.
 pub const WORKTREE_KEY: &str = "worktree:";
+/// The loader of a row of `WAITS`: the color of the loader of the review box. A frame of the pane has
+/// the character `LOADER_MARK`, and `loaders` draws the character of the time over it.
+const LOADER_CELL: &str = "38;5;214";
+const LOADER_MARK: char = '\u{2585}';
 /// The name of a work: white on black.
 const WORK_ROW: &str = "38;5;231;48;5;16;1";
 /// The rows of the list above its first service: the empty row, the title and the line.
@@ -776,6 +784,10 @@ pub struct PaneFrame {
     pub scroll: usize,
     /// The scroll position of the rows of the services in its limits.
     pub services_scroll: usize,
+    /// The scroll position of the rows of `WAITS` in its limits.
+    pub waits_scroll: usize,
+    /// The first row of the section `WAITS`, or of the service list with no wait.
+    pub waits_top: usize,
     /// The first row of the service list. A row counts from 1 at the top of the pane.
     pub services_top: usize,
 }
@@ -827,18 +839,100 @@ fn service_box(list: &Services, height: usize, scroll: usize) -> (Vec<String>, V
     (rows, keys, scroll)
 }
 
-/// The lines of the pane: the task list in the rows above the service list. `scroll` is the scroll
-/// position of the task list, and `services_scroll` of the rows of the services.
+/// The section `WAITS` of the pane.
+#[derive(Default)]
+pub struct WaitList {
+    pub rows: Vec<waits::Row>,
+    /// The time now, in seconds since 1970.
+    pub now: i64,
+    /// The scroll position of the rows.
+    pub scroll: usize,
+}
+
+/// The row of a wait: the loader, the name in `size` cells, the text, and the time at the right end.
+/// In a narrow pane, the time goes away first, then the end of the text.
+fn wait_row(row: &waits::Row, size: usize, now: i64, list: &Services) -> String {
+    // 1 empty cell, the loader and 1 empty cell come before the text, as in a service row.
+    let room = list.width.saturating_sub(4).max(1);
+    let mut text = cut(&format!("{:<size$}  {}", row.name, row.text), room);
+    let time = waits::time_text(&row.since, now);
+    if width_of(&text) + 2 + width_of(&time) <= room {
+        text = format!("{text}{time:>size$}", size = room - width_of(&text));
+    }
+    if !list.color {
+        return format!(" {LOADER_MARK} {text}");
+    }
+    let back = if list.hover == Some(&row.key) {
+        HOVER_ROW
+    } else {
+        SERVICE_ROW
+    };
+    format!("\x1b[{back}m \x1b[{LOADER_CELL}m{LOADER_MARK}\x1b[0;{back}m {text}\x1b[K\x1b[0m")
+}
+
+/// The section `WAITS` in a pane of `height` rows: the title and the rows, in 1/4 of the rows of the
+/// pane at most, and `MIN_AREA` rows below the title at the least. The result is as the result of
+/// `service_box`. With no wait, there is no section.
+fn wait_box(waits: &WaitList, list: &Services, height: usize) -> (Vec<String>, Vec<String>, usize) {
+    if waits.rows.is_empty() {
+        return (Vec::new(), Vec::new(), 0);
+    }
+    let size = waits.rows.iter().map(|row| width_of(&row.name)).max();
+    let rows: Vec<String> = waits
+        .rows
+        .iter()
+        .map(|row| wait_row(row, size.unwrap_or(0), waits.now, list))
+        .collect();
+    let room = (height / 4).saturating_sub(1).max(MIN_AREA);
+    let (shown, scroll) = view(&rows, room, waits.scroll, list.width, |marker| {
+        paint_row(marker, GREY_ROW, list.color)
+    });
+    // A row of `WAITS` has a key. The `lines:` row has none.
+    let mut keys = vec![String::new()];
+    let body = shown.len() - usize::from(rows.len() > room);
+    let below = waits.rows[scroll..scroll + body].iter();
+    keys.extend(below.map(|row| row.key.clone()));
+    keys.resize(shown.len() + 1, String::new());
+    let title = cut(&format!(" WAITS ({})", rows.len()), list.width);
+    let mut lines = vec![paint_row(&title, SERVICE_TITLE, list.color)];
+    lines.extend(shown);
+    (lines, keys, scroll)
+}
+
+/// The text that draws the loader of each row of `WAITS` of the frame `shown` over its cell, for the
+/// time `elapsed` since the start. It is empty with no wait. `hover`: the key of the hover row.
+pub fn loaders(shown: &PaneFrame, hover: Option<&str>, elapsed: Duration) -> String {
+    let mark = LOADER[(elapsed.as_millis() / FRAME.as_millis()) as usize % LOADER.len()];
+    shown
+        .rows
+        .iter()
+        .filter(|(_, key)| waits::of_key(key).is_some())
+        .map(|(y, key)| {
+            let back = if hover == Some(key) {
+                HOVER_ROW
+            } else {
+                SERVICE_ROW
+            };
+            format!("\x1b[{y};2H\x1b[{back};{LOADER_CELL}m{mark}\x1b[0m")
+        })
+        .collect()
+}
+
+/// The lines of the pane: the task list in the rows above the section `WAITS` and the service list.
+/// `scroll` is the scroll position of the task list, and `services_scroll` of the rows of the
+/// services.
 pub fn pane(
     board: &Board,
     git: &[GitLine],
     list: &Services,
+    waits: &WaitList,
     height: usize,
     scroll: usize,
     services_scroll: usize,
 ) -> PaneFrame {
     let (block, keys, services_scroll) = service_box(list, height, services_scroll);
-    let room = height.saturating_sub(block.len());
+    let (section, wait_keys, waits_scroll) = wait_box(waits, list, height);
+    let room = height.saturating_sub(block.len() + section.len());
     let options = Tasks {
         width: list.width,
         color: list.color,
@@ -858,9 +952,12 @@ pub fn pane(
     let mut lines = shown;
     lines.resize(room.max(lines.len()), String::new());
     let start = lines.len();
+    let services_top = start + section.len() + 1;
+    lines.extend(section);
     lines.extend(block);
-    let rows = keys
+    let rows = wait_keys
         .into_iter()
+        .chain(keys)
         .enumerate()
         .filter(|(_, key)| !key.is_empty())
         .map(|(index, key)| (start + 1 + index, key))
@@ -871,7 +968,9 @@ pub fn pane(
         closes,
         scroll,
         services_scroll,
-        services_top: start + 1,
+        waits_scroll,
+        waits_top: start + 1,
+        services_top,
     }
 }
 
@@ -940,6 +1039,19 @@ pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips)
     let Some(key) = shown.rows.get(&y) else {
         return String::new();
     };
+    match waits::of_key(key) {
+        Some((Kind::Pull, service)) => {
+            format!("Show the pull request that the board waits for in {service}.")
+        }
+        Some((Kind::Commit, service)) => {
+            format!("Show the commit that the board waits for in {service}.")
+        }
+        None => row_tip(key, x, width, tips),
+    }
+}
+
+/// The tooltip of the row with the key `key` of the service list, at the column `x`.
+fn row_tip(key: &str, x: usize, width: usize, tips: &Tips) -> String {
     if let Some(service) = key.strip_prefix(WORKTREE_KEY) {
         return if on_sync(x, width) {
             format!("Close the worktree of {service}: a check of its changes, then a question.")
@@ -970,9 +1082,9 @@ pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips)
     if near(x, blue_column(width)) {
         return format!("CLI, model and effort of {key}: {label}. Click to change them.");
     }
-    if tips.agents.contains(&key.as_str()) {
+    if tips.agents.contains(&key) {
         String::new()
-    } else if tips.opened.contains(&key.as_str()) {
+    } else if tips.opened.contains(&key) {
         format!("Go to the pane of {key}.")
     } else {
         format!("Open the pane of {key} and start {cli} in it.")

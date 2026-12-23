@@ -10,13 +10,15 @@ use crate::agentcli::label::pane_label;
 use crate::agentcli::{AGENT, TITLE, WAITING, model};
 use crate::board::frame::{self, Cell, GitLine, ServiceRow, Services};
 use crate::board::git::{self, State};
+use crate::board::waits::{self, Kind, Store};
 use crate::board::{self, Board, models, version};
 use crate::catalog::{self, Clis};
 use crate::config::edit::{self, AgentChange};
-use crate::config::{self, Config};
+use crate::config::{self, Config, Ship};
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
 use crate::output::{self, result};
 use crate::process;
+use crate::review::boxes::FRAME;
 use crate::session::{self, Project, agent_window, apply_tree, layout, panes};
 use crate::ui::buttons::NEEDS_YOU;
 use crate::ui::model::Selection;
@@ -134,12 +136,17 @@ pub fn close(cwd: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The state of the pane of each agent: waits, a live pane, or no pane. With its pane ID.
-fn pane_states(tmux: &Tmux, session: &str) -> BTreeMap<String, (Cell, PaneId)> {
-    let Ok(panes) = tmux.panes(session, &[AGENT, WAITING]) else {
-        return BTreeMap::new();
+/// The state of the pane of each agent: waits, a live pane, or no pane. With its pane ID. And the
+/// ship way of the session from `loopness --ship`: the format of a pane gives an option of its
+/// session too (tmux 3.7c), so this read is no call of its own.
+fn pane_states(tmux: &Tmux, session: &str) -> (Cells, Option<Ship>) {
+    let Ok(panes) = tmux.panes(session, &[AGENT, WAITING, session::SHIP]) else {
+        return (BTreeMap::new(), None);
     };
-    panes
+    let ship = panes
+        .first()
+        .and_then(|pane| clap::ValueEnum::from_str(&pane.options[2], false).ok());
+    let cells = panes
         .into_iter()
         .filter(|pane| !pane.options[0].is_empty() && !pane.dead)
         .map(|pane| {
@@ -150,7 +157,8 @@ fn pane_states(tmux: &Tmux, session: &str) -> BTreeMap<String, (Cell, PaneId)> {
             };
             (pane.options[0].clone(), (cell, pane.id))
         })
-        .collect()
+        .collect();
+    (cells, ship)
 }
 
 /// The panes of the main session of `project`, with `cells` the panes of the session of
@@ -161,7 +169,7 @@ fn main_panes(tmux: &Tmux, project: &Project, cells: &Cells) -> Cells {
     if project.work.is_none() {
         cells.clone()
     } else if session::owns(tmux, main, &project.root) {
-        pane_states(tmux, main)
+        pane_states(tmux, main).0
     } else {
         BTreeMap::new()
     }
@@ -207,7 +215,7 @@ pub fn show(cwd: &Path) -> Result<()> {
     let states = git::states(root, config, &fetched);
     let tmux = Tmux::loopness();
     let cells = if tmux.has_session(project.session()).unwrap_or(false) {
-        pane_states(&tmux, project.session())
+        pane_states(&tmux, project.session()).0
     } else {
         BTreeMap::new()
     };
@@ -305,6 +313,8 @@ fn on_event(
         dialog::Event::Scroll(dialog::Scroll::Wheel(rows, _, y)) => {
             let scroll = if y >= shown.services_top {
                 &mut watch.services_scroll
+            } else if y >= shown.waits_top {
+                &mut watch.waits_scroll
             } else {
                 &mut watch.scroll
             };
@@ -359,17 +369,18 @@ fn for_person(folder: &Path) -> String {
 }
 
 /// The thread of the commit check of the SHIP tasks.
-fn watch_commits(project: Project) {
+fn watch_commits(project: Project, waits: Arc<Store>) {
     loop {
-        let _ = board::commits(&project);
+        let _ =
+            board::commits(&project).map(|round| waits.change(|waits| waits.commits = round.waits));
         std::thread::sleep(COMMIT_PERIOD);
     }
 }
 
 /// The thread of the pull requests of the `pr` tasks.
-fn watch_pulls(project: Project) {
+fn watch_pulls(project: Project, waits: Arc<Store>) {
     loop {
-        let _ = board::pull::round(&project);
+        let _ = board::pull::round(&project, &waits);
         std::thread::sleep(board::pull::period());
     }
 }
@@ -437,6 +448,8 @@ enum Asking {
     Sync(String, Receiver<Result<i32>>),
     /// The close popup of the worktree of a service.
     CloseTree(String, Receiver<Result<i32>>),
+    /// The popup of a wait of a service.
+    Wait(String, Receiver<Result<i32>>),
 }
 
 /// The state of the program of the pane between 2 frames.
@@ -460,6 +473,10 @@ struct Watch {
     scroll: usize,
     /// The scroll position of the rows of the services.
     services_scroll: usize,
+    /// The scroll position of the rows of `WAITS`.
+    waits_scroll: usize,
+    /// The ship way of the session at the last read of the panes. None: the key of loopness.toml.
+    ship: Option<Ship>,
     message: Option<(String, Instant)>,
     /// The `pane open` commands that run now.
     opening: Vec<(String, Child)>,
@@ -599,6 +616,7 @@ impl Watch {
             Some(Asking::Reviewers(now, answer)) => self.collect_reviewers(now, answer),
             Some(Asking::Sync(service, answer)) => self.collect_sync(service, answer),
             Some(Asking::CloseTree(service, answer)) => self.collect_close_tree(service, answer),
+            Some(Asking::Wait(service, answer)) => self.collect_wait(service, answer),
             None => {}
         }
     }
@@ -689,6 +707,15 @@ impl Watch {
             }
             Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
             Err(_) => self.asking = Some(Asking::CloseTree(service, answer)),
+        }
+    }
+
+    /// The end of the popup of a wait of `service`: only an error of tmux has a message.
+    fn collect_wait(&mut self, service: String, answer: Receiver<Result<i32>>) {
+        match answer.try_recv() {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => self.tell(format!("{service}: {error:#}")),
+            Err(_) => self.asking = Some(Asking::Wait(service, answer)),
         }
     }
 
@@ -814,8 +841,12 @@ impl Watch {
         (hover, tooltip)
     }
 
-    /// The time between 2 reads of the state.
+    /// The time between 2 reads of the state. The board must get the answer of a popup soon. The popup
+    /// of a wait has no answer, and it can stay open for a long time.
     fn period(&self) -> Duration {
+        if let Some(Asking::Wait(..)) = self.asking {
+            return STATE_PERIOD;
+        }
         let fast = self.fast_until.is_some_and(|until| Instant::now() < until)
             || self.asking.is_some()
             || !self.opening.is_empty();
@@ -840,7 +871,7 @@ impl Watch {
             Ok(board) => self.board = board,
             Err(error) => self.tell(format!("{error:#}")),
         }
-        self.cells = pane_states(&self.tmux, self.project.session());
+        (self.cells, self.ship) = pane_states(&self.tmux, self.project.session());
         self.main_cells = main_panes(&self.tmux, &self.project, &self.cells);
         self.write_needs_you();
         self.read_config();
@@ -914,6 +945,14 @@ impl Watch {
         let Some(key) = shown.rows.get(&y).cloned() else {
             return;
         };
+        match waits::of_key(&key) {
+            Some((kind, service)) => self.ask_wait(kind, service),
+            None => self.press_row(key, x, width),
+        }
+    }
+
+    /// A press at the column `x` of the row with the key `key` of the service list.
+    fn press_row(&mut self, key: String, x: usize, width: usize) {
         // The red cell of a worktree row, and the magenta cell of a service with a worktree.
         if let Some(service) = key.strip_prefix(frame::WORKTREE_KEY) {
             if frame::on_sync(x, width) {
@@ -1010,6 +1049,48 @@ impl Watch {
             let _ = sender.send(ui::ask(&Tmux::loopness(), &client, &popup));
         });
         self.asking = Some(Asking::Remove(id, receiver));
+    }
+
+    /// The ship way of the session. The ship loop does not run in a work.
+    fn ship_way(&self) -> Ship {
+        match self.project.work {
+            Some(_) => Ship::Person,
+            None => self.ship.unwrap_or(self.project.config.git.ship),
+        }
+    }
+
+    /// The section `WAITS` of the next frame.
+    fn wait_list(&self, store: &Store) -> frame::WaitList {
+        frame::WaitList {
+            rows: waits::rows(&self.board, &store.get(), self.ship_way()),
+            now: waits::seconds_now(),
+            scroll: self.waits_scroll,
+        }
+    }
+
+    /// Show the popup of the wait of `service` for `kind`. Only 1 popup shows at a time.
+    fn ask_wait(&mut self, kind: Kind, service: &str) {
+        if self.asking.is_some() {
+            return;
+        }
+        let Some(client) = self.client(service) else {
+            return;
+        };
+        let tasks = waits::tasks(&self.board, kind, service);
+        let data = ui::wait::WaitChoice {
+            kind,
+            service: service.to_string(),
+            folder: for_person(&tree_folder(&self.project, service)),
+            tasks: tasks.iter().map(|item| item.id.clone()).collect(),
+            dispatch: self.ship_way() != Ship::Person,
+            state: self.project.state(),
+            root: self.project.root.clone(),
+        };
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(ui::ask_wait(&Tmux::loopness(), &client, &data));
+        });
+        self.asking = Some(Asking::Wait(service.to_string(), receiver));
     }
 
     /// The reviewers of a review of each service that runs now, and the services whose agent works
@@ -1218,6 +1299,33 @@ impl Watch {
     }
 }
 
+/// Wait for the input of the pane for the time `period`. The loader of each row of `WAITS` of the
+/// frame `shown` moves in that time. `started` is the start of the board: the loader has the frame of
+/// the time since then. A frame of the loader is no pass of the board: a pass reads the size of the
+/// terminal with a process. With no wait, this is 1 wait for the input.
+fn next_input(
+    input: &Receiver<Option<Vec<u8>>>,
+    period: Duration,
+    out: &mut impl Write,
+    (shown, hover): (&frame::PaneFrame, Option<&str>),
+    started: Instant,
+) -> Result<Option<Vec<u8>>, RecvTimeoutError> {
+    let until = Instant::now() + period;
+    loop {
+        let loaders = frame::loaders(shown, hover, started.elapsed());
+        let rest = until.saturating_duration_since(Instant::now());
+        if loaders.is_empty() {
+            return input.recv_timeout(rest);
+        }
+        // A terminal that went away ends the input too.
+        let _ = write!(out, "{loaders}").and_then(|()| out.flush());
+        let received = input.recv_timeout(rest.min(FRAME));
+        if rest <= FRAME || received != Err(RecvTimeoutError::Timeout) {
+            return received;
+        }
+    }
+}
+
 /// `loopness board watch`: the program of the board pane.
 pub fn watch(cwd: &Path) -> Result<()> {
     let project = session::project(cwd, None)?;
@@ -1234,6 +1342,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
     // movement of the mouse in the SGR form. tmux 3.7c sends a press, the wheel and a movement to
     // the program of a pane that asks for them, also when the pane is not the active pane.
     let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1003h\x1b[?1006h");
+    let waits = Arc::new(Store::new(project.state()));
     let store: GitStore = Arc::new(Mutex::new((BTreeMap::new(), Vec::new(), BTreeMap::new())));
     let (wake, woken) = mpsc::channel();
     {
@@ -1251,7 +1360,8 @@ pub fn watch(cwd: &Path) -> Result<()> {
             project.config.clone(),
             project.work.clone(),
         );
-        std::thread::spawn(move || watch_commits(project));
+        let waits = Arc::clone(&waits);
+        std::thread::spawn(move || watch_commits(project, waits));
     }
     {
         let project = Project::new(
@@ -1259,7 +1369,8 @@ pub fn watch(cwd: &Path) -> Result<()> {
             project.config.clone(),
             project.work.clone(),
         );
-        std::thread::spawn(move || watch_pulls(project));
+        let waits = Arc::clone(&waits);
+        std::thread::spawn(move || watch_pulls(project, waits));
     }
     let newer: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     {
@@ -1292,6 +1403,8 @@ pub fn watch(cwd: &Path) -> Result<()> {
         main_cells: BTreeMap::new(),
         scroll: 0,
         services_scroll: 0,
+        waits_scroll: 0,
+        ship: None,
         message: None,
         opening: Vec::new(),
         asking: None,
@@ -1301,6 +1414,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
         hover_until: Instant::now(),
         title_tip: None,
     };
+    let started = Instant::now();
     let mut pending = Vec::new();
     let mut last = String::new();
     let mut last_size = None;
@@ -1376,16 +1490,18 @@ pub fn watch(cwd: &Path) -> Result<()> {
             &watch.board,
             &lines,
             &list,
+            &watch.wait_list(&waits),
             height,
             watch.scroll,
             watch.services_scroll,
         );
         watch.scroll = shown.scroll;
         watch.services_scroll = shown.services_scroll;
+        watch.waits_scroll = shown.waits_scroll;
         if !ui::draw(&mut out, &shown.lines, height, &mut last) {
             break;
         }
-        let received = input.recv_timeout(next_period(
+        let period = next_period(
             watch.next_read(),
             Instant::now(),
             resized_until,
@@ -1394,7 +1510,14 @@ pub fn watch(cwd: &Path) -> Result<()> {
                 watch.title_tip.as_ref().map(|(_, until)| *until),
                 seconds_now(),
             ),
-        ));
+        );
+        let received = next_input(
+            &input,
+            period,
+            &mut out,
+            (&shown, hover.as_deref()),
+            started,
+        );
         previous = Some(shown);
         let shown = previous.as_ref().expect("the frame of this pass");
         match received {
