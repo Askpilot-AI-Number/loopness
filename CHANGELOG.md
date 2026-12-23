@@ -4,6 +4,8 @@
 
 - The board shows what it waits for. The new section `WAITS` above `SERVICES` has 1 row with a moving loader for the pull request of each service with a `pr` task, for example `PR 83: 15 of 21 checks`, and for the commit of each service with a `ship` task. With no wait, the section does not show (SC583 to SC586, SC589 to SC591).
 - A click on a row of `WAITS` opens a live popup. It shows each check of the pull request with its result and its time, and the button `Open on GitHub`. For a commit, it shows the folder and the number of the uncommitted files (SC587, SC588).
+- The board finds a stuck reviewer. When a reviewer is idle for 30 minutes with no `REVIEW COMPLETE`, and nothing works for its review, the Architect gets the message `REVIEWER IDLE` 1 time. `WAITS` shows a red row, and its popup has the button `Go to the pane`. The new key `idle_minutes` in `[reviewers]` changes the time, and 0 turns the check off. Run `loopness update`: the skill `delegate` tells the Architect what to do (SC592 to SC596).
+- The review box always gets the height of its rows. Before, it tried 1 time, and after an error of tmux it kept 1 row, for example only `lead        starting`. Now it tries again each second. When you change its height with the mouse, it gets its height again: minimize it to make it small (SC597).
 
 ## 0.6.1 — 2026-12-23
 

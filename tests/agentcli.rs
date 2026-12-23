@@ -653,12 +653,18 @@ fn sc83_the_hook_in_a_pane() {
         Some("1")
     );
 
+    assert_eq!(option(&server, &pane, "@loopness-idle-since"), None);
     send(&server, &pane, r#"{"hook_event_name":"Stop"}"#, 3);
     assert_eq!(
         option(&server, &pane, "@loopness-state").as_deref(),
         Some("idle")
     );
     assert_eq!(option(&server, &pane, "@loopness-waiting"), None);
+    // The end of the turn has its time: the board can miss a short turn (SC593).
+    let since = option(&server, &pane, "@loopness-idle-since").expect("the time");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let passed = now.unwrap().as_secs() - since.parse::<u64>().unwrap();
+    assert!(passed < 60, "{since}");
 }
 
 #[cfg(unix)]

@@ -7,15 +7,16 @@
 
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::label::pane_label;
-use crate::agentcli::{AGENT, TITLE, WAITING, model};
+use crate::agentcli::{TITLE, model};
 use crate::board::frame::{self, Cell, GitLine, ServiceRow, Services};
 use crate::board::git::{self, State};
 use crate::board::waits::{self, Kind, Store};
-use crate::board::{self, Board, models, version};
+use crate::board::{self, Board, idle, models, version};
 use crate::catalog::{self, Clis};
 use crate::config::edit::{self, AgentChange};
 use crate::config::{self, Config, Ship};
-use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
+use crate::messaging::send;
+use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Tmux};
 use crate::output::{self, result};
 use crate::process;
 use crate::review::boxes::FRAME;
@@ -136,18 +137,21 @@ pub fn close(cwd: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The panes of a session with the options of `idle::OPTIONS`. No pane when tmux gives no list.
+fn agent_panes(tmux: &Tmux, session: &str) -> Vec<PaneInfo> {
+    tmux.panes(session, &idle::OPTIONS).unwrap_or_default()
+}
+
 /// The state of the pane of each agent: waits, a live pane, or no pane. With its pane ID. And the
 /// ship way of the session from `loopness --ship`: the format of a pane gives an option of its
-/// session too (tmux 3.7c), so this read is no call of its own.
-fn pane_states(tmux: &Tmux, session: &str) -> (Cells, Option<Ship>) {
-    let Ok(panes) = tmux.panes(session, &[AGENT, WAITING, session::SHIP]) else {
-        return (BTreeMap::new(), None);
-    };
+/// session too (tmux 3.7c), so this read is no call of its own. The first 3 options of `panes` are the
+/// agent, the wait and the ship way.
+fn pane_states(panes: &[PaneInfo]) -> (Cells, Option<Ship>) {
     let ship = panes
         .first()
         .and_then(|pane| clap::ValueEnum::from_str(&pane.options[2], false).ok());
     let cells = panes
-        .into_iter()
+        .iter()
         .filter(|pane| !pane.options[0].is_empty() && !pane.dead)
         .map(|pane| {
             let cell = if pane.options[1] == "1" {
@@ -155,7 +159,7 @@ fn pane_states(tmux: &Tmux, session: &str) -> (Cells, Option<Ship>) {
             } else {
                 Cell::Open
             };
-            (pane.options[0].clone(), (cell, pane.id))
+            (pane.options[0].clone(), (cell, pane.id.clone()))
         })
         .collect();
     (cells, ship)
@@ -169,7 +173,7 @@ fn main_panes(tmux: &Tmux, project: &Project, cells: &Cells) -> Cells {
     if project.work.is_none() {
         cells.clone()
     } else if session::owns(tmux, main, &project.root) {
-        pane_states(tmux, main).0
+        pane_states(&agent_panes(tmux, main)).0
     } else {
         BTreeMap::new()
     }
@@ -215,7 +219,7 @@ pub fn show(cwd: &Path) -> Result<()> {
     let states = git::states(root, config, &fetched);
     let tmux = Tmux::loopness();
     let cells = if tmux.has_session(project.session()).unwrap_or(false) {
-        pane_states(&tmux, project.session()).0
+        pane_states(&agent_panes(&tmux, project.session())).0
     } else {
         BTreeMap::new()
     };
@@ -710,7 +714,8 @@ impl Watch {
         }
     }
 
-    /// The end of the popup of a wait of `service`: only an error of tmux has a message.
+    /// The end of the popup of a wait of `service`: only an error of tmux, or a pane that is gone, has a
+    /// message.
     fn collect_wait(&mut self, service: String, answer: Receiver<Result<i32>>) {
         match answer.try_recv() {
             Ok(Ok(_)) => {}
@@ -862,8 +867,8 @@ impl Watch {
     }
 
     /// Read the board file, the panes and the tooltip of a title-line button when the period
-    /// ended.
-    fn refresh(&mut self) {
+    /// ended. The panes also give the stuck reviewers for `store`.
+    fn refresh(&mut self, store: &Store) {
         if self.state_at.is_some_and(|at| at.elapsed() < self.period()) {
             return;
         }
@@ -871,10 +876,12 @@ impl Watch {
             Ok(board) => self.board = board,
             Err(error) => self.tell(format!("{error:#}")),
         }
-        (self.cells, self.ship) = pane_states(&self.tmux, self.project.session());
+        let panes = agent_panes(&self.tmux, self.project.session());
+        (self.cells, self.ship) = pane_states(&panes);
         self.main_cells = main_panes(&self.tmux, &self.project, &self.cells);
         self.write_needs_you();
         self.read_config();
+        idle::round(&self.project, &self.tmux, &panes, store);
         self.read_title_tip();
         self.state_at = Some(Instant::now());
     }
@@ -1088,7 +1095,12 @@ impl Watch {
         };
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(ui::ask_wait(&Tmux::loopness(), &client, &data));
+            let answer = ui::ask_wait(&Tmux::loopness(), &client, &data);
+            let done = answer.and_then(|answer| match answer {
+                ui::wait::GO => send::focus(&data.root, &data.service).map(|()| answer),
+                _ => Ok(answer),
+            });
+            let _ = sender.send(done);
         });
         self.asking = Some(Asking::Wait(service.to_string(), receiver));
     }
@@ -1426,7 +1438,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
     let mut previous: Option<frame::PaneFrame> = None;
     loop {
         watch.collect();
-        watch.refresh();
+        watch.refresh(&waits);
         // Each movement of the mouse is a pass: read the size (a `stty` process) only each
         // `SIZE_PERIOD`.
         if size_at.is_none_or(|at| at.elapsed() >= SIZE_PERIOD) {

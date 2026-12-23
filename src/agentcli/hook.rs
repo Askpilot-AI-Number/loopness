@@ -7,9 +7,10 @@
 //! nothing, and its exit code is always 0: a failure here must not show in the CLI or stop a tool.
 
 use crate::agentcli::statusline::text_at;
-use crate::agentcli::{CLI_SESSION, ENV_CLI, PROMPTS, STATE, WAITING, is_cli_session};
+use crate::agentcli::{CLI_SESSION, ENV_CLI, IDLE_SINCE, PROMPTS, STATE, WAITING, is_cli_session};
 use crate::catalog::{self, Action, Cli, Hooks};
 use crate::mux::{Mux, PaneId, PaneOption, Tmux};
+use crate::review::parts::now;
 use serde_json::{Map, Value};
 use std::env;
 use std::io::Read;
@@ -68,6 +69,7 @@ pub fn changes(action: Action) -> Vec<PaneOption> {
         ],
         Action::Idle => vec![
             PaneOption::Set(STATE, "idle".to_string()),
+            PaneOption::Set(IDLE_SINCE, now().to_string()),
             PaneOption::Unset(WAITING),
         ],
         Action::Wait => vec![PaneOption::Set(WAITING, "1".to_string())],

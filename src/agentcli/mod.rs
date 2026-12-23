@@ -18,6 +18,8 @@ pub const TITLE: &str = "@loopness-title";
 
 /// The pane options of an agent pane (design rule 3).
 pub const STATE: &str = "@loopness-state";
+/// The time of the end of the last turn, in seconds since 1970.
+pub const IDLE_SINCE: &str = "@loopness-idle-since";
 pub const PROMPTS: &str = "@loopness-prompts";
 pub const WAITING: &str = "@loopness-waiting";
 pub const MODEL: &str = "@loopness-model";

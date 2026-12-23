@@ -1263,12 +1263,12 @@ fn sc510_a_low_pane() {
     assert_eq!(lines[19], " loopness v0.0.1");
 }
 
-/// The data of the tests of the section `WAITS` (SC583 to SC590).
+/// The tests of the section `WAITS` (SC583 to SC592).
 mod waits_section {
     use super::{item, long_board, on_branch, pane_list, shop_row, strip};
     use loopness::board::frame::{self, Cell, PaneFrame, Services, Tips, WaitList};
     use loopness::board::pull;
-    use loopness::board::waits::{self, CommitWait, Kind, PullWait, Store, Waits};
+    use loopness::board::waits::{self, CommitWait, Kind, PullWait, ReviewerWait, Store, Waits};
     use loopness::board::{Board, Item, Status};
     use loopness::config::Ship;
     use loopness::messaging::log::parse_stamp;
@@ -1314,6 +1314,7 @@ mod waits_section {
                 ..PullWait::none("api", "feat/x")
             }],
             commits: Vec::new(),
+            ..Waits::default()
         }
     }
 
@@ -1580,6 +1581,10 @@ mod waits_section {
         assert_eq!(keys, ["wait:pr:web", "wait:pr:api", "wait:ship:api"]);
         assert_eq!(waits::of_key("wait:pr:web"), Some((Kind::Pull, "web")));
         assert_eq!(waits::of_key("wait:ship:api"), Some((Kind::Commit, "api")));
+        assert_eq!(
+            waits::of_key("wait:reviewer:codereview-api"),
+            Some((Kind::Reviewer, "codereview-api"))
+        );
         for key in ["api", "wait:api", "wait:build:api", "worktree:api"] {
             assert_eq!(waits::of_key(key), None, "{key}");
         }
@@ -1669,6 +1674,89 @@ mod waits_section {
         assert_eq!(keys(&shown).len(), 8, "the last row has its key too");
     }
 
+    /// The reviewer `name` that is idle since `HEAD`: 22 minutes before `NOW`.
+    fn stuck(name: &str) -> ReviewerWait {
+        ReviewerWait {
+            name: name.to_string(),
+            services: vec!["api (idle)".to_string()],
+            since: HEAD.to_string(),
+            told: "2026-12-12T11:44:00Z".to_string(),
+        }
+    }
+
+    #[test]
+    fn sc592_the_red_row_in_the_frame() {
+        let board = board_of(vec![
+            item("B1", "api", "Login", Status::Pr),
+            item("B2", "api", "Logout", Status::Ship),
+        ]);
+        let mut waits = read(Some(pull(1, 0, 0, 1)));
+        waits.reviewers = vec![stuck("codereview-api")];
+        let rows = waits::rows(&board, &waits, Ship::Person);
+        let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "wait:reviewer:codereview-api",
+                "wait:pr:api",
+                "wait:ship:api"
+            ]
+        );
+
+        let plain = pane(&board, rows.clone(), (60, 40), (0, 0), (false, None));
+        let first = plain.waits_top;
+        assert_eq!(plain.lines[first - 1], " WAITS (3)");
+        assert_eq!(plain.lines[first], "   codereview-api  idle for 22 min");
+        assert!(plain.lines[first + 1].starts_with(" ▅ api             PR 83"));
+        // The loader moves in the 2 other rows only: the row of the screen is 1 more than its index.
+        let loaders = frame::loaders(&plain, None, Duration::ZERO);
+        assert_eq!(
+            loaders.matches("\x1b[38;5;231;48;5;16;38;5;214m").count(),
+            2
+        );
+        assert!(
+            !loaders.contains(&format!("\x1b[{};2H", first + 1)),
+            "{loaders:?}"
+        );
+        // A narrow pane cuts the end.
+        let narrow = pane(&board, rows.clone(), (31, 40), (0, 0), (false, None));
+        assert_eq!(
+            narrow.lines[narrow.waits_top],
+            "   codereview-api  idle for 22"
+        );
+
+        let key = Some("wait:reviewer:codereview-api");
+        for (hover, back) in [(None, "16"), (key, "237")] {
+            let shown = pane(&board, rows.clone(), (60, 40), (0, 0), (true, hover));
+            let expected = format!(
+                "\x1b[38;5;231;48;5;{back}m   \x1b[38;5;196mcodereview-api  idle for 22 min\x1b[K\x1b[0m"
+            );
+            assert_eq!(shown.lines[shown.waits_top], expected);
+        }
+        let tips = Tips {
+            agents: &["architect", "codereview"],
+            opened: &[],
+            runtimes: &Default::default(),
+            board: &board,
+            worktrees: None,
+            base: "origin/main",
+        };
+        assert_eq!(
+            frame::tooltip(5, first + 1, 60, &plain, &tips),
+            "codereview-api is idle with no report: show its popup, and go to its pane."
+        );
+
+        // From 60 minutes, full hours. Only a stuck reviewer: the board waits for its input 1 time.
+        waits.reviewers[0].since = "2026-12-12T09:01:00Z".to_string();
+        let rows = waits::rows(&board_of(Vec::new()), &waits, Ship::Person);
+        let shown = pane(&board, rows, (60, 40), (0, 0), (false, None));
+        assert_eq!(
+            shown.lines[shown.waits_top],
+            "   codereview-api  idle for 3 h"
+        );
+        assert_eq!(frame::loaders(&shown, None, Duration::ZERO), "");
+    }
+
     #[test]
     fn sc591_the_file_of_the_reads() {
         let folder = tempfile::TempDir::new().unwrap();
@@ -1697,6 +1785,16 @@ mod waits_section {
             });
         });
         assert_eq!(waits::load(&state), store.get());
+        // The stuck reviewers of the file, each found by its name.
+        store.change(|waits| {
+            waits.reviewers = ["codereview-api", "codereview-web"].map(stuck).to_vec();
+        });
+        assert_eq!(waits::load(&state), store.get());
+        assert_eq!(
+            waits::load(&state).reviewer("codereview-web"),
+            Some(&stuck("codereview-web"))
+        );
+        assert_eq!(store.get().reviewer("codereview"), None);
         assert_eq!(store.get().commit("web").map(|wait| wait.files), Some(4));
         assert_eq!(store.get().commit("api"), None);
         let names: Vec<_> = std::fs::read_dir(&state).unwrap().collect();
@@ -1707,6 +1805,363 @@ mod waits_section {
         assert!(!file.exists());
         store.change(|waits| waits.pulls.clear());
         assert_eq!(waits::load(&state), store.get());
+    }
+}
+
+/// The check of the stuck reviewers with a list of panes, and with no tmux (SC592 to SC594).
+mod idle_reviewers {
+    use loopness::board::idle::{self, OPTIONS, Stuck, TOLD};
+    use loopness::board::waits::{self, Look, ServiceLook, Store, Waits};
+    use loopness::mux::{PaneId, PaneInfo};
+    use loopness::review::parts::State;
+
+    /// The time now, and the start of the idle time of each pane of `review`: 30 minutes before.
+    const NOW: u64 = 1_800_000_000;
+    const SINCE: u64 = NOW - 30 * 60;
+
+    /// A pane with the values `options`, for example `("agent", "api")`.
+    fn pane(options: &[(&str, &str)]) -> PaneInfo {
+        let mut pane = PaneInfo {
+            id: PaneId("%1".to_string()),
+            window: "@1".to_string(),
+            left: 0,
+            top: 0,
+            width: 80,
+            height: 24,
+            dead: false,
+            options: vec![String::new(); OPTIONS.len()],
+        };
+        for (name, value) in options {
+            set(&mut pane, name, value);
+        }
+        pane
+    }
+
+    fn set(pane: &mut PaneInfo, name: &str, value: &str) {
+        let name = format!("@loopness-{name}");
+        let at = OPTIONS.iter().position(|option| *option == name);
+        pane.options[at.unwrap_or_else(|| panic!("no option {name}"))] = value.to_string();
+    }
+
+    const LEAD: usize = 0;
+    const API: usize = 1;
+    const PART: usize = 2;
+    const WEB: usize = 3;
+
+    /// The reviewer `codereview-api` of `api`, a part of it, and `web`, which is not in its review.
+    /// Each pane is idle for 30 minutes.
+    fn review() -> Vec<PaneInfo> {
+        let since = SINCE.to_string();
+        let idle = |options: &[(&str, &str)]| {
+            let mut pane = pane(options);
+            set(&mut pane, "state", "idle");
+            set(&mut pane, "idle-since", &since);
+            pane
+        };
+        vec![
+            idle(&[("agent", "codereview-api"), ("review", "api")]),
+            idle(&[("agent", "api")]),
+            idle(&[
+                ("agent", "codereview-api-tests"),
+                ("review-lead", "codereview-api"),
+            ]),
+            idle(&[("agent", "web")]),
+        ]
+    }
+
+    /// The stuck reviewers of `panes` for a board that reads the panes for the first time.
+    fn stuck(panes: &[PaneInfo], minutes: u64, now: u64) -> Vec<Stuck<'_>> {
+        idle::stuck(panes, &idle::look(&[], panes, now), minutes, now)
+    }
+
+    /// A change of the panes before 1 read of the board.
+    type Change<'a> = dyn Fn(&mut Vec<PaneInfo>) + 'a;
+
+    /// The only stuck reviewer of the last read, with the time of 30 minutes. Each of `changes` changes
+    /// the panes of `review` before 1 read of the board.
+    fn after(changes: &[&Change<'_>]) -> Option<(u64, Option<u64>)> {
+        let mut panes = review();
+        let mut looks = Vec::new();
+        for change in changes {
+            change(&mut panes);
+            looks = idle::look(&looks, &panes, NOW);
+        }
+        let stuck = idle::stuck(&panes, &looks, 30, NOW);
+        assert!(stuck.len() < 2, "{stuck:?}");
+        stuck.first().map(|stuck| (stuck.since, stuck.told))
+    }
+
+    /// `after` with 1 read.
+    fn found(change: impl Fn(&mut Vec<PaneInfo>)) -> Option<(u64, Option<u64>)> {
+        after(&[&change])
+    }
+
+    #[test]
+    fn sc592_the_message_of_a_stuck_reviewer() {
+        let mut panes = review();
+        set(&mut panes[LEAD], "review", "api web old gone");
+        let mut ended = pane(&[("agent", "old"), ("state", "idle")]);
+        ended.dead = true;
+        panes.push(ended);
+
+        let stuck = stuck(&panes, 30, NOW);
+
+        let expected = Stuck {
+            pane: &panes[LEAD],
+            name: "codereview-api",
+            services: ["api (idle)", "web (idle)", "old (ended)", "gone (no pane)"]
+                .map(str::to_string)
+                .to_vec(),
+            since: SINCE,
+            told: None,
+        };
+        assert_eq!(stuck, [expected]);
+        assert_eq!(
+            idle::message(&stuck[0], NOW + 59),
+            "REVIEWER IDLE codereview-api: idle for 30 minutes, and its review is not complete. Services: api (idle), web (idle), old (ended), gone (no pane)."
+        );
+    }
+
+    #[test]
+    fn sc593_each_cause_for_no_message() {
+        assert_eq!(found(|_| {}), Some((SINCE, None)));
+        // The reviewer itself.
+        for (name, value) in [
+            ("state", "busy"),
+            ("state", ""),
+            ("waiting", "1"),
+            ("review-complete", "1"),
+            ("review", ""),
+            ("idle-since", ""),
+            ("idle-since", "no time"),
+        ] {
+            let changed = found(|panes| set(&mut panes[LEAD], name, value));
+            assert_eq!(changed, None, "{name} = {value:?}");
+        }
+        assert_eq!(found(|panes| panes[LEAD].dead = true), None);
+        // Its service, and a part of its review. `web` is not in the review.
+        for (name, value) in [("state", "busy"), ("waiting", "1")] {
+            for (at, works) in [(API, true), (PART, true), (WEB, false)] {
+                let changed = found(|panes| set(&mut panes[at], name, value));
+                assert_eq!(changed.is_none(), works, "{at}: {name} = {value}");
+                // The CLI of the pane ended in its turn. A service worked until then. The runner of
+                // the review has the time of a part.
+                let dead = found(|panes| {
+                    set(&mut panes[at], name, value);
+                    panes[at].dead = true;
+                });
+                assert_eq!(dead.is_none(), at == API, "{at}: {name} = {value}");
+            }
+        }
+    }
+
+    #[test]
+    fn sc593_the_pane_of_the_service_goes() {
+        let same: &Change = &|_| {};
+        let ended_turn: &Change = &|panes| {
+            set(&mut panes[API], "idle-since", &(NOW - 5 * 60).to_string());
+        };
+        let works: &Change = &|panes| set(&mut panes[API], "state", "busy");
+        let waits: &Change = &|panes| set(&mut panes[API], "waiting", "1");
+        let ends: &Change = &|panes| panes[API].dead = true;
+        let closes: &Change = &|panes| drop(panes.remove(API));
+        // A turn that the board did not see, and then the end of the CLI.
+        let ends_in_a_turn: &Change = &|panes| {
+            works(panes);
+            ends(panes);
+        };
+        for (what, changes) in [
+            ("a close after a turn", &[ended_turn, closes][..]),
+            ("an end after a turn", &[ended_turn, ends]),
+            (
+                "an end after a turn, then a close",
+                &[ended_turn, ends, closes],
+            ),
+            ("a close in a turn", &[works, closes]),
+            ("a close in a turn, and 1 more read", &[works, closes, same]),
+            ("an end in a turn", &[works, ends]),
+            ("a close during a wait for a person", &[waits, closes]),
+            (
+                "an end in a turn that the board did not see",
+                &[same, ends_in_a_turn],
+            ),
+        ] {
+            assert_eq!(after(changes), None, "{what}");
+        }
+        // An idle pane: the end of its last turn stays.
+        for changes in [&[same, closes][..], &[same, ends], &[same, ends, closes]] {
+            assert_eq!(after(changes), Some((SINCE, None)));
+        }
+        // A service with no pane from the start.
+        assert_eq!(found(|panes| closes(panes)), Some((SINCE, None)));
+    }
+
+    /// What the board keeps of `api`, and how it uses it.
+    #[test]
+    fn sc593_the_last_work_of_a_service() {
+        let api = |look: Look, worked: u64| {
+            vec![ServiceLook {
+                service: "api".to_string(),
+                look,
+                worked,
+            }]
+        };
+        let mut panes = review();
+        // `web` has no review: the board does not keep it.
+        assert_eq!(idle::look(&[], &panes, NOW), api(Look::Idle, SINCE));
+        // tmux gave no list of the panes: nothing changes.
+        let before = api(Look::Works, 7);
+        assert_eq!(idle::look(&before, &[], NOW), before);
+        set(&mut panes[API], "state", "busy");
+        assert_eq!(idle::look(&[], &panes, NOW), api(Look::Works, SINCE));
+        // A turn that ended with a live pane: the time of its hook, not the time of the read.
+        set(&mut panes[API], "state", "idle");
+        let looks = idle::look(&api(Look::Works, 7), &panes, NOW);
+        assert_eq!(looks, api(Look::Idle, SINCE));
+        // The time of a turn that ended stays with a new pane of the service.
+        set(&mut panes[API], "state", "idle");
+        let looks = idle::look(&api(Look::Gone, NOW - 9), &panes, NOW);
+        assert_eq!(looks, api(Look::Idle, NOW - 9));
+        // The end of a CLI in its turn gives the time 1 time only, not at each read.
+        set(&mut panes[API], "state", "busy");
+        panes[API].dead = true;
+        let ended = idle::look(&api(Look::Works, SINCE), &panes, NOW);
+        assert_eq!(ended, api(Look::Gone, NOW));
+        assert_eq!(idle::look(&ended, &panes, NOW + 60), ended);
+        // 30 minutes after that end, the reviewer is stuck.
+        assert_eq!(idle::stuck(&panes, &ended, 30, NOW + 30 * 60 - 1), []);
+        let stuck = idle::stuck(&panes, &ended, 30, NOW + 30 * 60);
+        assert_eq!(stuck[0].since, NOW);
+        assert_eq!(stuck[0].services, ["api (ended)"]);
+        // A second service of the same name in 2 reviews has 1 entry.
+        set(&mut panes[PART], "review", "web api");
+        let looks = idle::look(&[], &panes, NOW);
+        let names: Vec<&str> = looks.iter().map(|look| look.service.as_str()).collect();
+        assert_eq!(names, ["api", "web"]);
+    }
+
+    #[test]
+    fn sc593_a_new_board_keeps_the_last_work() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let state = folder.path().to_path_buf();
+        let look = |service: &str, look: Look, worked: u64| ServiceLook {
+            service: service.to_string(),
+            look,
+            worked,
+        };
+        let store = Store::new(state.clone());
+        store.change(|waits| {
+            waits.services = vec![
+                look("api", Look::Idle, 5),
+                look("app", Look::Gone, 6),
+                look("web", Look::Works, 7),
+            ];
+            waits.reviewers = vec![Default::default()];
+        });
+
+        let new = Store::new(state.clone());
+
+        // A pane that was open can work before the first read of the new board.
+        let services = vec![
+            look("api", Look::Works, 5),
+            look("app", Look::Gone, 6),
+            look("web", Look::Works, 7),
+        ];
+        let expected = Waits {
+            services,
+            ..Waits::default()
+        };
+        assert_eq!(new.get(), expected);
+        assert_eq!(waits::load(&state), expected);
+    }
+
+    #[test]
+    fn sc593_the_start_of_the_idle_time() {
+        // The last turn of 1 of them ended 1 second later: the 30 minutes are not over.
+        let later = (SINCE + 1).to_string();
+        for (at, counts) in [(LEAD, true), (API, true), (PART, true), (WEB, false)] {
+            let changed = found(|panes| set(&mut panes[at], "idle-since", &later));
+            assert_eq!(changed.is_none(), counts, "{at}");
+        }
+        // An older end of a turn, and a pane with no time, change nothing.
+        for (at, time) in [(API, "5"), (PART, "5"), (API, ""), (PART, "")] {
+            let changed = found(|panes| set(&mut panes[at], "idle-since", time));
+            assert_eq!(changed, Some((SINCE, None)), "{at}: {time:?}");
+        }
+
+        // The runner of the review was alive: the gate or a part worked at that time.
+        let folder = tempfile::TempDir::new().unwrap();
+        let path = folder.path().display().to_string();
+        let with_folder = || found(|panes| set(&mut panes[LEAD], "review-folder", &path));
+        assert_eq!(with_folder(), Some((SINCE, None)), "no state.json");
+        for (alive, expected) in [
+            (SINCE - 60, Some((SINCE, None))),
+            (SINCE + 1, None),
+            (NOW, None),
+            (NOW + 60, None),
+        ] {
+            let state = State {
+                alive,
+                ..State::default()
+            };
+            let text = serde_json::to_string(&state).unwrap();
+            std::fs::write(folder.path().join("state.json"), text).unwrap();
+            assert_eq!(with_folder(), expected, "{alive}");
+        }
+    }
+
+    #[test]
+    fn sc594_the_minutes_and_the_periods() {
+        let panes = review();
+        let count = |minutes: u64, now: u64| stuck(&panes, minutes, now).len();
+        assert_eq!(count(30, NOW - 1), 0);
+        assert_eq!(count(30, NOW), 1);
+        assert_eq!(count(31, NOW + 59), 0);
+        assert_eq!(count(5, SINCE + 5 * 60 - 1), 0);
+        assert_eq!(count(5, SINCE + 5 * 60), 1);
+        assert_eq!(count(1, SINCE + 60), 1);
+        assert_eq!(count(0, NOW), 0, "0 turns the check off");
+        // The clock of the computer went back.
+        assert_eq!(count(30, SINCE - 60), 0);
+
+        // A message of this idle time, and a message of an earlier one.
+        assert_eq!(TOLD, "@loopness-review-idle-told");
+        for (told, expected) in [
+            (NOW, Some(NOW)),
+            (SINCE + 1, Some(SINCE + 1)),
+            (SINCE, None),
+            (SINCE - 1, None),
+        ] {
+            let changed =
+                found(|panes| set(&mut panes[LEAD], "review-idle-told", &told.to_string()));
+            assert_eq!(changed, Some((SINCE, expected)), "{told}");
+        }
+        // The pane of the service closes: the idle time does not get a new start, so no new message.
+        let mut panes = review();
+        set(&mut panes[LEAD], "review-idle-told", &NOW.to_string());
+        let looks = idle::look(&[], &panes, NOW);
+        panes.remove(API);
+        let looks = idle::look(&looks, &panes, NOW + 600);
+        let stuck = idle::stuck(&panes, &looks, 30, NOW + 600);
+        assert_eq!(stuck[0].told, Some(NOW));
+        assert_eq!(stuck[0].services, ["api (no pane)"]);
+    }
+
+    #[test]
+    fn sc592_each_stuck_reviewer() {
+        let mut panes = review();
+        let mut web = panes[LEAD].clone();
+        set(&mut web, "agent", "codereview-web");
+        set(&mut web, "review", "web");
+        panes.push(web);
+        let names = |panes: &[PaneInfo]| -> Vec<String> {
+            let stuck = stuck(panes, 30, NOW);
+            stuck.iter().map(|stuck| stuck.name.to_string()).collect()
+        };
+        assert_eq!(names(&panes), ["codereview-api", "codereview-web"]);
+        // A part of the first review works: only the second one is stuck.
+        set(&mut panes[PART], "state", "busy");
+        assert_eq!(names(&panes), ["codereview-web"]);
     }
 }
 
@@ -3626,7 +4081,7 @@ mod sandbox {
         success(&run(&sandbox, &server, &["board", "pane", "close"]));
         says(&["board", "show"], " + api");
         sandbox.tmux_before(
-            "*'#{@loopness-agent}'?'#{@loopness-waiting}'?'#{@loopness-ship}'",
+            "*'#{@loopness-agent}'?'#{@loopness-waiting}'?'#{@loopness-ship}'*",
             "rename-session -t =shop other",
         );
         says(&["board", "show"], " - api");

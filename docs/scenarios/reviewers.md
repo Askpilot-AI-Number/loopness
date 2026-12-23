@@ -1,7 +1,7 @@
 # Scenarios: the reviewer panes
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/reviewers.rs`. They run on Linux and macOS, with a private tmux server and the fake AI agent CLI of `docs/scenarios/session.md`.
+The tests are in `tests/reviewers.rs`. They run on Linux and macOS, with a private tmux server and the fake AI agent CLI of `docs/scenarios/session.md`. SC597 also has tests in `tests/layout.rs`, which use no tmux.
 
 - 1 reviewer does 1 review, with a clean context. Its name is `codereview-<service>`, or `codereview-<NAME>` with `--name NAME`.
 - A reviewer has 2 panes with its name (S8c):
@@ -104,7 +104,7 @@ And `loopness send codereview-api "/codereview review api"` gives `$codereview r
   - A row that runs has a loader.
   - A complete row is green with no findings, yellow with findings, and red for an error.
   - A click on the row of the lead or of a part shows its window, and a click on the gate shows `gate.md` in a popup.
-  - The box fits its height to its rows.
+  - The box fits its height to its rows. It compares the 2 each second. While they are different, it tries again: 1 lost try left the box at 1 row (SC597). A minimized box and a box in a zoomed window keep their size. The box gives no row to a minimized pane.
 - A test gives small times with `LOOPNESS_REVIEW_POLL` (seconds) and the config keys.
 
 ### SC208 — The lead in a hidden window
@@ -421,3 +421,16 @@ Then `--since 2026-13-45`, `--since 2026-02-30` and `--since 2026-00-10` give th
 And a dispatch at the minute 61 or at the second 60 is not a time: the minutes of the review count from its open
 And a report at the hour 25 is not a time: the review has no minutes
 And a review across an hour, with seconds, has the right minutes
+
+### SC597 — The height of the review box
+
+Before this fix, the box asked for its height 1 time for each number of rows, and it ignored an error. A box with 1 lost try kept 1 row and showed only `lead        starting`.
+
+Given a reviewer in solo mode whose box needs 2 rows, and a tmux that gives an error for the first change of the height
+When the box reads its state again
+Then the box has 2 rows in 2 seconds or less, and it shows the lead and the note of the solo mode
+And a box that a person minimized stays minimized, and the box changes no size in a zoomed window
+And a box with the correct height asks tmux for no new height
+And 2 boxes in 1 column do not take rows from each other: a box leaves the height of the other boxes as it is
+And a box at the top of a column has 2 rows too: its cell has the title line and the 2 rows
+And when only a minimized service is with the box in the column, the service stays minimized, and the box keeps the other rows. After the person opens the service again, the box has 2 rows

@@ -593,3 +593,18 @@ fn sc426_a_hidden_model_and_a_catalog_model_stay_valid() {
     assert_eq!(models, ["gpt-b", "gpt-a"]);
     assert_eq!(codex.models[0].efforts, ["low", "medium", "max", "ultra"]);
 }
+
+#[test]
+fn sc594_the_minutes_of_an_idle_reviewer() {
+    let path = PathBuf::from("loopness.toml");
+    let minutes = |keys: &str| {
+        let config = config::parse(&config_with(keys), &path).unwrap();
+        config.reviewers.idle_minutes
+    };
+    assert_eq!(minutes(""), 30);
+    assert_eq!(minutes("[reviewers]\nlimit = 2\n"), 30);
+    assert_eq!(minutes("[reviewers]\nidle_minutes = 5\n"), 5);
+    assert_eq!(minutes("[reviewers]\nidle_minutes = 0\n"), 0);
+    let error = error_of(&config_with("[reviewers]\nidle_minutes = -1\n"));
+    assert!(error.contains("idle_minutes"), "{error}");
+}

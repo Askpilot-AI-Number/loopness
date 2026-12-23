@@ -64,6 +64,26 @@ Give the reviewer all that it needs to start cold:
 - **`--force`** closes a reviewer with no report. Use it only when the person tells you to.
 - `loopness reviewer list` gives each reviewer, its services, its time and its report.
 
+### After `REVIEWER IDLE`
+
+The board sends you this line when a reviewer with no report is idle for 30 minutes, and its services and its parts are idle too. `[reviewers] idle_minutes` in `loopness.toml` changes the time, and 0 turns the message off.
+
+```
+REVIEWER IDLE codereview-<service>: idle for <n> minutes, and its review is not complete. Services: <service> (idle).
+```
+
+The usual cause is a test run or a command of the reviewer that does not end. Then nothing continues without you.
+
+1. Read the pane: `loopness capture codereview-<service> 60`.
+2. In the text, find the run that hangs: a background command, a test run or a container that the reviewer waits for.
+3. If the pane shows a dialog or a question, tell the person. Do not press a key in the pane.
+4. Send 1 message to the reviewer. Name the run, and tell the reviewer to stop its own run, and to continue the review: `loopness send codereview-<service> "Your run <the run> does not end. Stop your own run, and continue the review. Send REVIEW COMPLETE at the end."`
+5. If the reviewer waits for a service, for example for a `FIXED` report, look at the pane of the service. Then send the message to the service.
+
+- Never close a reviewer with no report, and never use `--force` for it: only the person decides that.
+- Do not stop a process yourself. The reviewer knows which run is its own.
+- The message comes 1 time for each idle period. If it comes again for the same reviewer, tell the person.
+
 ## Service panes: open before the dispatch, /clear at the end
 
 A session does not need a pane for each service. Open the pane of a service before you send work to it. Never close the pane of a service: when its work is complete, send `/clear` to it.

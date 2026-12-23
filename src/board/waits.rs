@@ -29,29 +29,38 @@ pub enum Kind {
     Pull,
     /// The commit of a `ship` task.
     Commit,
+    /// The report of a stuck reviewer (`idle.rs`). It has the name of the reviewer in the place of the
+    /// service.
+    Reviewer,
 }
 
 impl Kind {
-    /// The status of the tasks that wait.
-    pub fn status(self) -> Status {
+    /// The status of the tasks that wait. A stuck reviewer has no task of its own.
+    pub fn status(self) -> Option<Status> {
         match self {
-            Kind::Pull => Status::Pr,
-            Kind::Commit => Status::Ship,
+            Kind::Pull => Some(Status::Pr),
+            Kind::Commit => Some(Status::Ship),
+            Kind::Reviewer => None,
         }
+    }
+
+    /// The name of the kind in a row key.
+    fn name(self) -> &'static str {
+        self.status().map_or("reviewer", Status::name)
     }
 
     /// The key of the row of `service`: `wait:pr:api`.
     fn key(self, service: &str) -> String {
-        format!("{KEY}{}:{service}", self.status().name())
+        format!("{KEY}{}:{service}", self.name())
     }
 }
 
 /// The kind and the service of the row key `key`. None: the key of a different row.
 pub fn of_key(key: &str) -> Option<(Kind, &str)> {
-    let (status, service) = key.strip_prefix(KEY)?.split_once(':')?;
-    let kind = [Kind::Pull, Kind::Commit]
+    let (name, service) = key.strip_prefix(KEY)?.split_once(':')?;
+    let kind = [Kind::Pull, Kind::Commit, Kind::Reviewer]
         .into_iter()
-        .find(|kind| kind.status().name() == status)?;
+        .find(|kind| kind.name() == name)?;
     Some((kind, service))
 }
 
@@ -104,12 +113,49 @@ pub struct CommitWait {
     pub problem: Option<String>,
 }
 
+/// What the board saw of the pane of a service at its last read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// In a turn, or it waits for a person.
+    Works,
+    Idle,
+    /// No pane, or its CLI ended.
+    #[default]
+    Gone,
+}
+
+/// The last work of a service with a review (`idle.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServiceLook {
+    pub service: String,
+    pub look: Look,
+    /// The end of its last work, in seconds since 1970. 0: not known.
+    pub worked: u64,
+}
+
+/// A stuck reviewer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReviewerWait {
+    pub name: String,
+    /// Each service of the review with the state of its pane: `api (idle)`.
+    pub services: Vec<String>,
+    /// The start of the idle time.
+    pub since: String,
+    /// The time of the message to the Architect.
+    pub told: String,
+}
+
 /// The reads of the board: `waits.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Waits {
     pub pulls: Vec<PullWait>,
     pub commits: Vec<CommitWait>,
+    pub reviewers: Vec<ReviewerWait>,
+    pub services: Vec<ServiceLook>,
 }
 
 impl Waits {
@@ -119,6 +165,10 @@ impl Waits {
 
     pub fn commit(&self, service: &str) -> Option<&CommitWait> {
         self.commits.iter().find(|wait| wait.service == service)
+    }
+
+    pub fn reviewer(&self, name: &str) -> Option<&ReviewerWait> {
+        self.reviewers.iter().find(|wait| wait.name == name)
     }
 
     /// Put the reads of 1 round in the place of the reads before. A read that failed keeps the
@@ -162,12 +212,23 @@ pub struct Store {
 
 impl Store {
     /// The store of a board pane that starts, with no read. The file of an earlier pane can have an
-    /// old head commit: an empty file replaces it.
+    /// old head commit: a file with only the services of the reviews replaces it. A service with a pane
+    /// at the last read could work after it: when its pane is gone now, that work ended now.
     pub fn new(state: PathBuf) -> Store {
-        let _ = save(&state, &Waits::default());
+        let mut services = load(&state).services;
+        for service in &mut services {
+            if service.look == Look::Idle {
+                service.look = Look::Works;
+            }
+        }
+        let waits = Waits {
+            services,
+            ..Waits::default()
+        };
+        let _ = save(&state, &waits);
         Store {
             state,
-            waits: Mutex::default(),
+            waits: Mutex::new(waits),
         }
     }
 
@@ -198,10 +259,12 @@ pub struct Row {
     pub text: String,
     /// The start of the wait.
     pub since: String,
+    /// Nothing works there: the row is red with no loader, and the time is at the end of its text.
+    pub stuck: bool,
 }
 
-/// The rows of `WAITS`: 1 row for each service with a `pr` task, then 1 row for each service with a
-/// `ship` task. `ship`: the ship way of the session.
+/// The rows of `WAITS`: 1 row for each stuck reviewer, 1 row for each service with a `pr` task, then 1
+/// row for each service with a `ship` task. `ship`: the ship way of the session.
 pub fn rows(board: &Board, waits: &Waits, ship: Ship) -> Vec<Row> {
     let row = |kind: Kind, service: String| {
         let items = tasks(board, kind, &service);
@@ -210,24 +273,32 @@ pub fn rows(board: &Board, waits: &Waits, ship: Ship) -> Vec<Row> {
                 let wait = waits.pull(&service);
                 (pull_text(wait, &items), pull_since(wait, &items))
             }
-            Kind::Commit => (commit_text(ship).to_string(), commit_since(&items)),
+            _ => (commit_text(ship).to_string(), commit_since(&items)),
         };
         Row {
             key: kind.key(&service),
             name: service,
             text,
             since,
+            stuck: false,
         }
     };
-    [Kind::Pull, Kind::Commit]
+    let stuck = waits.reviewers.iter().map(|wait| Row {
+        key: Kind::Reviewer.key(&wait.name),
+        name: wait.name.clone(),
+        text: "idle for".to_string(),
+        since: wait.since.clone(),
+        stuck: true,
+    });
+    let tasks = [(Kind::Pull, Status::Pr), (Kind::Commit, Status::Ship)]
         .into_iter()
-        .flat_map(|kind| {
-            pull::services_with(board, kind.status())
+        .flat_map(|(kind, status)| {
+            pull::services_with(board, status)
                 .into_iter()
                 .map(move |service| (kind, service))
         })
-        .map(|(kind, service)| row(kind, service))
-        .collect()
+        .map(|(kind, service)| row(kind, service));
+    stuck.chain(tasks).collect()
 }
 
 /// The tasks of `service` that wait for `kind`.
@@ -235,7 +306,7 @@ pub fn tasks<'a>(board: &'a Board, kind: Kind, service: &str) -> Vec<&'a Item> {
     board
         .items
         .iter()
-        .filter(|item| item.service == service && item.status == kind.status())
+        .filter(|item| item.service == service && Some(item.status) == kind.status())
         .collect()
 }
 

@@ -1440,3 +1440,34 @@ fn sc534_the_part_limit_after_a_restore() {
     shop.set(first, "@loopness-state", "idle");
     shop.status("r2", "security", "running");
 }
+
+#[test]
+fn sc594_a_restore_starts_the_idle_time_again() {
+    let shop = Shop::new(&["api"], "");
+    shop.run("architect", &["pane", "open", "api"]);
+    shop.open_reviewer("api");
+    let lead = "codereview-api";
+    let since = "@loopness-idle-since";
+    let told = "@loopness-review-idle-told";
+    shop.session(lead, "R1", "idle");
+    shop.session("api", "A1", "idle");
+    let stop = now();
+    for agent in ["api", lead] {
+        shop.set(agent, since, &(stop - 3600).to_string());
+    }
+    shop.set(lead, told, &(stop - 60).to_string());
+
+    shop.stop();
+    shop.start();
+
+    for agent in ["api", lead] {
+        let time: u64 = shop.option(agent, since).parse().expect("the time");
+        assert!(time >= stop, "{agent}: {time} is before {stop}");
+    }
+    assert_eq!(shop.option(lead, "@loopness-review"), "api");
+    assert_eq!(
+        shop.option(lead, told),
+        "",
+        "the new idle time gets its message"
+    );
+}
