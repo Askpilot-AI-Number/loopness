@@ -2108,13 +2108,22 @@ fn sc329_the_gate_of_the_runner_gives_an_error() {
         joined(&server, &lead).contains("got: a draft")
     });
 
-    // The runner cannot write its state: it tells the lead.
+    // The runner cannot write its state: it tells the lead. As in `r1`, no part starts before the end
+    // of the gate: the start of a part makes a lock file, and its error has a different text.
     success(&run_as(
         &sandbox,
         &server,
         "codereview-api",
         &POLL,
-        &["review", "start", "api", "--folder", "r3"],
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r3",
+            "--skip",
+            "tests,security",
+        ],
     ));
     // The runner writes the step of the gate: then it runs, and its log file is open.
     wait_until(20, "the runner runs", || {

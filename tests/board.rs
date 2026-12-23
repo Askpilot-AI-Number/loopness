@@ -1544,6 +1544,19 @@ mod waits_section {
     }
 
     #[test]
+    fn sc587_the_tasks_of_the_popup() {
+        let board = board_of(vec![
+            item("B1", "api", "Login", Status::Pr),
+            item("B2", "api", "Logout", Status::Build),
+            item("B3", "web", "Page", Status::Pr),
+        ]);
+
+        let tasks = waits::tasks(&board, Kind::Pull, "api");
+
+        assert_eq!(tasks, [&board.items[0]]);
+    }
+
+    #[test]
     fn sc585_the_text_of_a_ship_task() {
         let mut board = board_of(vec![
             item("B1", "api", "Login", Status::Ship),

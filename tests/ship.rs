@@ -2230,6 +2230,26 @@ fn sc587_the_live_popup_of_a_pull_request() {
 }
 
 #[test]
+fn sc587_the_popup_with_no_pull_request() {
+    let (sandbox, server, _) = watched("120");
+    let file = sandbox.path(&format!("{STATE}/waits.json"));
+    until("the read with no pull request", || {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let waits: loopness::board::waits::Waits = serde_json::from_str(&text).unwrap_or_default();
+        waits
+            .pull("api")
+            .is_some_and(|wait| wait.pull.is_none() && wait.branch == "feat/x")
+    });
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+
+    terminal.click_text(" the pull request", "the pull request");
+
+    terminal.wait_for("The board waits for the pull request of api.");
+    terminal.wait_for("Branch:  feat/x");
+}
+
+#[test]
 fn sc587_close_directly_after_open_on_github() {
     let (sandbox, server, head) = watched("120");
     Pull::new(&head, &checks(1, 1)).show(&sandbox);
