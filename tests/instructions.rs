@@ -142,13 +142,14 @@ fn sc178_the_installed_text_is_complete() {
             if words.is_empty() {
                 continue;
             }
-            let output = Command::new(env!("CARGO_BIN_EXE_loopness"))
-                .args(&words)
-                .arg("--help")
-                // The agents read the skills.
-                .env("LOOPNESS_AGENT", "architect")
-                .output()
-                .unwrap();
+            let output = loopness::process::output(
+                Command::new(env!("CARGO_BIN_EXE_loopness"))
+                    .args(&words)
+                    .arg("--help")
+                    // The agents read the skills.
+                    .env("LOOPNESS_AGENT", "architect"),
+            )
+            .unwrap();
             assert!(
                 output.status.success(),
                 "{path}: `{command}` is not a command of loopness: {}",
@@ -447,6 +448,7 @@ mod sandbox {
     use loopness::assets::block::BEGIN;
     use loopness::catalog;
     use loopness::config::lock::Lock;
+    use loopness::process;
     use std::fs;
     use std::path::Path;
 
@@ -690,12 +692,13 @@ mod sandbox {
 
         init(&sandbox, ANSWERS, &[]);
 
-        let output = sandbox
-            .command(sandbox.path("bin/git"))
-            .current_dir(sandbox.path("work/api"))
-            .args(["status", "--porcelain", "--untracked-files=all"])
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(sandbox.path("bin/git"))
+                .current_dir(sandbox.path("work/api"))
+                .args(["status", "--porcelain", "--untracked-files=all"]),
+        )
+        .unwrap();
         let status = String::from_utf8_lossy(&output.stdout);
         assert!(
             status.contains("AGENTS.md") && status.contains("CLAUDE.md"),

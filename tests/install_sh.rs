@@ -5,6 +5,7 @@
 mod common;
 
 use common::{BANNER, Sandbox, TmuxServer, read, wait_for, write};
+use loopness::process;
 use std::fs;
 use std::process::Stdio;
 
@@ -66,12 +67,14 @@ fn download(sandbox: &Sandbox, name: &str) {
 /// Run the script `script` as in `curl … | sh`, with a pipe for the output. The result is the
 /// output, then the error output, and the exit code.
 fn piped(sandbox: &Sandbox, script: &str) -> (String, Option<i32>) {
-    let output = sandbox
-        .command(sandbox.path("bin/sh"))
-        .stdin(Stdio::from(fs::File::open(script).unwrap()))
-        .env("TMPDIR", sandbox.path("tmp"))
-        .output()
-        .expect("run the script");
+    let output = common::output_with_streams(
+        sandbox
+            .command(sandbox.path("bin/sh"))
+            .stdin(Stdio::from(fs::File::open(script).unwrap()))
+            .env("TMPDIR", sandbox.path("tmp"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let text = [output.stdout, output.stderr].concat();
     (
         String::from_utf8_lossy(&text).into_owned(),
@@ -224,12 +227,13 @@ fn sc385_an_install_that_fails() {
     assert_eq!(fs::read_dir(sandbox.path("tmp")).unwrap().count(), 0);
 
     // No home folder: the script stops before the download.
-    let output = sandbox
-        .command(sandbox.path("bin/sh"))
-        .arg(INSTALL)
-        .env("HOME", "")
-        .output()
-        .unwrap();
+    let output = process::output(
+        sandbox
+            .command(sandbox.path("bin/sh"))
+            .arg(INSTALL)
+            .env("HOME", ""),
+    )
+    .unwrap();
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8_lossy(&output.stderr);
     assert_eq!(text, "install: HOME is not set\n");

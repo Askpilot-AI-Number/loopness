@@ -27,7 +27,8 @@ const MAX_CHOICES: usize = 35;
 /// count from 1, as in a mouse event.
 pub type Area = (usize, usize, usize, usize);
 
-/// The rows of a popup, and the area of each answer.
+/// The rows of a popup, and the area of each answer. A frame can have more rows than its terminal:
+/// `View::cut` gives the rows that the terminal shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub rows: Vec<String>,
@@ -121,7 +122,7 @@ impl Popup {
     pub fn size(&self) -> (usize, usize) {
         match self {
             Popup::Question { question, detail } => {
-                let (first, second) = text_lines(question, detail, WIDTH, 4, 4);
+                let (first, second) = text_lines(question, detail, WIDTH, usize::MAX, usize::MAX);
                 let detail_rows = if second.is_empty() {
                     0
                 } else {
@@ -167,7 +168,7 @@ impl Popup {
     pub fn frame(&self, width: usize, height: usize) -> Frame {
         let (body, body_areas, positive, negative) = match self {
             Popup::Question { question, detail } => {
-                let (first, second) = text_lines(question, detail, width, 4, 4);
+                let (first, second) = text_lines(question, detail, width, usize::MAX, usize::MAX);
                 let mut rows = vec![row(&[])];
                 rows.extend(first.iter().map(|line| centered(line, width, TITLE)));
                 if !second.is_empty() {
@@ -333,29 +334,120 @@ pub(crate) fn heading(lines: &[String], width: usize) -> Vec<String> {
 }
 
 /// The rows of the popup for `height` rows: the body, then the footer with the buttons at the
-/// bottom. A body that is too long loses its last rows. The areas of the footer move with it.
+/// bottom. A body that is too long keeps its rows. The areas of the footer move with it.
 /// `negative` has 1 button or none: a second button would be on top of the first.
 pub(crate) fn fit(
     mut body: Vec<String>,
-    body_areas: Vec<(i32, Area)>,
+    mut areas: Vec<(i32, Area)>,
     positive: &[(i32, &str)],
     negative: &[(i32, &str)],
     width: usize,
     height: usize,
 ) -> Frame {
-    let room = height.max(FOOTER_ROWS + 1) - FOOTER_ROWS;
-    body.truncate(room);
-    while body.len() < room {
+    while body.len() < body_room(height) {
         body.push(row(&[]));
     }
-    let mut areas: Vec<(i32, Area)> = body_areas
-        .into_iter()
-        .filter(|(_, area)| area.3 <= room)
-        .collect();
-    let (footer, footer_areas) = footer(positive, negative, width, room + 1);
+    let (footer, footer_areas) = footer(positive, negative, width, body.len() + 1);
     body.extend(footer);
     areas.extend(footer_areas);
     Frame { rows: body, areas }
+}
+
+/// The rows above the footer in a terminal of `height` rows: 1 or more.
+fn body_room(height: usize) -> usize {
+    height.max(FOOTER_ROWS + 1) - FOOTER_ROWS
+}
+
+/// The view of a popup that can have more rows than its terminal. The rows above the footer scroll,
+/// and the footer stays at the bottom. The loops of `src/ui/mod.rs` have 1 view for each popup.
+#[derive(Debug, Default)]
+pub(crate) struct View {
+    /// The first row that the view shows, from 0.
+    first: usize,
+    /// `first` of the view at the bottom. It is 0 when all rows fit.
+    last: usize,
+    /// The rows of the view.
+    rows: usize,
+}
+
+impl View {
+    /// The part of `frame` that a terminal of `height` rows shows. `frame` is a frame for the same
+    /// `height`. When all rows fit, it does not change. Else the empty first row of the footer
+    /// tells the number of the lines above and below, and a row out of the view has no area.
+    pub(crate) fn cut(&mut self, frame: Frame, height: usize) -> Frame {
+        let mut body = frame.rows;
+        let mut footer = body.split_off(body.len() - FOOTER_ROWS);
+        let total = body.len();
+        self.rows = body_room(height);
+        // The empty rows at the end of the body need no scroll.
+        while body.len() > self.rows && body.last() == Some(&row(&[])) {
+            body.pop();
+        }
+        // A terminal with no room for the footer and 1 row does not scroll.
+        self.last = if height > FOOTER_ROWS {
+            body.len() - self.rows
+        } else {
+            0
+        };
+        self.first = self.first.min(self.last);
+        if self.last > 0 {
+            footer[0] = scroll_mark(self.first, self.last - self.first);
+        }
+        let shown = self.first + 1..=self.first + self.rows;
+        let areas = frame.areas.into_iter().filter_map(|(answer, area)| {
+            let (left, right, top, bottom) = area;
+            let up = if top > total {
+                total - self.rows
+            } else if shown.contains(&top) {
+                self.first
+            } else {
+                return None;
+            };
+            Some((answer, (left, right, top - up, bottom - up)))
+        });
+        let areas = areas.collect();
+        let rows = body.into_iter().skip(self.first).take(self.rows);
+        Frame {
+            rows: rows.chain(footer).collect(),
+            areas,
+        }
+    }
+
+    /// Move the view for each wheel turn and each scroll key of `input`.
+    pub(crate) fn read(&mut self, input: &[u8]) {
+        for event in events(input).0 {
+            if let Event::Scroll(change) = event {
+                self.first = scrolled(change, self.first, self.rows, self.last);
+            }
+        }
+    }
+}
+
+/// The first footer row of a view with `above` lines above it and `below` lines below it: the form
+/// of the `lines:` row of the board. A side with no line does not show.
+fn scroll_mark(above: usize, below: usize) -> String {
+    let sides: Vec<String> = [(above, "above"), (below, "below")]
+        .iter()
+        .filter(|(lines, _)| *lines > 0)
+        .map(|(lines, side)| format!("{lines} {side}"))
+        .collect();
+    let text = format!("{}lines: {}", " ".repeat(FOOTER_MARGIN), sides.join(", "));
+    fill(&[(text, FOOTER_FILL)], FOOTER_FILL)
+}
+
+/// The first row of a view of `rows` rows after `change`. `now` is its first row before, and `last`
+/// is its first row at the bottom.
+fn scrolled(change: Scroll, now: usize, rows: usize, last: usize) -> usize {
+    let page = (rows as i64 - 1).max(1);
+    let (now, last) = (now as i64, last as i64);
+    let first = match change {
+        Scroll::Rows(rows) | Scroll::Wheel(rows, _, _) => now + rows,
+        Scroll::PageUp => now - page,
+        Scroll::PageDown => now + page,
+        Scroll::Home => 0,
+        Scroll::End => last,
+    };
+    first.clamp(0, last) as usize
 }
 
 /// A part of a row: a text and its color.
@@ -538,7 +630,7 @@ pub(crate) enum Event {
     Wake,
 }
 
-/// A change of the view of the log popup.
+/// A change of the view of a popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scroll {
     Rows(i64),
@@ -811,6 +903,8 @@ impl LogView {
             body.push(row(&parts));
         }
         body.push(row(&[]));
+        // The log scrolls its lines, not the full body: a low terminal cuts the last rows.
+        body.truncate(body_room(height));
         fit(body, Vec::new(), &[(CLOSE, "Close")], &[], width, height)
     }
 
@@ -837,22 +931,128 @@ impl LogView {
     }
 
     fn scroll(&mut self, change: Scroll) {
-        let last = self.total.saturating_sub(self.rows) as i64;
-        let now = self.first_row() as i64;
-        let page = (self.rows as i64 - 1).max(1);
-        let now = match change {
-            Scroll::Rows(rows) | Scroll::Wheel(rows, _, _) => now + rows,
-            Scroll::PageUp => now - page,
-            Scroll::PageDown => now + page,
-            Scroll::Home => 0,
-            Scroll::End => last,
-        }
-        .clamp(0, last);
+        let last = self.total.saturating_sub(self.rows);
+        let now = scrolled(change, self.first_row(), self.rows, last);
         // At the bottom, the view follows the new lines.
-        self.first = if now >= last {
-            None
-        } else {
-            Some(now as usize)
-        };
+        self.first = if now >= last { None } else { Some(now) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frame for `height` rows: a body with the rows `1` to `count`, each with the area of its
+    /// number, then `empty` empty rows, and the footer with Yes (100) and No (1).
+    fn numbers(count: usize, empty: usize, height: usize) -> Frame {
+        let mut body: Vec<String> = (1..=count).map(|number| number.to_string()).collect();
+        body.extend((0..empty).map(|_| row(&[])));
+        let areas = (1..=count).map(|top| (1000 + top as i32, (3, 9, top, top)));
+        let (positive, negative) = ([(YES, "Yes")], [(NO, "No")]);
+        fit(body, areas.collect(), &positive, &negative, 40, height)
+    }
+
+    /// The numbers of the body rows, the text of the mark, and the rows of the areas: of the body
+    /// (the number of the row and its place), then the first and the last row of the buttons.
+    #[allow(clippy::type_complexity)]
+    fn facts(frame: &Frame) -> (Vec<usize>, String, Vec<(i32, usize)>, Vec<(usize, usize)>) {
+        let (body, footer) = frame.rows.split_at(frame.rows.len() - FOOTER_ROWS);
+        let numbers = body.iter().filter_map(|row| row.parse().ok()).collect();
+        let mark = crate::output::visible(&footer[0]).trim().to_string();
+        let (rows, buttons): (Vec<_>, Vec<_>) =
+            frame.areas.iter().partition(|(answer, _)| *answer > 1000);
+        let rows = rows.iter().map(|(answer, area)| (answer - 1000, area.2));
+        let buttons = buttons.iter().map(|(_, area)| (area.2, area.3));
+        (numbers, mark, rows.collect(), buttons.collect())
+    }
+
+    const UP: &[u8] = b"\x1b[A";
+    const DOWN: &[u8] = b"\x1b[B";
+    const WHEEL_UP: &[u8] = b"\x1b[<64;5;5M";
+    const WHEEL_DOWN: &[u8] = b"\x1b[<65;5;5M";
+    const PAGE_UP: &[u8] = b"\x1b[5~";
+    const PAGE_DOWN: &[u8] = b"\x1b[6~";
+    const HOME: &[u8] = b"\x1b[H";
+    const END: &[u8] = b"\x1b[F";
+
+    #[test]
+    fn sc580_the_view_of_a_popup_that_is_too_high() {
+        // 20 rows and 2 empty rows in a terminal of 10 rows: the view has 6 rows.
+        let mut view = View::default();
+        let steps: [(&[u8], usize, &str); 13] = [
+            (b"", 0, "lines: 14 below"),
+            (UP, 0, "lines: 14 below"),
+            (DOWN, 1, "lines: 1 above, 13 below"),
+            (WHEEL_DOWN, 4, "lines: 4 above, 10 below"),
+            (WHEEL_UP, 1, "lines: 1 above, 13 below"),
+            (PAGE_DOWN, 6, "lines: 6 above, 8 below"),
+            (PAGE_UP, 1, "lines: 1 above, 13 below"),
+            (b"sx\x1b[C\x1b[<0;5;5M", 1, "lines: 1 above, 13 below"),
+            (END, 14, "lines: 14 above"),
+            (WHEEL_DOWN, 14, "lines: 14 above"),
+            (UP, 13, "lines: 13 above, 1 below"),
+            (HOME, 0, "lines: 14 below"),
+            (b"\x1b[6~\x1b[6~\x1b[<65;5", 10, "lines: 10 above, 4 below"),
+        ];
+        for (input, first, mark) in steps {
+            view.read(input);
+            let frame = view.cut(numbers(20, 2, 10), 10);
+            assert_eq!(frame.rows.len(), 10);
+            // Each row of the view has its area at its new place, and no other row has an area.
+            let rows: Vec<usize> = (first + 1..=first + 6).collect();
+            let areas = rows.iter().map(|row| (*row as i32, row - first)).collect();
+            let wanted = (rows, mark.to_string(), areas, vec![(8, 10), (8, 10)]);
+            assert_eq!(facts(&frame), wanted, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn sc580_the_view_after_a_change_of_the_content() {
+        let mut view = View::default();
+        view.cut(numbers(20, 0, 10), 10);
+        view.read(END);
+        // More rows: the position stays.
+        let frame = view.cut(numbers(30, 0, 10), 10);
+        assert_eq!(facts(&frame).0, [15, 16, 17, 18, 19, 20]);
+        // Fewer rows: the last row is at the bottom, with no empty row below it.
+        let frame = view.cut(numbers(9, 1, 10), 10);
+        assert_eq!(facts(&frame).0, [4, 5, 6, 7, 8, 9]);
+        assert_eq!(facts(&frame).1, "lines: 3 above");
+        // Each row fits, also with no room for the empty rows at the end.
+        let frame = view.cut(numbers(6, 2, 10), 10);
+        assert_eq!(facts(&frame).0, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(facts(&frame).1, "");
+        assert_eq!(facts(&frame).3, [(8, 10), (8, 10)]);
+    }
+
+    #[test]
+    fn sc581_a_view_with_room_changes_nothing() {
+        for (count, empty) in [(3, 0), (4, 2), (6, 0)] {
+            let mut view = View::default();
+            for input in [b"", WHEEL_DOWN, END, PAGE_DOWN] {
+                view.read(input);
+                let frame = numbers(count, empty, 10);
+                assert_eq!(view.cut(frame.clone(), 10), frame, "{count} {input:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn sc582_a_terminal_that_is_too_low() {
+        // 5 rows: 1 row of the body scrolls above the footer. A page is then 1 row.
+        let mut view = View::default();
+        let frame = view.cut(numbers(9, 0, 5), 5);
+        assert_eq!(facts(&frame).0, [1]);
+        assert_eq!(facts(&frame).1, "lines: 8 below");
+        view.read(PAGE_DOWN);
+        assert_eq!(facts(&view.cut(numbers(9, 0, 5), 5)).0, [2]);
+        // Fewer rows: the first row and the footer, with no scroll and no mark.
+        for height in [4, 3, 0] {
+            view.read(DOWN);
+            let frame = view.cut(numbers(9, 0, height), height);
+            let buttons = vec![(3, 5), (3, 5)];
+            let wanted = (vec![1], String::new(), vec![(1, 1)], buttons);
+            assert_eq!(facts(&frame), wanted, "{height}");
+        }
     }
 }

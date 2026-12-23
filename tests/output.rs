@@ -3,9 +3,13 @@
 
 mod common;
 
-use common::{BANNER, PROGRAM, Sandbox, TmuxServer, WAIT, read, wait_for, write};
+use common::{
+    BANNER, PROGRAM, Sandbox, TmuxServer, WAIT, closed_pipe, output_with_streams, read, wait_for,
+    write,
+};
 use loopness::mux::{Mux, PaneId};
 use loopness::output;
+use loopness::process;
 use std::io::{BufRead as _, BufReader};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixDatagram;
@@ -572,12 +576,11 @@ fn sc394_the_bar_of_a_question_with_yes_or_no() {
 /// Run `loopness ARGS` as the agent `agent` with an output that is closed. The result is the exit
 /// code and the standard error.
 fn closed(sandbox: &Sandbox, server: &TmuxServer, agent: &str, args: &[&str]) -> (i32, String) {
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let output = in_shop(sandbox, server, agent, args)
-        .stdout(writer)
-        .output()
-        .unwrap();
+    let output = output_with_streams(
+        in_shop(sandbox, server, agent, args)
+            .stdout(closed_pipe())
+            .stderr(Stdio::piped()),
+    );
     let error = String::from_utf8_lossy(&output.stderr).into_owned();
     (output.status.code().unwrap_or(-1), error)
 }
@@ -615,11 +618,12 @@ fn sc578_a_closed_output() {
     let list = agent(&sandbox, &["board", "list"]);
     assert!(list.contains("A task"), "{list}");
     // The output closes after the first line.
-    let mut child = in_shop(&sandbox, &server, "architect", &["board", "list"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = process::start(
+        in_shop(&sandbox, &server, "architect", &["board", "list"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .unwrap();
     let mut first = String::new();
     let mut reader = BufReader::with_capacity(16, child.stdout.take().unwrap());
     reader.read_line(&mut first).unwrap();
@@ -641,9 +645,7 @@ fn sc578_a_closed_output() {
         assert_eq!(closed(args), good, "{args:?}");
     }
     // Its exit code tells the problems of the sandbox.
-    let code = in_shop(&sandbox, &server, "", &["doctor"])
-        .output()
-        .unwrap();
+    let code = process::output(&mut in_shop(&sandbox, &server, "", &["doctor"])).unwrap();
     let code = code.status.code().unwrap();
     assert_eq!(closed(&["doctor"]), (code, String::new()));
     // A command that fails.
@@ -658,7 +660,7 @@ fn sc578_a_closed_output() {
     assert!(error.contains("unrecognized subcommand"), "{error}");
 
     // A command that prints between 2 steps does each step.
-    let start = in_shop(&sandbox, &server, "", &["--no-attach"]).output();
+    let start = process::output(&mut in_shop(&sandbox, &server, "", &["--no-attach"]));
     assert!(start.unwrap().status.success());
     assert_eq!(closed(&["pane", "open", "api"]), good);
     assert_eq!(closed(&["reviewer", "open", "api"]), good);
@@ -681,14 +683,10 @@ fn sc578_a_closed_output() {
         (&["board", "rm", "B99"], 2),
         (&["nothing"], 2),
     ] {
-        let (reader, writer) = std::io::pipe().unwrap();
-        drop(reader);
+        let writer = closed_pipe();
         let mut command = in_shop(&sandbox, &server, "architect", args);
-        let status = command
-            .stdout(writer.try_clone().unwrap())
-            .stderr(writer)
-            .status()
-            .unwrap();
+        let status =
+            process::status(command.stdout(writer.try_clone().unwrap()).stderr(writer)).unwrap();
         assert_eq!(status.code(), Some(code), "{args:?}");
     }
 
@@ -727,10 +725,11 @@ fn sc578_a_write_error_that_is_not_a_closed_output() {
     // A socket with no peer gives an error for each write, as a full disk does.
     let broken = |args: &[&str]| {
         let socket = OwnedFd::from(UnixDatagram::unbound().unwrap());
-        let output = in_shop(&sandbox, &server, "architect", args)
-            .stdout(socket)
-            .output()
-            .unwrap();
+        let output = output_with_streams(
+            in_shop(&sandbox, &server, "architect", args)
+                .stdout(socket)
+                .stderr(Stdio::piped()),
+        );
         let error = String::from_utf8_lossy(&output.stderr).into_owned();
         (output.status.code().unwrap(), error)
     };
@@ -754,13 +753,12 @@ fn sc578_a_write_error_that_is_not_a_closed_output() {
     }
     // The exit code of the work stays: `doctor` gives 1 when tmux is not there.
     sandbox.remove("tmux");
-    let work = in_shop(&sandbox, &server, "", &["doctor"])
-        .output()
-        .unwrap();
+    let work = process::output(&mut in_shop(&sandbox, &server, "", &["doctor"])).unwrap();
     assert_eq!(work.status.code(), Some(1));
-    let output = in_shop(&sandbox, &server, "", &["doctor"])
-        .stdout(OwnedFd::from(UnixDatagram::unbound().unwrap()))
-        .output()
-        .unwrap();
+    let output = output_with_streams(
+        in_shop(&sandbox, &server, "", &["doctor"])
+            .stdout(OwnedFd::from(UnixDatagram::unbound().unwrap()))
+            .stderr(Stdio::piped()),
+    );
     assert_eq!(output.status.code(), Some(1));
 }

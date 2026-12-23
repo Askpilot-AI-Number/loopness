@@ -6,6 +6,7 @@ mod common;
 
 use common::{Sandbox, TmuxServer, profile_variable, read, wait_for, write};
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -94,7 +95,7 @@ impl Shop {
 
     /// Run loopness as the agent `agent`. The result is its output.
     fn run(&self, agent: &str, args: &[&str]) -> String {
-        let output = self.command(agent, args).output().expect("run loopness");
+        let output = process::output(&mut self.command(agent, args)).expect("run loopness");
         assert!(output.status.success(), "{args:?}: {}", text(&output));
         text(&output)
     }
@@ -763,7 +764,7 @@ fn sc530_the_limit_of_the_reviewers() {
         assert_eq!(title.unwrap(), Some(wanted));
     }
     let output = shop.command("architect", &["reviewer", "open", "web"]);
-    let output = { output }.output().unwrap();
+    let output = process::output(&mut { output }).unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(
         text(&output).contains("the limit of 3 reviewers is reached"),
@@ -806,11 +807,8 @@ fn sc531_the_message_to_a_part() {
     // A text in the input line. The part did not work at this stop, and it has no result.
     shop.stop();
     shop.fake(".fake-quiet", true);
-    let mut restore = shop
-        .command("", &["--no-attach"])
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut restore =
+        process::start(shop.command("", &["--no-attach"]).stdout(Stdio::null())).unwrap();
     until("the pane of the part", || shop.find(part, false).is_some());
     for agent in [part, "codereview-api"] {
         shop.shows(agent, "fake claude");
@@ -1206,9 +1204,7 @@ fn sc533_a_pane_with_the_name_or_the_options_of_a_different_pane() {
         "{screen}"
     );
     assert!(shop.find("web", false).is_none());
-    let output = shop
-        .command("architect", &["send", "web", "hello"])
-        .output();
+    let output = process::output(&mut shop.command("architect", &["send", "web", "hello"]));
     assert_eq!(output.unwrap().status.code(), Some(2));
     shop.stop();
 

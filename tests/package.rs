@@ -6,11 +6,12 @@ use std::process::Command;
 fn sc286_the_crate_package() {
     let root = env!("CARGO_MANIFEST_DIR");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let output = Command::new(cargo)
-        .args(["package", "--list", "--allow-dirty", "--locked"])
-        .current_dir(root)
-        .output()
-        .expect("run cargo package --list");
+    let output = loopness::process::output(
+        Command::new(cargo)
+            .args(["package", "--list", "--allow-dirty", "--locked"])
+            .current_dir(root),
+    )
+    .expect("run cargo package --list");
     assert!(
         output.status.success(),
         "{}",
@@ -19,11 +20,12 @@ fn sc286_the_crate_package() {
     // Windows can give `\` between the folders of a path.
     let listed = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
     let listed: Vec<&str> = listed.lines().collect();
-    let tracked = Command::new("git")
-        .args(["ls-files", "assets"])
-        .current_dir(root)
-        .output()
-        .expect("run git ls-files");
+    let tracked = loopness::process::output(
+        Command::new("git")
+            .args(["ls-files", "assets"])
+            .current_dir(root),
+    )
+    .expect("run git ls-files");
     let tracked = String::from_utf8_lossy(&tracked.stdout);
     assert!(tracked.lines().count() > 50, "{tracked}");
     let missing: Vec<&str> = tracked

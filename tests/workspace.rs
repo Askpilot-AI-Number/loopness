@@ -7,6 +7,7 @@ mod common;
 use common::{PROGRAM, Sandbox, Terminal, TmuxServer, profile_variable, read, wait_for, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::io::Write as _;
 use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
@@ -41,7 +42,7 @@ fn text(output: &Output) -> String {
 
 /// True when the tmux on the PATH has the buttons. Else the test tells it and checks nothing.
 fn buttons_tmux() -> bool {
-    let output = Command::new("tmux").arg("-V").output().expect("tmux -V");
+    let output = process::output(Command::new("tmux").arg("-V")).expect("tmux -V");
     let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let ok = version_at_least(version.trim_start_matches("tmux "), "3.7");
     if !ok {
@@ -92,9 +93,7 @@ fn loopness(
     agent: &str,
     args: &[&str],
 ) -> Output {
-    command(sandbox, server, folder, agent, args)
-        .output()
-        .expect("run loopness")
+    process::output(&mut command(sandbox, server, folder, agent, args)).expect("run loopness")
 }
 
 /// The command of `loopness`, with no terminal.
@@ -133,9 +132,7 @@ fn watcher_pids(sandbox: &Sandbox, folder: &str, work: Option<&str>) -> Vec<Stri
     if let Some(work) = work {
         wanted.push_str(&format!(" --work {work}"));
     }
-    let output = Command::new("ps")
-        .args(["-axww", "-o", "pid=,command="])
-        .output();
+    let output = process::output(Command::new("ps").args(["-axww", "-o", "pid=,command="]));
     String::from_utf8_lossy(&output.expect("run ps").stdout)
         .lines()
         .filter_map(|line| line.trim().split_once(' '))
@@ -268,15 +265,16 @@ fn hook(
         "#{socket_path}",
     ]);
     let pane = pane_of(server, session, agent);
-    let mut child = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .args(["hook", cli])
-        .env("LOOPNESS_CLI", cli)
-        .env("TMUX_PANE", &pane.0)
-        .env("TMUX", format!("{socket},0,0"))
-        .stdin(Stdio::piped())
-        .spawn()
-        .expect("run the hook");
+    let mut child = process::start(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .args(["hook", cli])
+            .env("LOOPNESS_CLI", cli)
+            .env("TMUX_PANE", &pane.0)
+            .env("TMUX", format!("{socket},0,0"))
+            .stdin(Stdio::piped()),
+    )
+    .expect("run the hook");
     child
         .stdin
         .take()
@@ -821,17 +819,18 @@ fn sc474_a_work() {
         &["--work", "fix", "--no-attach"],
     ));
     let work_architect = |args: &[&str]| {
-        sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_TMUX_SOCKET", &server.name)
-            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-            .env("LOOPNESS_AGENT", "architect")
-            .env("LOOPNESS_WORK", "fix")
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                .env("LOOPNESS_AGENT", "architect")
+                .env("LOOPNESS_WORK", "fix")
+                .args(args)
+                .stdin(Stdio::null()),
+        )
+        .unwrap()
     };
     success(&work_architect(&["pane", "open", "api", "web"]));
     cli_session(&sandbox, &server, "shop-fix", "api", "claude", "W2");
@@ -974,10 +973,10 @@ fn sc475_the_agents_that_worked_at_the_stop() {
         "RESTORED shop: gone",
     ];
     success(
-        &command(&sandbox, &server, "work/shop", "", &args)
-            .env(PROGRAM.0, PROGRAM.1)
-            .output()
-            .unwrap(),
+        &process::output(
+            command(&sandbox, &server, "work/shop", "", &args).env(PROGRAM.0, PROGRAM.1),
+        )
+        .unwrap(),
     );
     assert_eq!(log_lines(&sandbox, "RESTORED shop: gone"), 0);
     // No busy agent: no message.
@@ -1302,15 +1301,16 @@ fn sc483_the_watcher_of_a_session() {
     // With no session, a watcher ends.
     success(&person(&sandbox, &server, &["--stop"]));
     let root = sandbox.real("work/shop").display().to_string();
-    let mut watcher = command(
-        &sandbox,
-        &server,
-        "work/shop",
-        "",
-        &["workspace-watch", "--root", &root],
+    let mut watcher = process::start(
+        command(
+            &sandbox,
+            &server,
+            "work/shop",
+            "",
+            &["workspace-watch", "--root", &root],
+        )
+        .env(PROGRAM.0, PROGRAM.1),
     )
-    .env(PROGRAM.0, PROGRAM.1)
-    .spawn()
     .unwrap();
     let start = Instant::now();
     while watcher.try_wait().unwrap().is_none() {
@@ -1333,10 +1333,10 @@ fn sc484_a_restore_that_stops_early() {
     success(&person(&sandbox, &server, &["--stop"]));
     write(&sandbox.path("work/shop/api/.fake-quiet"), "");
 
-    let mut restore = command(&sandbox, &server, "work/shop", "", &["--no-attach"])
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut restore = process::start(
+        command(&sandbox, &server, "work/shop", "", &["--no-attach"]).stdout(Stdio::null()),
+    )
+    .unwrap();
     until("the pane of api", || {
         server.tmux.has_session("shop").unwrap_or(false)
             && names(&server, "shop").contains(&"api".to_string())
@@ -1344,9 +1344,7 @@ fn sc484_a_restore_that_stops_early() {
     assert!(restore.try_wait().unwrap().is_none(), "the restore waits");
     let id = restore.id().to_string();
     assert!(
-        Command::new("kill")
-            .args(["-INT", &id])
-            .status()
+        process::status(Command::new("kill").args(["-INT", &id]))
             .unwrap()
             .success()
     );
@@ -1430,11 +1428,12 @@ fn sc486_a_question_after_the_input_line() {
         "RESTORED late",
     ];
     success(
-        &command(&sandbox, &server, "work/shop", "", &args)
-            .env(PROGRAM.0, PROGRAM.1)
-            .env("LOOPNESS_FIRST_RUN_TIMEOUT", "1")
-            .output()
-            .unwrap(),
+        &process::output(
+            command(&sandbox, &server, "work/shop", "", &args)
+                .env(PROGRAM.0, PROGRAM.1)
+                .env("LOOPNESS_FIRST_RUN_TIMEOUT", "1"),
+        )
+        .unwrap(),
     );
     let api = pane_of(&server, "shop", "api");
     let mark = server.tmux.pane_option(&api, "@loopness-worked").unwrap();
@@ -1634,15 +1633,17 @@ fn sc493_a_start_directly_after_a_stop() {
             .env("LOOPNESS_WORKSPACE_PERIOD", "5");
         command
     };
-    success(&with_period(&["--no-attach"], "").output().unwrap());
+    success(&process::output(&mut with_period(&["--no-attach"], "")).unwrap());
     // `dash` as `/bin/sh` keeps the old watcher alive after the end of the server, and `bash` does
     // not. So the test starts a watcher that no server ends. It writes the file after it read the
     // session, then it sleeps.
     std::fs::remove_file(sandbox.path(WORKSPACE)).ok();
     let root = sandbox.real("work/shop").display().to_string();
-    let mut old = with_period(&["workspace-watch", "--root", &root], PROGRAM.1)
-        .spawn()
-        .unwrap();
+    let mut old = process::start(&mut with_period(
+        &["workspace-watch", "--root", &root],
+        PROGRAM.1,
+    ))
+    .unwrap();
     workspace_has(&sandbox, WORKSPACE, &["\"architect\""]);
 
     success(&person(&sandbox, &server, &["--stop"]));
@@ -1713,15 +1714,16 @@ fn sc494_the_end_of_the_server_directly_after_a_start() {
     // A start that stops before the board opens.
     success(&person(&sandbox, &server, &["--stop"]));
     slow("exit 1");
-    let mut start = command(
-        &sandbox,
-        &server,
-        "work/shop",
-        "",
-        &["--new", "--no-attach"],
+    let mut start = process::start(
+        command(
+            &sandbox,
+            &server,
+            "work/shop",
+            "",
+            &["--new", "--no-attach"],
+        )
+        .stdout(Stdio::null()),
     )
-    .stdout(Stdio::null())
-    .spawn()
     .unwrap();
     until("the session", || {
         server.tmux.has_session("shop").unwrap_or(false)
@@ -1743,12 +1745,7 @@ fn sc495_the_red_button_keeps_the_last_change() {
     // The watcher reads the session at its start, and then after 60 seconds.
     let slow = |args: &[&str]| {
         let mut command = command(&sandbox, &server, "work/shop", "", args);
-        success(
-            &command
-                .env("LOOPNESS_WORKSPACE_PERIOD", "60")
-                .output()
-                .unwrap(),
-        );
+        success(&process::output(command.env("LOOPNESS_WORKSPACE_PERIOD", "60")).unwrap());
     };
     slow(&["--no-attach"]);
     sleep(Duration::from_secs(1));
@@ -1849,10 +1846,10 @@ fn sc498_a_pane_of_3_rows() {
     success(&person(&sandbox, &server, &["--stop"]));
     write(&sandbox.path("work/shop/api/.fake-quiet"), "");
 
-    let mut restore = command(&sandbox, &server, "work/shop", "", &["--no-attach"])
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut restore = process::start(
+        command(&sandbox, &server, "work/shop", "", &["--no-attach"]).stdout(Stdio::null()),
+    )
+    .unwrap();
 
     until("the pane of api with 3 rows", || {
         server.tmux.has_session("shop").unwrap_or(false)
@@ -1951,10 +1948,9 @@ fn held_watcher(sandbox: &Sandbox, server: &TmuxServer) -> Child {
     // The last call of a snapshot.
     sandbox.tmux_holds("*window_zoomed_flag*");
     let args = ["workspace-watch", "--root", &root];
-    let watcher = command(sandbox, server, "work/shop", "", &args)
-        .env(PROGRAM.0, PROGRAM.1)
-        .spawn()
-        .unwrap();
+    let watcher =
+        process::start(command(sandbox, server, "work/shop", "", &args).env(PROGRAM.0, PROGRAM.1))
+            .unwrap();
     until("the read of the watcher", || sandbox.tmux_is_held());
     watcher
 }
@@ -1977,7 +1973,7 @@ fn sc575_the_save_of_a_stop_is_the_last_write() {
     let start = |args: &[&str]| {
         let mut command = command(&sandbox, &server, "work/shop", "", args);
         let command = command.env("LOOPNESS_WORKSPACE_PERIOD", "60");
-        success(&command.output().unwrap());
+        success(&process::output(command).unwrap());
     };
     start(&["--no-attach"]);
     let watcher = held_watcher(&sandbox, &server);
@@ -1992,10 +1988,10 @@ fn sc575_the_save_of_a_stop_is_the_last_write() {
     let lock = std::fs::File::create(sandbox.path("work/shop/.loopness/state/workspace.lock"));
     let lock = lock.unwrap();
     lock.lock().unwrap();
-    let mut stop = command(&sandbox, &server, "work/shop", "", &["--stop"])
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut stop = process::start(
+        command(&sandbox, &server, "work/shop", "", &["--stop"]).stdout(Stdio::null()),
+    )
+    .unwrap();
     sleep(Duration::from_millis(1000));
     assert!(server.tmux.has_session("shop").unwrap());
     lock.unlock().unwrap();

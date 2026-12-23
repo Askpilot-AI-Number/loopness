@@ -76,7 +76,7 @@ fn uninstall(sandbox: &Sandbox, extra: &[(&str, &Path)]) -> (String, Option<i32>
         status,
         stdout,
         stderr,
-    } = command.output().expect("run uninstall.sh");
+    } = common::output_with_streams(command.stdout(Stdio::piped()).stderr(Stdio::piped()));
     let text = [stdout, stderr].concat();
     (String::from_utf8_lossy(&text).into_owned(), status.code())
 }

@@ -388,14 +388,15 @@ fn sc297_the_list_does_not_grow() {
 /// and the exit code.
 #[cfg(unix)]
 fn badge(path: &Path) -> (String, String, Option<i32>) {
-    let output = Command::new("sh")
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/scripts/coverage-badge.sh"
-        ))
-        .arg(path)
-        .output()
-        .expect("run the script");
+    let output = loopness::process::output(
+        Command::new("sh")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/scripts/coverage-badge.sh"
+            ))
+            .arg(path),
+    )
+    .expect("run the script");
     (
         String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -533,11 +534,12 @@ fn mutants_step(code: i32, lists: Option<[&str; 2]>) -> (String, Option<i32>) {
     let step = commands_of(&ci_job("mutants"), "The mutants").replace("${{ matrix.shard }}", "4");
     // The function takes the place of cargo: no test runs cargo-mutants.
     let script = format!("cargo() {{ return {code}; }}\n{step}\n");
-    let output = step_shell(&script)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .env("RUNNER_TEMP", folder.path())
-        .output()
-        .expect("run the step");
+    let output = loopness::process::output(
+        step_shell(&script)
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env("RUNNER_TEMP", folder.path()),
+    )
+    .expect("run the step");
     let log = [output.stdout, output.stderr].concat();
     (
         String::from_utf8_lossy(&log).into_owned(),
@@ -671,24 +673,26 @@ impl Merges {
 
     /// Run `command` in the repository, with no git config of the person.
     fn with_git_config(&self, command: &mut Command) -> std::process::Output {
-        command
-            .current_dir(self.path("repo"))
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .envs([("GIT_AUTHOR_NAME", "a"), ("GIT_AUTHOR_EMAIL", "a@b.c")])
-            .envs([
-                ("GIT_COMMITTER_NAME", "a"),
-                ("GIT_COMMITTER_EMAIL", "a@b.c"),
-            ])
-            .output()
-            .expect("run the command")
+        loopness::process::output(
+            command
+                .current_dir(self.path("repo"))
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .envs([("GIT_AUTHOR_NAME", "a"), ("GIT_AUTHOR_EMAIL", "a@b.c")])
+                .envs([
+                    ("GIT_COMMITTER_NAME", "a"),
+                    ("GIT_COMMITTER_EMAIL", "a@b.c"),
+                ]),
+        )
+        .expect("run the command")
     }
 
     fn add_scripts(&self) {
-        let status = Command::new("cp")
-            .args(["-R", concat!(env!("CARGO_MANIFEST_DIR"), "/scripts")])
-            .arg(self.path("repo/scripts"))
-            .status();
+        let status = loopness::process::status(
+            Command::new("cp")
+                .args(["-R", concat!(env!("CARGO_MANIFEST_DIR"), "/scripts")])
+                .arg(self.path("repo/scripts")),
+        );
         assert!(status.expect("run cp").success());
     }
 
@@ -1010,10 +1014,7 @@ mod stopped {
         // `env` replaces itself with loopness, so the process of the pane is loopness.
         let pid = show("#{pane_pid}");
 
-        std::process::Command::new("kill")
-            .args(["-HUP", &pid])
-            .status()
-            .unwrap();
+        loopness::process::status(std::process::Command::new("kill").args(["-HUP", &pid])).unwrap();
 
         let time = Instant::now();
         while show("#{pane_dead}") != "1" {
@@ -1059,12 +1060,13 @@ fn sc296_the_quality_bar_of_loopness() {
         .expect("LOOPNESS_COVERAGE_REPORT: run sh scripts/quality.sh");
     let report = std::fs::read_to_string(report).expect("read the coverage report");
     // The files of git, and the new files that git does not ignore.
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
-        .output()
-        .expect("run git ls-files");
+    let output = loopness::process::output(Command::new("git").arg("-C").arg(root).args([
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ]))
+    .expect("run git ls-files");
     let files: BTreeSet<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(String::from)
@@ -1085,14 +1087,15 @@ fn sc296_the_quality_bar_of_loopness() {
     let text = std::fs::read_to_string(root.join("tests/quality.toml")).expect("read the list");
     // The list at the start of the branch, from the script. The first list has no base.
     let commit = std::env::var("LOOPNESS_QUALITY_BASE").unwrap_or_default();
-    let base = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["show", &format!("{commit}:tests/quality.toml")])
-        .output()
-        .ok()
-        .filter(|output| !commit.is_empty() && output.status.success())
-        .map(|output| list(&String::from_utf8_lossy(&output.stdout)));
+    let base = loopness::process::output(
+        Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["show", &format!("{commit}:tests/quality.toml")]),
+    )
+    .ok()
+    .filter(|output| !commit.is_empty() && output.status.success())
+    .map(|output| list(&String::from_utf8_lossy(&output.stdout)));
     println!(
         "The base of the list: {}",
         match base {

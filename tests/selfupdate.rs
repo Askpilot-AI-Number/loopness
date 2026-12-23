@@ -7,6 +7,7 @@ mod common;
 use common::{Sandbox, TmuxServer, read, write};
 use loopness::detect::program;
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::fs;
 use std::path::Path;
 use std::process::Output;
@@ -53,7 +54,7 @@ fn self_update(sandbox: &Sandbox, program: &Path, extra: &[(&str, &Path)]) -> Ou
     for (key, value) in extra {
         command.env(key, value);
     }
-    command.output().expect("run loopness self-update")
+    process::output(&mut command).expect("run loopness self-update")
 }
 
 fn text(output: &Output) -> String {

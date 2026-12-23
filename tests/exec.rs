@@ -4,6 +4,7 @@
 mod common;
 
 use common::{PROGRAM, Sandbox, write};
+use loopness::process;
 use std::process::Output;
 
 /// The project `shop` with the services `api` (host), `worker` (docker-exec, container `jobs`)
@@ -134,13 +135,14 @@ fn sc143_no_service() {
     assert!(error.contains("api, worker, web"), "{error}");
 
     // A program of Loopness with no agent name.
-    let output = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .env(PROGRAM.0, PROGRAM.1)
-        .current_dir(sandbox.path("work/shop"))
-        .args(["exec", "make", "test"])
-        .output()
-        .expect("run loopness");
+    let output = process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .env(PROGRAM.0, PROGRAM.1)
+            .current_dir(sandbox.path("work/shop"))
+            .args(["exec", "make", "test"]),
+    )
+    .expect("run loopness");
     let (code, _, error) = text(&output);
     assert_eq!(code, 2);
     assert!(error.contains("no service"), "{error}");

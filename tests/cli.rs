@@ -8,10 +8,8 @@ fn loopness() -> Command {
 
 #[test]
 fn sc1_version_prints_the_name_and_the_version() {
-    let output = loopness()
-        .arg("--version")
-        .output()
-        .expect("loopness must start");
+    let output =
+        loopness::process::output(loopness().arg("--version")).expect("loopness must start");
 
     assert!(output.status.success());
     assert_eq!(
@@ -22,10 +20,7 @@ fn sc1_version_prints_the_name_and_the_version() {
 
 #[test]
 fn sc2_help_prints_the_usage() {
-    let output = loopness()
-        .arg("--help")
-        .output()
-        .expect("loopness must start");
+    let output = loopness::process::output(loopness().arg("--help")).expect("loopness must start");
 
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
@@ -36,12 +31,13 @@ fn sc2_help_prints_the_usage() {
 #[test]
 fn sc3_no_argument_outside_a_project() {
     let home = tempfile::TempDir::new().unwrap();
-    let output = loopness()
-        .current_dir(home.path())
-        .env("HOME", home.path())
-        .env_remove("XDG_CONFIG_HOME")
-        .output()
-        .expect("loopness must start");
+    let output = loopness::process::output(
+        loopness()
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env_remove("XDG_CONFIG_HOME"),
+    )
+    .expect("loopness must start");
 
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());

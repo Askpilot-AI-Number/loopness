@@ -133,7 +133,7 @@ pub fn copy_program(to: &Path) {
     fs::create_dir_all(to.parent().expect("a file has a parent folder")).expect("make the folder");
     fs::copy(env!("CARGO_BIN_EXE_loopness"), to).expect("copy the program");
     for _ in 0..100 {
-        match std::process::Command::new(to).arg("--version").output() {
+        match loopness::process::output(std::process::Command::new(to).arg("--version")) {
             Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -156,6 +156,8 @@ mod unix {
     use super::{PROGRAM, write};
     use loopness::detect::program;
     use loopness::mux::{Mux, PaneId, Tmux};
+    use loopness::process;
+    use std::os::fd::OwnedFd;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output, Stdio};
@@ -203,6 +205,23 @@ mod unix {
         socket: PathBuf,
     }
 
+    /// Run `command` with the streams that the test gave it. `process::output` replaces each stream.
+    pub fn output_with_streams(command: &mut Command) -> Output {
+        let child = process::start(command).expect("start the command");
+        child.wait_with_output().expect("wait for the command")
+    }
+
+    /// An output that is closed: a pipe with no reader. The pipe comes from the start of a program that
+    /// ended. With `std::io::pipe`, a program that a different test starts at the same time can keep
+    /// the reader.
+    pub fn closed_pipe() -> OwnedFd {
+        let mut child =
+            process::start(Command::new("true").stdin(Stdio::piped())).expect("run true");
+        let writer = child.stdin.take().expect("the input of the program");
+        child.wait().expect("wait for true");
+        writer.into()
+    }
+
     impl TmuxServer {
         pub fn new() -> TmuxServer {
             static COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -211,7 +230,7 @@ mod unix {
                 std::process::id(),
                 COUNT.fetch_add(1, Ordering::SeqCst)
             );
-            let uid = Command::new("id").arg("-u").output().expect("run id -u");
+            let uid = process::output(Command::new("id").arg("-u")).expect("run id -u");
             let uid = String::from_utf8_lossy(&uid.stdout).trim().to_string();
             // The socket folder of tmux: $TMUX_TMPDIR/tmux-<uid>, or /tmp/tmux-<uid>.
             let base = env::var_os("TMUX_TMPDIR")
@@ -226,16 +245,17 @@ mod unix {
 
         /// Run tmux on this server with `args`, and give its output.
         pub fn raw(&self, args: &[&str]) -> String {
-            let output = Command::new("tmux")
-                .args(["-L", &self.name, "-f", "/dev/null"])
-                .args(args)
-                // The first command starts the server, and each pane gets the variables of the
-                // server. No board of a test goes to GitHub.
-                .env("LOOPNESS_VERSION_CHECK", "0")
-                // No board of a test runs a program of the person for its model list.
-                .env("LOOPNESS_MODEL_CHECK", "0")
-                .output()
-                .expect("run tmux");
+            let output = process::output(
+                Command::new("tmux")
+                    .args(["-L", &self.name, "-f", "/dev/null"])
+                    .args(args)
+                    // The first command starts the server, and each pane gets the variables of the
+                    // server. No board of a test goes to GitHub.
+                    .env("LOOPNESS_VERSION_CHECK", "0")
+                    // No board of a test runs a program of the person for its model list.
+                    .env("LOOPNESS_MODEL_CHECK", "0"),
+            )
+            .expect("run tmux");
             String::from_utf8_lossy(&output.stdout)
                 .trim_end()
                 .to_string()
@@ -594,7 +614,7 @@ esac"#;
             // does not run a program that is open for writing: "Text file busy".
             let text = self.path(&format!("bin/.{name}.text"));
             write(&text, &format!("#!/bin/sh\n{body}\n"));
-            let copied = Command::new("cp").arg(&text).arg(&new).status();
+            let copied = process::status(Command::new("cp").arg(&text).arg(&new));
             assert!(copied.expect("run cp").success(), "copy the program");
             fs::set_permissions(&new, fs::Permissions::from_mode(0o755))
                 .expect("make the program executable");
@@ -639,13 +659,14 @@ esac"#;
 
         /// `loopness` as the agent `agent`. An empty agent is a person.
         pub fn loopness_as(&self, folder: &str, agent: &str, args: &[&str]) -> Output {
-            self.command(env!("CARGO_BIN_EXE_loopness"))
-                .env("LOOPNESS_AGENT", agent)
-                .current_dir(self.path(folder))
-                .args(args)
-                .stdin(Stdio::null())
-                .output()
-                .expect("run loopness")
+            process::output(
+                self.command(env!("CARGO_BIN_EXE_loopness"))
+                    .env("LOOPNESS_AGENT", agent)
+                    .current_dir(self.path(folder))
+                    .args(args)
+                    .stdin(Stdio::null()),
+            )
+            .expect("run loopness")
         }
 
         /// Start `loopness ARGS` in a terminal of `server`, in `folder` of the sandbox, with only the
@@ -836,15 +857,16 @@ esac"#;
             (name, value): (&str, &str),
             args: &[&str],
         ) -> Output {
-            self.command(env!("CARGO_BIN_EXE_loopness"))
-                .env(name, value)
-                .current_dir(self.path(folder))
-                .env("LOOPNESS_TMUX_SOCKET", &server.name)
-                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-                .args(args)
-                .stdin(Stdio::null())
-                .output()
-                .expect("run loopness")
+            process::output(
+                self.command(env!("CARGO_BIN_EXE_loopness"))
+                    .env(name, value)
+                    .current_dir(self.path(folder))
+                    .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                    .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                    .args(args)
+                    .stdin(Stdio::null()),
+            )
+            .expect("run loopness")
         }
 
         /// Make `folder` a new git repository.
@@ -883,23 +905,23 @@ esac"#;
 
         /// Run git in `folder` of the sandbox.
         pub fn git(&self, folder: &str, args: &[&str]) {
-            let status = self
-                .command(self.path("bin/git"))
-                .current_dir(self.path(folder))
-                .args(args)
-                .status()
-                .expect("run git");
+            let status = process::status(
+                self.command(self.path("bin/git"))
+                    .current_dir(self.path(folder))
+                    .args(args),
+            )
+            .expect("run git");
             assert!(status.success(), "git {args:?} failed");
         }
 
         /// Run `loopness doctor` in `folder` of the sandbox. The result is the output and the exit code.
         pub fn doctor(&self, folder: &str) -> (String, i32) {
-            let output = self
-                .command(env!("CARGO_BIN_EXE_loopness"))
-                .current_dir(self.path(folder))
-                .arg("doctor")
-                .output()
-                .expect("run loopness doctor");
+            let output = process::output(
+                self.command(env!("CARGO_BIN_EXE_loopness"))
+                    .current_dir(self.path(folder))
+                    .arg("doctor"),
+            )
+            .expect("run loopness doctor");
             let text = String::from_utf8_lossy(&output.stdout).into_owned();
             (
                 text,

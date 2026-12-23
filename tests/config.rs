@@ -237,11 +237,12 @@ fn sc45_an_edit_keeps_the_text_of_the_person() {
     write(&path, &before);
     std::fs::create_dir_all(root.path().join("worker")).unwrap();
 
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(root.path())
-        .args(["service", "add", "worker"])
-        .output()
-        .expect("run loopness");
+    let output = loopness::process::output(
+        std::process::Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(root.path())
+            .args(["service", "add", "worker"]),
+    )
+    .expect("run loopness");
 
     assert!(
         output.status.success(),

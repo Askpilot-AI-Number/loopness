@@ -6,6 +6,7 @@ mod common;
 use common::{Sandbox, Terminal, TmuxServer, read, wait_for, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::path::Path;
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
@@ -533,14 +534,15 @@ fn sc415_a_person_types_hook_or_statusline() {
 fn sc416_a_cli_runs_the_hook_outside_a_session() {
     let sandbox = Sandbox::complete();
     for command in ["hook", "statusline"] {
-        let mut child = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .args([command, "claude"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("run loopness");
+        let mut child = process::start(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .args([command, "claude"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        )
+        .expect("run loopness");
         let mut input = child.stdin.take().unwrap();
         std::io::Write::write_all(&mut input, br#"{"hook_event_name":"UserPromptSubmit"}"#)
             .expect("write the event");
@@ -615,14 +617,15 @@ fn sc421_an_argument_that_is_not_utf_8() {
     sandbox.project("shop", &["api"]);
     let wrong = std::ffi::OsStr::from_bytes(b"/tmp/\xff.toml");
     let run = |args: &[&str]| {
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .args(args)
-            .arg(wrong)
-            .stdin(Stdio::null())
-            .output()
-            .expect("run loopness");
+        let output = process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .args(args)
+                .arg(wrong)
+                .stdin(Stdio::null()),
+        )
+        .expect("run loopness");
         assert!(output.stdout.is_empty(), "{output:?}");
         let error = String::from_utf8_lossy(&output.stderr).into_owned();
         assert!(!error.contains("panicked"), "{error}");
@@ -718,15 +721,16 @@ fn internal_names(text: &str) -> Vec<String> {
 fn sc419_a_text_of_a_person_command() {
     let (sandbox, server) = work();
 
-    let output = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(sandbox.path("work/shop"))
-        .env("LOOPNESS_TMUX_SOCKET", &server.name)
-        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-        .env("LOOPNESS_WORK", "fix")
-        .args(["where", "web"])
-        .output()
-        .expect("run loopness");
+    let output = process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_WORK", "fix")
+            .args(["where", "web"]),
+    )
+    .expect("run loopness");
 
     assert_eq!(output.status.code(), Some(2));
     let text = String::from_utf8_lossy(&output.stderr);

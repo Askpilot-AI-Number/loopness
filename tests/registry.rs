@@ -5,6 +5,7 @@ mod common;
 
 use common::{Sandbox, write};
 use loopness::config::registry::Registry;
+use loopness::process;
 use std::fs;
 
 /// Run `loopness init` with the project name `name` in `folder`, with a git repository `api`.
@@ -102,13 +103,14 @@ fn sc354_the_registry_with_no_home() {
     let sandbox = Sandbox::complete();
     assert!(init(&sandbox, "work/shop", "shop").status.success());
     let projects = |profile: &str| {
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .env_remove("HOME")
-            .env("USERPROFILE", sandbox.path(profile))
-            .arg("projects")
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .env_remove("HOME")
+                .env("USERPROFILE", sandbox.path(profile))
+                .arg("projects"),
+        )
+        .unwrap();
         assert!(output.status.success());
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
