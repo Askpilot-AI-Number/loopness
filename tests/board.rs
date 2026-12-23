@@ -2522,11 +2522,10 @@ mod sandbox {
         let colors = terminal.screen_with_colors();
         let row = colors.lines().nth(y - 1).unwrap();
         assert!(row.contains("48;5;237"), "the dark grey row: {row:?}");
+        // The board draws its rows from the top, and the tooltip is its last row: 1 read can get a
+        // frame that is not complete. A tooltip that went away does not come back.
         sleep(Duration::from_millis(1500));
-        assert!(
-            terminal.screen().contains("Open the pane of api"),
-            "a movement on a cell that is not an edge: the tooltip stays"
-        );
+        terminal.wait_for("Open the pane of api");
         let board = board_pane(&server).unwrap();
         terminal.motion(board.left + 1, y);
         let start = Instant::now();

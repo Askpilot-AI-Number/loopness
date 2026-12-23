@@ -344,9 +344,7 @@ pub(crate) fn fit(
     width: usize,
     height: usize,
 ) -> Frame {
-    while body.len() < body_room(height) {
-        body.push(row(&[]));
-    }
+    body.resize(body.len().max(body_room(height)), row(&[]));
     let (footer, footer_areas) = footer(positive, negative, width, body.len() + 1);
     body.extend(footer);
     areas.extend(footer_areas);
