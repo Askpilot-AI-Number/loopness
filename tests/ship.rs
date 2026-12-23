@@ -1050,6 +1050,42 @@ fn sc457_the_problems_of_the_watch() {
     assert_eq!(to_architect(&sandbox), "");
 }
 
+/// Each run of the tests runs the line of `round` that writes a note. rustc calculates the count of
+/// that line from other counts. A board that tmux stops during a read of a pull request makes the
+/// count 1 lower, and a full run starts about 415 boards. So this test writes more notes than that
+/// (`docs/quality.md`).
+#[test]
+fn sc457_a_note_for_each_task() {
+    const TASKS: usize = 500;
+    let sandbox = project(&["api"], "ask");
+    feature(&sandbox);
+    add_pr(&sandbox, "api", "Login");
+    let mut saved = saved(&sandbox);
+    let first = saved.items[0].clone();
+    saved.items = (1..=TASKS)
+        .map(|number| {
+            let mut item = first.clone();
+            item.id = format!("B{number}");
+            item
+        })
+        .collect();
+    loopness::board::save(&sandbox.path(STATE), &saved).unwrap();
+    sandbox.recorder("gh", "printf 'no network\\n' >&2; exit 1");
+
+    let _server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+
+    let notes = || log(&sandbox).matches("\tpull request check: ").count();
+    until("a note for each task", || notes() >= TASKS);
+    next_reads(&sandbox);
+    assert_eq!(notes(), TASKS);
+    let text = log(&sandbox);
+    for number in 1..=TASKS {
+        let line = format!("\tpull request check: item B{number}: gh pr list failed: no network\n");
+        assert_eq!(text.matches(&line).count(), 1, "B{number}");
+    }
+    assert_eq!(to_architect(&sandbox), "");
+}
+
 #[test]
 fn sc457_a_change_during_the_read() {
     let sandbox = project(&["api", "web"], "ask");

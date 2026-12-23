@@ -17,6 +17,10 @@ pub const NO_HOME: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-home");
 /// The system runs this function before `main` of each test program, so before its first thread.
 /// `config::load`, `config::parse` and `catalog::clis` read the local CLI catalog and the model cache
 /// in the home folder: no test reads the files of the person.
+///
+/// It also sets the default action of SIGINT. A shell that starts the tests with `&` in a script gives
+/// them an ignored SIGINT, and each program of a test inherits it. Then SC385 and SC484 fail: `kill
+/// -INT` does nothing, and `sh` cannot trap an ignored signal.
 #[used]
 #[cfg_attr(
     target_vendor = "apple",
@@ -25,11 +29,18 @@ pub const NO_HOME: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/no-home");
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
 #[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
 static LEAVE_HOME: extern "C" fn() = {
+    #[cfg(unix)]
+    unsafe extern "C" {
+        fn signal(number: i32, handler: usize) -> usize;
+    }
     extern "C" fn leave_home() {
         // SAFETY: the process has only 1 thread before `main`.
         unsafe {
             std::env::set_var("HOME", NO_HOME);
             std::env::remove_var("XDG_CONFIG_HOME");
+            // SIGINT is 2 and `SIG_DFL` is 0 on Linux and macOS.
+            #[cfg(unix)]
+            signal(2, 0);
         }
     }
     leave_home
@@ -294,9 +305,17 @@ mod unix {
         }
     }
 
+    /// The time limit of a wait of [`Terminal`].
+    const TERMINAL_WAIT: Duration = Duration::from_secs(10);
+
     /// A test terminal (`docs/scenarios/buttons.md`): a pane of a second private tmux server
     /// attaches to a session of `server`. A test sends mouse events and keys to that pane, and
     /// reads its screen.
+    ///
+    /// A wait fails only after a check that started after its limit. The cause: on macOS, Rust 1.100.1
+    /// makes a pipe and its close-on-exec flag in 2 steps. A tmux server that a different test starts
+    /// between them holds the pipe, and `raw` then waits until that server ends. Its text is old at
+    /// that time.
     pub struct Terminal {
         outer: TmuxServer,
         last_click: std::cell::Cell<Option<Instant>>,
@@ -337,18 +356,15 @@ mod unix {
                 last_click: std::cell::Cell::new(None),
             };
             let start = Instant::now();
-            while server
-                .raw(&["list-clients", "-F", "#{client_name}"])
-                .is_empty()
-            {
-                assert!(
-                    start.elapsed() < Duration::from_secs(10),
-                    "the terminal did not attach:\n{}",
-                    terminal.screen()
-                );
+            loop {
+                let late = start.elapsed() >= TERMINAL_WAIT;
+                let clients = server.raw(&["list-clients", "-F", "#{client_name}"]);
+                if !clients.is_empty() {
+                    return terminal;
+                }
+                assert!(!late, "the terminal did not attach:\n{}", terminal.screen());
                 thread::sleep(Duration::from_millis(50));
             }
-            terminal
         }
 
         /// The screen of the terminal.
@@ -406,6 +422,7 @@ mod unix {
         pub fn find_in(&self, marker: &str, text: &str) -> (usize, usize) {
             let start = Instant::now();
             loop {
+                let late = start.elapsed() >= TERMINAL_WAIT;
                 let screen = self.screen();
                 for (index, line) in screen.lines().enumerate() {
                     if !line.contains(marker) {
@@ -415,10 +432,7 @@ mod unix {
                         return (line[..at].chars().count() + 1, index + 1);
                     }
                 }
-                assert!(
-                    start.elapsed() < Duration::from_secs(10),
-                    "no `{text}` in a row with `{marker}`:\n{screen}"
-                );
+                assert!(!late, "no `{text}` in a row with `{marker}`:\n{screen}");
                 thread::sleep(Duration::from_millis(50));
             }
         }
@@ -431,12 +445,13 @@ mod unix {
         /// Wait up to 10 seconds until the screen has no `text`.
         pub fn wait_gone(&self, text: &str) {
             let start = Instant::now();
-            while self.screen().contains(text) {
-                assert!(
-                    start.elapsed() < Duration::from_secs(10),
-                    "`{text}` stays:\n{}",
-                    self.screen()
-                );
+            loop {
+                let late = start.elapsed() >= TERMINAL_WAIT;
+                let screen = self.screen();
+                if !screen.contains(text) {
+                    return;
+                }
+                assert!(!late, "`{text}` stays:\n{screen}");
                 thread::sleep(Duration::from_millis(50));
             }
         }
@@ -449,6 +464,7 @@ mod unix {
         pub fn settled(&self, server: &TmuxServer, session: &str) {
             let start = Instant::now();
             loop {
+                let late = start.elapsed() >= TERMINAL_WAIT;
                 let panes = server.tmux.panes(session, &["@loopness-board"]).unwrap();
                 let board = panes
                     .iter()
@@ -467,11 +483,7 @@ mod unix {
                 {
                     return;
                 }
-                assert!(
-                    start.elapsed() < Duration::from_secs(10),
-                    "{}",
-                    self.screen()
-                );
+                assert!(!late, "{}", self.screen());
                 thread::sleep(Duration::from_millis(100));
             }
         }
