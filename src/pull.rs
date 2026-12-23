@@ -5,6 +5,7 @@ use crate::board::{Status, load, pull};
 use crate::config::Service;
 use crate::messaging::{log, ship};
 use crate::output::{field, result};
+use crate::process;
 use crate::session::{self, Project};
 use crate::vcs::git::{output, uncommitted};
 use crate::vcs::github::GitHub;
@@ -256,10 +257,7 @@ fn go_to_target(folder: &Path, target: &str, branch: &str, head: &str) -> Result
 
 /// Run git with `args` in `folder`, with no question, or give an error with the text of git.
 fn git(folder: &Path, args: &[&str]) -> Result<()> {
-    let output = quiet(Some(folder))
-        .args(args)
-        .output()
-        .context("cannot start git")?;
+    let output = process::output(quiet(Some(folder)).args(args)).context("cannot start git")?;
     if !output.status.success() {
         bail!(
             "git {} failed: {}",

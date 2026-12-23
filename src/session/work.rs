@@ -10,6 +10,7 @@ use crate::config::{Service, WORKS};
 use crate::messaging::log;
 use crate::mux::Mux;
 use crate::output::{self, result};
+use crate::process;
 use crate::project::service_folder;
 use crate::say;
 use crate::session::Project;
@@ -77,13 +78,9 @@ pub fn names(root: &Path) -> Vec<String> {
 
 /// `git -C <folder> ARGS`: its output, or an error with the last line of git.
 fn git(folder: &Path, args: &[&str]) -> Result<String> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .context("cannot start git")?;
+    let mut command = std::process::Command::new("git");
+    command.arg("-C").arg(folder).args(args);
+    let output = process::output(&mut command).context("cannot start git")?;
     if !output.status.success() {
         // git writes some causes to the output: `CONFLICT …` of a merge.
         let text = format!(
@@ -794,7 +791,7 @@ pub fn sync(
     let mut emit = |event: &SyncEvent| {
         if events {
             // An event is plain data: its JSON text has no error.
-            println!("{}", serde_json::to_string(event).unwrap_or_default());
+            output::put(&serde_json::to_string(event).unwrap_or_default());
         } else if let SyncEvent::Done { worktree, text, .. } = event {
             say!("{worktree}: {text}");
         }
@@ -939,9 +936,7 @@ pub fn sync_at_start(project: &Project, name: &str) {
 /// The live view of the sync in the terminal, until the sync ends. The rows of the view show again
 /// at each event of `receiver` and at each step of the spinner.
 fn show_sync(base: &str, receiver: &std::sync::mpsc::Receiver<SyncEvent>) {
-    use std::io::Write;
     let mut view = crate::ui::sync::SyncView::new(base);
-    let mut out = std::io::stdout();
     let mut shown = 0;
     let width = crate::ui::terminal_size().map_or(80, |(width, _)| width);
     loop {
@@ -970,8 +965,7 @@ fn show_sync(base: &str, receiver: &std::sync::mpsc::Receiver<SyncEvent>) {
             text.push_str(&format!("\r\x1b[2K{line}\n"));
         }
         text.push_str("\x1b[J");
-        let _ = out.write_all(text.as_bytes());
-        let _ = out.flush();
+        output::write(&text);
         shown = lines
             .iter()
             .map(|line| {
@@ -1009,12 +1003,11 @@ fn fetch(
         command.arg("-C").arg(path);
         command
     };
-    let child = command
+    command
         .args(["fetch", "--progress", "origin", base])
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn();
-    let mut child = match child {
+        .stderr(std::process::Stdio::piped());
+    let mut child = match process::start(&mut command) {
         Ok(child) => child,
         Err(error) => return (false, format!("cannot start git: {error}"), false),
     };

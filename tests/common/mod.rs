@@ -716,6 +716,40 @@ esac"#;
             );
         }
 
+        /// Put a `tmux` into `bin/` that runs the real tmux. The answer of the first call whose
+        /// arguments match the shell pattern `glob` comes only after [`Sandbox::tmux_goes_on`]: the
+        /// caller stops between 2 calls until then. The wait ends when the sandbox is gone: a test that
+        /// fails leaves no process.
+        pub fn tmux_holds(&self, glob: &str) {
+            let real = program::find("tmux").expect("the tests need tmux on the PATH");
+            let (held, go) = (self.path("tmux-held"), self.path("tmux-go"));
+            let _ = fs::remove_file(&held);
+            let _ = fs::remove_file(&go);
+            self.fake(
+                "tmux",
+                &format!(
+                    "case \"$*\" in\n{glob})\n  if [ ! -e '{held}' ]; then\n    \
+                     answer=$('{real}' \"$@\")\n    code=$?\n    : > '{held}'\n    \
+                     while [ ! -e '{go}' ]; do [ -d '{folder}' ] || exit 1; /bin/sleep 0.05; done\n    \
+                     printf '%s\\n' \"$answer\"\n    exit $code\n  fi ;;\nesac\nexec '{real}' \"$@\"",
+                    held = held.display(),
+                    go = go.display(),
+                    folder = self.path("").display(),
+                    real = real.display(),
+                ),
+            );
+        }
+
+        /// True when a call of the `tmux` of [`Sandbox::tmux_holds`] has its answer and waits.
+        pub fn tmux_is_held(&self) -> bool {
+            self.path("tmux-held").exists()
+        }
+
+        /// The call of [`Sandbox::tmux_holds`] continues.
+        pub fn tmux_goes_on(&self) {
+            write(&self.path("tmux-go"), "");
+        }
+
         /// Put the real program `name` into `bin/`, in place of a fake.
         pub fn link(&self, name: &str) {
             let new = self.path(&format!("bin/.{name}.new"));

@@ -6,7 +6,13 @@
 //! change, and red is a problem.
 
 use crate::agentcli::ENV_AGENT;
-use std::io::{IsTerminal, Write};
+#[cfg(unix)]
+use std::fs::File;
+use std::io::{Error, ErrorKind, IsTerminal, Result, Write};
+#[cfg(unix)]
+use std::os::fd::AsFd as Handle;
+#[cfg(windows)]
+use std::os::windows::io::AsHandle as Handle;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -56,6 +62,79 @@ pub(crate) enum Style {
 static TERMINAL: OnceLock<(Colors, usize)> = OnceLock::new();
 /// The last line is empty: `gap` prints no second empty line.
 static EMPTY: AtomicBool = AtomicBool::new(false);
+
+/// A write to the standard output gave an error: loopness writes nothing more to it.
+static CLOSED: AtomicBool = AtomicBool::new(false);
+/// That error was not the end of the reader, so a part of the output is lost.
+static LOST: AtomicBool = AtomicBool::new(false);
+
+/// The standard output of loopness: no other code writes to it. The reader of a pipe can end before
+/// the command, and a terminal can go away. `println!` then stops the program. After the first error,
+/// this writer gives an error for each write, and it writes nothing more.
+pub(crate) struct Stdout;
+
+impl Write for Stdout {
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+        let all = || std::io::stdout().write_all(bytes);
+        while_open(&CLOSED, all).map(|()| bytes.len())
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        while_open(&CLOSED, || std::io::stdout().flush())
+    }
+}
+
+/// Do `step` when the output is not `closed`. An error of `step` closes it. An error that is not the
+/// end of the reader, for example a full disk, gives its text here, 1 time, and `finish` gives its
+/// exit code.
+fn while_open(closed: &AtomicBool, step: impl FnOnce() -> Result<()>) -> Result<()> {
+    if closed.load(Ordering::Relaxed) {
+        return Err(ErrorKind::BrokenPipe.into());
+    }
+    step().inspect_err(|problem| {
+        closed.store(true, Ordering::Relaxed);
+        if !reader_ended(problem, &std::io::stdout()) {
+            LOST.store(true, Ordering::Relaxed);
+            error("fail", &format!("cannot write the output: {problem}"));
+        }
+    })
+}
+
+/// True when the error `problem` of a write to `output` tells that its reader ended: the program at
+/// the other end of a pipe, or a terminal that went away. The terminal gives EIO, on macOS 27.2 and
+/// on Linux 7.0. A disk gives EIO too, but its file is not a character device.
+fn reader_ended(problem: &Error, output: &impl Handle) -> bool {
+    if problem.kind() == ErrorKind::BrokenPipe {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        const EIO: i32 = 5;
+        let file = output.as_fd().try_clone_to_owned().map(File::from);
+        let data = file.and_then(|file| file.metadata());
+        problem.raw_os_error() == Some(EIO)
+            && data.is_ok_and(|data| data.file_type().is_char_device())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = output;
+        false
+    }
+}
+
+/// Print `text`. A closed output does not stop the command, and it gives no error text.
+pub(crate) fn write(text: &str) {
+    let _ = Stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| Stdout.flush());
+}
+
+/// Print `text` on the error output. An error output that is closed does not stop the command, and it
+/// does not change the exit code.
+fn write_error(text: &str) {
+    let _ = std::io::stderr().write_all(text.as_bytes());
+}
 
 /// Print the banner with the name of the command `command`, 1 time. With no terminal, with
 /// `TERM=dumb` and in the pane of an agent, it prints nothing, and the output is plain text.
@@ -161,7 +240,7 @@ pub fn bold(text: &str) -> String {
 
 /// Print 1 line as it is.
 pub fn put(line: &str) {
-    println!("{line}");
+    write(&format!("{line}\n"));
     EMPTY.store(line.is_empty(), Ordering::Relaxed);
 }
 
@@ -258,7 +337,7 @@ pub fn text(text: &str) {
     if pretty() {
         say(text);
     } else {
-        print!("{text}");
+        write(text);
     }
 }
 
@@ -360,16 +439,14 @@ pub fn bar(text: &str, hint: &str, width: usize) -> Vec<String> {
 /// Print a question, and stay on its line.
 pub fn question(text: &str) {
     let indent = if pretty() { "    " } else { "  " };
-    print!("{indent}{} {text} ", bold("?"));
-    let _ = std::io::stdout().flush();
+    write(&format!("{indent}{} {text} ", bold("?")));
     EMPTY.store(false, Ordering::Relaxed);
 }
 
 /// Print a question at the indent of `say`, and stay on its line.
 pub fn prompt(text: &str) {
     let indent = if pretty() { INDENT } else { 0 };
-    print!("{:indent$}{text} ", "");
-    let _ = std::io::stdout().flush();
+    write(&format!("{:indent$}{text} ", ""));
     EMPTY.store(false, Ordering::Relaxed);
 }
 
@@ -378,39 +455,78 @@ pub fn error(mark: &str, text: &str) {
     match TERMINAL.get() {
         Some((_, width)) if std::io::stderr().is_terminal() => {
             for row in rows(&marked(mark, text), *width) {
-                eprintln!("{row}");
+                write_error(&format!("{row}\n"));
             }
             EMPTY.store(false, Ordering::Relaxed);
         }
-        _ => eprintln!("loopness: {text}"),
+        _ => write_error(&format!("loopness: {text}\n")),
     }
 }
 
 /// The text of clap: the help, the version, or an error of the arguments.
 pub fn usage(error: &clap::Error) {
-    let Some((colors, width)) = TERMINAL.get() else {
-        let _ = error.print();
-        return;
+    let text = match TERMINAL.get() {
+        None | Some((Colors::None, _)) => error.render().to_string(),
+        Some(_) => error.render().ansi().to_string(),
     };
-    let text = match colors {
-        Colors::None => error.render().to_string(),
-        _ => error.render().ansi().to_string(),
-    };
-    if !error.use_stderr() {
-        say(&text);
-    } else if std::io::stderr().is_terminal() {
-        for row in rows(&text, *width) {
-            eprintln!("{row}");
+    match TERMINAL.get() {
+        _ if !error.use_stderr() => self::text(&text),
+        Some((_, width)) if std::io::stderr().is_terminal() => {
+            for row in rows(&text, *width) {
+                write_error(&format!("{row}\n"));
+            }
+            EMPTY.store(false, Ordering::Relaxed);
         }
-        EMPTY.store(false, Ordering::Relaxed);
-    } else {
-        let _ = error.print();
+        _ => {
+            let _ = error.print();
+        }
     }
 }
 
-/// The end of the output: an empty line before the next prompt of the shell.
-pub fn finish() {
+/// The end of the output: an empty line before the next prompt of the shell. The result is the exit
+/// code: the exit code `code` of the work, or 2 when the work is good and a part of its output is
+/// lost.
+pub fn finish(code: u8) -> u8 {
     if pretty() {
         gap();
+    }
+    if code == 0 && LOST.load(Ordering::Relaxed) {
+        2
+    } else {
+        code
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sc578_nothing_more_after_the_output_closed() {
+        let closed = AtomicBool::new(false);
+        assert!(while_open(&closed, || Ok(())).is_ok());
+        assert!(while_open(&closed, || Err(ErrorKind::BrokenPipe.into())).is_err());
+
+        let more = while_open(&closed, || panic!("a write after the output closed"));
+
+        assert_eq!(more.unwrap_err().kind(), ErrorKind::BrokenPipe);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sc578_the_errors_of_a_reader_that_ended() {
+        let device = File::open("/dev/null").unwrap();
+        let file = File::open("Cargo.toml").unwrap();
+        // EIO is 5 and ENOSPC, a full disk, is 28 on Linux and macOS.
+        for (code, output, ended) in [
+            (5, &device, true),
+            (5, &file, false),
+            (28, &device, false),
+            (28, &file, false),
+        ] {
+            let error = Error::from_raw_os_error(code);
+            assert_eq!(reader_ended(&error, output), ended, "{error}");
+        }
+        assert!(reader_ended(&ErrorKind::BrokenPipe.into(), &file));
     }
 }

@@ -3,9 +3,15 @@
 
 mod common;
 
-use common::{BANNER, PROGRAM, Sandbox, TmuxServer, read, wait_for, write};
+use common::{BANNER, PROGRAM, Sandbox, TmuxServer, WAIT, read, wait_for, write};
 use loopness::mux::{Mux, PaneId};
 use loopness::output;
+use std::io::{BufRead as _, BufReader};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixDatagram;
+use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 const RED: &str = "\x1b[38;2;237;106;94m";
 const YELLOW: &str = "\x1b[38;2;244;191;79m";
@@ -372,6 +378,11 @@ fn sc382_the_help_and_the_version() {
         assert!(text.ends_with("\n\nexit=0"), "{text}");
         assert!(colors.contains("\x1b[1;4mUsage:"), "{colors}");
     }
+    // The terminal of an agent: plain text with no color, as each other output there.
+    let extra = ["COLORTERM=truecolor", "LOOPNESS_AGENT=api"];
+    let (text, colors) = run_wide(&sandbox, "work", 100, &extra, &["--help"]);
+    assert!(text.contains("\nUsage: loopness"), "{text}");
+    assert!(!colors.contains('\x1b'), "{colors}");
     // An error of the arguments: the banner, the text of clap, and its exit code.
     let (text, colors) = run(&sandbox, "work", &["nothing"]);
     let error = "  error: unrecognized subcommand 'nothing'\n\n  Usage: loopness";
@@ -556,4 +567,200 @@ fn sc394_the_bar_of_a_question_with_yes_or_no() {
     assert!(text.contains("\n  Apply this plan?   no\n"), "{text}");
     let (_, _, text) = bar(&[], "Y");
     assert!(text.contains("\n  Apply this plan?   yes\n"), "{text}");
+}
+
+/// Run `loopness ARGS` as the agent `agent` with an output that is closed. The result is the exit
+/// code and the standard error.
+fn closed(sandbox: &Sandbox, server: &TmuxServer, agent: &str, args: &[&str]) -> (i32, String) {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = in_shop(sandbox, server, agent, args)
+        .stdout(writer)
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code().unwrap_or(-1), error)
+}
+
+/// The command `loopness ARGS` of the agent `agent` in the project `shop`.
+fn in_shop(sandbox: &Sandbox, server: &TmuxServer, agent: &str, args: &[&str]) -> Command {
+    let mut command = sandbox.command(env!("CARGO_BIN_EXE_loopness"));
+    command
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_AGENT", agent)
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .args(args)
+        .stdin(Stdio::null());
+    command
+}
+
+#[test]
+fn sc578_a_closed_output() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    let server = TmuxServer::new();
+    let closed = |args: &[&str]| closed(&sandbox, &server, "architect", args);
+    let good = (0, String::new());
+    for number in 1..20 {
+        agent(
+            &sandbox,
+            &["board", "add", "api", &format!("Task {number}")],
+        );
+    }
+
+    assert_eq!(closed(&["board", "add", "api", "A task"]), good);
+
+    let list = agent(&sandbox, &["board", "list"]);
+    assert!(list.contains("A task"), "{list}");
+    // The output closes after the first line.
+    let mut child = in_shop(&sandbox, &server, "architect", &["board", "list"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    let mut reader = BufReader::with_capacity(16, child.stdout.take().unwrap());
+    reader.read_line(&mut first).unwrap();
+    assert_eq!(Some(first.trim_end()), list.lines().next());
+    drop(reader);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(0));
+    for args in [
+        &["board", "list"][..],
+        &["board", "list", "--json"],
+        &["review", "numbers", "--json"],
+        &["exec", "--agent", "api", "--print", "true"],
+        &["--help"],
+        &["board", "--help"],
+        &["--version"],
+        &["info"],
+    ] {
+        assert_eq!(closed(args), good, "{args:?}");
+    }
+    // Its exit code tells the problems of the sandbox.
+    let code = in_shop(&sandbox, &server, "", &["doctor"])
+        .output()
+        .unwrap();
+    let code = code.status.code().unwrap();
+    assert_eq!(closed(&["doctor"]), (code, String::new()));
+    // A command that fails.
+    let (code, error) = closed(&["board", "rm", "B99"]);
+    assert_eq!(code, 2);
+    assert!(
+        error.starts_with("loopness: ") && error.contains("B99"),
+        "{error}"
+    );
+    let (code, error) = closed(&["nothing"]);
+    assert_eq!(code, 2);
+    assert!(error.contains("unrecognized subcommand"), "{error}");
+
+    // A command that prints between 2 steps does each step.
+    let start = in_shop(&sandbox, &server, "", &["--no-attach"]).output();
+    assert!(start.unwrap().status.success());
+    assert_eq!(closed(&["pane", "open", "api"]), good);
+    assert_eq!(closed(&["reviewer", "open", "api"]), good);
+    let panes = server
+        .tmux
+        .panes("shop", &["@loopness-agent", "@loopness-box"]);
+    let mut boxes: Vec<String> = panes
+        .unwrap()
+        .into_iter()
+        .filter(|pane| pane.options[0] == "codereview-api")
+        .map(|pane| pane.options[1].clone())
+        .collect();
+    boxes.sort();
+    assert_eq!(boxes, ["", "1"]);
+    assert_eq!(closed(&["capture", "architect"]), good);
+
+    // The error output is closed too.
+    for (args, code) in [
+        (&["board", "list"][..], 0),
+        (&["board", "rm", "B99"], 2),
+        (&["nothing"], 2),
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut command = in_shop(&sandbox, &server, "architect", args);
+        let status = command
+            .stdout(writer.try_clone().unwrap())
+            .stderr(writer)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(code), "{args:?}");
+    }
+
+    // A terminal that went away. The shell looks for the end of the terminal itself.
+    let (error, code) = (sandbox.path("error"), sandbox.path("code"));
+    let script = format!(
+        "trap '' HUP; while (echo x) 2>/dev/null; do /bin/sleep 0.05; done; \
+         {} board list 2> '{}'; echo $? > '{}'; exit 0",
+        env!("CARGO_BIN_EXE_loopness"),
+        error.display(),
+        code.display()
+    );
+    let terminals = TmuxServer::new();
+    terminals.raw(&["new-session", "-d", "-s", "keep", "sleep 600"]);
+    let variables = ["LOOPNESS_AGENT=architect".to_string()];
+    let pane = sandbox.terminal_script(&terminals, "work/shop", &variables, &script);
+    wait_for(&terminals.tmux, &pane, "x");
+    terminals.raw(&["kill-pane", "-t", &pane.0]);
+    let begin = Instant::now();
+    while std::fs::read_to_string(&code)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        assert!(begin.elapsed() < WAIT, "no end of the command");
+        sleep(Duration::from_millis(20));
+    }
+    assert_eq!(read(&error), "");
+    assert_eq!(read(&code), "0\n");
+}
+
+#[test]
+fn sc578_a_write_error_that_is_not_a_closed_output() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    let server = TmuxServer::new();
+    // A socket with no peer gives an error for each write, as a full disk does.
+    let broken = |args: &[&str]| {
+        let socket = OwnedFd::from(UnixDatagram::unbound().unwrap());
+        let output = in_shop(&sandbox, &server, "architect", args)
+            .stdout(socket)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code().unwrap(), error)
+    };
+
+    let (code, error) = broken(&["board", "add", "api", "A task"]);
+
+    assert_eq!(code, 2, "{error}");
+    assert!(
+        error.starts_with("loopness: cannot write the output: "),
+        "{error}"
+    );
+    assert_eq!(error.lines().count(), 1, "{error}");
+    // The command did its work.
+    let list = agent(&sandbox, &["board", "list"]);
+    assert!(list.contains("A task"), "{list}");
+    // 1 text for an output with many lines, and for the help.
+    for args in [&["info"][..], &["--help"]] {
+        let (code, error) = broken(args);
+        assert_eq!(code, 2, "{error}");
+        assert_eq!(error.lines().count(), 1, "{error}");
+    }
+    // The exit code of the work stays: `doctor` gives 1 when tmux is not there.
+    sandbox.remove("tmux");
+    let work = in_shop(&sandbox, &server, "", &["doctor"])
+        .output()
+        .unwrap();
+    assert_eq!(work.status.code(), Some(1));
+    let output = in_shop(&sandbox, &server, "", &["doctor"])
+        .stdout(OwnedFd::from(UnixDatagram::unbound().unwrap()))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
 }

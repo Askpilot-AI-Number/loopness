@@ -93,13 +93,15 @@ pub trait Mux {
 
     /// Make the session `name` with 1 window `window` and 1 pane that runs `spec`. `size` is the
     /// width and the height of the window: None for the default of the multiplexer. The panes of the
-    /// window stay open when their programs end, also a program that ends at once.
+    /// window stay open when their programs end, also a program that ends at once. The session has
+    /// `options`, each a name and a value, from its first moment.
     fn create_session(
         &self,
         name: &str,
         window: &str,
         size: Option<(usize, usize)>,
         spec: &PaneSpec,
+        options: &[(&str, &str)],
     ) -> Result<PaneId>;
 
     /// Make a new pane from a part of `target`: at its right (`side`) or below it. `percent` is the

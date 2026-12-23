@@ -128,16 +128,8 @@ impl Shop {
         screen
     }
 
-    /// Stop the session, and wait for the end of its workspace watcher: a write of the watcher
-    /// after the stop does not replace a workspace that the test writes.
     fn stop(&self) {
         self.run("", &["--stop"]);
-        let root = self.sandbox.real("work/shop").display().to_string();
-        let watcher = format!("workspace-watch --root {root}");
-        until("the end of the workspace watcher", || {
-            let ps = Command::new("ps").args(["-A", "-o", "args="]).output();
-            !String::from_utf8_lossy(&ps.unwrap().stdout).contains(&watcher)
-        });
     }
 
     fn open_reviewer(&self, service: &str) {

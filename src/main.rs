@@ -1,3 +1,8 @@
+// Only `src/output.rs` prints: `println!` and `eprintln!` stop the program when the output is closed.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+// Only `src/process.rs` starts a process (`clippy.toml`).
+#![deny(clippy::disallowed_methods)]
+
 use anyhow::Result;
 use clap::error::ErrorKind;
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
@@ -74,8 +79,7 @@ fn main() -> ExitCode {
         output::error("fail", &format!("{error:#}"));
         2
     });
-    output::finish();
-    ExitCode::from(code)
+    ExitCode::from(output::finish(code))
 }
 
 /// The arguments as text, for the check of the command. An argument can have bytes that are not UTF-8,
@@ -101,8 +105,7 @@ fn fast(command: &str, run: fn(Option<&str>), cli: Option<String>) -> ExitCode {
 fn refuse(command: &str) -> ExitCode {
     output::start(command);
     output::error("fail", &access::error(command));
-    output::finish();
-    ExitCode::from(2)
+    ExitCode::from(output::finish(2))
 }
 
 /// Print the help, the version, or an error of the arguments. The result is the exit code of clap:
@@ -114,8 +117,7 @@ fn usage(error: &clap::Error) -> ExitCode {
     };
     output::start(title);
     output::usage(error);
-    output::finish();
-    ExitCode::from(error.exit_code() as u8)
+    ExitCode::from(output::finish(error.exit_code() as u8))
 }
 
 /// The name of the command in the banner, for example `board add`. None: the output is data, or a

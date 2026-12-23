@@ -495,6 +495,8 @@ fn refuse_new(session: &str, runs: bool, new: bool) -> Result<()> {
 /// code.
 fn stop(tmux: &Tmux, project: &Project, session: &str, runs: bool) -> Result<u8> {
     if runs {
+        // The watcher writes no workspace after the stop. A lock that does not come stops no stop.
+        let _lock = workspace::lock(&project.state());
         // The workspace comes first: the next start restores it.
         if let Err(error) = workspace::save(tmux, project) {
             output::error(
@@ -600,7 +602,13 @@ fn make(
     let session = project.session();
     // The size of the terminal of the person: a window that grows at the attach gives each pane
     // the same part of the new width (tmux 3.7c), and the board then is too wide.
-    let pane = tmux.create_session(session, WINDOW, ui::terminal_size(), spec)?;
+    let root = project.root.to_string_lossy();
+    // Each command that finds the session must know its project, also before the start is complete.
+    let mut marks = vec![(ui::buttons::ROOT, root.as_ref())];
+    if let Some(work) = &project.work {
+        marks.push((work::OPTION, work));
+    }
+    let pane = tmux.create_session(session, WINDOW, ui::terminal_size(), spec, &marks)?;
     start_watcher(tmux, project)?;
     let window = format!("={session}:{WINDOW}");
     tmux.set_option(Scope::Session(session), "mouse", "on")?;
@@ -617,11 +625,6 @@ fn make(
     tmux.set_option(Scope::Window(&window), "pane-border-format", &format)?;
     if buttons {
         ui::buttons::bind(tmux)?;
-    }
-    let root = project.root.to_string_lossy();
-    tmux.set_option(Scope::Session(session), ui::buttons::ROOT, &root)?;
-    if let Some(work) = &project.work {
-        tmux.set_option(Scope::Session(session), work::OPTION, work)?;
     }
     // Shift+Enter makes a new line in an AI agent CLI only with extended keys on (tmux 3.2).
     tmux.set_option(Scope::Server, "extended-keys", "on")?;

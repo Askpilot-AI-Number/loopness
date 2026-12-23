@@ -3,11 +3,11 @@
 
 mod common;
 
-use common::{PROGRAM, Sandbox, TmuxServer, wait_for, write};
+use common::{PROGRAM, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::mux::{Mux, PaneId};
-use std::process::Output;
+use std::process::{Output, Stdio};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The standard output of a run that must work.
 fn success(output: &Output) -> String {
@@ -478,4 +478,76 @@ fn sc364_a_session_with_no_tmux_config_of_loopness() {
         ),
     ]);
     wait_for(&server.tmux, &PaneId(window), "exit=0");
+}
+
+#[test]
+fn sc574_a_stop_directly_after_a_start() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api"]);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    let server = TmuxServer::new();
+    let run = |args: &[&str]| sandbox.session(&server, "work/shop", args);
+    let architect = |args: &[&str]| sandbox.session_as(&server, "work/shop", "architect", args);
+    // The workspace of a session with the pane of `api`: the start below restores it.
+    success(&run(&["--no-attach"]));
+    success(&architect(&["pane", "open", "api"]));
+    success(&run(&["--stop"]));
+    let file = sandbox.path("work/shop/.loopness/state/workspace.json");
+    let workspace = read(&file);
+    assert!(workspace.contains("\"api\""), "{workspace}");
+    let root = sandbox.real("work/shop").display().to_string();
+
+    for (session, work) in [("shop", ""), ("shop-fix", "fix")] {
+        let with = |flag: &'static str| match work {
+            "" => vec![flag],
+            _ => vec!["--work", work, flag],
+        };
+        // The start stops after its first option of the session.
+        sandbox.tmux_holds("*' mouse on'");
+        let mut start = sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            // The watcher reads the session 1 time, at its start.
+            .env("LOOPNESS_WORKSPACE_PERIOD", "60")
+            .args(with("--no-attach"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let begin = Instant::now();
+        while !sandbox.tmux_is_held() {
+            assert!(begin.elapsed() < common::WAIT, "no start of {session}");
+            sleep(Duration::from_millis(20));
+        }
+
+        let target = format!("={session}:");
+        let marks = "#{@loopness-root}|#{@loopness-work}";
+        assert_eq!(
+            server.raw(&["display-message", "-p", "-t", &target, marks]),
+            format!("{root}|{work}")
+        );
+        let text = success(&run(&with("--no-attach")));
+        let runs = format!("The session {session} runs.");
+        assert!(text.contains(&runs), "{text}");
+        for args in [&["pane", "list"][..], &["send", "api", "hello"]] {
+            let error = String::from_utf8_lossy(&architect(args).stderr).into_owned();
+            assert!(!error.contains("different project"), "{args:?}: {error}");
+        }
+        let text = success(&run(&with("--stop")));
+        let stopped = format!("The session {session} stopped.");
+        assert!(text.contains(&stopped), "{text}");
+        assert!(!server.tmux.has_session(session).unwrap());
+
+        sandbox.tmux_goes_on();
+        start.wait().unwrap();
+        assert!(!server.tmux.has_session(session).unwrap());
+    }
+
+    sandbox.link("tmux");
+    assert_eq!(read(&file), workspace);
+    success(&run(&["--no-attach"]));
+    pane_of(&server, "api");
 }

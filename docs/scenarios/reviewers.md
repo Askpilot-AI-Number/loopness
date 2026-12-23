@@ -169,6 +169,16 @@ Given a review in parts mode whose runner starts a part
 When the part writes its result, and the gate ends red before the next read of the runner
 Then `state.json` has the part as `done` with its findings, and not as `skipped`
 
+### SC579 — The parts of a review start while the gate runs
+
+On macOS, Rust 1.100.1 makes a pipe in 2 steps. A process that a different thread starts between the 2 steps gets a copy of the pipe, and the reader of the pipe then waits for the end of that process. So 2 threads of Loopness never start a process at the same time (`src/process.rs`).
+
+Given a review in parts mode of the services `api` and `web`, whose gates run for some time
+When the runner starts the 2 gates
+Then the parts `scenarios`, `tests` and `security` get the status `running` while the gates run
+And no process of a gate has a pipe of an other command of the runner: a start waits for the end of the start before it, and not for the end of the process
+And when the gate ends and its tests are not `pass`, the runner closes the window of the tests part that works, and the 2 other parts continue
+
 ### SC213 — The part limit and the timeout
 
 Given the reviewer `codereview-api` in parts mode, with `part_limit = 1` and `part_timeout_minutes` of a few seconds

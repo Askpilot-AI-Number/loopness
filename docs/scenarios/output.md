@@ -57,6 +57,7 @@ When a person runs `loopness --help`, `loopness service --help` or `loopness --v
 Then the output has the banner, then the help or the version
 And the exit code is 0
 And a command that does not exist, and `loopness service` with no action, have the banner too, and the exit code is 2
+And in the terminal of an agent (`LOOPNESS_AGENT=api`), the help is plain text with no banner and no color
 
 ### SC383 — The start of a session
 
@@ -84,3 +85,18 @@ Then the 5 rows of the banner are exactly these:
 
 And the bars in rows 1 to 4 are red, yellow and green
 And `install.sh` and `uninstall.sh` show the same 5 rows
+
+### SC578 — A closed output
+
+A person or an agent can read only the first lines of an output, for example with `head`. The command does its full work, and it prints no error text about the output.
+
+Given a project with 20 tasks on its board
+When a person runs `loopness board list` with an output that closes after the first line
+Then the standard error has no text, and the exit code is 0
+And an output that is closed before the first line gives the same result, also for `loopness --help`, `loopness --version`, `loopness info`, `loopness doctor` and `loopness board list --json`
+And `loopness board add api "A task"` with a closed output adds the task, with no error text
+And `loopness reviewer open api` with a closed output opens the lead and the review box
+And a command that fails keeps its exit code and its error text
+And a terminal that went away is a closed output too
+And when the error output is closed too, for example with `2>&1 | head -1`, the exit code stays the exit code of the work
+And a write error that is not a closed output, for example a full disk behind `> file`, does not stop the work: the error output tells it 1 time, and the exit code is 2 when the work gives 0

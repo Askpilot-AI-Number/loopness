@@ -9,12 +9,13 @@ use crate::agentcli::start::claude_hooks;
 use crate::catalog::{Cli, Clis, Delivery, Rules};
 use crate::config::{AGENTS, Config};
 use crate::detect::program;
+use crate::process;
 use crate::project::agent_folder;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 /// The prefix of the name of a loopness hook in a TOML hook file.
@@ -229,12 +230,7 @@ pub fn exclude(folder: &Path, file: &str, comment: &str) -> Result<()> {
         return Ok(());
     };
     let ask = |args: &[&str]| {
-        Command::new(&git)
-            .arg("-C")
-            .arg(folder)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
+        process::output(Command::new(&git).arg("-C").arg(folder).args(args))
             .ok()
             .filter(|output| output.status.success())
             .map(|output| {

@@ -1,10 +1,11 @@
 //! Find a program on the `PATH`, and read its version.
 
 use crate::catalog::{Manager, Program, Ready};
+use crate::process;
 use std::env;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 /// A program that is on the `PATH`.
 #[derive(Debug, Clone)]
@@ -45,11 +46,7 @@ fn executable(path: &Path) -> Option<PathBuf> {
 /// Run the program at `path` with `args`. The program gets no input, so it cannot wait for a person.
 /// None if the program does not start.
 pub fn run<S: AsRef<OsStr>>(path: &Path, args: &[S]) -> Option<Output> {
-    Command::new(path)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .ok()
+    process::output(Command::new(path).args(args)).ok()
 }
 
 /// Find `program` on the `PATH`, and read its version.

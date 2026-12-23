@@ -441,7 +441,7 @@ pub fn run(cwd: &Path, name: &str) -> Result<()> {
     crate::ui::stty(&[
         "-icanon", "-echo", "-isig", "-ixon", "min", "1", "time", "0",
     ])?;
-    let mut out = std::io::stdout();
+    let mut out = crate::output::Stdout;
     // Hide the cursor, write no text past the right edge, and ask for the presses of the mouse in
     // the SGR form.
     let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h\x1b[2J");

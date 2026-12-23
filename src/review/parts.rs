@@ -29,7 +29,8 @@ use crate::config::{ReviewMode, Reviewers};
 use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
-use crate::output::result;
+use crate::output::{put, result};
+use crate::process;
 use crate::project::agent_folder;
 use crate::review::gate;
 use crate::review::numbers::{self, Event};
@@ -41,7 +42,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -753,7 +754,7 @@ pub fn run(cwd: &Path, text: &str) -> Result<()> {
         lock.lock().context("cannot take the lock of the runner")?;
         // The runner before can complete the review in this time.
         let Some(state) = unfinished(&project, &review.lead, text)? else {
-            println!("runner: the review is complete");
+            put("runner: the review is complete");
             return Ok(());
         };
         review = state.review;
@@ -775,7 +776,7 @@ pub fn run(cwd: &Path, text: &str) -> Result<()> {
         // A step of the runner can fail because its session ended. The state stays as it is: the
         // runner of the restored session continues from it.
         runner.stop_gates(gates);
-        println!("runner: the session ended");
+        put("runner: the session ended");
         return Ok(());
     }
     if let Err(error) = end {
@@ -785,7 +786,7 @@ pub fn run(cwd: &Path, text: &str) -> Result<()> {
                 step.status = "stopped".to_string();
                 step.ended = now();
             });
-            println!("runner: stopped ({error:#})");
+            put(&format!("runner: stopped ({error:#})"));
             return Ok(());
         }
         let text = format!(
@@ -798,7 +799,7 @@ pub fn run(cwd: &Path, text: &str) -> Result<()> {
             step.detail = format!("{error:#}");
         });
         runner.tell_lead(&text);
-        println!("runner: error: {error:#}");
+        put(&format!("runner: error: {error:#}"));
     }
     Ok(())
 }
@@ -821,7 +822,7 @@ struct Runner {
 
 impl Runner {
     fn log(&self, text: &str) {
-        println!("{} {text}", now());
+        put(&format!("{} {text}", now()));
     }
 
     fn stopped(&self) -> bool {
@@ -839,15 +840,16 @@ impl Runner {
         std::env::current_exe()
             .ok()
             .and_then(|program| {
-                Command::new(program)
-                    .args(["send", agent, text])
-                    .current_dir(&self.project.root)
-                    .env(crate::agentcli::ENV_AGENT, sender)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .ok()
+                process::status(
+                    Command::new(program)
+                        .args(["send", agent, text])
+                        .current_dir(&self.project.root)
+                        .env(crate::agentcli::ENV_AGENT, sender)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null()),
+                )
+                .ok()
             })
             .and_then(|status| status.code())
             .unwrap_or(-1)
@@ -896,29 +898,26 @@ impl Runner {
         ));
     }
 
-    /// The gate of 1 service: `loopness gate` writes its report into the review folder.
+    /// The gate of 1 service: `loopness gate` writes its report into the review folder. The main
+    /// thread of the runner starts it, and a thread waits for its end.
     fn gate(&self, service: &ReviewService) -> JoinHandle<GateOf> {
         let out = self.folder.join(format!("gate-{}", service.name));
-        let stop = self.folder.join(GATE_STOP_FILE);
-        let (root, name, base) = (
-            self.project.root.clone(),
-            service.name.clone(),
-            self.review.base.clone(),
-        );
-        std::thread::spawn(move || {
-            let program = std::env::current_exe().ok();
-            let output = program.and_then(|program| {
+        let name = service.name.clone();
+        let child = std::env::current_exe().and_then(|program| {
+            process::start(
                 Command::new(program)
-                    .args(["gate", &name, "--base", &base, "--out"])
+                    .args(["gate", &name, "--base", &self.review.base, "--out"])
                     .arg(&out)
-                    .env(ENV_GATE_STOP, &stop)
+                    .env(ENV_GATE_STOP, self.folder.join(GATE_STOP_FILE))
                     .env(ENV_PROGRAM, MARK)
-                    .current_dir(&root)
+                    .current_dir(&self.project.root)
                     .stdin(Stdio::null())
-                    .output()
-                    .ok()
-            });
-            let Some(output) = output else {
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped()),
+            )
+        });
+        std::thread::spawn(move || {
+            let Ok(output) = child.and_then(Child::wait_with_output) else {
                 return GateOf {
                     verdict: "error".to_string(),
                     tests: String::new(),

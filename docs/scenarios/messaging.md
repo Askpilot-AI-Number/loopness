@@ -1,9 +1,9 @@
 # Scenarios: the messages and the loop log
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/messaging.rs` (Linux and macOS). SC140 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system. SC439 to SC445, SC459 and SC462 are in `tests/ship.rs`.
+The tests are in `tests/messaging.rs` (Linux and macOS). SC140 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system. SC439 to SC445, SC459, SC462 and SC577 are in `tests/ship.rs`.
 
-- `loopness send AGENT TEXT` types a message into the pane of an agent, and it makes sure that the CLI took it. The exit code tells the result: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed because the pane waits for a person or its input line has text, 5 = nothing typed because a `/teamwork` message goes to a service with uncommitted files, 6 = nothing typed because the CLI of the pane ended, 7 = nothing typed because the ship rules refuse the message (SC439 to SC445 and SC462, and SC459 for `broadcast`), 2 = an error (for example no pane of the agent).
+- `loopness send AGENT TEXT` types a message into the pane of an agent, and it makes sure that the CLI took it. The exit code tells the result: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed because the pane waits for a person or its input line has text, 5 = nothing typed because a `/teamwork` message, in the form of each CLI (SC576), goes to a service with uncommitted files, 6 = nothing typed because the CLI of the pane ended, 7 = nothing typed because the ship rules refuse the message (SC439 to SC445 and SC462, and SC459 for `broadcast`), 2 = an error (for example no pane of the agent).
 - The text goes as a bracketed paste (`ESC[200~` text `ESC[201~`), as a terminal app sends a paste. Each newline of the text goes as CR: in a paste, Claude Code 2.1.345 drops an LF and keeps a CR (`docs/cli-checks.md`), and `tmux paste-buffer` also sends CR.
 - A second Enter comes only for a CLI with `second_enter = true` in its catalog entry. In the other CLIs, a second Enter can change or stop the running turn.
 - 1 `send` or `broadcast` at a time types into the panes of a session: the others wait for the lock `.loopness/state/send.lock`.
@@ -66,6 +66,17 @@ Given the pane of `api` runs a CLI whose skill call is `$<skill>`, and the folde
 When the Architect sends `/teamwork task-1` to `api`
 Then the CLI gets `$teamwork task-1`
 And `/other x` goes as it is, because `api` has no skill `other`
+
+### SC576 — A dispatch in the form of each CLI
+
+An Architect in Codex writes `$teamwork`. The first word of a message is a skill call in the form of each CLI of the catalog.
+
+Given the service `api` with 3 uncommitted files, and the skill `teamwork` in its folder
+When the Architect runs `loopness send api '$teamwork tasks/x/'`
+Then the exit code is 5, and the pane of `api` gets no text
+And the form of a CLI of the local catalog gives the same result, for example `:teamwork tasks/x/`
+And with `--allow-dirty`, a pane of Claude Code gets `/teamwork tasks/x/`, and a pane of Codex gets `$teamwork tasks/x/`
+And spaces before the skill call do not go to the pane
 
 ### SC136 — Broadcast
 
@@ -252,3 +263,12 @@ And with `ship = "person"`, `loopness send api '$shiploop'` gives the exit code 
 And `loopness broadcast '$gitpush'` gives the exit code 7, and no pane gets text
 And the form of a CLI of the local catalog counts too, for example `:gitpush`
 And `gitpush` with no mark of a skill call is a text
+
+### SC577 — The form of the recipient for each skill call
+
+Given `ship = "auto"`, the service `api` in a pane of Claude Code, and a `ship` task of `api`
+When the Architect runs `loopness send api '$shiploop tasks/x/'`
+Then the pane gets `/shiploop tasks/x/`, and the task gets the status `pr`
+And `loopness send codereview-api '$codereview review the changes'` gives the pane of Claude Code `/codereview review the changes`, and the review numbers get the event `dispatch`
+And `$codereview part tests` gives no event `dispatch`: it is the prompt of a part
+And a text that starts with `$` and a word that is not a skill of the recipient stays as it is, for example `$HOME is the folder`

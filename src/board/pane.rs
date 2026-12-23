@@ -16,6 +16,7 @@ use crate::config::edit::{self, AgentChange};
 use crate::config::{self, Config};
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
 use crate::output::{self, result};
+use crate::process;
 use crate::session::{self, Project, agent_window, apply_tree, layout, panes};
 use crate::ui::buttons::NEEDS_YOU;
 use crate::ui::model::Selection;
@@ -950,15 +951,16 @@ impl Watch {
         // A person clicked: the pane opens with no sender. The program of loopness can be gone: a
         // person or an update removed it while the board ran.
         let child = std::env::current_exe().and_then(|program| {
-            Command::new(program)
-                .args(["pane", "open", &key])
-                .current_dir(&self.project.root)
-                .env_remove(crate::agentcli::ENV_AGENT)
-                .env(ENV_PROGRAM, MARK)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
+            process::start(
+                Command::new(program)
+                    .args(["pane", "open", &key])
+                    .current_dir(&self.project.root)
+                    .env_remove(crate::agentcli::ENV_AGENT)
+                    .env(ENV_PROGRAM, MARK)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped()),
+            )
         });
         match child {
             Ok(child) => {
@@ -1227,7 +1229,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
     ui::stty(&[
         "-icanon", "-echo", "-isig", "-ixon", "min", "1", "time", "0",
     ])?;
-    let mut out = std::io::stdout();
+    let mut out = crate::output::Stdout;
     // Hide the cursor, write no text past the right edge, and ask for the presses and each
     // movement of the mouse in the SGR form. tmux 3.7c sends a press, the wheel and a movement to
     // the program of a pane that asks for them, also when the pane is not the active pane.

@@ -2760,3 +2760,64 @@ fn sc305_the_edges_of_the_reviewers() {
         "{format}"
     );
 }
+
+#[test]
+fn sc579_the_parts_start_while_the_gate_runs() {
+    let config = "[reviewers]\nmode = \"parts\"\nsmall_diff_lines = 1\n";
+    let (sandbox, server) = session(&["api", "web"], config);
+    sandbox.link("sleep");
+    // Each gate waits for the file `go`. Its tests then have no tool.
+    let tests =
+        "echo start >> ../gates; while [ ! -e ../go ]; do sleep 0.1 || exit 1; done; nosuchtool";
+    for service in ["api", "web"] {
+        let folder = format!("work/shop/{service}");
+        sandbox.git(&folder, &["init", "--quiet"]);
+        write(&sandbox.path(&format!("{folder}/calc.py")), "1\n2\n3\n");
+        sandbox.git(&folder, &["add", "-A"]);
+        sandbox.git(&folder, &["commit", "--quiet", "-m", "first"]);
+        write(&sandbox.path(&format!("{folder}/calc.py")), "one\n");
+        success(&sandbox.loopness("work/shop", &["service", "set", service, "--tests", tests]));
+    }
+    open(&sandbox, &server, &["api", "web"]);
+    let lead = "codereview-api-web";
+    let open = ["reviewer", "open", "api", "web", "--name", "api-web"];
+    success(&run(&sandbox, &server, "architect", &open));
+    wait_for(&server.tmux, &pane(&server, lead), &format!("agent={lead}"));
+    let bundle = sandbox.path("work/shop/.loopness/the-architect/tasks/b1");
+    write(&bundle.join("scenarios.md"), "# Scenarios\n");
+    let bundle = bundle.display().to_string();
+    let args = [
+        "review", "start", "api", "web", "--folder", "r1", "--bundle", &bundle,
+    ];
+
+    success(&run_as(&sandbox, &server, lead, &POLL, &args));
+
+    let gates = sandbox.path("work/shop/gates");
+    wait_until(60, "the 2 gates", || {
+        std::fs::read_to_string(&gates).unwrap_or_default() == "start\nstart\n"
+    });
+    let status = |part: &str| step(&sandbox, "r1", part)["status"].clone();
+    for part in ["scenarios", "tests", "security"] {
+        wait_until(60, part, || status(part) == "running");
+    }
+    assert_eq!(status("gate"), "running");
+    assert_eq!(status("correctness"), "waiting");
+    let window = |part: &str| windows(&server).contains(&format!("{lead}-{part}"));
+    assert!(window("tests"));
+
+    // The end of the gates, while the tests part works.
+    write(&sandbox.path("work/shop/go"), "");
+    wait_until(60, "the end of the tests part", || {
+        status("tests") == "skipped"
+    });
+    assert_eq!(
+        step(&sandbox, "r1", "tests")["detail"],
+        "the tests of the gate did not pass"
+    );
+    assert!(!window("tests"));
+    for part in ["scenarios", "security"] {
+        assert_eq!(status(part), "running");
+        assert!(window(part), "{part}");
+    }
+    assert_eq!(status("gate"), "green");
+}

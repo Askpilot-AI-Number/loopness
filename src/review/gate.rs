@@ -13,6 +13,7 @@ use crate::catalog;
 use crate::config::{Exec, Service};
 use crate::exec;
 use crate::output;
+use crate::process;
 use crate::session;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -241,7 +242,7 @@ pub fn run(
             &format!("{}. Report: {}", one_line(&report), text.display()),
         );
     } else if json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
+        output::put(&serde_json::to_string_pretty(&report)?);
     } else {
         output::text(&markdown(&report));
     }
@@ -299,14 +300,13 @@ fn round(seconds: f64) -> f64 {
 }
 
 fn git(folder: &Path, args: &[&str]) -> Result<std::process::Output> {
-    Command::new("git")
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(folder)
         .args(["-c", "core.quotePath=false"])
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .context("cannot run git")
+        .args(args);
+    process::output(&mut command).context("cannot run git")
 }
 
 /// The text of a git command that must succeed.
@@ -361,11 +361,9 @@ fn container_runs(service: &Service) -> Result<()> {
         .container
         .as_deref()
         .expect("a docker-exec service has a container");
-    let output = Command::new("docker")
-        .args(["inspect", "-f", "{{.State.Running}}", container])
-        .stdin(Stdio::null())
-        .output()
-        .context("cannot run docker")?;
+    let mut inspect = Command::new("docker");
+    inspect.args(["inspect", "-f", "{{.State.Running}}", container]);
+    let output = process::output(&mut inspect).context("cannot run docker")?;
     // Docker 29.8.0: "no such object: <name>" for a container that does not exist, and
     // "permission denied while trying to connect to the docker API" in a sandbox (S11b).
     let error = String::from_utf8_lossy(&output.stderr);
@@ -509,9 +507,8 @@ fn run_command(mut command: Command, limit: f64) -> Result<Run> {
     }
     let start = Instant::now();
     let program = command.get_program().to_string_lossy().into_owned();
-    let mut child = command
-        .spawn()
-        .with_context(|| format!("cannot start `{program}`"))?;
+    let mut child =
+        process::start(&mut command).with_context(|| format!("cannot start `{program}`"))?;
     let output = Arc::new(Mutex::new(Vec::new()));
     let (done, ended) = mpsc::channel();
     let pipes: Vec<Box<dyn Read + Send>> = [
@@ -591,12 +588,13 @@ fn run_command(mut command: Command, limit: f64) -> Result<Run> {
 fn stop(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
-        let _ = Command::new("sh")
-            .args(["-c", &format!("kill -KILL -{}", child.id())])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = process::status(
+            Command::new("sh")
+                .args(["-c", &format!("kill -KILL -{}", child.id())])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
     }
     let _ = child.kill();
 }

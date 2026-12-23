@@ -102,7 +102,7 @@ Each line with no coverage gets 1 of 3 results:
 2 causes from 2026-12-22, which look like a load of the computer:
 
 - **An ignored SIGINT:** a script that starts the tests with `&` gives them an ignored SIGINT, and each program of a test inherits it. `kill -INT` then does nothing. `tests/common/mod.rs` sets the default action of SIGINT before `main` of each test program.
-- **A pipe with a second owner, on macOS:** macOS has no `pipe2`, so Rust 1.100.1 makes a pipe in 2 steps. A process that an other thread starts between the 2 steps gets a copy of the pipe. `Command::output` then waits until that process ends, for example the tmux server of a different test, and its text is old. So a wait of a test fails only after a check that started after its limit, as the waits of `Terminal` in `tests/common/mod.rs` do.
+- **A pipe with a second owner, on macOS:** macOS has `pipe2` since version 27.0, but Rust 1.100.1 does not use it there. It makes a pipe in 2 steps. A process that an other thread starts between the 2 steps gets a copy of the pipe. `Command::output` then waits until that process ends, for example the tmux server of a different test, and its text is old. So a wait of a test fails only after a check that started after its limit, as the waits of `Terminal` in `tests/common/mod.rs` do. Loopness itself starts each process through `src/process.rs`, 1 thread at a time (SC579).
 
 ## The coverage build
 

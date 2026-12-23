@@ -708,3 +708,54 @@ fn sc358_the_edges_of_the_loop_log() {
         "{error}"
     );
 }
+
+#[test]
+fn sc576_a_dispatch_in_the_form_of_each_cli() {
+    let (sandbox, server) = session(&["api"], &[]);
+    let api = "work/shop/api";
+    sandbox.git(api, &["init", "-q"]);
+    write(&sandbox.path(&format!("{api}/.gitignore")), ".fake-*\n");
+    let skill = format!("{api}/.claude/skills/teamwork/SKILL.md");
+    write(&sandbox.path(&skill), "a skill\n");
+    sandbox.git(api, &["add", "-A"]);
+    sandbox.git(api, &["commit", "-q", "-m", "start"]);
+    for file in ["a.txt", "b.txt", "c.txt"] {
+        write(&sandbox.path(&format!("{api}/{file}")), "a change\n");
+    }
+    open(&sandbox, &server, &["api"]);
+    let catalog = sandbox.path("home/.config/loopness/clis.toml");
+    let claude = read(&catalog);
+    let form = |form: &str| write(&catalog, &format!("{claude}skill_call = \"{form}\"\n"));
+    let refused = |text: &str| {
+        let output = architect(&sandbox, &server, &["send", "api", text]);
+        let (exit, error) = code(&output);
+        assert_eq!(exit, 5, "{text}: {error}");
+        assert!(error.contains("3 uncommitted files"), "{text}: {error}");
+        assert_eq!(input(&sandbox, "api"), "", "{text}");
+    };
+
+    refused("$teamwork tasks/x/");
+    refused("/teamwork tasks/x/");
+    refused("  $teamwork tasks/x/");
+    refused("$teamwork");
+    form(":<skill>");
+    refused(":teamwork tasks/x/");
+
+    let mut all = String::new();
+    let mut typed = |text: &str, wanted: &str| {
+        let args = ["send", "--allow-dirty", "api", text];
+        success(&architect(&sandbox, &server, &args));
+        all.push_str(&format!("{START}{wanted}{END}\r"));
+        assert_eq!(input(&sandbox, "api"), all, "{text}");
+    };
+    // The catalog of the binary: the pane of `api` runs Claude Code.
+    write(&catalog, &claude);
+    typed("$teamwork tasks/x/", "/teamwork tasks/x/");
+    typed("  $teamwork tasks/x/", "/teamwork tasks/x/");
+    typed("$teamwork", "/teamwork");
+    typed("  a text", "  a text");
+    // The form of Codex.
+    form("$<skill>");
+    typed("$teamwork tasks/x/", "$teamwork tasks/x/");
+    typed("/teamwork tasks/x/", "$teamwork tasks/x/");
+}

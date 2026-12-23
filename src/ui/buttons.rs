@@ -436,7 +436,9 @@ fn close_session(
         detail,
     };
     if ui::ask(tmux, client, &popup)? == ui::dialog::YES {
-        // The workspace comes first: the next start restores it (`docs/scenarios/workspace.md`).
+        // As `loopness --stop`: the lock, then the workspace, which the next start restores
+        // (`docs/scenarios/workspace.md`).
+        let _lock = session::workspace::lock(files);
         let _ = session::workspace::save_at(tmux, Path::new(root), work);
         // Write the line before the end: this command is a job of the tmux server, and a server with
         // no session ends with its jobs.

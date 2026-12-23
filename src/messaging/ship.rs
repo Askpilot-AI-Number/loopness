@@ -14,13 +14,9 @@ const SHIP: &str = "shiploop";
 /// The git skills that only a person starts.
 const PERSON: [&str; 4] = ["gitpush", "gitbranchpush", "gitpr", "gitbranchpr"];
 
-/// True when the first word of `text` is the call of the skill `name`, in the form of a CLI of the
-/// catalog: for example `/<name>`, or `$<name>` for Codex.
+/// True when `text` starts with the call of the skill `name`, in the form of a CLI of the catalog.
 fn calls(clis: &Clis, text: &str, name: &str) -> bool {
-    let first = text.split_whitespace().next();
-    clis.clis
-        .iter()
-        .any(|cli| first == Some(cli.skill_call.replace("<skill>", name).as_str()))
+    clis.skill_calls(text).contains(&name)
 }
 
 /// The cause when `text` starts a git skill of the person.

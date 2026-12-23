@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,11 @@ use std::time::{Duration, Instant};
 pub const FILE: &str = "workspace.json";
 /// The name of a workspace that loopness cannot read, in the same folder.
 const UNREADABLE: &str = "workspace.unreadable.json";
+/// The lock of a write of the watcher and of a stop, in the same folder. The system releases it when
+/// its process ends.
+const LOCK: &str = "workspace.lock";
+/// The longest wait for the lock.
+const LOCK_LIMIT: Duration = Duration::from_secs(2);
 /// The version of the format of the file.
 pub const VERSION: u64 = 1;
 /// The seconds between 2 snapshots of the watcher. A test gives a shorter time with the variable
@@ -32,9 +37,11 @@ pub const VERSION: u64 = 1;
 const PERIOD: f64 = 2.0;
 const ENV_PERIOD: &str = "LOOPNESS_WORKSPACE_PERIOD";
 /// The session option of a session whose start is complete: each pane is open and has its place. The
-/// watcher starts before that, and a workspace of that time would lose panes at the next restore.
+/// watcher starts before that, and a workspace of that time would lose panes at the next restore. So
+/// the watcher and a stop write no workspace before.
 const READY: &str = "@loopness-ready";
-/// The time that the watcher waits for `READY`: a start that stops early does not set it.
+/// The time that the watcher waits for `READY`: a start that stops early does not set it. Then the
+/// watcher sets it.
 const READY_LIMIT: Duration = Duration::from_secs(5);
 /// The pane option of an agent that worked at the stop, until the Architect gets the message
 /// `RESTORED`: a stop before the message does not lose the agent.
@@ -379,8 +386,27 @@ fn write(project: &Project, text: &str) -> Result<()> {
     fs::rename(&temporary, path(project)).context("cannot replace the workspace file")
 }
 
-/// Write the workspace of the session that runs now.
+/// Take the lock of the workspace in the state folder `state`. An error when an other process has it
+/// for longer than `LOCK_LIMIT`.
+pub fn lock(state: &Path) -> Result<File> {
+    fs::create_dir_all(state).context("cannot make the state folder")?;
+    let file = File::create(state.join(LOCK)).context("cannot make the lock of the workspace")?;
+    let start = Instant::now();
+    while file.try_lock().is_err() {
+        if LOCK_LIMIT.checked_sub(start.elapsed()).is_none() {
+            bail!("an other process has the lock of the workspace");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(file)
+}
+
+/// Write the workspace of the session that stops now. The workspace of a start that is not complete
+/// stays as it was. The caller has the lock until the session ended.
 pub fn save(tmux: &Tmux, project: &Project) -> Result<()> {
+    if !is_ready(tmux, project.session()) {
+        return Ok(());
+    }
     let clis = catalog::clis()?;
     write(project, &text_of(&snapshot(tmux, project, &clis)?)?)
 }
@@ -482,9 +508,11 @@ fn is_ready(tmux: &Tmux, session: &str) -> bool {
         .is_ok_and(|value| value == "1")
 }
 
-/// Write the workspace of the session when its text is not `last`. The result is the new text.
+/// Write the workspace of the session `id` ([`session_id`]) when its text is not `last`. The result
+/// is the new text.
 fn refresh(
     tmux: &Tmux,
+    id: &str,
     root: &Path,
     work: Option<&str>,
     clis: &Clis,
@@ -494,7 +522,11 @@ fn refresh(
     let project = Project::new(root.to_path_buf(), config::load(root)?, work);
     let text = text_of(&snapshot(tmux, &project, clis)?)?;
     if text != last {
-        write(&project, &text)?;
+        let _lock = lock(&project.state())?;
+        // A stop can come after the snapshot: its save is the last write.
+        if session_id(tmux, project.session()).as_deref() == Some(id) {
+            write(&project, &text)?;
+        }
     }
     Ok(text)
 }
@@ -509,17 +541,22 @@ pub fn watch(root: &Path, work: Option<&str>) -> Result<()> {
         config::load(root)?,
         work.map(str::to_string),
     );
-    let id = session_id(&tmux, project.session());
+    let Some(id) = session_id(&tmux, project.session()) else {
+        return Ok(());
+    };
     let period = Duration::from_secs_f64(reviewer::seconds(ENV_PERIOD, PERIOD));
     let start = Instant::now();
     let mut ready = false;
     let mut last = String::new();
-    while id.is_some() && session_id(&tmux, project.session()) == id {
-        ready = ready || start.elapsed() >= READY_LIMIT || is_ready(&tmux, project.session());
+    while session_id(&tmux, project.session()).as_ref() == Some(&id) {
+        if !ready && start.elapsed() >= READY_LIMIT {
+            let _ = set_ready(&tmux, &project);
+        }
+        ready = ready || is_ready(&tmux, project.session());
         if ready {
             // An error is not the end: for example, a person edits the config now, and it is not
             // valid.
-            last = refresh(&tmux, root, work, &clis, &last).unwrap_or(last);
+            last = refresh(&tmux, &id, root, work, &clis, &last).unwrap_or(last);
         }
         std::thread::sleep(period);
     }

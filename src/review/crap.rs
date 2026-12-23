@@ -6,11 +6,12 @@
 use super::complexity::{self, Function};
 use super::coverage::{self, Unit};
 use crate::catalog::{Complexity, Languages};
+use crate::process;
 use anyhow::{Result, bail};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 /// The note of a row with no coverage: the report does not list its file.
 pub const NOT_IN_REPORT: &str = "not in the coverage report";
@@ -198,14 +199,12 @@ fn base_cc(
     rules: &Complexity,
     grammar: &str,
 ) -> Option<BTreeMap<(String, usize), i64>> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(change.folder)
-        .args(["show", &format!("{}:{}{file}", change.start, change.prefix)])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .args(["show", &format!("{}:{}{file}", change.start, change.prefix)]);
+    let output = process::output(&mut command).ok()?;
     if !output.status.success() {
         return None;
     }

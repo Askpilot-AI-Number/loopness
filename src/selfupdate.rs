@@ -4,11 +4,12 @@
 
 use crate::board::version;
 use crate::output::{end, result};
+use crate::process;
 use crate::say;
 use anyhow::{Context, Result, bail};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 /// The file name of the shell installer of `dist` in a release.
 const INSTALLER: &str = "loopness-installer.sh";
@@ -96,22 +97,23 @@ pub(crate) fn install(repository: &str, version: &str, folder: &Path) -> Result<
     );
     // The installer goes to `sh` on its input, not through a file: an other user of the computer
     // cannot change a file between the download and the run (the review of S12a).
-    let download = Command::new("curl")
-        .args(["--proto", "=https,file", "-fsSL"])
+    let mut curl = Command::new("curl");
+    curl.args(["--proto", "=https,file", "-fsSL"])
         .arg(&url)
-        .stderr(Stdio::inherit())
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
+    let download = process::start(&mut curl)
+        .and_then(Child::wait_with_output)
         .context("cannot run curl")?;
     if !download.status.success() {
         bail!("curl cannot download {url}");
     }
-    let mut child = Command::new("sh")
-        .arg("-s")
+    let mut sh = Command::new("sh");
+    sh.arg("-s")
         .env("LOOPNESS_INSTALL_DIR", folder)
         .env("LOOPNESS_NO_MODIFY_PATH", "1")
-        .stdin(Stdio::piped())
-        .spawn()
-        .context("cannot run sh")?;
+        .stdin(Stdio::piped());
+    let mut child = process::start(&mut sh).context("cannot run sh")?;
     child
         .stdin
         .take()

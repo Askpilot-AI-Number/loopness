@@ -48,6 +48,18 @@ Given the session `shop` runs
 When a person runs `loopness --stop` in the project
 Then the server has no session `shop`
 
+### SC574 — A stop directly after a start
+
+A start makes the tmux session first, and then it sets the options and opens the board. The session has the mark of its project (`@loopness-root`), and in a work the mark of the work, from its first moment.
+
+Given a start of the session `shop` that made the tmux session, and did not open its board yet
+When a person runs `loopness --stop`
+Then the session stops, and the exit code is 0
+And a second `loopness --no-attach` in that moment says that the session runs, with no error
+And `loopness pane list` and `loopness send` in that moment do not say that the session is of a different project
+And the session of the work `fix` gives the same results
+And when the start restores a workspace, the stop does not change that workspace: the next start opens each pane
+
 ### SC98 — 2 projects
 
 Given the session `shop` runs

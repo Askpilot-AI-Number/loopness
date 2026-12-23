@@ -6,7 +6,7 @@ The tests are in `tests/workspace.rs`. SC525 to SC535, the reviewers, are in `te
 - loopness keeps the state of each session in `workspace.json` of the state folder of the session: `.loopness/state/` for the main session, and `.loopness/works/<work>/state/` for a work.
 - A watcher job of the tmux server writes the workspace when the session changes. A test gives it a short period with `LOOPNESS_WORKSPACE_PERIOD`.
 - A start with no session that runs restores the workspace: each pane at its place, and each AI agent CLI in its CLI session.
-- The start sets the session option `@loopness-ready` when each pane is open and has its place. The watcher writes no workspace before that.
+- The start sets the session option `@loopness-ready` when each pane is open and has its place. The watcher and a stop write no workspace before that. After 5 seconds with no option, the watcher sets it.
 - The hook program keeps the ID of the CLI session in the pane option `@loopness-cli-session`. The key of the ID in the hook input is in `[clis.resume]` of the CLI catalog.
 - The fake AI agent CLI of the tests (`tests/fixtures/fake-claude.sh`) adds its arguments to the file `.fake-args` of its folder when that file exists.
 - The sample project is `shop`, with the services `api` and `web`.
@@ -269,6 +269,16 @@ Given the session `shop` with a watcher that reads each 60 seconds, and the Arch
 When the person clicks the red button of the Architect and answers yes, and then runs `loopness`
 Then the pane of `web` comes back
 And the red button of the work `fix` writes the workspace of the work, and it does not change the workspace of the main session
+
+### SC575 — The save of a stop is the last write
+
+The watcher reads the session, and then it writes the workspace. A stop can come between these 2 steps. The lock `workspace.lock` of the state folder keeps the write of the watcher and the stop apart, and the watcher writes only while its session runs.
+
+Given the session `shop`, a watcher that read the session and did not write the workspace yet, and the Architect opened the pane of `web` after that read
+When a person runs `loopness --stop`
+Then the workspace has `web`, and the watcher does not write it again
+And the red button of the Architect gives the same result
+And a stop waits for a write that runs now, but only for 2 seconds: then it stops the session
 
 ### SC496 — The watcher writes only a change
 

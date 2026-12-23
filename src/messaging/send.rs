@@ -11,7 +11,7 @@ use crate::catalog::{self, Cli, Clis};
 use crate::lockfile::LockFile;
 use crate::messaging::{log, ship};
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
-use crate::output::error;
+use crate::output::{error, put};
 use crate::say;
 use crate::session::{self, Project, named_panes, panes::pane_of, reviewer};
 use anyhow::{Context, Result, bail};
@@ -81,28 +81,22 @@ fn paste_text(text: &str) -> String {
         .replace('\x1b', "")
 }
 
-/// The message in the form of the CLI of the recipient: a first word `/<name>`, where `<name>` is
-/// a skill in the folder of the recipient, becomes the skill call of its CLI (for example
-/// `$teamwork` for Codex). Each other text stays as it is.
-fn translate(text: &str, folder: &Path, cli: &Cli) -> String {
-    let Some(rest) = text.strip_prefix('/') else {
+/// The message in the form of the CLI `cli` of the recipient. When its first word calls a skill in
+/// the folder of the recipient, in the form of a CLI of the catalog, the word becomes the skill call
+/// of `cli` (for example `$teamwork` for Codex). Each other text stays as it is.
+fn translate(clis: &Clis, text: &str, folder: &Path, cli: &Cli) -> String {
+    let skills = folder.join(&cli.skills_dir);
+    let skill = clis
+        .skill_calls(text)
+        .into_iter()
+        .find(|name| skills.join(name).join("SKILL.md").is_file());
+    let Some(name) = skill else {
         return text.to_string();
     };
-    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let (name, tail) = rest.split_at(end);
-    let skill = folder.join(&cli.skills_dir).join(name).join("SKILL.md");
-    if name.is_empty() || !skill.is_file() {
-        return text.to_string();
-    }
-    format!("{}{tail}", cli.skill_call.replace("<skill>", name))
-}
-
-/// True for a dispatch: a message that starts with `/teamwork`.
-fn is_dispatch(text: &str) -> bool {
     let text = text.trim_start();
-    text.strip_prefix('/')
-        .and_then(|rest| rest.strip_prefix(DISPATCH))
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+    let end = text.find(char::is_whitespace).unwrap_or(text.len());
+    let call = cli.skill_call.replace("<skill>", name);
+    format!("{call}{}", &text[end..])
 }
 
 /// The check before the text. A waiting mark can be old: a person who answers a dialog with Esc
@@ -226,14 +220,14 @@ fn pane<'a>(panes: &'a [PaneInfo], agent: &str) -> Result<&'a PaneInfo> {
 }
 
 /// The text of the paste for the pane of `agent`. A reviewer has the skills of `codereview`.
-fn typed(project: &Project, agent: &str, text: &str, cli: &Cli) -> String {
+fn typed(project: &Project, clis: &Clis, agent: &str, text: &str, cli: &Cli) -> String {
     let owner = if agent.starts_with(reviewer::PREFIX) {
         "codereview"
     } else {
         agent
     };
     let translated = match project.folder(owner) {
-        Some(folder) => translate(text, &folder, cli),
+        Some(folder) => translate(clis, text, &folder, cli),
         None => text.to_string(),
     };
     paste_text(&translated)
@@ -270,8 +264,8 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     // A fix round of a reviewer goes to the uncommitted work of its review: no check. A message of
     // a reviewer to a service outside its review gets the check.
     let from_review = sender == "codereview" || reviewer::reviews(&tmux, &panes, &sender, agent);
-    if let (false, true, Some(service)) = (allow_dirty || from_review, is_dispatch(&text), service)
-    {
+    let dispatch = clis.skill_calls(&text).contains(&DISPATCH);
+    if let (false, true, Some(service)) = (allow_dirty || from_review, dispatch, service) {
         let code = project.code_root();
         let folder = project.service_folder(service)?;
         if let Some(count) = crate::vcs::git::uncommitted(&code, &project.config.services, service)
@@ -292,14 +286,14 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     if let Some(code) = not_ready(&project, &sender, agent, &text, precheck(&tmux, pane, cli)?) {
         return Ok(code);
     }
-    let typed = typed(&project, agent, &text, cli);
+    let typed = typed(&project, &clis, agent, &text, cli);
     tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
     let (results, rounds) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
     if results[0] != Delivery::Pending {
         if report {
             reviewer::mark_report(&project, &tmux, &panes, &sender, &text)?;
         }
-        reviewer::record_message(&project, &tmux, pane, &text);
+        reviewer::record_message(&project, &tmux, &clis, pane, &text);
     }
     let code = delivery_code(&project, &sender, agent, &text, results[0], rounds);
     ship::after(&project, &clis, agent, &text, code)?;
@@ -422,7 +416,7 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
         let cli = cli_of(&clis, pane)?;
         let agent = pane.options[AGENT_AT].as_str();
         match precheck(&tmux, pane, cli)? {
-            Check::Ready => ready.push((pane, cli, typed(&project, agent, &text, cli))),
+            Check::Ready => ready.push((pane, cli, typed(&project, &clis, agent, &text, cli))),
             Check::Waits(_) | Check::Text | Check::Ended => skipped.push(agent),
         }
     }
@@ -513,7 +507,7 @@ pub fn capture(cwd: &Path, agent: &str, lines: usize) -> Result<()> {
     let text = tmux.capture_lines(&pane.id, lines)?;
     let rows: Vec<&str> = text.trim_end_matches(['\n', ' ']).lines().collect();
     for row in &rows[rows.len().saturating_sub(lines)..] {
-        println!("{row}");
+        put(row);
     }
     Ok(())
 }

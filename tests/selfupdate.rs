@@ -448,9 +448,7 @@ fn sc520_only_the_start_of_a_session_runs_the_check() {
     ] {
         let person = Person::runs(&sandbox, &server, &[], &script);
         let start = Instant::now();
-        // The start is complete: a `--stop` before that refuses (a defect of the program).
-        let ready = ["display", "-p", "-t", "=shop:", "#{@loopness-ready}"];
-        while !server.tmux.has_session("shop").unwrap() || server.raw(&ready) != "1" {
+        while !server.tmux.has_session("shop").unwrap() {
             assert!(
                 start.elapsed() < common::WAIT,
                 "{name}: {}",
