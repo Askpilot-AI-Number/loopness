@@ -16,6 +16,7 @@ This bar is for the code of Loopness itself (decision D25). The gate of Loopness
   - cargo-llvm-cov 0.9.1 gave wrong counts with Cargo 1.100: a line of a function that ran 2,737 times had the count 0. Version 0.9.3 fixed the folder layout of Cargo 1.100. The Linux runs of S13a had Rust 1.100.1 and cargo-llvm-cov 0.9.1.
   - The buttons of the title line need tmux 3.7. Ubuntu has tmux 3.4, so on Linux that code did not run, and on macOS the code for an older tmux did not run. A test of the code for an older tmux gives Loopness a tmux that tells an older version.
   - In some functions, the lines that run depend on the timing of a test, for example a loop that waits. Their tests make each path run at each run.
+- **A calculated count can be too low.** rustc counts only some places of a function, and it calculates the other counts by subtraction. When tmux stops a program in the middle of a function, the entry of the function counts, but the code after that place does not. A calculated count can then be 1 lower for each such stop. So a line that the tests run 4 times can have the count 0. An example is the note line of `round` in `src/board/pull.rs` (2026-12-22): its test in `tests/ship.rs` writes 500 notes, and a full run starts about 415 boards.
 
 ## The commands
 
@@ -95,6 +96,13 @@ Each line with no coverage gets 1 of 3 results:
    - A folder with the mode 0o555 is a folder that Loopness cannot write. The test gives it its mode back.
 2. **The removal of the code,** when the case cannot occur: for example, a branch for an error of a function that cannot fail (AGENTS.md rule 8). The comment of the code tells why.
 3. **An exception** in `tests/quality.toml`, with its reason: only for code that no test can reach with no change of the program for the test.
+
+## A test that fails some of the time
+
+2 causes from 2026-12-22, which look like a load of the computer:
+
+- **An ignored SIGINT:** a script that starts the tests with `&` gives them an ignored SIGINT, and each program of a test inherits it. `kill -INT` then does nothing. `tests/common/mod.rs` sets the default action of SIGINT before `main` of each test program.
+- **A pipe with a second owner, on macOS:** macOS has no `pipe2`, so Rust 1.100.1 makes a pipe in 2 steps. A process that an other thread starts between the 2 steps gets a copy of the pipe. `Command::output` then waits until that process ends, for example the tmux server of a different test, and its text is old. So a wait of a test fails only after a check that started after its limit, as the waits of `Terminal` in `tests/common/mod.rs` do.
 
 ## The coverage build
 
