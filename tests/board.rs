@@ -4069,6 +4069,9 @@ mod sandbox {
             success(&run(&sandbox, &server, &args));
         }
         let board = board_pane(&server).unwrap();
+        // The board can read its file between the 2 commands. The row of `web` then moves the row of
+        // `api` up, so the test takes no row before it.
+        wait_for(&server.tmux, &board.id, "web  your commit");
         // The row of `api` has the first match in the section: the service list is below it.
         let input = || press(8, board_row(&server, &board, " your commit"));
         let shows = |text: &str| {
