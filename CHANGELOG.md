@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released
+
+- `loopness --stop` works directly after a start. Before, a stop, a second start, `loopness pane list` and `loopness send` could say that the session is of a different project. A stop in the middle of a restore keeps the workspace of before (SC574).
+- The workspace of a stop is the last one. Before, the watcher of the workspace could write an older state after `loopness --stop` or after the red button, and the next start then lost a pane (SC575).
+- `loopness send` and `loopness broadcast` read a skill call in the form of each CLI of the catalog, for example `$teamwork` of Codex and `/teamwork` of Claude Code, and they type the form of the recipient. The check of the uncommitted files, the ship rules and the review numbers use the same rule. Before, they did not know `$teamwork` as a dispatch (SC576, SC577).
+- A command with a closed output, for example `loopness board list | head -1`, does its full work and prints no error. Before, it stopped with the exit code 101. An output that Loopness cannot write, for example to a full disk, gives an error text and the exit code 2, and the command still does its work (SC578).
+- On macOS, the runner of a review in parts mode does not wait for the end of the gate before it starts the parts (SC579).
+
 ## 0.6.0 — 2026-12-22
 
 - The new default model of Claude Code is `claude-opus-5-6`, with the effort `high` as before. It applies to each agent on Claude Code whose config names no model. A config with `claude-opus-5-5` keeps that model (SC560).

@@ -56,7 +56,7 @@ impl Asker {
     pub fn answered(&self, question: &str, answer: &str) {
         if !self.interactive {
             output::question(question);
-            println!("{answer}");
+            output::write(&format!("{answer}\n"));
         }
     }
 

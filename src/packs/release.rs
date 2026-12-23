@@ -13,6 +13,7 @@ use crate::board::git::{fetch_timeout, quiet, stop};
 use crate::catalog::{self, Pack};
 use crate::config::{self, Config, Flow, Service};
 use crate::output::bold;
+use crate::process;
 use crate::review::complexity::matches;
 use crate::say;
 use anyhow::Result;
@@ -345,14 +346,14 @@ fn newest_tag(folder: &Path) -> Option<String> {
 
 /// git in `folder`: the output, or the last line of the error output.
 fn run(folder: &Path, args: &[&str]) -> std::result::Result<String, String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(folder)
         .args(["-c", "core.quotePath=false"])
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("cannot start git: {error}"))?;
+        .args(args);
+    let output =
+        process::output(&mut command).map_err(|error| format!("cannot start git: {error}"))?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
@@ -378,9 +379,8 @@ fn fetch(folder: &Path, args: &[String]) -> std::result::Result<(), String> {
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("cannot start git: {error}"))?;
+    let mut child =
+        process::start(&mut command).map_err(|error| format!("cannot start git: {error}"))?;
     let mut stderr = child.stderr.take().expect("the error output is piped");
     let reader = std::thread::spawn(move || {
         let mut text = String::new();

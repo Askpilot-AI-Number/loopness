@@ -10,7 +10,7 @@
 
 use crate::agentcli::TITLE;
 use crate::agentcli::start::start_command;
-use crate::catalog;
+use crate::catalog::{self, Clis};
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Tmux};
 use crate::output::result;
@@ -148,14 +148,21 @@ pub fn mark_report(
     Ok(())
 }
 
-/// The event of a message that a reviewer got: its review (`/codereview`, not the prompt of a part)
-/// or a fix round of its service (`FIXED`).
-pub fn record_message(project: &Project, tmux: &Tmux, recipient: &PaneInfo, text: &str) {
+/// The event of a message that a reviewer got: its review (the call of the skill `codereview`, not the
+/// prompt of a part) or a fix round of its service (`FIXED`).
+pub fn record_message(
+    project: &Project,
+    tmux: &Tmux,
+    clis: &Clis,
+    recipient: &PaneInfo,
+    text: &str,
+) {
     if !is_reviewer(tmux, recipient) {
         return;
     }
     let text = unsigned(text);
-    let event = if text.starts_with("/codereview") && !text.starts_with("/codereview part") {
+    let review = clis.skill_calls(text).contains(&"codereview");
+    let event = if review && text.split_whitespace().nth(1) != Some("part") {
         "dispatch"
     } else if text.starts_with("FIXED") {
         "fixed"

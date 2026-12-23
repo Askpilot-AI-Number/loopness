@@ -5,9 +5,10 @@
 
 use super::{Mux, PaneId, PaneInfo, PaneOption, PaneSpec, Scope};
 use crate::access::{ENV_PROGRAM, MARK};
+use crate::process;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 /// 1 tmux server, by the name of its socket.
 #[derive(Debug, Clone)]
@@ -46,11 +47,7 @@ impl Tmux {
         if let Some(config) = &self.config {
             command.arg("-f").arg(config);
         }
-        command
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .context("cannot start tmux. Is tmux on the PATH?")
+        process::output(command.args(args)).context("cannot start tmux. Is tmux on the PATH?")
     }
 
     /// The loopness server: `LOOPNESS_TMUX_SOCKET` (the default is `loopness`), with the
@@ -251,6 +248,7 @@ impl Mux for Tmux {
         window: &str,
         size: Option<(usize, usize)>,
         spec: &PaneSpec,
+        options: &[(&str, &str)],
     ) -> Result<PaneId> {
         let mut args = vec!["new-session", "-d", "-s", name, "-n", window];
         let size = size.map(|(width, height)| (width.to_string(), height.to_string()));
@@ -261,8 +259,8 @@ impl Mux for Tmux {
         args.extend(spec_args.iter().map(String::as_str));
         args.extend(["-P", "-F", "#{pane_id}", "--"]);
         args.extend(spec.command.iter().map(String::as_str));
-        // The option is in the same call: the session of a program that ends at once is gone before
-        // the next call (tmux 3.7c).
+        // The options are in the same call: the session of a program that ends at once is gone before
+        // the next call, and no other command sees the session before its options (tmux 3.7c).
         let target = format!("={name}:{window}");
         args.extend([
             ";",
@@ -273,6 +271,10 @@ impl Mux for Tmux {
             "remain-on-exit",
             "on",
         ]);
+        let session = format!("={name}:");
+        for (option, value) in options {
+            args.extend([";", "set-option", "-t", &session, option, value]);
+        }
         let id = self.ok(&args)?;
         Ok(PaneId(id.trim().to_string()))
     }
@@ -575,9 +577,8 @@ impl Mux for Tmux {
         }
         #[cfg(not(unix))]
         {
-            let status = command
-                .status()
-                .context("cannot start tmux attach-session")?;
+            let status =
+                process::status(&mut command).context("cannot start tmux attach-session")?;
             if !status.success() {
                 bail!("tmux attach-session failed");
             }

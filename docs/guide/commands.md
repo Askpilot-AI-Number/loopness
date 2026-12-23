@@ -8,7 +8,7 @@ In a terminal, a command shows the Loopness banner and few colors: green `✓` i
 
 In a usage line, `<NAME>` is a value that you must give, and `[NAME]` is a value that you can give. `...` tells that you can give more than 1. A command with no table has no argument and no option of its own.
 
-The exit code is 0 when the command is OK, and 2 for an error. The section of a command tells its other exit codes.
+The exit code is 0 when the command is OK, and 2 for an error. The section of a command tells its other exit codes. A closed output, for example with `| head -1`, does not stop a command and does not change its exit code. When a command cannot write its output, for example to a full disk, it does its work, tells the error, and gives the exit code 2.
 
 ## The main commands
 

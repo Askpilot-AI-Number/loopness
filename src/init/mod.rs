@@ -21,6 +21,7 @@ use crate::config::registry::{self, Registry};
 use crate::config::{self, CONFIG_FILE, Config, Exec, Flow, Git, Host, Service, Ship, Vcs, edit};
 use crate::detect::program::{self, Found};
 use crate::output::{dim, end, field, gap, line, result, section, step};
+use crate::process;
 use crate::ui::form::{Form, Head};
 use crate::vcs::github::GitHub;
 use crate::vcs::{self, Account, VcsHost, Visibility};
@@ -650,7 +651,7 @@ fn plan_tail(
 /// fails gives a note, and init goes on.
 fn install_tools(installs: &[Install], found: &mut BTreeMap<String, Found>) {
     for install in installs {
-        match Command::new("sh").arg("-c").arg(&install.command).status() {
+        match process::status(Command::new("sh").arg("-c").arg(&install.command)) {
             Ok(status) if status.success() => {
                 line(
                     "ok",

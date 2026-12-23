@@ -3,6 +3,7 @@
 
 use crate::board::frame::GitLine;
 use crate::config::{Config, Service};
+use crate::process;
 use crate::session::Project;
 use crate::vcs::git::{output, uncommitted};
 use std::collections::BTreeMap;
@@ -308,7 +309,7 @@ pub fn answer(
 ) -> Option<Vec<u8>> {
     const STEP: Duration = Duration::from_millis(100);
     command.stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = command.spawn().ok()?;
+    let mut child = process::start(command).ok()?;
     // A thread reads the output, so a long output does not stop the command.
     let mut stdout = child.stdout.take()?;
     let (sender, output) = mpsc::channel();
@@ -348,10 +349,11 @@ fn stop_with(child: &mut std::process::Child, signals: &[&str]) {
     {
         let group = format!("-{}", child.id());
         for signal in signals {
-            let _ = Command::new("kill")
-                .args([*signal, "--", &group])
-                .stderr(Stdio::null())
-                .status();
+            let _ = process::status(
+                Command::new("kill")
+                    .args([*signal, "--", &group])
+                    .stderr(Stdio::null()),
+            );
             let start = Instant::now();
             while start.elapsed() < Duration::from_secs(5) {
                 if let Ok(Some(_)) = child.try_wait() {

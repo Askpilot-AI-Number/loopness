@@ -15,7 +15,8 @@ pub mod version;
 use crate::config::Config;
 use crate::lockfile::LockFile;
 use crate::messaging::{log, ship};
-use crate::output::{columns, result};
+use crate::output::{columns, put, result};
+use crate::process;
 use crate::say;
 use crate::session::{self, Project};
 use crate::vcs;
@@ -556,7 +557,7 @@ fn tasks(count: usize) -> String {
 pub fn list(cwd: &Path, json: bool) -> Result<()> {
     let board = load(&project(cwd)?.state())?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&board)?);
+        put(&serde_json::to_string_pretty(&board)?);
         return Ok(());
     }
     let clock = log::local_time(log::parse_stamp(&now()).unwrap_or(0), log::local_offset());
@@ -734,7 +735,8 @@ pub fn commits(project: &Project) -> Result<Vec<Commit>> {
 fn tell_architect(project: &Project, text: &str) -> Result<()> {
     let program = std::env::current_exe().context("cannot find the loopness program")?;
     // The work of the task: the check can get it from its folder, and `send` runs in the root.
-    let mut child = std::process::Command::new(program)
+    let mut command = std::process::Command::new(program);
+    command
         .args(["send", "architect", text])
         .current_dir(&project.root)
         .env(
@@ -744,9 +746,8 @@ fn tell_architect(project: &Project, text: &str) -> Result<()> {
         .env(crate::agentcli::ENV_AGENT, "board")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .context("cannot start loopness")?;
+        .stderr(std::process::Stdio::null());
+    let mut child = process::start(&mut command).context("cannot start loopness")?;
     // The board pane runs for days: a thread collects the end of the process, so no zombie stays.
     std::thread::spawn(move || child.wait());
     Ok(())

@@ -458,6 +458,18 @@ impl Clis {
         self.clis.iter().find(|cli| cli.key == key)
     }
 
+    /// The names of the skills that the first word of `text` can call: 1 name for each CLI whose form
+    /// (`skill_call`) the word has. For example, `/teamwork` and `$teamwork` give `teamwork`.
+    pub fn skill_calls<'a>(&self, text: &'a str) -> Vec<&'a str> {
+        let word = text.split_whitespace().next().unwrap_or_default();
+        self.clis
+            .iter()
+            .filter_map(|cli| cli.skill_call.split_once("<skill>"))
+            .filter_map(|(before, after)| word.strip_prefix(before)?.strip_suffix(after))
+            .filter(|name| !name.is_empty())
+            .collect()
+    }
+
     /// The keys of the CLIs, in the catalog order.
     pub fn keys(&self) -> Vec<&str> {
         self.clis.iter().map(|cli| cli.key.as_str()).collect()

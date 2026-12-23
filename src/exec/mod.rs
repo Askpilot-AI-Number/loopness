@@ -14,6 +14,8 @@
 
 use crate::agentcli::ENV_AGENT;
 use crate::config::{Exec, Service};
+use crate::output;
+use crate::process;
 use crate::project::service_folder;
 use crate::session;
 use anyhow::{Context, Result, bail};
@@ -62,15 +64,11 @@ pub fn run(cwd: &Path, agent: Option<&str>, print: bool, command: &[String]) -> 
             )
             .map(|word| quote(&word))
             .collect();
-        println!(
-            "cd {} && {}",
-            quote(&folder.to_string_lossy()),
-            words.join(" ")
-        );
+        let folder = quote(&folder.to_string_lossy());
+        output::put(&format!("cd {folder} && {}", words.join(" ")));
         return Ok(0);
     }
-    let status = command
-        .status()
+    let status = process::status(&mut command)
         .with_context(|| format!("cannot start `{program}` in {}", folder.display()))?;
     // A command that a signal stopped has no exit code.
     Ok(status
@@ -133,10 +131,9 @@ fn compose_on_worktree(main: &Path, work: &Path, container: &str) -> Result<Vec<
         .iter()
         .map(|label| format!("{{{{index .Config.Labels \"{label}\"}}}}"))
         .collect();
-    let output = Command::new("docker")
-        .args(["inspect", "--format", &format.join("\t"), container])
-        .output()
-        .context("cannot run docker")?;
+    let mut inspect = Command::new("docker");
+    inspect.args(["inspect", "--format", &format.join("\t"), container]);
+    let output = process::output(&mut inspect).context("cannot run docker")?;
     if !output.status.success() {
         bail!(
             "cannot read the container `{container}`: {}",

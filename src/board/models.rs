@@ -11,6 +11,7 @@ use crate::catalog::{self, Cli, Model};
 use crate::config::registry;
 use crate::detect::program;
 use crate::lockfile::LockFile;
+use crate::process;
 use crate::review::parts::now;
 use crate::session::reviewer;
 use anyhow::{Context, Result};
@@ -100,14 +101,15 @@ pub fn listed(cli: &Cli) -> Result<Cli> {
 fn refresh(cli: &Cli, seen: u64, limit: f64) {
     let limit = Duration::from_secs_f64(reviewer::seconds(ENV_TIMEOUT, limit));
     let _ = std::env::current_exe().and_then(|program| {
-        Command::new(program)
-            .args(["model-check", &cli.key])
-            .args([limit.as_millis().to_string(), seen.to_string()])
-            .env(ENV_PROGRAM, MARK)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
+        process::status(
+            Command::new(program)
+                .args(["model-check", &cli.key])
+                .args([limit.as_millis().to_string(), seen.to_string()])
+                .env(ENV_PROGRAM, MARK)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        )
     });
 }
 

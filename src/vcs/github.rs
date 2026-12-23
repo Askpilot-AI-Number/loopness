@@ -15,10 +15,11 @@
 
 use super::{Account, Check, PullRequest, PullState, VcsHost, Visibility};
 use crate::detect::program::{self, run};
+use crate::process;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread;
 
 /// The exit code of `gh api` when no account is signed in.
@@ -61,11 +62,7 @@ impl GitHub {
 
     /// The output of gh with `args` in `folder`, or an error with the text of gh.
     fn output(&self, folder: &Path, args: &[&str]) -> Result<String> {
-        let output = Command::new(&self.gh)
-            .args(args)
-            .current_dir(folder)
-            .stdin(Stdio::null())
-            .output()
+        let output = process::output(Command::new(&self.gh).args(args).current_dir(folder))
             .context("cannot start gh")?;
         if !output.status.success() {
             bail!(

@@ -16,6 +16,7 @@ pub mod worktree;
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
+use crate::process;
 use anyhow::{Context, Result, bail};
 use dialog::{LogView, Popup};
 use form::{End, Form};
@@ -25,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -198,7 +199,7 @@ pub fn run(data: &str) -> Result<u8> {
     stty(&[
         "-icanon", "-echo", "-isig", "-ixon", "min", "1", "time", "0",
     ])?;
-    let mut out = std::io::stdout();
+    let mut out = crate::output::Stdout;
     // Hide the cursor, write no text past the right edge, and ask for the presses of the mouse in
     // the SGR form.
     let _ = write!(out, "\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h");
@@ -336,7 +337,7 @@ fn run_sync(data: &sync::SyncChoice) -> mpsc::Receiver<sync::SyncEvent> {
     let command = loopness_command(&data.root, &data.env, &args);
     std::thread::spawn(move || {
         let fail = |text: String| sync::SyncEvent::Error { text };
-        let mut child = match command.and_then(|mut command| Ok(command.spawn()?)) {
+        let mut child = match command.and_then(|mut command| Ok(process::start(&mut command)?)) {
             Ok(child) => child,
             Err(error) => {
                 let _ = sender.send(fail(format!("{error:#}")));
@@ -456,7 +457,7 @@ fn serve_close(data: &worktree::CloseChoice, out: &mut impl Write) -> i32 {
                         let command = loopness_command(&data.root, &data.env, &args);
                         std::thread::spawn(move || {
                             let result = command
-                                .and_then(|mut command| Ok(command.output()?))
+                                .and_then(|mut command| Ok(process::output(&mut command)?))
                                 .map(|output| {
                                     let text = format!(
                                         "{}{}",
@@ -589,7 +590,7 @@ pub fn fill_in(form: &mut Form, full: bool) -> Result<bool> {
     drop_keys()?;
     // A read ends after 0.5 seconds with no key, so the form gets a new size of the window.
     stty(&["min", "0", "time", "5"])?;
-    let mut out = std::io::stdout();
+    let mut out = crate::output::Stdout;
     let (start, end) = match full {
         true => ("\x1b[?1049h\x1b[?25l", "\x1b[?25h\x1b[?1049l"),
         false => ("\x1b[?25l", "\x1b[?25h"),
@@ -656,14 +657,13 @@ pub fn confirm(question: &str) -> Result<bool> {
     drop_keys()?;
     stty(&["min", "1", "time", "0"])?;
     let width = window().map_or(80, |(width, _)| width);
-    let mut out = std::io::stdout();
     crate::output::gap();
     let rows = crate::output::bar(question, "Enter yes   n no", width);
-    let _ = writeln!(out, "\x1b[?25l{}", rows.join("\n")).and_then(|()| out.flush());
+    crate::output::write(&format!("\x1b[?25l{}\n", rows.join("\n")));
     let answer = yes_or_no();
     let answered = crate::output::bar(question, if answer { "yes" } else { "no" }, width);
     let (up, text) = (rows.len(), answered.join("\n"));
-    let _ = writeln!(out, "\x1b[{up}A\r\x1b[J{text}\x1b[?25h").and_then(|()| out.flush());
+    crate::output::write(&format!("\x1b[{up}A\r\x1b[J{text}\x1b[?25h\n"));
     // Enter after `y` or `n` is not the answer of the next question.
     let _ = drop_keys();
     let _ = stty(&[saved.trim()]);
@@ -695,10 +695,14 @@ pub(crate) fn terminal_size() -> Option<(usize, usize)> {
 
 /// Run `stty` on the terminal of this process.
 pub(crate) fn stty(args: &[&str]) -> Result<String> {
-    let output = Command::new("stty")
+    let mut command = Command::new("stty");
+    command
         .args(args)
         .stdin(Stdio::inherit())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = process::start(&mut command)
+        .and_then(Child::wait_with_output)
         .context("cannot start stty")?;
     if !output.status.success() {
         bail!(

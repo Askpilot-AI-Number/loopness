@@ -8,7 +8,7 @@ use common::{PROGRAM, Sandbox, Terminal, TmuxServer, profile_variable, read, wai
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use std::io::Write as _;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -1942,4 +1942,82 @@ fn sc512_a_workspace_with_no_architect() {
         server.raw(&["display-message", "-p", "-t", &api.0, format]),
         "1 1"
     );
+}
+
+/// A watcher that read the session `shop` and did not write its workspace yet. The end of a server
+/// does not stop it.
+fn held_watcher(sandbox: &Sandbox, server: &TmuxServer) -> Child {
+    let root = sandbox.real("work/shop").display().to_string();
+    // The last call of a snapshot.
+    sandbox.tmux_holds("*window_zoomed_flag*");
+    let args = ["workspace-watch", "--root", &root];
+    let watcher = command(sandbox, server, "work/shop", "", &args)
+        .env(PROGRAM.0, PROGRAM.1)
+        .spawn()
+        .unwrap();
+    until("the read of the watcher", || sandbox.tmux_is_held());
+    watcher
+}
+
+/// The watcher of `held_watcher` continues and ends. It does not change the workspace, which has
+/// `web`.
+fn writes_nothing(sandbox: &Sandbox, mut watcher: Child) {
+    let workspace = read(&sandbox.path(WORKSPACE));
+    assert!(workspace.contains("\"web\""), "{workspace}");
+    sandbox.tmux_goes_on();
+    watcher.wait().unwrap();
+    assert_eq!(read(&sandbox.path(WORKSPACE)), workspace);
+}
+
+#[test]
+fn sc575_the_save_of_a_stop_is_the_last_write() {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    // The watcher of the session reads it at its start, and then after 60 seconds.
+    let start = |args: &[&str]| {
+        let mut command = command(&sandbox, &server, "work/shop", "", args);
+        let command = command.env("LOOPNESS_WORKSPACE_PERIOD", "60");
+        success(&command.output().unwrap());
+    };
+    start(&["--no-attach"]);
+    let watcher = held_watcher(&sandbox, &server);
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+
+    success(&person(&sandbox, &server, &["--stop"]));
+
+    writes_nothing(&sandbox, watcher);
+
+    // A write that runs now has the lock: a stop waits for its end.
+    start(&["--no-attach"]);
+    let lock = std::fs::File::create(sandbox.path("work/shop/.loopness/state/workspace.lock"));
+    let lock = lock.unwrap();
+    lock.lock().unwrap();
+    let mut stop = command(&sandbox, &server, "work/shop", "", &["--stop"])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    sleep(Duration::from_millis(1000));
+    assert!(server.tmux.has_session("shop").unwrap());
+    lock.unlock().unwrap();
+    assert!(stop.wait().unwrap().success());
+    assert!(!server.tmux.has_session("shop").unwrap());
+    // A write that does not end: the stop does not wait for it.
+    start(&["--no-attach"]);
+    lock.lock().unwrap();
+    let begin = Instant::now();
+    success(&person(&sandbox, &server, &["--stop"]));
+    assert!(begin.elapsed() < Duration::from_secs(8));
+    assert!(!server.tmux.has_session("shop").unwrap());
+    lock.unlock().unwrap();
+
+    if !buttons_tmux() {
+        return;
+    }
+    start(&["--new", "--no-attach"]);
+    let watcher = held_watcher(&sandbox, &server);
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+
+    close_with_button(&server, "shop");
+
+    writes_nothing(&sandbox, watcher);
 }

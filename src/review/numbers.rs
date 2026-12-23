@@ -225,7 +225,7 @@ pub fn run(cwd: &Path, since: Option<&str>, json: bool) -> Result<()> {
         all.retain(|review| log::parse_stamp(&review.opened).is_some_and(|time| time >= from));
     }
     if json {
-        println!("{}", serde_json::to_string_pretty(&all)?);
+        output::put(&serde_json::to_string_pretty(&all)?);
         return Ok(());
     }
     output::text(&table(&all));

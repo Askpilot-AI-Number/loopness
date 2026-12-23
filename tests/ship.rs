@@ -1917,3 +1917,56 @@ fn sc555_a_session_of_a_different_project() {
     let lines = ["ship: auto", "ship of loopness.toml: ask"];
     assert_eq!(ship_lines(&architect(&sandbox, &server, &["info"])), lines);
 }
+
+#[test]
+fn sc577_the_form_of_the_recipient_for_each_skill_call() {
+    let sandbox = project(&["api"], "auto");
+    commit(&sandbox, API, ".claude/skills/shiploop/SKILL.md");
+    let codereview = "work/shop/.loopness/codereview/.claude/skills/codereview/SKILL.md";
+    write(&sandbox.path(codereview), "a skill\n");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+    let send = |agent: &str, text: &str| {
+        success(&architect(&sandbox, &server, &["send", agent, text]));
+    };
+
+    send("api", "$shiploop tasks/x/");
+
+    let typed = |text: &str| format!("\x1b[200~{text}\x1b[201~\r");
+    let ship = typed("/shiploop tasks/x/");
+    assert_eq!(input(&sandbox, API), ship);
+    assert_eq!(statuses(&sandbox), [Status::Pr]);
+    send("api", "$HOME is the folder");
+    assert_eq!(
+        input(&sandbox, API),
+        format!("{ship}{}", typed("$HOME is the folder"))
+    );
+
+    success(&architect(&sandbox, &server, &["reviewer", "open", "api"]));
+    let lead = server
+        .tmux
+        .panes("shop", &["@loopness-agent", "@loopness-box"])
+        .unwrap()
+        .into_iter()
+        .find(|pane| pane.options == ["codereview-api", ""])
+        .expect("the lead")
+        .id;
+    wait_for(&server.tmux, &lead, "agent=codereview-api");
+    let dispatches = || {
+        let events = read(&sandbox.path(&format!("{STATE}/reviews.jsonl")));
+        events.matches("\"dispatch\"").count()
+    };
+    send("codereview-api", "$codereview part tests");
+    assert_eq!(dispatches(), 0);
+    send("codereview-api", "$codereview review the changes");
+    assert_eq!(dispatches(), 1);
+    let review = "work/shop/.loopness/codereview";
+    assert_eq!(
+        input(&sandbox, review),
+        format!(
+            "{}{}",
+            typed("/codereview part tests"),
+            typed("/codereview review the changes")
+        )
+    );
+}

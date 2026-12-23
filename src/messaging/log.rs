@@ -175,7 +175,7 @@ pub fn local_time(seconds: i64, offset: i64) -> String {
 pub fn local_offset() -> i64 {
     #[cfg(unix)]
     {
-        if let Ok(output) = std::process::Command::new("date").arg("+%z").output() {
+        if let Ok(output) = crate::process::output(std::process::Command::new("date").arg("+%z")) {
             let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
             let sign = if text.starts_with('-') { -1 } else { 1 };
             let digits = text.trim_start_matches(['+', '-']);
