@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.6.1 — 2026-12-23
 
 - `loopness --stop` works directly after a start. Before, a stop, a second start, `loopness pane list` and `loopness send` could say that the session is of a different project. A stop in the middle of a restore keeps the workspace of before (SC574).
 - The workspace of a stop is the last one. Before, the watcher of the workspace could write an older state after `loopness --stop` or after the red button, and the next start then lost a pane (SC575).
