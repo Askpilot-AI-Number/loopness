@@ -121,12 +121,13 @@ And a text of 10 lines has no bar
 And the bar is in the last cell of each row: the thumb is light grey, and the track is dark grey
 And the arrow keys, Page Up, Page Down, Home, End and the mouse wheel move the view, and Enter or a click on Close closes the popup
 And a click out of Close does not close the popup
+And in a terminal of 8 rows, Close stays at the bottom
 
 ### SC144 — 2 senders at the same time
 
 Given the pane of `api`
 When `web` sends a message to `api`, and `worker` sends a message to `api` 0.1 seconds later
-Then the CLI gets the 2 messages 1 after the other, each with its own Enter
+Then the CLI gets the 2 messages 1 after the other, in one or the other order, each with its own Enter
 And the exit code of each send is 0
 
 ### SC278 — A sandbox blocks the tmux server

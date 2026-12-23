@@ -9,12 +9,13 @@ use tempfile::TempDir;
 
 /// Run `loopness review numbers` with `args` in the project `root`.
 fn numbers(root: &std::path::Path, args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(root)
-        .args(["review", "numbers"])
-        .args(args)
-        .output()
-        .unwrap();
+    let output = loopness::process::output(
+        Command::new(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(root)
+            .args(["review", "numbers"])
+            .args(args),
+    )
+    .unwrap();
     assert!(output.status.success(), "{output:?}");
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -131,12 +132,13 @@ fn sc326_the_edges_of_the_review_numbers() {
         "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n[agents]\ncli = \"claude\"\n",
     );
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(root.path())
-            .args(["review", "numbers"])
-            .args(args)
-            .output()
-            .unwrap()
+        loopness::process::output(
+            Command::new(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(root.path())
+                .args(["review", "numbers"])
+                .args(args),
+        )
+        .unwrap()
     };
     // No event file: no review.
     let table = numbers(root.path(), &[]);
@@ -221,12 +223,13 @@ fn sc327_the_edges_of_the_task_index() {
         "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n[agents]\ncli = \"claude\"\n\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n\n[[services]]\nname = \"api-v2\"\npath = \"api-v2\"\nexec = \"host\"\n",
     );
     let index = |root: &std::path::Path| {
-        Command::new(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(root)
-            .env("LOOPNESS_AGENT", "architect")
-            .args(["review", "index"])
-            .output()
-            .unwrap()
+        loopness::process::output(
+            Command::new(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(root)
+                .env("LOOPNESS_AGENT", "architect")
+                .args(["review", "index"]),
+        )
+        .unwrap()
     };
     let tasks = root.path().join(".loopness/codereview/tasks");
     // No task file of a service: the longest service at the start of the name, and the topic
@@ -267,11 +270,12 @@ fn sc337_a_date_out_of_range() {
         "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n[agents]\ncli = \"claude\"\n",
     );
     for date in ["2026-13-45", "2026-02-30", "2026-00-10"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(root.path())
-            .args(["review", "numbers", "--since", date])
-            .output()
-            .unwrap();
+        let output = loopness::process::output(
+            Command::new(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(root.path())
+                .args(["review", "numbers", "--since", date]),
+        )
+        .unwrap();
         assert!(!output.status.success(), "{date}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(

@@ -29,18 +29,19 @@ fn install(folder: &Path, distribution: bool) -> (Output, String) {
         folder.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let output = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("install.ps1"))
-        .env("PATH", path)
-        // `.CMD` first: the fake `wsl.cmd` wins over `wsl.exe` also with a search by extension.
-        .env("PATHEXT", ".CMD;.EXE;.BAT;.COM")
-        .env(
-            "LOOPNESS_INSTALLER_URL",
-            "https://example.invalid/loopness-installer.sh",
-        )
-        .output()
-        .expect("run powershell");
+    let output = loopness::process::output(
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("install.ps1"))
+            .env("PATH", path)
+            // `.CMD` first: the fake `wsl.cmd` wins over `wsl.exe` also with a search by extension.
+            .env("PATHEXT", ".CMD;.EXE;.BAT;.COM")
+            .env(
+                "LOOPNESS_INSTALLER_URL",
+                "https://example.invalid/loopness-installer.sh",
+            ),
+    )
+    .expect("run powershell");
     (output, fs::read_to_string(&log).unwrap_or_default())
 }
 
@@ -119,7 +120,7 @@ fn sc287_the_shell_command_of_install_ps1() {
         if fail {
             command.env("FAIL", "1");
         }
-        command.output().unwrap()
+        loopness::process::output(&mut command).unwrap()
     };
 
     let output = run(false);

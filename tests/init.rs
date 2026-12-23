@@ -6,6 +6,7 @@ mod common;
 use common::{GH_SIGNED_IN, GH_SIGNED_OUT, Mode, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::config::{self, Exec, Flow, Host, Ship, Vcs};
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::process::{Command, Output};
 
 /// Run `loopness init` in `work`, with the answers file `answers` if it is not empty.
@@ -279,15 +280,13 @@ fn sc52_a_new_service() {
         "[git]\nrelease = \"main\"\n\n[init]\nnew_services = [\"billing\"]\ngithub = true\nvisibility = \"private\"\n",
     ));
 
-    let head = std::process::Command::new(sandbox.path("bin/git"))
-        .args([
-            "-C",
-            sandbox.path("work/billing").to_str().unwrap(),
-            "symbolic-ref",
-            "HEAD",
-        ])
-        .output()
-        .unwrap();
+    let head = process::output(std::process::Command::new(sandbox.path("bin/git")).args([
+        "-C",
+        sandbox.path("work/billing").to_str().unwrap(),
+        "symbolic-ref",
+        "HEAD",
+    ]))
+    .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&head.stdout).trim(),
         "refs/heads/main"
@@ -1628,7 +1627,7 @@ fn sc567_the_program_ignores_the_stop_signal() {
     assert_eq!(pids.split_whitespace().count(), 2, "{pids}");
     for pid in pids.split_whitespace() {
         let lives = || {
-            let output = Command::new("kill").args(["-0", pid]).output();
+            let output = process::output(Command::new("kill").args(["-0", pid]));
             output.unwrap().status.success()
         };
         // The system removes an ended process some moments later.
@@ -1666,14 +1665,15 @@ fn sc567_init_with_no_person_runs_no_command() {
     let answers = sandbox.path("answers.toml");
     let answers = answers.to_str().unwrap();
     for args in [&["init"][..], &["init", "--answers", answers]] {
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work"))
-            .env("LOOPNESS_MODEL_CHECK", "1")
-            .args(args)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work"))
+                .env("LOOPNESS_MODEL_CHECK", "1")
+                .args(args)
+                .stdin(std::process::Stdio::null()),
+        )
+        .unwrap();
         let text = success(&output);
         assert!(text.contains("1. gemini-4-hydrogen\n"), "{text}");
     }

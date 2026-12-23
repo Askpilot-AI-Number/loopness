@@ -11,6 +11,7 @@ use loopness::board::frame;
 use loopness::catalog::{self, Clis};
 use loopness::config;
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread::sleep;
@@ -47,17 +48,18 @@ fn shop(body: &str) -> Sandbox {
 /// Start the session of the project `name` on `server`, with the model check on and the variables
 /// `extra`. The result is its board pane.
 fn start(sandbox: &Sandbox, server: &TmuxServer, name: &str, extra: &[(&str, &str)]) -> PaneId {
-    let output = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(sandbox.path(&format!("work/{name}")))
-        // The first command starts the tmux server: the board pane gets the variables from it.
-        .env("LOOPNESS_TMUX_SOCKET", &server.name)
-        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-        .env("LOOPNESS_MODEL_CHECK", "1")
-        .envs(extra.iter().copied())
-        .args(["--new", "--no-attach"])
-        .output()
-        .unwrap();
+    let output = process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path(&format!("work/{name}")))
+            // The first command starts the tmux server: the board pane gets the variables from it.
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_MODEL_CHECK", "1")
+            .envs(extra.iter().copied())
+            .args(["--new", "--no-attach"]),
+    )
+    .unwrap();
     assert!(output.status.success(), "{output:?}");
     let panes = server.tmux.panes(name, &["@loopness-board"]).unwrap();
     let board = panes.into_iter().find(|pane| pane.options[0] == "1");
@@ -130,18 +132,19 @@ fn model(id: &str, efforts: &[&str]) -> (String, Vec<String>) {
 /// Do 1 run with the internal command: the limit in milliseconds, and the time of the last run that
 /// the caller saw.
 fn check(sandbox: &Sandbox, limit: &str, seen: u64) {
-    let output = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .env(PROGRAM.0, PROGRAM.1)
-        .args(["model-check", "antigravity", limit, &seen.to_string()])
-        .output()
-        .unwrap();
+    let output = process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .env(PROGRAM.0, PROGRAM.1)
+            .args(["model-check", "antigravity", limit, &seen.to_string()]),
+    )
+    .unwrap();
     assert!(output.status.success(), "{output:?}");
 }
 
 /// True when the process `pid` lives.
 fn lives(pid: &str) -> bool {
-    let output = Command::new("kill").args(["-0", pid]).output();
+    let output = process::output(Command::new("kill").args(["-0", pid]));
     output.expect("run kill").status.success()
 }
 
@@ -337,11 +340,12 @@ fn sc565_1_run_a_day() {
     std::thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| {
-                let _ = sandbox
-                    .command(env!("CARGO_BIN_EXE_loopness"))
-                    .env(PROGRAM.0, PROGRAM.1)
-                    .args(["model-check", "antigravity", "10000", &seen.to_string()])
-                    .output();
+                let _ = process::output(
+                    sandbox
+                        .command(env!("CARGO_BIN_EXE_loopness"))
+                        .env(PROGRAM.0, PROGRAM.1)
+                        .args(["model-check", "antigravity", "10000", &seen.to_string()]),
+                );
             });
         }
     });

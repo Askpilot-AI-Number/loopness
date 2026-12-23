@@ -292,12 +292,13 @@ mod unix {
 
     fn set(sandbox: &Sandbox, service: &str, checks: &[(&str, &str)]) {
         for (check, command) in checks {
-            let output = sandbox
-                .command(env!("CARGO_BIN_EXE_loopness"))
-                .current_dir(sandbox.path("work/shop"))
-                .args(["service", "set", service, &format!("--{check}"), command])
-                .output()
-                .unwrap();
+            let output = loopness::process::output(
+                sandbox
+                    .command(env!("CARGO_BIN_EXE_loopness"))
+                    .current_dir(sandbox.path("work/shop"))
+                    .args(["service", "set", service, &format!("--{check}"), command]),
+            )
+            .unwrap();
             assert!(output.status.success(), "{output:?}");
         }
     }
@@ -321,7 +322,7 @@ mod unix {
         for (key, value) in env {
             command.env(key, value);
         }
-        let output: Output = command.output().unwrap();
+        let output: Output = loopness::process::output(&mut command).unwrap();
         (
             output.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -492,17 +493,20 @@ mod unix {
         // zombie too (CI failed 1 time, 2026-12-13). So wait for the end, and a zombie is stopped.
         sandbox.link("ps");
         let stopped = || {
-            let alive = sandbox
-                .command(sandbox.path("bin/sh"))
-                .args(["-c", &format!("kill -0 {} 2>/dev/null", pid.trim())])
-                .status()
-                .unwrap()
-                .success();
-            let state = sandbox
-                .command(sandbox.path("bin/ps"))
-                .args(["-o", "stat=", "-p", pid.trim()])
-                .output()
-                .unwrap();
+            let alive = loopness::process::status(
+                sandbox
+                    .command(sandbox.path("bin/sh"))
+                    .args(["-c", &format!("kill -0 {} 2>/dev/null", pid.trim())]),
+            )
+            .unwrap()
+            .success();
+            let state = loopness::process::output(sandbox.command(sandbox.path("bin/ps")).args([
+                "-o",
+                "stat=",
+                "-p",
+                pid.trim(),
+            ]))
+            .unwrap();
             !alive
                 || String::from_utf8_lossy(&state.stdout)
                     .trim()
@@ -751,12 +755,13 @@ mod unix {
         fails(&["api", "--only", ","], "--only names no check");
         fails(&["api", "--base", "nope"], "`nope` is not a commit");
         // A commit with no history in common with HEAD.
-        let output = sandbox
-            .command(sandbox.path("bin/git"))
-            .current_dir(sandbox.path("work/shop/api"))
-            .args(["commit-tree", "HEAD^{tree}", "-m", "other"])
-            .output()
-            .unwrap();
+        let output = loopness::process::output(
+            sandbox
+                .command(sandbox.path("bin/git"))
+                .current_dir(sandbox.path("work/shop/api"))
+                .args(["commit-tree", "HEAD^{tree}", "-m", "other"]),
+        )
+        .unwrap();
         let other = String::from_utf8_lossy(&output.stdout).trim().to_string();
         fails(
             &["api", "--base", &other],
@@ -1245,12 +1250,13 @@ mod unix {
             checks.contains("coverage_report = \"coverage.xml\""),
             "{text}"
         );
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .arg("info")
-            .output()
-            .unwrap();
+        let output = loopness::process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .arg("info"),
+        )
+        .unwrap();
         let info = String::from_utf8_lossy(&output.stdout);
         assert!(info.contains("CRAP limit: 42\n"), "{info}");
         assert!(info.contains("  coverage_report: coverage.xml\n"), "{info}");

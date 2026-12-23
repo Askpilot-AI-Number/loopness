@@ -6,6 +6,7 @@ mod common;
 use common::{Mode, Sandbox, Terminal, TmuxServer, read, wait_for, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::process::{Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -71,7 +72,7 @@ fn run_with(sandbox: &Sandbox, server: &TmuxServer, env: &[(&str, &str)], args: 
     for (key, value) in env {
         command.env(key, value);
     }
-    command.output().expect("run loopness")
+    process::output(&mut command).expect("run loopness")
 }
 
 /// Open the panes of the agents, and wait until each fake CLI runs.
@@ -713,7 +714,7 @@ fn run_as(
     for (key, value) in env {
         command.env(key, value);
     }
-    command.output().expect("run loopness")
+    process::output(&mut command).expect("run loopness")
 }
 
 /// The time between 2 reads of the runner in the tests.
@@ -733,12 +734,13 @@ fn change(sandbox: &Sandbox, checks: &[(&str, &str)]) {
     );
     for (check, command) in checks {
         success(
-            &sandbox
-                .command(env!("CARGO_BIN_EXE_loopness"))
-                .current_dir(sandbox.path("work/shop"))
-                .args(["service", "set", "api", &format!("--{check}"), command])
-                .output()
-                .unwrap(),
+            &process::output(
+                sandbox
+                    .command(env!("CARGO_BIN_EXE_loopness"))
+                    .current_dir(sandbox.path("work/shop"))
+                    .args(["service", "set", "api", &format!("--{check}"), command]),
+            )
+            .unwrap(),
         );
     }
 }
@@ -887,12 +889,13 @@ fn sc209_close_a_reviewer_with_parts() {
 
 /// True when the process `pid` runs.
 fn alive(sandbox: &Sandbox, pid: &str) -> bool {
-    sandbox
-        .command(sandbox.path("bin/sh"))
-        .args(["-c", &format!("kill -0 {pid} 2>/dev/null")])
-        .status()
-        .unwrap()
-        .success()
+    process::status(
+        sandbox
+            .command(sandbox.path("bin/sh"))
+            .args(["-c", &format!("kill -0 {pid} 2>/dev/null")]),
+    )
+    .unwrap()
+    .success()
 }
 
 #[test]
@@ -1126,12 +1129,13 @@ fn sc212_a_red_gate() {
         let mut all = vec!["service", "set", "api"];
         all.extend(args);
         success(
-            &sandbox
-                .command(env!("CARGO_BIN_EXE_loopness"))
-                .current_dir(sandbox.path("work/shop"))
-                .args(&all)
-                .output()
-                .unwrap(),
+            &process::output(
+                sandbox
+                    .command(env!("CARGO_BIN_EXE_loopness"))
+                    .current_dir(sandbox.path("work/shop"))
+                    .args(&all),
+            )
+            .unwrap(),
         )
     };
     set(&["--lint", "echo ok", "--tests", "nosuchtool"]);
@@ -1993,25 +1997,26 @@ fn sc329_the_gate_of_the_runner_gives_an_error() {
         ),
     );
     success(
-        &sandbox
-            .command(&copy)
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_AGENT", "codereview-api")
-            .env("LOOPNESS_TMUX_SOCKET", &server.name)
-            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-            .env(POLL[0].0, POLL[0].1)
-            .args([
-                "review",
-                "start",
-                "api",
-                "--folder",
-                "r1",
-                "--skip",
-                "tests,security",
-            ])
-            .stdin(Stdio::null())
-            .output()
-            .unwrap(),
+        &process::output(
+            sandbox
+                .command(&copy)
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_AGENT", "codereview-api")
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                .env(POLL[0].0, POLL[0].1)
+                .args([
+                    "review",
+                    "start",
+                    "api",
+                    "--folder",
+                    "r1",
+                    "--skip",
+                    "tests,security",
+                ])
+                .stdin(Stdio::null()),
+        )
+        .unwrap(),
     );
     wait_until(20, "the end of the runner", || {
         step(&sandbox, "r1", "runner")["status"] == "done"

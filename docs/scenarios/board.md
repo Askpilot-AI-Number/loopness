@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC580 to SC582 also have tests in `src/ui/dialog.rs`, which run on each system, and SC582 has 1 test in `tests/dialog.rs`. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -817,3 +817,43 @@ And the area of the services has 2 rows: the row of the first service, then the 
 Given the project of SC500
 When a person runs `loopness board show`
 Then the service list has the 2 lines of each service, and no `lines:` row
+
+## The popups in a small terminal
+
+A popup cannot be higher than the terminal. These rules apply to the question, the refusal, the move map, the list of the panes that wait, the CLI popup, the reviewers popup, the sync popup and the close popup. The popup of the loop log has its own scroll (SC140).
+
+- The rows above the buttons scroll. The buttons stay at the bottom.
+- The mouse wheel, Page Up, Page Down, Home, End and the arrow keys up and down move the rows.
+- The empty row above the buttons shows the number of the lines that are out of view: `lines: 3 above, 9 below`. A side with no line does not show.
+- Empty rows at the end of the text need no scroll. A popup in which only these rows have no room shows no mark.
+- A terminal with no room for the buttons and 1 row (4 rows or fewer in the border) shows the first row, with no scroll and no mark.
+- When the size of the terminal changes, tmux 3.7c gives an open popup the size that fits, and it gives the first size back when there is room. The sync popup draws its frame for the new size in 1 second, and the close popup in 0.2 seconds. Each other popup draws it at the next key or click.
+
+### SC580 — A popup that is too high
+
+Given a terminal of 80 x 24, and a model popup that needs 30 rows
+When a person opens the popup
+Then Save and Cancel show at the bottom, and a mark shows that more rows are below
+And the mouse wheel, Page Down and End move the rows above the buttons, and then a mark shows that more rows are above
+And the arrow keys move the rows by 1, Page Up moves them up, and Home shows the first row
+And a click on a model or an effort after a scroll selects the button below the mouse
+And a row that is out of view has no click area
+And the keys `s` and `c` work at each scroll position
+And when a click on a CLI gives fewer rows, no empty part shows below the last row
+And when a change gives more rows, the scroll position stays
+
+### SC581 — A popup with room
+
+Given a terminal of 200 x 50, and a model popup that needs 30 rows
+When a person opens the popup
+Then the popup shows each row, with no mark
+And the mouse wheel changes nothing
+
+### SC582 — The other popups that are too high
+
+Given a terminal of 80 x 24, and a popup of a question whose text needs more rows than the terminal has
+When the popup opens
+Then its buttons show, and the text above them scrolls as in SC580
+And the question shows its full text: it has no maximum number of lines
+And the model, reviewers, sync and close popups scroll in the same way
+And a terminal that is too low for the buttons and 1 row shows the first row, with no mark

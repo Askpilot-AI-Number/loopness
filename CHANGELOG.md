@@ -7,6 +7,8 @@
 - `loopness send` and `loopness broadcast` read a skill call in the form of each CLI of the catalog, for example `$teamwork` of Codex and `/teamwork` of Claude Code, and they type the form of the recipient. The check of the uncommitted files, the ship rules and the review numbers use the same rule. Before, they did not know `$teamwork` as a dispatch (SC576, SC577).
 - A command with a closed output, for example `loopness board list | head -1`, does its full work and prints no error. Before, it stopped with the exit code 101. An output that Loopness cannot write, for example to a full disk, gives an error text and the exit code 2, and the command still does its work (SC578).
 - On macOS, the runner of a review in parts mode does not wait for the end of the gate before it starts the parts (SC579).
+- A popup that is higher than the terminal scrolls with the mouse wheel, Page Up, Page Down, Home, End and the arrow keys, and its buttons always show. A row above the buttons shows the number of the lines above and below. Before, the popup cut its last rows, for example the efforts of the CLI popup in a terminal of 80 x 24 (SC580 to SC582).
+- The popup of a question shows its full text. Before, it cut the question and its detail after 4 lines each (SC582).
 
 ## 0.6.0 — 2026-12-22
 

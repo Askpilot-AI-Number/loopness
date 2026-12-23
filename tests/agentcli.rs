@@ -676,14 +676,15 @@ fn sc84_a_hook_for_a_different_cli_or_outside_a_pane() {
     assert_eq!(option(&server, &pane, "@loopness-prompts"), None);
 
     let sandbox = Sandbox::complete();
-    let mut child = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .args(["hook", "claude"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = loopness::process::start(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .args(["hook", "claude"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped()),
+    )
+    .unwrap();
     use std::io::Write;
     child
         .stdin
@@ -1223,14 +1224,15 @@ fn sc366_a_hook_event_with_no_change() {
     sandbox.recorder("tmux", "exit 0");
     // `loopness hook claude` with the variables of a pane of Claude Code.
     let hook = |event: &str| {
-        let mut child = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .args(["hook", "claude"])
-            .env("LOOPNESS_CLI", "claude")
-            .env("TMUX_PANE", "%1")
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = loopness::process::start(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .args(["hook", "claude"])
+                .env("LOOPNESS_CLI", "claude")
+                .env("TMUX_PANE", "%1")
+                .stdin(std::process::Stdio::piped()),
+        )
+        .unwrap();
         child
             .stdin
             .take()
@@ -1306,15 +1308,16 @@ fn sc482_the_hook_stays_fast() {
         ),
     ];
     let hook = |cli: &str, pane: &str, input: &str| {
-        let mut child = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .args(["hook", cli])
-            .env("LOOPNESS_CLI", cli)
-            .env("TMUX_PANE", pane)
-            .env("TMUX", format!("{socket},0,0"))
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = loopness::process::start(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .args(["hook", cli])
+                .env("LOOPNESS_CLI", cli)
+                .env("TMUX_PANE", pane)
+                .env("TMUX", format!("{socket},0,0"))
+                .stdin(std::process::Stdio::piped()),
+        )
+        .unwrap();
         let mut stdin = child.stdin.take().unwrap();
         stdin.write_all(input.as_bytes()).unwrap();
         drop(stdin);
@@ -1399,7 +1402,7 @@ fn the_hook_and_status_line_programs_do_not_read_the_model_cache() {
     ] {
         let cache = sandbox.path("home").join(file);
         fs::create_dir_all(cache.parent().unwrap()).unwrap();
-        let made = std::process::Command::new("mkfifo").arg(&cache).status();
+        let made = loopness::process::status(std::process::Command::new("mkfifo").arg(&cache));
         assert!(made.unwrap().success());
     }
     sandbox.recorder("agy", "");
@@ -1409,15 +1412,16 @@ fn the_hook_and_status_line_programs_do_not_read_the_model_cache() {
         ("hook", "antigravity"),
         ("statusline", "antigravity"),
     ] {
-        let mut child = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .args([program, cli])
-            .env("LOOPNESS_CLI", cli)
-            .env("LOOPNESS_MODEL_CHECK", "1")
-            .env("TMUX_PANE", "%1")
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = loopness::process::start(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .args([program, cli])
+                .env("LOOPNESS_CLI", cli)
+                .env("LOOPNESS_MODEL_CHECK", "1")
+                .env("TMUX_PANE", "%1")
+                .stdin(std::process::Stdio::piped()),
+        )
+        .unwrap();
         let event = br#"{"hook_event_name":"UserPromptSubmit"}"#;
         child.stdin.take().unwrap().write_all(event).unwrap();
         let start = std::time::Instant::now();

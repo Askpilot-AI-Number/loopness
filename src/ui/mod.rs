@@ -18,7 +18,7 @@ use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
 use crate::process;
 use anyhow::{Context, Result, bail};
-use dialog::{LogView, Popup};
+use dialog::{LogView, Popup, View};
 use form::{End, Form};
 use model::{ModelChoice, ModelView, Selection};
 use reviewers::{ReviewersChoice, ReviewersView};
@@ -220,12 +220,13 @@ pub fn run(data: &str) -> Result<u8> {
 
 /// Draw the popup, and wait for an answer. The answer of a terminal that went away is `gone`.
 fn serve(popup: &Popup, out: &mut impl Write) -> i32 {
+    let mut scroll = View::default();
     let mut input = std::io::stdin();
     let mut pending = Vec::new();
     let mut last = String::new();
     loop {
         let (width, height) = terminal_size().unwrap_or((60, 12));
-        let frame = popup.frame(width, height);
+        let frame = scroll.cut(popup.frame(width, height), height);
         if !draw(out, &frame.rows, height, &mut last) {
             return popup.gone();
         }
@@ -234,6 +235,7 @@ fn serve(popup: &Popup, out: &mut impl Write) -> i32 {
             Ok(0) | Err(_) => return popup.gone(),
             Ok(count) => {
                 pending.extend_from_slice(&buffer[..count]);
+                scroll.read(&pending);
                 let (answer, rest) = popup.answer(&pending, &frame.areas);
                 if let Some(answer) = answer {
                     return answer;
@@ -248,12 +250,13 @@ fn serve(popup: &Popup, out: &mut impl Write) -> i32 {
 /// into the result file of the data.
 fn serve_model(data: &ModelChoice, out: &mut impl Write) -> i32 {
     let mut view = ModelView::new(data.clone());
+    let mut scroll = View::default();
     let mut input = std::io::stdin();
     let mut pending = Vec::new();
     let mut last = String::new();
     loop {
         let (width, height) = terminal_size().unwrap_or((60, 12));
-        let frame = view.frame(width, height);
+        let frame = scroll.cut(view.frame(width, height), height);
         if !draw(out, &frame.rows, height, &mut last) {
             return dialog::CANCEL;
         }
@@ -262,6 +265,7 @@ fn serve_model(data: &ModelChoice, out: &mut impl Write) -> i32 {
             Ok(0) | Err(_) => return dialog::CANCEL,
             Ok(count) => {
                 pending.extend_from_slice(&buffer[..count]);
+                scroll.read(&pending);
                 let (answer, rest) = view.answer(&pending, &frame.areas);
                 match answer {
                     Some(dialog::OK) => {
@@ -283,12 +287,13 @@ fn serve_model(data: &ModelChoice, out: &mut impl Write) -> i32 {
 /// reviewer into the result file of the data.
 fn serve_reviewers(data: &ReviewersChoice, out: &mut impl Write) -> i32 {
     let mut view = ReviewersView::new(data.clone());
+    let mut scroll = View::default();
     let mut input = std::io::stdin();
     let mut pending = Vec::new();
     let mut last = String::new();
     loop {
         let (width, height) = terminal_size().unwrap_or((60, 12));
-        let frame = view.frame(width, height);
+        let frame = scroll.cut(view.frame(width, height), height);
         if !draw(out, &frame.rows, height, &mut last) {
             return dialog::CANCEL;
         }
@@ -297,6 +302,7 @@ fn serve_reviewers(data: &ReviewersChoice, out: &mut impl Write) -> i32 {
             Ok(0) | Err(_) => return dialog::CANCEL,
             Ok(count) => {
                 pending.extend_from_slice(&buffer[..count]);
+                scroll.read(&pending);
                 let (answer, rest) = view.answer(&pending, &frame.areas);
                 match answer {
                     Some(dialog::OK) => {
@@ -385,6 +391,7 @@ fn run_sync(data: &sync::SyncChoice) -> mpsc::Receiver<sync::SyncEvent> {
 fn serve_sync(data: &sync::SyncChoice, out: &mut impl Write) -> i32 {
     let input = crate::board::pane::read_input();
     let mut popup = sync::SyncPopup::new(data.clone());
+    let mut scroll = View::default();
     let mut events: Option<mpsc::Receiver<sync::SyncEvent>> = None;
     let mut pending = Vec::new();
     let mut last = String::new();
@@ -403,13 +410,14 @@ fn serve_sync(data: &sync::SyncChoice, out: &mut impl Write) -> i32 {
             size_at = Some(std::time::Instant::now());
         }
         let (width, height) = size;
-        let frame = popup.frame(width, height);
+        let frame = scroll.cut(popup.frame(width, height), height);
         if !draw(out, &frame.rows, height, &mut last) {
             return dialog::CANCEL;
         }
         match input.recv_timeout(Duration::from_millis(sync::SPIN_MILLIS)) {
             Ok(Some(chunk)) => {
                 pending.extend_from_slice(&chunk);
+                scroll.read(&pending);
                 let (answer, rest) = popup.answer(&pending, &frame.areas);
                 pending = rest;
                 match answer {
@@ -432,6 +440,7 @@ fn serve_sync(data: &sync::SyncChoice, out: &mut impl Write) -> i32 {
 fn serve_close(data: &worktree::CloseChoice, out: &mut impl Write) -> i32 {
     let input = crate::board::pane::read_input();
     let mut popup = worktree::ClosePopup::new(data.clone());
+    let mut scroll = View::default();
     let mut done: Option<mpsc::Receiver<(i32, Vec<String>)>> = None;
     let mut pending = Vec::new();
     let mut last = String::new();
@@ -440,13 +449,14 @@ fn serve_close(data: &worktree::CloseChoice, out: &mut impl Write) -> i32 {
             popup.result = Some(result);
         }
         let (width, height) = terminal_size().unwrap_or((60, 12));
-        let frame = popup.frame(width, height);
+        let frame = scroll.cut(popup.frame(width, height), height);
         if !draw(out, &frame.rows, height, &mut last) {
             return dialog::CANCEL;
         }
         match input.recv_timeout(Duration::from_millis(200)) {
             Ok(Some(chunk)) => {
                 pending.extend_from_slice(&chunk);
+                scroll.read(&pending);
                 let (answer, rest) = popup.answer(&pending, &frame.areas);
                 pending = rest;
                 match answer {

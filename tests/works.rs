@@ -6,6 +6,7 @@ mod common;
 
 use common::{Mode, PROGRAM, Sandbox, TmuxServer, read, set_mode, wait_for, write};
 use loopness::mux::PaneId;
+use loopness::process;
 use std::path::PathBuf;
 use std::process::{Output, Stdio};
 
@@ -130,7 +131,7 @@ fn run_in(
     if !agent.is_empty() {
         command.env("LOOPNESS_AGENT", agent);
     }
-    command.output().expect("run loopness")
+    process::output(&mut command).expect("run loopness")
 }
 
 /// Run loopness as a person in the project folder, in the main session.
@@ -157,12 +158,13 @@ fn in_work(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
 
 /// The output of git in `folder` of the sandbox.
 fn git(sandbox: &Sandbox, folder: &str, args: &[&str]) -> String {
-    let output = sandbox
-        .command(sandbox.path("bin/git"))
-        .current_dir(sandbox.path(folder))
-        .args(args)
-        .output()
-        .expect("run git");
+    let output = process::output(
+        sandbox
+            .command(sandbox.path("bin/git"))
+            .current_dir(sandbox.path(folder))
+            .args(args),
+    )
+    .expect("run git");
     assert!(output.status.success(), "git {args:?}: {output:?}");
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
@@ -1057,17 +1059,18 @@ fn sc242_a_job_of_the_main_session_while_a_work_runs() {
 /// `loopness reviewer close codereview-api` as the Architect of the main session, with a short step of
 /// the scheduled close.
 fn run_with_step(sandbox: &Sandbox, server: &TmuxServer) -> String {
-    let output = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(sandbox.path("work/shop"))
-        .env("LOOPNESS_TMUX_SOCKET", &server.name)
-        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-        .env("LOOPNESS_REVIEW_CLOSE_STEP", "0.2")
-        .env("LOOPNESS_AGENT", "architect")
-        .args(["reviewer", "close", "codereview-api"])
-        .stdin(Stdio::null())
-        .output()
-        .expect("run loopness");
+    let output = process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_REVIEW_CLOSE_STEP", "0.2")
+            .env("LOOPNESS_AGENT", "architect")
+            .args(["reviewer", "close", "codereview-api"])
+            .stdin(Stdio::null()),
+    )
+    .expect("run loopness");
     success(&output)
 }
 
@@ -1160,10 +1163,8 @@ fn sc244_the_close_button_of_the_architect_of_a_work() {
 
 /// The version of the installed tmux.
 fn server_version() -> String {
-    let output = std::process::Command::new("tmux")
-        .arg("-V")
-        .output()
-        .expect("run tmux -V");
+    let output =
+        process::output(std::process::Command::new("tmux").arg("-V")).expect("run tmux -V");
     String::from_utf8_lossy(&output.stdout)
         .trim()
         .trim_start_matches("tmux ")
@@ -1576,17 +1577,18 @@ fn sc254_a_fetch_that_waits() {
     );
     let start = std::time::Instant::now();
 
-    let output = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(sandbox.path("work/shop"))
-        .env("LOOPNESS_TMUX_SOCKET", &server.name)
-        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-        .env("LOOPNESS_FETCH_TIMEOUT", "2")
-        .env(PROGRAM.0, PROGRAM.1)
-        .args(["work", "sync", "fix", "--events"])
-        .stdin(Stdio::null())
-        .output()
-        .expect("run loopness");
+    let output = process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_FETCH_TIMEOUT", "2")
+            .env(PROGRAM.0, PROGRAM.1)
+            .args(["work", "sync", "fix", "--events"])
+            .stdin(Stdio::null()),
+    )
+    .expect("run loopness");
 
     assert!(start.elapsed() < std::time::Duration::from_secs(20));
     let text = String::from_utf8_lossy(&output.stdout);
@@ -1611,12 +1613,13 @@ fn sc254_a_fetch_that_waits() {
     let pid = read(&pid);
     // The process goes after the signal: its new parent collects it a moment later.
     let alive = || {
-        std::process::Command::new("kill")
-            .args(["-0", pid.trim()])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap()
-            .success()
+        process::status(
+            std::process::Command::new("kill")
+                .args(["-0", pid.trim()])
+                .stderr(Stdio::null()),
+        )
+        .unwrap()
+        .success()
     };
     let start = std::time::Instant::now();
     while alive() && start.elapsed() < std::time::Duration::from_secs(5) {
@@ -2038,7 +2041,7 @@ fn sc313_the_ssh_command_and_the_stop_of_a_fetch() {
         for (key, value) in env {
             command.env(key, value);
         }
-        let output = command.output().expect("run loopness");
+        let output = process::output(&mut command).expect("run loopness");
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
 
@@ -2062,9 +2065,7 @@ fn sc313_the_ssh_command_and_the_stop_of_a_fetch() {
     let start = std::time::Instant::now();
     let text = sync(&[]);
     // The ssh that git started stays: the test stops it before its checks.
-    let _ = std::process::Command::new("kill")
-        .args(["-KILL", read(&pid).trim()])
-        .status();
+    let _ = process::status(std::process::Command::new("kill").args(["-KILL", read(&pid).trim()]));
     assert!(start.elapsed() >= std::time::Duration::from_secs(10));
     assert!(text.contains("no answer in 2 seconds"), "{text}");
 }

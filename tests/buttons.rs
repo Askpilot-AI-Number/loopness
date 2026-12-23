@@ -8,6 +8,7 @@ mod common;
 use common::{Mode, PROGRAM, Sandbox, Terminal, TmuxServer, wait_for, write};
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::process::{Command, Output};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -25,10 +26,7 @@ fn success(output: &Output) -> String {
 
 /// True when the tmux on the PATH has the buttons. Else the test tells it and checks nothing.
 fn buttons_tmux() -> bool {
-    let output = Command::new("tmux")
-        .arg("-V")
-        .output()
-        .expect("run tmux -V");
+    let output = process::output(Command::new("tmux").arg("-V")).expect("run tmux -V");
     let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let ok = version_at_least(version.trim_start_matches("tmux "), "3.7");
     if !ok {
@@ -124,9 +122,7 @@ fn popup_process(server: &TmuxServer) -> String {
     let server_pid = server.raw(&["display-message", "-p", "-t", "=shop:", "#{pid}"]);
     let start = Instant::now();
     loop {
-        let output = Command::new("ps")
-            .args(["-A", "-o", "pid=,ppid=,command="])
-            .output()
+        let output = process::output(Command::new("ps").args(["-A", "-o", "pid=,ppid=,command="]))
             .expect("run ps");
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
         let found = text.lines().find_map(|line| {
@@ -470,10 +466,7 @@ fn sc126_the_move_map() {
     click(&terminal, &server, "api", "move");
     terminal.wait_for("Move api");
     let pid = popup_process(&server);
-    Command::new("kill")
-        .args(["-12", &pid])
-        .status()
-        .expect("run kill");
+    process::status(Command::new("kill").args(["-12", &pid])).expect("run kill");
     terminal.wait_gone("Move api");
     sleep(Duration::from_millis(500));
     assert_eq!(server.columns("shop"), [["architect"], ["api"], ["web"]]);
@@ -598,17 +591,18 @@ fn sc343_the_other_answers_and_tooltips_of_the_buttons() {
     // test starts it with no wait, answers, then waits for its end. `TMPDIR`: the folder of the
     // temporary data file of a long popup.
     let button_in = |action: &str, pane: &PaneId, temporary: &std::path::Path| {
-        sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_TMUX_SOCKET", &server.name)
-            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-            .env("TMPDIR", temporary)
-            .env(PROGRAM.0, PROGRAM.1)
-            .args(["button", action, &pane.0, &client])
-            .stdin(std::process::Stdio::null())
-            .spawn()
-            .expect("run loopness button")
+        process::start(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                .env("TMPDIR", temporary)
+                .env(PROGRAM.0, PROGRAM.1)
+                .args(["button", action, &pane.0, &client])
+                .stdin(std::process::Stdio::null()),
+        )
+        .expect("run loopness button")
     };
     let temporary = std::env::temp_dir();
     let button = |action: &str, pane: &PaneId| button_in(action, pane, &temporary);
@@ -1027,7 +1021,7 @@ fn sc540_the_panes_of_the_hidden_windows_count() {
     // The program of the part ends, and its pane stays: the mark does not count any more.
     server.raw(&["set-option", "-w", "-t", &part.0, "remain-on-exit", "on"]);
     let pid = server.raw(&["display-message", "-p", "-t", &part.0, "#{pane_pid}"]);
-    let killed = Command::new("kill").arg(&pid).status().unwrap();
+    let killed = process::status(Command::new("kill").arg(&pid)).unwrap();
     assert!(killed.success());
     until("the end of the program", || {
         server.raw(&["display-message", "-p", "-t", &part.0, "#{pane_dead}"]) == "1"

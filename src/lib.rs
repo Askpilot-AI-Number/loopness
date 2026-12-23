@@ -5,8 +5,6 @@
 
 // Only `src/output.rs` prints: `println!` and `eprintln!` stop the program when the output is closed.
 #![deny(clippy::print_stdout, clippy::print_stderr)]
-// Only `src/process.rs` starts a process (`clippy.toml`).
-#![deny(clippy::disallowed_methods)]
 
 pub mod access;
 pub mod agentcli;

@@ -5,6 +5,7 @@ mod common;
 
 use common::Sandbox;
 use loopness::config::{self, Exec};
+use loopness::process;
 use std::process::Output;
 
 /// Run `sample.sh` in the sandbox with the folder `work/s`, and with a relative `LOOPNESS`: a link
@@ -15,23 +16,25 @@ fn sample(sandbox: &Sandbox) -> Output {
         std::fs::create_dir_all(sandbox.path("tools")).unwrap();
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_loopness"), &link).unwrap();
     }
-    sandbox
-        .command(sandbox.path("bin/sh"))
-        .current_dir(sandbox.path(""))
-        .arg(format!("{}/scripts/sample.sh", env!("CARGO_MANIFEST_DIR")))
-        .arg("work/s")
-        .env("LOOPNESS", "tools/loopness")
-        .output()
-        .expect("run sample.sh")
+    process::output(
+        sandbox
+            .command(sandbox.path("bin/sh"))
+            .current_dir(sandbox.path(""))
+            .arg(format!("{}/scripts/sample.sh", env!("CARGO_MANIFEST_DIR")))
+            .arg("work/s")
+            .env("LOOPNESS", "tools/loopness"),
+    )
+    .expect("run sample.sh")
 }
 
 fn git(sandbox: &Sandbox, folder: &str, args: &[&str]) -> String {
-    let output = sandbox
-        .command(sandbox.path("bin/git"))
-        .current_dir(sandbox.path(folder))
-        .args(args)
-        .output()
-        .expect("run git");
+    let output = process::output(
+        sandbox
+            .command(sandbox.path("bin/git"))
+            .current_dir(sandbox.path(folder))
+            .args(args),
+    )
+    .expect("run git");
     assert!(output.status.success(), "git {args:?}: {output:?}");
     String::from_utf8_lossy(&output.stdout).into_owned()
 }

@@ -66,11 +66,7 @@ fn sc127_the_frames_of_the_popups() {
         ),
     ] {
         let (width, height) = popup.size();
-        for (width, height) in [
-            (width, height),
-            (width, height - 2),
-            (width + 10, height + 5),
-        ] {
+        for (width, height) in [(width, height), (width + 10, height + 5)] {
             let frame = popup.frame(width, height);
             assert_eq!(frame.rows.len(), height, "{popup:?}");
             for (answer, area) in &frame.areas {
@@ -79,17 +75,8 @@ fn sc127_the_frames_of_the_popups() {
                     "{answer}: {area:?} in {width}x{height}"
                 );
             }
-            // With fewer rows, the body loses its last rows, and the footer stays.
             let codes: Vec<i32> = frame.areas.iter().map(|(code, _)| *code).collect();
-            let footer = answers
-                .iter()
-                .filter(|answer| **answer < CHOICE || **answer >= YES);
-            let wanted: Vec<&i32> = if height < popup.size().1 {
-                footer.collect()
-            } else {
-                answers.iter().collect()
-            };
-            for answer in wanted {
+            for answer in &answers {
                 assert!(
                     codes.contains(answer),
                     "no area for {answer} in {width}x{height}"
@@ -375,8 +362,6 @@ fn sc338_the_edges_of_the_popups_and_their_keys() {
     // A report of the terminal (`ESC [0n`) gives no answer, also with its last byte `n`.
     let areas = question.frame(width, height).areas;
     assert_eq!(question.answer(b"\x1b[0n", &areas).0, None);
-    // A popup of fewer rows than the footer needs: 1 row of body, and the footer.
-    assert_eq!(question.frame(width, 3).rows.len(), 5);
     // A popup that is narrower than its size: No comes after Yes, also when the right edge is
     // nearer.
     assert_eq!(
@@ -561,6 +546,10 @@ fn sc140_the_frame_of_the_log_popup() {
     let plain =
         |frame: &Frame| -> Vec<String> { frame.rows.iter().map(|row| strip(row)).collect() };
 
+    // A low terminal: the heading loses its last rows, and Close stays at the bottom.
+    let low = view.frame(width, 8);
+    assert_eq!((low.rows.len(), low.areas.len()), (8, 1));
+    assert_eq!(low.areas[0].1.3, 8);
     // The view starts at the bottom: the newest line, and no dotted line under it.
     let frame = view.frame(width, height);
     assert_eq!(frame.rows.len(), height);
@@ -2096,18 +2085,19 @@ fn sc341_a_popup_whose_terminal_goes_away() {
         let error = folder.path().join(format!("error-{}.txt", count.get()));
         std::fs::write(&data, json).unwrap();
         errors.borrow_mut().push(error.clone());
-        Command::new(env!("CARGO_BIN_EXE_loopness"))
-            .env(common::PROGRAM.0, common::PROGRAM.1)
-            .arg("popup")
-            .arg(format!("@{}", data.display()))
-            .env("HOME", folder.path())
-            .env("XDG_CONFIG_HOME", folder.path().join(".config"))
-            .env("PATH", &path)
-            .stdin(std::fs::File::open(tty).unwrap())
-            .stdout(out)
-            .stderr(std::fs::File::create(&error).unwrap())
-            .spawn()
-            .unwrap()
+        loopness::process::start(
+            Command::new(env!("CARGO_BIN_EXE_loopness"))
+                .env(common::PROGRAM.0, common::PROGRAM.1)
+                .arg("popup")
+                .arg(format!("@{}", data.display()))
+                .env("HOME", folder.path())
+                .env("XDG_CONFIG_HOME", folder.path().join(".config"))
+                .env("PATH", &path)
+                .stdin(std::fs::File::open(tty).unwrap())
+                .stdout(out)
+                .stderr(std::fs::File::create(&error).unwrap()),
+        )
+        .unwrap()
     };
     let code = |mut child: Child| {
         let start = Instant::now();
@@ -2169,10 +2159,8 @@ fn sc341_a_popup_whose_terminal_goes_away() {
     for (kind, data, answer) in &kinds {
         // The output goes away: the first draw fails.
         let (tty, _) = window();
-        let (reader, writer) = std::io::pipe().unwrap();
-        drop(reader);
         assert_eq!(
-            code(spawn(data, &tty, writer.into())),
+            code(spawn(data, &tty, common::closed_pipe().into())),
             Some(*answer),
             "{kind}: no output"
         );
@@ -2309,15 +2297,127 @@ fn sc341_a_popup_whose_terminal_goes_away() {
     }
 }
 
+/// SC580 and SC582 of `docs/scenarios/board.md`: each kind of popup that is too high for its terminal
+/// of 78 x 22 cells, the inner size of a popup in a terminal of 80 x 24.
+#[cfg(unix)]
+#[test]
+fn sc582_each_kind_of_popup_scrolls() {
+    let reviewers = loopness::ui::reviewers::ReviewersChoice {
+        reviewers: vec![loopness::ui::reviewers::ReviewerChoice {
+            key: "codereview".to_string(),
+            title: "Lead".to_string(),
+            model: many_models(30),
+        }],
+        result: "result.json".into(),
+    };
+    let mut sync = sync_choice();
+    sync.warnings = (1..=9).map(|number| format!("Warning {number}")).collect();
+    let mut close = close_choice();
+    close.files = (1..=8).map(|number| format!("file-{number}")).collect();
+    close.commits = (1..=8).map(|number| format!("commit-{number}")).collect();
+    let question = serde_json::json!({
+        "kind": "question", "question": "Go on?", "detail": format!("{}the-end", "word ".repeat(300)),
+    });
+    close.commit_files = vec!["own.txt".to_string()];
+    let folder = tempfile::TempDir::new().unwrap();
+    // The popup, a text of its first rows, a text of its last row, and the button of its footer.
+    for (data, first, last, button) in [
+        (question, "Go on?", "the-end", " Yes "),
+        (
+            serde_json::json!({ "model": many_models(30) }),
+            "Now:",
+            " xhigh ",
+            " Save ",
+        ),
+        (
+            serde_json::json!({ "reviewers": reviewers }),
+            "of each reviewer",
+            " xhigh ",
+            " Save ",
+        ),
+        (
+            serde_json::json!({ "sync": sync }),
+            "WORK SYNC",
+            "Warning 9",
+            " Sync ",
+        ),
+        (
+            serde_json::json!({ "close": close }),
+            "CLOSE WORKTREE",
+            "own.txt",
+            " OK",
+        ),
+    ] {
+        let file = folder.path().join("data.json");
+        std::fs::write(&file, data.to_string()).unwrap();
+        let server = common::TmuxServer::new();
+        let script = format!(
+            "{}={} '{}' popup '@{}'; sleep 60",
+            common::PROGRAM.0,
+            common::PROGRAM.1,
+            env!("CARGO_BIN_EXE_loopness"),
+            file.display()
+        );
+        server.raw(&[
+            "new-session",
+            "-d",
+            "-s",
+            "p",
+            "-x",
+            "78",
+            "-y",
+            "22",
+            "sh",
+            "-c",
+            &script,
+        ]);
+        // The screen with `mark` in the row above the buttons. The popup draws its rows from the
+        // top, so its frame is complete only when the last row has the lower half blocks of a
+        // button.
+        let frame = |mark: &str| -> String {
+            let start = std::time::Instant::now();
+            loop {
+                let screen = server.raw(&["capture-pane", "-p", "-t", "=p:"]);
+                let row = |index: usize| screen.lines().nth(index).unwrap_or_default();
+                if row(18).contains(mark) && row(21).contains('▀') {
+                    return screen;
+                }
+                assert!(
+                    start.elapsed() < common::WAIT,
+                    "no complete frame with `{mark}`:\n{screen}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        };
+
+        let screen = frame(" below");
+
+        assert!(
+            screen.contains(first) && screen.contains(button),
+            "{screen}"
+        );
+        assert!(!screen.contains(last), "{screen}");
+        assert!(!screen.contains(" above"), "{screen}");
+        server.raw(&["send-keys", "-t", "=p:", "End"]);
+        let screen = frame(" above");
+        assert!(screen.contains(last) && screen.contains(button), "{screen}");
+        assert!(!screen.contains(" below"), "{screen}");
+        server.raw(&["send-keys", "-t", "=p:", "Home"]);
+        let screen = frame(" below");
+        assert!(screen.contains(first), "{screen}");
+    }
+}
+
 /// SC342 of `docs/scenarios/buttons.md`: the data of a popup that is not valid.
 #[test]
 fn sc342_the_data_of_a_popup_that_is_not_valid() {
     let popup = |data: &str| {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_loopness"))
-            .env(common::PROGRAM.0, common::PROGRAM.1)
-            .args(["popup", data])
-            .output()
-            .unwrap();
+        let output = loopness::process::output(
+            std::process::Command::new(env!("CARGO_BIN_EXE_loopness"))
+                .env(common::PROGRAM.0, common::PROGRAM.1)
+                .args(["popup", data]),
+        )
+        .unwrap();
         assert!(!output.status.success(), "{data}");
         String::from_utf8_lossy(&output.stderr).into_owned()
     };

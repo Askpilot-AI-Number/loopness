@@ -1226,6 +1226,7 @@ mod sandbox {
     use loopness::config::{self, Config, Flow};
     use loopness::detect::program::version_at_least;
     use loopness::mux::{Mux, PaneInfo};
+    use loopness::process;
     use std::path::Path;
     use std::process::Output;
     use std::thread::sleep;
@@ -1284,12 +1285,13 @@ mod sandbox {
     }
 
     fn head(sandbox: &Sandbox, folder: &str) -> String {
-        let output = sandbox
-            .command(sandbox.path("bin/git"))
-            .current_dir(sandbox.path(folder))
-            .args(["rev-parse", "HEAD"])
-            .output()
-            .expect("run git");
+        let output = process::output(
+            sandbox
+                .command(sandbox.path("bin/git"))
+                .current_dir(sandbox.path(folder))
+                .args(["rev-parse", "HEAD"]),
+        )
+        .expect("run git");
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
@@ -1324,14 +1326,15 @@ mod sandbox {
         // 20 adds at the same time: the board pane and the Architect can write at the same time.
         let children: Vec<_> = (0..20)
             .map(|number| {
-                sandbox
-                    .command(env!("CARGO_BIN_EXE_loopness"))
-                    .current_dir(sandbox.path("work/shop"))
-                    .env("LOOPNESS_AGENT", "architect")
-                    .args(["board", "add", "api", &format!("Parallel {number}")])
-                    .stdout(std::process::Stdio::null())
-                    .spawn()
-                    .expect("start loopness")
+                process::start(
+                    sandbox
+                        .command(env!("CARGO_BIN_EXE_loopness"))
+                        .current_dir(sandbox.path("work/shop"))
+                        .env("LOOPNESS_AGENT", "architect")
+                        .args(["board", "add", "api", &format!("Parallel {number}")])
+                        .stdout(std::process::Stdio::null()),
+                )
+                .expect("start loopness")
             })
             .collect();
         for mut child in children {
@@ -1500,12 +1503,13 @@ mod sandbox {
 
     /// The output of git in `folder` of the sandbox.
     fn git_out(sandbox: &Sandbox, folder: &str, args: &[&str]) -> String {
-        let output = sandbox
-            .command(sandbox.path("bin/git"))
-            .current_dir(sandbox.path(folder))
-            .args(args)
-            .output()
-            .expect("run git");
+        let output = process::output(
+            sandbox
+                .command(sandbox.path("bin/git"))
+                .current_dir(sandbox.path(folder))
+                .args(args),
+        )
+        .expect("run git");
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
@@ -2109,10 +2113,8 @@ mod sandbox {
 
     /// True when the tmux on the PATH has the buttons of the title line.
     fn buttons_tmux() -> bool {
-        let output = std::process::Command::new("tmux")
-            .arg("-V")
-            .output()
-            .expect("run tmux -V");
+        let output =
+            process::output(std::process::Command::new("tmux").arg("-V")).expect("run tmux -V");
         let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
         version_at_least(version.trim_start_matches("tmux "), "3.7")
     }
@@ -2224,6 +2226,173 @@ mod sandbox {
         terminal.wait_for("AI agent CLI, model and effort of each reviewer");
         terminal.keys(&["c"]);
         terminal.wait_gone("AI agent CLI, model and effort of each reviewer");
+    }
+
+    /// The session `shop` with the service `api` in a terminal of `width` x `height`. Claude Code
+    /// has the models `Number 10` to `Number <last>`, and Codex is installed.
+    fn many_models(last: usize, width: usize, height: usize) -> (Sandbox, TmuxServer, Terminal) {
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["api"]);
+        write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+        sandbox.fake("codex", "printf 'codex-cli 0.179.0\\n'");
+        let models: Vec<String> = (10..=last)
+            .map(|number| format!("{{ id = \"claude-number-{number}\" }}"))
+            .collect();
+        let catalog = sandbox.path("home/.config/loopness/clis.toml");
+        let text = format!(
+            "{}models = [{}]\ndefault_model = \"claude-number-10\"\n",
+            read(&catalog),
+            models.join(", ")
+        );
+        write(&catalog, &text);
+        let server = TmuxServer::new();
+        success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+        let terminal = Terminal::attach(&server, "shop", width, height);
+        (sandbox, server, terminal)
+    }
+
+    /// The rows of the popup on the screen, with no border, when `mark` accepts the row above its 2
+    /// buttons. A popup clears its screen and draws its rows from the top. So its frame is complete
+    /// only when its last row has the lower half blocks of the 2 buttons.
+    fn popup_rows(terminal: &Terminal, mark: impl Fn(&str) -> bool) -> Vec<String> {
+        let start = Instant::now();
+        loop {
+            let late = start.elapsed() >= Duration::from_secs(10);
+            let screen = terminal.screen();
+            let lines = screen.lines().filter_map(|line| {
+                let (_, rest) = line.split_once('│')?;
+                let (row, _) = rest.rsplit_once('│')?;
+                Some(row.trim_end().to_string())
+            });
+            let rows: Vec<String> = lines.collect();
+            let buttons = rows.last().map_or(0, |row| row.matches('▀').count());
+            if buttons == 28 && mark(rows[rows.len() - 4].trim()) {
+                return rows;
+            }
+            assert!(!late, "no complete frame of the popup:\n{screen}");
+            sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn sc580_a_popup_that_is_too_high() {
+        const TITLE: &str = "AI agent CLI, model and effort of api";
+        // 32 models are 8 rows of 4 buttons: the popup needs 30 rows.
+        let (sandbox, server, terminal) = many_models(41, 80, 24);
+        settled(&terminal, &server);
+        let (x, y) = blue_cell(&terminal, &server, "▇ api");
+        let buttons = |mark: &str| {
+            let rows = popup_rows(&terminal, |row| row == mark);
+            assert_eq!(rows.len(), 22, "{rows:#?}");
+            assert!(rows[20].contains(" Save ") && rows[20].contains(" Cancel"));
+            rows
+        };
+
+        terminal.click(x, y);
+
+        let rows = buttons("lines: 6 below");
+        assert!(rows[1].contains(TITLE), "{rows:#?}");
+        assert!(rows[17].contains("Number 26"), "{rows:#?}");
+        assert!(rows[18].ends_with("  lines: 6 below"), "{rows:#?}");
+        // The wheel: the last model row shows, and a click selects the button below the mouse.
+        terminal.wheel(20, 12, true);
+        assert!(buttons("lines: 3 above, 3 below")[17].contains("Number 38"));
+        terminal.click_text("Number 39", "Number 39");
+        // End: the row of the efforts is the last row above the buttons.
+        terminal.keys(&["End"]);
+        let rows = buttons("lines: 6 above");
+        assert!(!rows[18].contains("below"), "{rows:#?}");
+        assert!(rows[17].contains(" low "), "{rows:#?}");
+        terminal.click_text(" low ", "low");
+        // Home, Page Down and Page Up.
+        terminal.keys(&["Home"]);
+        terminal.wait_for("lines: 6 below");
+        terminal.keys(&["PPage"]);
+        terminal.keys(&["NPage"]);
+        terminal.wait_for("lines: 6 above");
+        terminal.keys(&["s"]);
+        terminal.wait_gone("lines: 6 above");
+        // The last row of the board cuts the message of the save.
+        terminal.wait_for("api: Claude Code · Numb");
+
+        // The key `c` after a scroll changes nothing.
+        let file = sandbox.path("work/shop/.loopness/loopness.toml");
+        let config = read(&file);
+        assert!(config.contains("claude-number-39"), "{config}");
+        terminal.click(x, y);
+        terminal.wait_for("Now: Claude Code · Number 39 / low");
+        terminal.wheel(20, 12, true);
+        terminal.wait_for("lines: 3 above, 3 below");
+        terminal.keys(&["c"]);
+        terminal.wait_gone("lines: 3 above, 3 below");
+        assert_eq!(read(&file), config);
+
+        // Codex has fewer models: each row fits, and the first row shows again.
+        terminal.click(x, y);
+        terminal.wait_for("lines: 6 below");
+        terminal.keys(&["End"]);
+        terminal.wait_for("lines: 6 above");
+        terminal.click_text(" Codex ", "Codex");
+        let rows = buttons("");
+        assert!(rows[1].contains(TITLE), "{rows:#?}");
+        assert!(!rows[18].contains("lines:"), "{rows:#?}");
+    }
+
+    #[test]
+    fn sc581_a_popup_with_room() {
+        // 90 models are 8 rows of 12 buttons: the popup needs 30 rows.
+        let (_sandbox, server, terminal) = many_models(99, 200, 50);
+        settled(&terminal, &server);
+        let (x, y) = blue_cell(&terminal, &server, "▇ api");
+
+        terminal.click(x, y);
+
+        terminal.wait_for("AI agent CLI, model and effort of api");
+        let rows = popup_rows(&terminal, |_| true);
+        assert_eq!(rows.len(), 30, "{rows:#?}");
+        for text in ["Number 10", "Number 99", "Effort", " low ", " Save "] {
+            assert!(rows.iter().any(|row| row.contains(text)), "{text}");
+        }
+        assert!(!rows.iter().any(|row| row.contains("lines:")), "{rows:#?}");
+        terminal.wheel(100, 25, true);
+        terminal.keys(&["End"]);
+        sleep(Duration::from_millis(1000));
+        assert_eq!(popup_rows(&terminal, |_| true), rows);
+    }
+
+    #[test]
+    fn sc582_a_question_that_is_too_high() {
+        let (sandbox, server, terminal) = many_models(10, 80, 24);
+        let title = format!("first {} final", "a long title ".repeat(110));
+        success(&run(&sandbox, &server, &["board", "add", "api", &title]));
+        settled(&terminal, &server);
+        let board = board_pane(&server).unwrap();
+        let (_, row) = terminal.find_in(" B1 ", "B1");
+        let column = board.left + frame::close_column(board.width);
+
+        terminal.click(column, row);
+
+        terminal.wait_for("Remove B1 from the board?");
+        let rows = popup_rows(&terminal, |mark| mark.ends_with(" below"));
+        assert_eq!(rows.len(), 22, "{rows:#?}");
+        assert!(rows[3].contains("api: first a long title"), "{rows:#?}");
+        assert!(rows[20].contains(" Yes ") && rows[20].contains(" No"));
+        assert!(!rows.iter().any(|row| row.contains("final")), "{rows:#?}");
+        terminal.wheel(40, 12, true);
+        terminal.wait_for("lines: 3 above, ");
+        terminal.keys(&["End"]);
+        let rows = popup_rows(&terminal, |mark| mark.ends_with(" above"));
+        assert!(rows[17].contains("title final"), "{rows:#?}");
+        assert!(rows[18].contains(" above") && !rows[18].contains("below"));
+        terminal.click_text(" No ", "No");
+        terminal.wait_gone("title final");
+        assert_eq!(file(&sandbox).items.len(), 1, "No keeps the task");
+        terminal.click(column, row);
+        terminal.wait_for(" below");
+        terminal.keys(&["Down"]);
+        terminal.wait_for("lines: 1 above, ");
+        terminal.click_text(" Yes ", "Yes");
+        until("removed task", || file(&sandbox).items.is_empty());
     }
 
     #[test]
@@ -2428,15 +2597,16 @@ mod sandbox {
 
     /// `loopness board show` with the version check on, and `releases` as the repository.
     fn show_with(sandbox: &Sandbox, check: &str, releases: &Path) -> String {
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_AGENT", "architect")
-            .args(["board", "show"])
-            .env("LOOPNESS_VERSION_CHECK", check)
-            .env("LOOPNESS_RELEASES", releases)
-            .output()
-            .expect("run loopness");
+        let output = process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_AGENT", "architect")
+                .args(["board", "show"])
+                .env("LOOPNESS_VERSION_CHECK", check)
+                .env("LOOPNESS_RELEASES", releases),
+        )
+        .expect("run loopness");
         success(&output)
     }
 
@@ -2600,13 +2770,14 @@ mod sandbox {
         let commit_at = |date: &str, file: &str| {
             write(&sandbox.path(&format!("work/shop/api/{file}")), file);
             sandbox.git("work/shop/api", &["add", "-A"]);
-            let output = sandbox
-                .command(sandbox.path("bin/git"))
-                .current_dir(sandbox.path("work/shop/api"))
-                .env("GIT_COMMITTER_DATE", date)
-                .args(["commit", "--quiet", "-m", file])
-                .output()
-                .unwrap();
+            let output = process::output(
+                sandbox
+                    .command(sandbox.path("bin/git"))
+                    .current_dir(sandbox.path("work/shop/api"))
+                    .env("GIT_COMMITTER_DATE", date)
+                    .args(["commit", "--quiet", "-m", file]),
+            )
+            .unwrap();
             assert!(output.status.success(), "{output:?}");
         };
         sandbox.git("work/shop/api", &["init", "--quiet", "-b", "main"]);
@@ -2659,13 +2830,14 @@ mod sandbox {
                 real.display()
             ),
         );
-        let output = sandbox
-            .command(&copy)
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_AGENT", "architect")
-            .args(["board", "check"])
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(&copy)
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_AGENT", "architect")
+                .args(["board", "check"]),
+        )
+        .unwrap();
         sandbox.link("git");
         success(&output);
         assert!(
@@ -2707,14 +2879,15 @@ mod sandbox {
         in_work.items.truncate(1);
         in_work.items[0].service = "api".to_string();
         loopness::board::save(&work, &in_work).unwrap();
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_WORK", "fix")
-            .env("LOOPNESS_AGENT", "architect")
-            .args(["board", "check"])
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_WORK", "fix")
+                .env("LOOPNESS_AGENT", "architect")
+                .args(["board", "check"]),
+        )
+        .unwrap();
         success(&output);
         let text = std::fs::read_to_string(work.join("loop.log")).unwrap_or_default();
         assert!(
@@ -2906,14 +3079,15 @@ mod sandbox {
         let sandbox = project();
 
         // HOME holds the project: the paths start with `~`.
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("HOME", sandbox.real(""))
-            .env("LOOPNESS_AGENT", "architect")
-            .args(["board", "show"])
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("HOME", sandbox.real(""))
+                .env("LOOPNESS_AGENT", "architect")
+                .args(["board", "show"]),
+        )
+        .unwrap();
 
         let output = success(&output);
         for service in ["api", "web"] {
@@ -2935,10 +3109,7 @@ mod sandbox {
         // The program of the board ended: `open` starts it again.
         let board = board_pane(&server).unwrap();
         let pid = server.raw(&["display", "-p", "-t", &board.id.0, "#{pane_pid}"]);
-        std::process::Command::new("kill")
-            .args(["-TERM", &pid])
-            .status()
-            .unwrap();
+        process::status(std::process::Command::new("kill").args(["-TERM", &pid])).unwrap();
         until("a dead board", || {
             board_pane(&server).is_some_and(|pane| pane.dead)
         });
@@ -2977,15 +3148,16 @@ mod sandbox {
         write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
         std::os::unix::fs::symlink(sandbox.path("home/.config"), sandbox.path(".config")).unwrap();
         let server = TmuxServer::new();
-        let output = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("HOME", sandbox.real(""))
-            .env("LOOPNESS_TMUX_SOCKET", &server.name)
-            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-            .args(["--work", "fix", "--no-attach"])
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("HOME", sandbox.real(""))
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                .args(["--work", "fix", "--no-attach"]),
+        )
+        .unwrap();
         success(&output);
         server.raw(&[
             "resize-window",
@@ -3256,14 +3428,15 @@ mod sandbox {
         let server = TmuxServer::new();
         let copy = sandbox.path("copy/loopness");
         common::copy_program(&copy);
-        let output = sandbox
-            .command(&copy)
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_TMUX_SOCKET", &server.name)
-            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-            .arg("--no-attach")
-            .output()
-            .unwrap();
+        let output = process::output(
+            sandbox
+                .command(&copy)
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                .arg("--no-attach"),
+        )
+        .unwrap();
         success(&output);
         server.raw(&[
             "resize-window",
@@ -3419,18 +3592,19 @@ mod sandbox {
         let start = |releases: &Path| {
             let server = TmuxServer::new();
             // The tmux server of the session has the variables: the board pane gets them.
-            let output = sandbox
-                .command(env!("CARGO_BIN_EXE_loopness"))
-                .current_dir(sandbox.path("work/shop"))
-                .env("LOOPNESS_TMUX_SOCKET", &server.name)
-                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-                .env("LOOPNESS_VERSION_CHECK", "1")
-                .env("LOOPNESS_RELEASES", releases)
-                // The 2 starts use 1 state folder: the watcher of the first start can write its
-                // workspace.
-                .args(["--new", "--no-attach"])
-                .output()
-                .unwrap();
+            let output = process::output(
+                sandbox
+                    .command(env!("CARGO_BIN_EXE_loopness"))
+                    .current_dir(sandbox.path("work/shop"))
+                    .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                    .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                    .env("LOOPNESS_VERSION_CHECK", "1")
+                    .env("LOOPNESS_RELEASES", releases)
+                    // The 2 starts use 1 state folder: the watcher of the first start can write its
+                    // workspace.
+                    .args(["--new", "--no-attach"]),
+            )
+            .unwrap();
             success(&output);
             server.raw(&[
                 "resize-window",
@@ -3465,9 +3639,7 @@ mod sandbox {
         until("end of the check", || {
             let pid = std::fs::read_to_string(&check).unwrap_or_default();
             !pid.trim().is_empty()
-                && !std::process::Command::new("kill")
-                    .args(["-0", pid.trim()])
-                    .output()
+                && !process::output(std::process::Command::new("kill").args(["-0", pid.trim()]))
                     .expect("run kill")
                     .status
                     .success()
@@ -3510,18 +3682,17 @@ mod sandbox {
         ]);
         let error = sandbox.path("watch-error.txt");
         // An output with no reader: the first frame cannot go out.
-        let (reader, writer) = std::io::pipe().unwrap();
-        drop(reader);
-        let mut child = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env(PROGRAM.0, PROGRAM.1)
-            .args(["board", "watch"])
-            .stdin(std::fs::File::open(tty.trim()).unwrap())
-            .stdout(writer)
-            .stderr(std::fs::File::create(&error).unwrap())
-            .spawn()
-            .unwrap();
+        let mut child = process::start(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env(PROGRAM.0, PROGRAM.1)
+                .args(["board", "watch"])
+                .stdin(std::fs::File::open(tty.trim()).unwrap())
+                .stdout(common::closed_pipe())
+                .stderr(std::fs::File::create(&error).unwrap()),
+        )
+        .unwrap();
 
         // The board pane ends with no error, and the terminal gets its settings back.
         let start = Instant::now();
@@ -3537,11 +3708,13 @@ mod sandbox {
         };
         assert_eq!(read(&error), "");
         assert!(status.success());
-        let settings = std::process::Command::new("stty")
-            .arg("-a")
-            .stdin(std::fs::File::open(tty.trim()).unwrap())
-            .output()
-            .unwrap();
+        let settings = common::output_with_streams(
+            std::process::Command::new("stty")
+                .arg("-a")
+                .stdin(std::fs::File::open(tty.trim()).unwrap())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped()),
+        );
         let settings = String::from_utf8_lossy(&settings.stdout);
         let words: Vec<&str> = settings.split_whitespace().collect();
         assert!(

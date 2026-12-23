@@ -123,7 +123,6 @@ And the arrow down, Home and End also move it in the form `ESC O`
 And the arrow up moves the view 1 row up, in the form `ESC [A` and in the form `ESC OA`
 And an unknown key or sequence does nothing, and the start of a sequence waits for its end
 And a report of the terminal (`ESC [0n`) gives no answer
-And a popup of 3 rows has 1 row of body and the footer
 And in a popup that is narrower than its size, No comes after Yes
 And the place 35 of a move map has no area: its code would be 100, the code of Yes
 

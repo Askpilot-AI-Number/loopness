@@ -49,5 +49,5 @@ tempfile = "3.27.0"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 
 [lints.clippy]
-# The tests start processes directly. `src/lib.rs` and `src/main.rs` refuse it (`clippy.toml`).
-disallowed_methods = "allow"
+# Only `src/process.rs` starts a process and makes a pipe, also for the tests (`clippy.toml`).
+disallowed_methods = "deny"

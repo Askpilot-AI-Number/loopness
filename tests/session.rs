@@ -5,6 +5,7 @@ mod common;
 
 use common::{PROGRAM, Sandbox, TmuxServer, read, wait_for, write};
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::process::{Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -362,16 +363,17 @@ fn sc304_the_edges_of_the_session() {
         .expect("the board")
         .id;
     let start = std::time::Instant::now();
-    let output = sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(sandbox.path("work/shop"))
-        .env("LOOPNESS_TMUX_SOCKET", &server.name)
-        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-        .env("LOOPNESS_FIRST_RUN_TIMEOUT", "1")
-        .env(PROGRAM.0, PROGRAM.1)
-        .args(["first-run", "--pane", &board.0, "--cli", "claude"])
-        .output()
-        .unwrap();
+    let output = process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_FIRST_RUN_TIMEOUT", "1")
+            .env(PROGRAM.0, PROGRAM.1)
+            .args(["first-run", "--pane", &board.0, "--cli", "claude"]),
+    )
+    .unwrap();
     success(&output);
     assert!(start.elapsed() >= Duration::from_secs(1));
     assert!(
@@ -504,19 +506,20 @@ fn sc574_a_stop_directly_after_a_start() {
         };
         // The start stops after its first option of the session.
         sandbox.tmux_holds("*' mouse on'");
-        let mut start = sandbox
-            .command(env!("CARGO_BIN_EXE_loopness"))
-            .current_dir(sandbox.path("work/shop"))
-            .env("LOOPNESS_TMUX_SOCKET", &server.name)
-            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-            // The watcher reads the session 1 time, at its start.
-            .env("LOOPNESS_WORKSPACE_PERIOD", "60")
-            .args(with("--no-attach"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut start = process::start(
+            sandbox
+                .command(env!("CARGO_BIN_EXE_loopness"))
+                .current_dir(sandbox.path("work/shop"))
+                .env("LOOPNESS_TMUX_SOCKET", &server.name)
+                .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+                // The watcher reads the session 1 time, at its start.
+                .env("LOOPNESS_WORKSPACE_PERIOD", "60")
+                .args(with("--no-attach"))
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        )
+        .unwrap();
         let begin = Instant::now();
         while !sandbox.tmux_is_held() {
             assert!(begin.elapsed() < common::WAIT, "no start of {session}");

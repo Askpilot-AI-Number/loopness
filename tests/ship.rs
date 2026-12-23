@@ -8,6 +8,7 @@ mod common;
 use common::{Sandbox, TmuxServer, read, wait_for, write};
 use loopness::board::{Board, Status};
 use loopness::mux::{Mux, PaneId};
+use loopness::process;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
@@ -41,12 +42,13 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 /// The output of git in `folder`.
 fn git(sandbox: &Sandbox, folder: &str, args: &[&str]) -> String {
-    let output = sandbox
-        .command(sandbox.path("bin/git"))
-        .current_dir(sandbox.path(folder))
-        .args(args)
-        .output()
-        .expect("run git");
+    let output = process::output(
+        sandbox
+            .command(sandbox.path("bin/git"))
+            .current_dir(sandbox.path(folder))
+            .args(args),
+    )
+    .expect("run git");
     assert!(output.status.success(), "git {args:?}: {output:?}");
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
@@ -117,16 +119,17 @@ fn start(sandbox: &Sandbox, env: &[(&str, &str)]) -> TmuxServer {
 /// `start` with the loopness program at `program`.
 fn start_program(sandbox: &Sandbox, program: &Path, env: &[(&str, &str)]) -> TmuxServer {
     let server = TmuxServer::new();
-    let output = sandbox
-        .command(program)
-        .current_dir(sandbox.path("work/shop"))
-        .env("LOOPNESS_TMUX_SOCKET", &server.name)
-        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-        .envs(env.iter().copied())
-        .arg("--no-attach")
-        .stdin(Stdio::null())
-        .output()
-        .expect("run loopness");
+    let output = process::output(
+        sandbox
+            .command(program)
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .envs(env.iter().copied())
+            .arg("--no-attach")
+            .stdin(Stdio::null()),
+    )
+    .expect("run loopness");
     success(&output);
     server.raw(&[
         "resize-window",
@@ -402,17 +405,18 @@ fn sc444_a_service_that_shares_its_repository() {
 
 /// Run loopness as the Architect of the work `fix`.
 fn in_work(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
-    sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(sandbox.path("work/shop"))
-        .env("LOOPNESS_TMUX_SOCKET", &server.name)
-        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
-        .env("LOOPNESS_AGENT", "architect")
-        .env("LOOPNESS_WORK", "fix")
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .expect("run loopness")
+    process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_TMUX_SOCKET", &server.name)
+            .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+            .env("LOOPNESS_AGENT", "architect")
+            .env("LOOPNESS_WORK", "fix")
+            .args(args)
+            .stdin(Stdio::null()),
+    )
+    .expect("run loopness")
 }
 
 #[test]
@@ -1179,7 +1183,7 @@ fn sc464_the_default_time_between_2_reads() {
         if let Some(value) = value {
             child.env("LOOPNESS_PR_PERIOD", value);
         }
-        let output = child.output().expect("run the test program");
+        let output = process::output(&mut child).expect("run the test program");
         let text = success(&output);
         assert!(text.contains("1 passed"), "{text}");
     }
@@ -1228,15 +1232,16 @@ fn merge_script(sandbox: &Sandbox, pull: &Pull, end: &str) {
 
 /// `loopness pr merge api` as `agent`, with the seconds `wait` for a pull request with no check.
 fn merge_as(sandbox: &Sandbox, agent: &str, wait: &str) -> Output {
-    sandbox
-        .command(env!("CARGO_BIN_EXE_loopness"))
-        .current_dir(sandbox.path("work/shop"))
-        .env("LOOPNESS_AGENT", agent)
-        .env("LOOPNESS_PR_CHECKS_WAIT", wait)
-        .args(["pr", "merge", "api"])
-        .stdin(Stdio::null())
-        .output()
-        .expect("run loopness")
+    process::output(
+        sandbox
+            .command(env!("CARGO_BIN_EXE_loopness"))
+            .current_dir(sandbox.path("work/shop"))
+            .env("LOOPNESS_AGENT", agent)
+            .env("LOOPNESS_PR_CHECKS_WAIT", wait)
+            .args(["pr", "merge", "api"])
+            .stdin(Stdio::null()),
+    )
+    .expect("run loopness")
 }
 
 fn merge(sandbox: &Sandbox) -> Output {

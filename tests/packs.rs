@@ -546,14 +546,15 @@ mod unix {
         // A fetch that gives no answer in its time limit.
         fetch_does("exec /bin/sleep 30");
         let (code, output, error) = text(
-            &sandbox
-                .command(env!("CARGO_BIN_EXE_loopness"))
-                .current_dir(sandbox.path("work/shop"))
-                .env("LOOPNESS_FETCH_TIMEOUT", "1")
-                .env("LOOPNESS_AGENT", "architect")
-                .args(["release", "status"])
-                .output()
-                .unwrap(),
+            &loopness::process::output(
+                sandbox
+                    .command(env!("CARGO_BIN_EXE_loopness"))
+                    .current_dir(sandbox.path("work/shop"))
+                    .env("LOOPNESS_FETCH_TIMEOUT", "1")
+                    .env("LOOPNESS_AGENT", "architect")
+                    .args(["release", "status"]),
+            )
+            .unwrap(),
         );
         assert_eq!(code, 0, "{error}");
         assert!(

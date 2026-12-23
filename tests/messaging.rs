@@ -465,10 +465,24 @@ fn sc144_2_senders_at_the_same_time() {
         }
     });
 
-    assert_eq!(
-        input(&sandbox, "api"),
-        format!("{START}web is done{END}\r{START}worker is done{END}\r")
+    // Each message is complete, with its own Enter. The 2 senders can come in each order.
+    let web = format!("{START}web is done{END}\r");
+    let worker = format!("{START}worker is done{END}\r");
+    let got = input(&sandbox, "api");
+    assert!(
+        got == format!("{web}{worker}") || got == format!("{worker}{web}"),
+        "{got:?}"
     );
+}
+
+/// It stops the tmux server at the end of its block. A command that waits for a popup of the server
+/// then ends.
+struct StopServer<'a>(&'a TmuxServer);
+
+impl Drop for StopServer<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.tmux.kill_server();
+    }
 }
 
 #[test]
@@ -477,6 +491,8 @@ fn sc139_the_popup_of_the_loop_log() {
     let terminal = Terminal::attach(&server, "shop", 200, 50);
 
     std::thread::scope(|scope| {
+        // The scope waits for the thread of the popup, also after a failed check.
+        let _stop = StopServer(&server);
         let popup = scope.spawn(|| sandbox.session(&server, "work/shop", &["log", "--popup"]));
         terminal.wait_for("LOOP LOG");
         terminal.wait_for("the session shop started");
