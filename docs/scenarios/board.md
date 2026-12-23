@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC580 to SC582 also have tests in `src/ui/dialog.rs`, which run on each system, and SC582 has 1 test in `tests/dialog.rs`. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC580 to SC582 also have tests in `src/ui/dialog.rs`, which run on each system, and SC582 has 1 test in `tests/dialog.rs`. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`. SC583 to SC591 are in `tests/board.rs` and `tests/dialog.rs` (the tests with no tmux) and in `tests/ship.rs` (the tests with a session).
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -857,3 +857,107 @@ Then its buttons show, and the text above them scrolls as in SC580
 And the question shows its full text: it has no maximum number of lines
 And the model, reviewers, sync and close popups scroll in the same way
 And a terminal that is too low for the buttons and 1 row shows the first row, with no mark
+
+## What the board waits for
+
+The board waits for events of other systems, and then it tells the Architect: the checks of a pull request, a merge, a commit of the person. The section `WAITS` shows each such wait. These are its rules (2026-12-23):
+
+- **The rows:** 1 row for each service with a `pr` task, then 1 row for each service with a `ship` task. A row has the loader, the service, a short text and the time of the wait. With no wait, the section does not show.
+- **The place:** directly above the title `SERVICES`. The task list gets fewer rows.
+- **The limit:** the section with its title has 1/4 of the rows of the pane at most, and 1 row below its title at least. With more waits, its rows scroll as the rows of the services, and the last row tells the lines above and below. So a low pane shows 1 wait and that row. The wheel moves the list below the pointer.
+- **The loader** is the loader of the review box: the same characters, 1 frame each 150 ms. The board writes only the cells of the loaders for a frame. It starts no process and reads nothing for it.
+- **The short texts:**
+
+| The state | The short text |
+|---|---|
+| `pr` task, and its pull request is not there yet, or the board did not read it yet | `the pull request` |
+| The pull request has no check yet | `PR 83: no check yet` |
+| Checks run | `PR 83: 15 of 21 checks` (each check that ended counts, also a skipped one) |
+| A check failed, and other checks run | `PR 83: 15 of 21 checks, 1 failed` |
+| The checks ended | `PR 83: passed, the merge is next`, or `PR 83: 2 checks failed` |
+| The pull request is merged or closed | `PR 83: merged`, or `PR 83: closed` |
+| The board cannot read GitHub | `PR 83: cannot read GitHub`, or `the pull request: cannot read GitHub` before the first good read |
+| `ship` task with `ship = person`, or in a work | `your commit` |
+| `ship` task with `ask` or `auto` | `the ship dispatch, or your commit` |
+
+- **The time** counts from the first read of the head commit, from the status `ship`, or from the status `pr`. In a narrow pane, the time goes away first, then the end of the text.
+- **`waits.json`** in the state folder has the result of the last read of each pull request and of each folder with a `ship` task. The board pane writes it when a read changed it, and it writes an empty file at its start. The popup reads it each second. The popup never calls GitHub for the checks.
+- **The file is input:** a file that is not valid is the same as no file. The popup shows no control character of a text, and `gh` gets the URL only when it is the URL of a pull request: `https://<host>/<owner>/<repository>/pull/<number>`.
+
+### SC583 — The checks of a pull request
+
+Given a `pr` task of `api`, and pull request 7 with 21 checks: 15 ended, 6 run
+When the board read the pull request
+Then the section `WAITS (1)` is directly above `SERVICES`, with the row `api  PR 7: 15 of 21 checks` and the time of the wait
+And the loader of the row moves
+And the section stays at its place when the task list scrolls
+And 2 `pr` tasks of `api` have 1 row
+And the row below the mouse pointer is dark grey, and its tooltip tells what a click does
+And in a narrow pane, the time goes away first, then the end of the text
+
+### SC584 — The states of a pull request
+
+Given a `pr` task of `api`
+When its pull request is not there yet, has no check, has a failed check, has only passed checks, or `gh` gives an error
+Then the row has the short text of the table for that state
+And after a good read, the row does not show `cannot read GitHub`
+And a pull request of older work (SC457) counts as a pull request that is not there yet
+
+### SC585 — A commit of the person
+
+Given `ship = "person"`, and a `ship` task of `api`
+When the board shows
+Then the row is `api  your commit`, and its loader moves
+And after the commit, the row goes away, and the Architect gets `COMMITTED` (SC155)
+And with the ship way `ask` or `auto`, also from `loopness --ship`, the row is `api  the ship dispatch, or your commit`
+
+### SC586 — No wait
+
+Given a board with tasks in `build`, `review` and `planned` only
+When the board shows
+Then there is no section `WAITS`, and the task list and the service list have the rows of the pane
+
+### SC587 — The popup of a pull request
+
+Given the row of SC583
+When a person clicks on it
+Then the popup shows the task, the branch, the URL, the number of the checks that ended, since when the board waits, the time of the last read, and the next step
+And it shows each check with its result and its time: the failed checks, the checks that run, the passed checks, then 1 row with the number of the skipped ones
+And when a check ends while the popup is open, the popup shows the new result in 2 seconds or less after the read of the board
+And when the last check passes, the popup says that the Architect got `CHECKS PASSED`, and it stays open until Close
+And when the Architect got `CHECKS NONE` for the head commit, the popup says that, and its next step is the merge
+And when the task ends while the popup is open, the popup shows the new status and the note of the task
+And when the board does not have the task now, the popup says that, and it shows no old status
+And `Open on GitHub` or the key `o` runs `gh pr view <URL> --web`, and an error of `gh` shows in the popup
+And a Close directly after `Open on GitHub` closes the popup at once, and `gh` still opens the browser
+And with a URL that is not the URL of a pull request, there is no button `Open on GitHub`
+And a control character in `waits.json` does not go to the terminal
+
+### SC588 — The popup of a commit
+
+Given the row of SC585, and 4 uncommitted files in the folder of `api`
+When a person clicks on it
+Then the popup shows the folder, the 4 files, the task, and what happens after the commit
+And it has no button `Open on GitHub`
+And after the commit, the popup shows the status and the note of the task, and it stays open until Close
+
+### SC589 — The cost of the loader
+
+Given a board with 1 wait, and a `gh`, a `git`, a `tmux` and a `stty` that count their calls
+When the loader moves for 10 seconds
+Then the board makes no more calls than in 10 seconds with no wait
+And with the popup of the wait open, the board also makes no more calls: only the popup reads its own size each second
+And a click directly after Close opens the popup again
+
+### SC590 — Many waits in a small pane
+
+Given a pane of 24 rows, and 8 services with a wait
+When the board shows
+Then the section has 6 rows, and its last row tells the lines above and below
+And the mouse wheel on the section moves its rows, and a click opens the popup of the row below the mouse
+
+### SC591 — A start and a restore
+
+Given a session that stopped with a `pr` task, and a `waits.json` of a different head commit
+When the session starts again
+Then the row of the task shows at once with no old numbers, and the numbers come after the next read

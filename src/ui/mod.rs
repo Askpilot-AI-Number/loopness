@@ -11,6 +11,7 @@ pub mod form;
 pub mod model;
 pub mod reviewers;
 pub mod sync;
+pub mod wait;
 pub mod worktree;
 
 use crate::access::{ENV_PROGRAM, MARK};
@@ -42,6 +43,7 @@ enum Data {
     Reviewers { reviewers: ReviewersChoice },
     Sync { sync: sync::SyncChoice },
     CloseTree { close: worktree::CloseChoice },
+    Wait { wait: wait::WaitChoice },
 }
 
 /// Show the popup on the screen of the client, and wait for the answer.
@@ -104,6 +106,12 @@ pub fn ask_close_tree(tmux: &Tmux, client: &str, data: &worktree::CloseChoice) -
         close: data.clone(),
     };
     open(tmux, client, &data, worktree::SIZE)
+}
+
+/// Show the popup of a row of `WAITS` of the board, and wait until the person closes it.
+pub fn ask_wait(tmux: &Tmux, client: &str, data: &wait::WaitChoice) -> Result<i32> {
+    let size = wait::WaitPopup::size(data);
+    open(tmux, client, &Data::Wait { wait: data.clone() }, size)
 }
 
 /// Show the reviewers popup, and wait. The selection of each reviewer after Save, or None.
@@ -211,6 +219,7 @@ pub fn run(data: &str) -> Result<u8> {
         Data::Reviewers { reviewers } => serve_reviewers(reviewers, &mut out),
         Data::Sync { sync } => serve_sync(sync, &mut out),
         Data::CloseTree { close } => serve_close(close, &mut out),
+        Data::Wait { wait } => serve_wait(wait, &mut out),
     };
     let _ = write!(out, "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[0m");
     let _ = out.flush();
@@ -492,6 +501,50 @@ fn serve_close(data: &worktree::CloseChoice, out: &mut impl Write) -> i32 {
                 }
             }
             Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return dialog::CANCEL,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// Draw the popup of a wait of the board, until the person closes it. It reads the files of the board
+/// and the size of the terminal (a `stty` process) 1 time each second. Between 2 reads, only the
+/// loader of a check that runs moves.
+fn serve_wait(data: &wait::WaitChoice, out: &mut impl Write) -> i32 {
+    let input = crate::board::pane::read_input();
+    let mut popup = wait::WaitPopup::new(data.clone(), log::local_offset());
+    let mut scroll = View::default();
+    let mut pending = Vec::new();
+    let mut last = String::new();
+    let mut size = (60, 12);
+    let started = std::time::Instant::now();
+    let mut read_at: Option<std::time::Instant> = None;
+    loop {
+        if read_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            popup.read();
+            size = terminal_size().unwrap_or(size);
+            read_at = Some(std::time::Instant::now());
+        }
+        popup.collect();
+        let (width, height) = size;
+        let now = crate::board::waits::seconds_now();
+        let frame = popup.frame(width, height, now, started.elapsed());
+        let frame = scroll.cut(frame, height);
+        if !draw(out, &frame.rows, height, &mut last) {
+            return dialog::CLOSE;
+        }
+        match input.recv_timeout(crate::review::boxes::FRAME) {
+            Ok(Some(chunk)) => {
+                pending.extend_from_slice(&chunk);
+                scroll.read(&pending);
+                let (answer, rest) = popup.answer(&pending, &frame.areas);
+                pending = rest;
+                match answer {
+                    Some(wait::WaitAnswer::Open) => popup.open(),
+                    Some(wait::WaitAnswer::Close) => return dialog::CLOSE,
+                    None => {}
+                }
+            }
+            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return dialog::CLOSE,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }

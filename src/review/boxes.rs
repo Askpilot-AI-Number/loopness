@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 /// The loader of a row that runs: it fills up from the bottom and empties again, 1 frame each
 /// `FRAME`. The same loader as the box of the private tool that loopness comes from.
 pub const LOADER: [char; 10] = ['▂', '▃', '▄', '▅', '▆', '▇', '▆', '▅', '▄', '▃'];
-const FRAME: Duration = Duration::from_millis(150);
+pub const FRAME: Duration = Duration::from_millis(150);
 /// The time between 2 reads of tmux and of `state.json`.
 const REFRESH: Duration = Duration::from_secs(1);
 /// The reads with no lead pane before the box ends.

@@ -11,7 +11,9 @@ pub mod models;
 pub mod pane;
 pub mod pull;
 pub mod version;
+pub mod waits;
 
+use crate::board::waits::CommitWait;
 use crate::config::Config;
 use crate::lockfile::LockFile;
 use crate::messaging::{log, ship};
@@ -576,7 +578,7 @@ pub fn list(cwd: &Path, json: bool) -> Result<()> {
 
 /// `loopness board check`: the commit check of the SHIP tasks now.
 pub fn check(cwd: &Path) -> Result<()> {
-    let done = commits(&project(cwd)?)?;
+    let done = commits(&project(cwd)?)?.done;
     match done.len() {
         0 => result("note", "No SHIP task has a new commit."),
         _ => {
@@ -606,7 +608,8 @@ pub struct Commit {
 /// What the check sees in the folder of a SHIP task.
 enum Seen {
     Commit(Commit),
-    Nothing,
+    /// No new commit, and the number of the uncommitted files.
+    Nothing(usize),
     Problem(String),
 }
 
@@ -627,10 +630,10 @@ fn look(project: &Project, item: &Item) -> Seen {
         return Seen::Problem(format!("git failed in {}", folder.display()));
     };
     if dirty > 0 {
-        return Seen::Nothing;
+        return Seen::Nothing(dirty);
     }
     match &item.ship_sha {
-        Some(recorded) if *recorded == head => return Seen::Nothing,
+        Some(recorded) if *recorded == head => return Seen::Nothing(0),
         Some(_) => {}
         // The folder had no commit at the status `ship`: a commit after that time counts.
         None => {
@@ -639,7 +642,7 @@ fn look(project: &Project, item: &Item) -> Seen {
             let shipped = item.ship_at.as_deref().and_then(log::parse_stamp);
             match (committed, shipped) {
                 (Some(committed), Some(shipped)) if committed > shipped => {}
-                _ => return Seen::Nothing,
+                _ => return Seen::Nothing(0),
             }
         }
     }
@@ -652,21 +655,48 @@ fn look(project: &Project, item: &Item) -> Seen {
     })
 }
 
+/// The result of 1 round of the commit check.
+pub struct Round {
+    /// The commits of the tasks that are done now.
+    pub done: Vec<Commit>,
+    /// What the check saw in the folder of each service whose commit is not there yet.
+    pub waits: Vec<CommitWait>,
+}
+
+/// The look at the folder of `service` for the section `WAITS`. None: the commit is there.
+fn commit_wait(service: &str, seen: &Seen) -> Option<CommitWait> {
+    let (files, problem) = match seen {
+        Seen::Commit(_) => return None,
+        Seen::Nothing(files) => (*files, None),
+        Seen::Problem(cause) => (0, Some(cause.clone())),
+    };
+    Some(CommitWait {
+        service: service.to_string(),
+        read: now(),
+        files,
+        problem,
+    })
+}
+
 /// 1 round of the commit check. The task of each commit goes to `done`, and the loop log gets 1
 /// line. The Architect gets 1 message with 1 `COMMITTED` line for each commit: 2 sends at the same
 /// time can lose 1 (S11b). A folder that the check cannot read gets 1 loop log line, 1 time. The
-/// result is the commits.
-pub fn commits(project: &Project) -> Result<Vec<Commit>> {
+/// result is the commits, and the folders that still wait for one.
+pub fn commits(project: &Project) -> Result<Round> {
     let state = project.state();
     let board = load(&state)?;
-    let seen: Vec<(String, Seen)> = board
-        .items
+    let (mut seen, mut waits) = (Vec::new(), Vec::new());
+    for item in board.items.iter().filter(|i| i.status == Status::Ship) {
+        let look = look(project, item);
+        waits.extend(commit_wait(&item.service, &look));
+        seen.push((item.id.clone(), look));
+    }
+    if seen
         .iter()
-        .filter(|item| item.status == Status::Ship)
-        .map(|item| (item.id.clone(), look(project, item)))
-        .collect();
-    if seen.iter().all(|(_, seen)| matches!(seen, Seen::Nothing)) {
-        return Ok(Vec::new());
+        .all(|(_, seen)| matches!(seen, Seen::Nothing(_)))
+    {
+        let done = Vec::new();
+        return Ok(Round { done, waits });
     }
     // Read the board again, with the lock, just before the write: the Architect, a click or a
     // second check can change it at the same time. A task that is not `ship` now does not change.
@@ -696,7 +726,7 @@ pub fn commits(project: &Project) -> Result<Vec<Commit>> {
                     notes.push(format!("commit check: item {id}: {cause}"));
                     item.commit_problem = Some(cause);
                 }
-                Seen::Problem(_) | Seen::Nothing => {}
+                Seen::Problem(_) | Seen::Nothing(_) => {}
             }
         }
         prune_done(&state, board)?;
@@ -727,7 +757,7 @@ pub fn commits(project: &Project) -> Result<Vec<Commit>> {
             &format!("commit seen: the COMMITTED message did not start: {error:#}"),
         );
     }
-    Ok(done)
+    Ok(Round { done, waits })
 }
 
 /// Send `text` to the Architect in the background: `send` waits for the pane, and the board does

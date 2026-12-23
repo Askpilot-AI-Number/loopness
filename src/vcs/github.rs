@@ -9,11 +9,15 @@
 //!   exit code 0 when the branch has no pull request. `mergeable` is UNKNOWN until GitHub knows it.
 //! - `gh pr checks N --json name,bucket` gives the newest run of each check. With no check, it gives
 //!   the exit code 1: `statusCheckRollup` of the list tells that case.
+//! - `gh pr checks` has the times `startedAt` and `completedAt` too (checked on 2026-12-23). The
+//!   `completedAt` of a check that runs is `0001-01-01T00:00:00Z`.
+//! - `gh pr view URL --web` opens the pull request in the browser of the person (2026-12-23).
 //! - `gh pr merge N --merge --delete-branch` in the repository merges, then puts the checkout on
 //!   the base branch, pulls it, and deletes the local branch and the branch on GitHub. A failure
 //!   after the merge gives the exit code 1 too.
 
 use super::{Account, Check, PullRequest, PullState, VcsHost, Visibility};
+use crate::board::git::own_group;
 use crate::detect::program::{self, run};
 use crate::process;
 use anyhow::{Context, Result, bail};
@@ -32,6 +36,26 @@ pub struct GitHub {
 
 /// The fields of a pull request in the JSON of `gh pr list`.
 const FIELDS: &str = "number,url,state,baseRefName,headRefOid,mergeable,mergeCommit,isCrossRepository,statusCheckRollup";
+
+/// The fields of a check in the JSON of `gh pr checks`.
+const CHECK_FIELDS: &str = "name,bucket,startedAt,completedAt";
+
+/// True when `url` is the URL of a pull request: `https://HOST/OWNER/REPOSITORY/pull/NUMBER`. The
+/// host can be GitHub Enterprise.
+pub fn is_pull_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let word = |text: &str| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+        !text.is_empty() && text.chars().all(plain)
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    let [host, owner, repository, "pull", number] = parts[..] else {
+        return false;
+    };
+    [host, owner, repository].into_iter().all(word) && number.parse::<u32>().is_ok()
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,8 +86,12 @@ impl GitHub {
 
     /// The output of gh with `args` in `folder`, or an error with the text of gh.
     fn output(&self, folder: &Path, args: &[&str]) -> Result<String> {
-        let output = process::output(Command::new(&self.gh).args(args).current_dir(folder))
-            .context("cannot start gh")?;
+        self.run(Command::new(&self.gh).args(args).current_dir(folder), args)
+    }
+
+    /// The output of `command`: gh with `args`.
+    fn run(&self, command: &mut Command, args: &[&str]) -> Result<String> {
+        let output = process::output(command).context("cannot start gh")?;
         if !output.status.success() {
             bail!(
                 "gh {} {} failed: {}",
@@ -75,10 +103,20 @@ impl GitHub {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
+    /// Open the pull request with the URL `url` in the browser of the person. gh gets its own process
+    /// group: when the person closes the popup, the end of its terminal does not stop gh.
+    pub fn open(&self, folder: &Path, url: &str) -> Result<()> {
+        let args = ["pr", "view", url, "--web"];
+        let mut command = Command::new(&self.gh);
+        command.args(args).current_dir(folder);
+        own_group(&mut command);
+        self.run(&mut command, &args).map(|_| ())
+    }
+
     /// The checks of the pull request `number`.
     fn checks(&self, folder: &Path, number: u64) -> Result<Vec<Check>> {
         let number = number.to_string();
-        let args = ["pr", "checks", &number, "--json", "name,bucket"];
+        let args = ["pr", "checks", &number, "--json", CHECK_FIELDS];
         let mut checks: Vec<Check> = serde_json::from_str(&self.output(folder, &args)?)
             .context("gh pr checks gave no valid JSON")?;
         for check in &mut checks {

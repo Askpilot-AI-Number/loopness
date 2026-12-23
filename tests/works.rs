@@ -1417,6 +1417,30 @@ fn sc502_each_branch_line_follows_the_pane_of_its_session() {
     assert!(row(1).contains("38;5;136"), "{:?}", row(1));
 }
 
+/// SC585 of `docs/scenarios/board.md`: the ship loop does not run in a work.
+#[test]
+fn sc585_a_ship_task_in_the_board_of_a_work() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let config = sandbox.path("work/shop/.loopness/loopness.toml");
+    let text: String = common::read(&config)
+        .lines()
+        .filter(|line| !line.starts_with("ship = "))
+        .map(|line| format!("{line}\n").replace("[git]\n", "[git]\nship = \"auto\"\n"))
+        .collect();
+    assert!(text.contains("ship = \"auto\""), "{text}");
+    common::write(&config, &text);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    success(&run(&sandbox, &server, &["--work", "fix", "--no-attach"]));
+
+    let args = ["board", "add", "api", "One", "-s", "ship"];
+    success(&in_work(&sandbox, &server, &args));
+
+    let screen = wait_for(&server.tmux, &board_in(&server, "shop-fix"), "WAITS (1)");
+    assert!(screen.contains(" your commit"), "{screen}");
+    assert!(!screen.contains("the ship dispatch"), "{screen}");
+}
+
 /// `docs/scenarios/board.md`. `loopness board show` in a pane of the work `fix` gets the color of
 /// line 1 from the main session, not from the session of the work.
 #[test]
