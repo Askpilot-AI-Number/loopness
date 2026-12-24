@@ -1076,28 +1076,28 @@ mod sandbox {
         let output = sandbox.loopness_as("elsewhere", "architect", &["init", "--done"]);
         assert_eq!(output.status.code(), Some(2));
     }
-}
 
-#[test]
-fn sc595_the_architect_knows_what_to_do_after_reviewer_idle() {
-    let sandbox = common::Sandbox::complete();
-    sandbox.project("shop", &["api"]);
-    let output = sandbox.loopness("work/shop", &["update"]);
-    assert!(output.status.success(), "{output:?}");
+    #[test]
+    fn sc595_the_architect_knows_what_to_do_after_reviewer_idle() {
+        let sandbox = Sandbox::complete();
+        sandbox.project("shop", &["api"]);
+        let output = sandbox.loopness("work/shop", &["update"]);
+        assert!(output.status.success(), "{output:?}");
 
-    let skill = "work/shop/.loopness/the-architect/.claude/skills/delegate/SKILL.md";
-    let text = common::read(&sandbox.path(skill));
-    let title = "### After `REVIEWER IDLE`";
-    let start = text.find(title).expect("the section");
-    let rest = &text[start + title.len()..];
-    let section = &rest[..rest.find("\n### ").or(rest.find("\n## ")).unwrap()];
-    for part in [
-        "REVIEWER IDLE codereview-<service>: idle for <n> minutes, and its review is not complete. Services: <service> (idle).",
-        "loopness capture codereview-<service> 60",
-        "find the run that hangs",
-        "stop its own run, and to continue the review",
-        "Never close a reviewer with no report",
-    ] {
-        assert!(section.contains(part), "no `{part}` in:\n{section}");
+        let skill = "work/shop/.loopness/the-architect/.claude/skills/delegate/SKILL.md";
+        let text = read(&sandbox.path(skill));
+        let title = "### After `REVIEWER IDLE`";
+        let start = text.find(title).expect("the section");
+        let rest = &text[start + title.len()..];
+        let section = &rest[..rest.find("\n### ").or(rest.find("\n## ")).unwrap()];
+        for part in [
+            "REVIEWER IDLE codereview-<service>: idle for <n> minutes, and its review is not complete. Services: <service> (idle).",
+            "loopness capture codereview-<service> 60",
+            "find the run that hangs",
+            "stop its own run, and to continue the review",
+            "Never close a reviewer with no report",
+        ] {
+            assert!(section.contains(part), "no `{part}` in:\n{section}");
+        }
     }
 }
