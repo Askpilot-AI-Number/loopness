@@ -8,12 +8,12 @@
 use crate::agentcli::PROMPTS;
 use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
 use crate::catalog::{self, Cli, Clis};
-use crate::lockfile::LockFile;
 use crate::messaging::{log, ship};
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::output::{error, put};
 use crate::say;
 use crate::session::{self, Project, named_panes, panes::pane_of, reviewer};
+use crate::statefile::LockFile;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 use std::thread::sleep;

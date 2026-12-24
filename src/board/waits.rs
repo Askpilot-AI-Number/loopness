@@ -9,6 +9,7 @@ use crate::board::messages::{self, RECIPIENT};
 use crate::board::{Board, Item, Status, now, pull};
 use crate::config::Ship;
 use crate::messaging::log;
+use crate::statefile;
 use crate::vcs::{Checks, PullRequest, PullState};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -204,12 +205,11 @@ pub fn load(state: &Path) -> Waits {
         .unwrap_or_default()
 }
 
-/// Write `waits.json` with a temporary file and a rename, so the popup never gets half a file.
+/// Write `waits.json`.
 fn save(state: &Path, waits: &Waits) -> Result<()> {
     fs::create_dir_all(state)?;
-    let temporary = state.join(format!(".waits-{}.tmp", std::process::id()));
-    fs::write(&temporary, serde_json::to_string_pretty(waits)? + "\n")?;
-    Ok(fs::rename(&temporary, state.join(FILE))?)
+    let text = serde_json::to_string_pretty(waits)? + "\n";
+    statefile::replace(&state.join(FILE), text)
 }
 
 /// The reads that the threads of the board pane share.
@@ -223,6 +223,8 @@ impl Store {
     /// old head commit: a file with only the services of the reviews replaces it. A service with a pane
     /// at the last read could work after it: when its pane is gone now, that work ended now.
     pub fn new(state: PathBuf) -> Store {
+        // Before the read: else the new file has the text of the target of a link.
+        let _ = statefile::own(&state.join(FILE));
         let mut services = load(&state).services;
         for service in &mut services {
             if service.look == Look::Idle {

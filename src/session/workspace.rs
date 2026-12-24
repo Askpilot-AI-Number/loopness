@@ -13,6 +13,7 @@ use crate::session::reviewer::{
     self, CAUSE, COMPLETE, CONTINUE, FOLDER, LEAD, MODE, OPENED, PART, REVIEW, SCHEDULED,
 };
 use crate::session::{BOARD, BOX, Project, layout};
+use crate::statefile;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -375,22 +376,17 @@ fn text_of(workspace: &Workspace) -> Result<String> {
     Ok(text)
 }
 
-/// Write `text` as the workspace file of the session: a temporary file, then a rename, so a reader
-/// never gets a part of a file.
+/// Write `text` as the workspace file of the session.
 fn write(project: &Project, text: &str) -> Result<()> {
-    let folder = project.state();
-    fs::create_dir_all(&folder).context("cannot make the state folder")?;
-    // Each process has its own temporary file: the watcher and a stop can write at the same time.
-    let temporary = folder.join(format!("{FILE}.{}.tmp", std::process::id()));
-    fs::write(&temporary, text).context("cannot write the workspace file")?;
-    fs::rename(&temporary, path(project)).context("cannot replace the workspace file")
+    fs::create_dir_all(project.state()).context("cannot make the state folder")?;
+    statefile::replace(&path(project), text)
 }
 
 /// Take the lock of the workspace in the state folder `state`. An error when an other process has it
 /// for longer than `LOCK_LIMIT`.
 pub fn lock(state: &Path) -> Result<File> {
     fs::create_dir_all(state).context("cannot make the state folder")?;
-    let file = File::create(state.join(LOCK)).context("cannot make the lock of the workspace")?;
+    let file = statefile::open_lock(&state.join(LOCK))?;
     let start = Instant::now();
     while file.try_lock().is_err() {
         if LOCK_LIMIT.checked_sub(start.elapsed()).is_none() {

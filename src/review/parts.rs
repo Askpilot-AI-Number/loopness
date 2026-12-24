@@ -26,7 +26,6 @@ use crate::agentcli::start::start_command;
 use crate::agentcli::{AGENT, CLI, STATE, TITLE};
 use crate::catalog::{self, Cli};
 use crate::config::{ReviewMode, Reviewers};
-use crate::lockfile::LockFile;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneSpec, Tmux};
 use crate::output::{put, result};
@@ -38,6 +37,7 @@ use crate::say;
 use crate::session::panes::{self, pane_of};
 use crate::session::reviewer::{self, CAUSE, CONTINUE, FOLDER, LEAD, MODE, PART};
 use crate::session::{self, Project, named_panes, set_agent_options, takes_text, workspace};
+use crate::statefile::{self, LockFile};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -168,12 +168,10 @@ pub fn load_state(folder: &Path) -> Option<State> {
     serde_json::from_str(&text).ok()
 }
 
-/// Write `state.json` in 1 step: a reader never sees a part of the file.
+/// Write `state.json`.
 fn save_state(folder: &Path, state: &State) -> Result<()> {
-    let temporary = folder.join(format!(".state.json.{}", std::process::id()));
-    std::fs::write(&temporary, serde_json::to_string_pretty(state)? + "\n")
-        .with_context(|| format!("cannot write {}", temporary.display()))?;
-    std::fs::rename(&temporary, folder.join("state.json"))
+    let text = serde_json::to_string_pretty(state)? + "\n";
+    statefile::replace(&folder.join("state.json"), text)
         .with_context(|| format!("cannot write the state of {}", folder.display()))
 }
 
@@ -354,7 +352,7 @@ pub fn start(
             .collect(),
         skip,
     };
-    std::fs::write(folder.join("context.md"), context(&review))
+    statefile::replace(&folder.join("context.md"), context(&review))
         .with_context(|| format!("cannot write the context of {}", folder.display()))?;
     let mut state = State {
         review,
@@ -606,7 +604,7 @@ pub fn stop(
             .is_some_and(|status| status == "running");
         if runs {
             for file in [STOP_FILE, GATE_STOP_FILE] {
-                std::fs::write(folder.join(file), "")
+                statefile::replace(&folder.join(file), "")
                     .with_context(|| format!("cannot stop the runner of {}", folder.display()))?;
             }
             did.push("stopped the runner".to_string());
@@ -749,7 +747,7 @@ pub fn run(cwd: &Path, text: &str) -> Result<()> {
     let mut review = state.review.clone();
     // `review start` writes no step of the gate: the runner writes it.
     let restored = !step_status(&state, "gate").is_empty();
-    let lock = std::fs::File::create(folder.join(RUNNER_LOCK)).context("cannot make the lock")?;
+    let lock = statefile::open_lock(&folder.join(RUNNER_LOCK))?;
     if restored {
         lock.lock().context("cannot take the lock of the runner")?;
         // The runner before can complete the review in this time.
@@ -857,7 +855,7 @@ impl Runner {
 
     /// Keep the message `text` for the lead in the review folder until the lead got it.
     fn keep_message(&self, text: &str) {
-        let _ = std::fs::write(self.folder.join(MESSAGE_FILE), text);
+        let _ = statefile::replace(&self.folder.join(MESSAGE_FILE), text);
     }
 
     /// Wait until the CLI of the lead shows its input line: after a restore, it can still start.
@@ -1143,7 +1141,7 @@ impl Runner {
     /// session starts them again, and 2 gates of 1 service must not run at the same time.
     fn stop_gates(&self, gates: Gates) {
         let file = self.folder.join(GATE_STOP_FILE);
-        let _ = std::fs::write(&file, "");
+        let _ = statefile::replace(&file, "");
         for (_, gate) in gates {
             let _ = gate.join();
         }

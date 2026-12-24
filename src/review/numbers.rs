@@ -8,9 +8,9 @@
 use crate::messaging::log;
 use crate::output;
 use crate::session::{self, Project};
+use crate::statefile;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The event file, under the project root.
@@ -72,14 +72,7 @@ pub fn record(project: &Project, event: &Event) {
     // An event has only text, numbers, lists and a flag: it always gives JSON.
     let line = serde_json::to_string(&event).expect("an event gives JSON");
     let _ = std::fs::create_dir_all(path.parent().expect("the event file is in a folder"));
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-    {
-        // 1 write for each line: 2 writers in append mode do not mix their lines.
-        let _ = file.write_all(format!("{line}\n").as_bytes());
-    }
+    let _ = statefile::append(&path, &format!("{line}\n"));
 }
 
 /// The findings and the verdict of the text of a REVIEW COMPLETE report: `Findings: <n> raised,

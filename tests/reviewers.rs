@@ -3097,3 +3097,81 @@ fn sc597_a_box_at_the_top_of_a_column() {
     assert_eq!(read(&sandbox.path("calls/layouts")), "");
     assert_eq!(fact("pane_height"), "2");
 }
+
+/// A link at `name` of the folder `folder` to a new file with 5 lines. The result is that file.
+fn link_in(folder: &std::path::Path, target: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let target = target.join(name);
+    write(&target, "1\n2\n3\n4\n5\n");
+    std::fs::create_dir_all(folder.join(name).parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, folder.join(name)).unwrap();
+    target
+}
+
+#[test]
+fn sc607_the_files_of_a_review_folder() {
+    let (sandbox, server) = parts_session("", &[("lint", "sleep 30")]);
+    sandbox.link("sleep");
+    sandbox.link("ln");
+    let folder = review_folder(&sandbox, "r1");
+    let outside = sandbox.path("outside");
+    let names = [".runner.lock", "gate.stop", "context.md", "message.txt"];
+    let targets = names.map(|name| link_in(&folder, &outside, name));
+    // `exec` keeps the process ID of the shell: SC609 for `state.json`. The second name is the name
+    // of version 0.7.0.
+    let state = link_in(&outside, &outside.join("target"), "state.json");
+    let script = format!(
+        "for name in .state-$$.tmp .state.json.$$; do ln -s '{}' '{}'/$name; done; \
+         exec '{}' review start api --folder r1 --skip scenarios,tests,security",
+        state.display(),
+        folder.display(),
+        env!("CARGO_BIN_EXE_loopness")
+    );
+    let mut start = sandbox.command("sh");
+    start
+        .args(["-c", &script])
+        .current_dir(sandbox.path("work/shop"))
+        .env("LOOPNESS_AGENT", "codereview-api")
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .env(POLL[0].0, POLL[0].1)
+        .stdin(Stdio::null());
+    success(&process::output(&mut start).unwrap());
+    wait_until(20, "the gate runs", || {
+        step(&sandbox, "r1", "gate")["status"] == "running"
+    });
+    // Links with no target: the runner stops when it sees a target.
+    let stops = ["stop", "gate.stop"].map(|name| {
+        let target = link_in(&folder, &outside.join("stops"), name);
+        std::fs::remove_file(&target).unwrap();
+        target
+    });
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "stop", "r1"],
+    ));
+    wait_until(20, "the end of the runner", || {
+        step(&sandbox, "r1", "runner")["status"] == "stopped"
+    });
+
+    for target in targets.iter().chain([&state]) {
+        assert_eq!(read(target), "1\n2\n3\n4\n5\n", "{}", target.display());
+    }
+    for target in stops {
+        assert!(!target.exists(), "{}", target.display());
+    }
+    for name in [
+        ".runner.lock",
+        "context.md",
+        "state.json",
+        "stop",
+        "gate.stop",
+    ] {
+        let meta = std::fs::symlink_metadata(folder.join(name)).unwrap();
+        assert!(meta.is_file(), "{name}");
+    }
+    let log = log(&sandbox);
+    let line = "removed a symbolic link: `.loopness/codereview/tasks/r1/.runner.lock` is a file of loopness";
+    assert_eq!(log.matches(line).count(), 1, "{log}");
+}

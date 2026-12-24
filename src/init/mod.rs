@@ -679,7 +679,7 @@ pub fn done(cwd: &Path) -> Result<()> {
     let folder = mark.parent().expect("the mark is in a folder");
     fs::create_dir_all(folder)
         .with_context(|| format!("cannot make the folder {}", folder.display()))?;
-    fs::write(&mark, "ok\n").with_context(|| format!("cannot write {}", mark.display()))?;
+    crate::statefile::replace(&mark, "ok\n")?;
     result(
         "ok",
         "Done: /loopness-init ran. The next session does not type /loopness-init.",

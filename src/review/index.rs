@@ -219,8 +219,7 @@ pub fn write(project: &Project) -> Result<(PathBuf, usize)> {
         ));
     }
     let path = tasks.join("INDEX.md");
-    std::fs::write(&path, text.join("\n") + "\n")
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    crate::statefile::replace(&path, text.join("\n") + "\n")?;
     Ok((path, lines.len()))
 }
 

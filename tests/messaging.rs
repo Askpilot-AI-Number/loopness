@@ -581,7 +581,7 @@ fn sc606_send_to_a_cli_with_queued_messages() {
 
 #[test]
 fn sc356_the_lock_of_a_command() {
-    use loopness::lockfile::LockFile;
+    use loopness::statefile::LockFile;
     let folder = tempfile::TempDir::new().unwrap();
     let path = folder.path().join("state/send.lock");
     let take = |path: &std::path::Path| {
@@ -614,6 +614,11 @@ fn sc356_the_lock_of_a_command() {
     let again = take(&path).unwrap();
     drop(again);
     assert!(!path.exists());
+    // A folder that takes no write: the error comes at once, and it is not the error of a lock.
+    let mode = common::Mode::set(path.parent().unwrap(), 0o555, 0o755);
+    let error = format!("{:#}", take(&path).err().unwrap());
+    drop(mode);
+    assert!(error.starts_with("cannot make "), "{error}");
     // A lock in a folder that loopness cannot make.
     write(&folder.path().join("file"), "");
     let error = format!(
