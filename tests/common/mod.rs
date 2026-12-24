@@ -158,7 +158,7 @@ mod unix {
     use loopness::mux::{Mux, PaneId, Tmux};
     use loopness::process;
     use std::os::fd::OwnedFd;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -583,8 +583,13 @@ esac"#;
         /// Code and a git user. No package manager, no gh and no Docker. `init` runs an install
         /// command with sh.
         pub fn complete() -> Sandbox {
+            // The name tells `scripts/leftovers.sh` the clone (the inode number of its folder) and the
+            // test program: a process with this path in its command is of this test.
+            let clone = fs::metadata(env!("CARGO_MANIFEST_DIR")).expect("the folder of the clone");
+            let prefix = format!(".tmp{}-{}-", clone.ino(), std::process::id());
+            let folder = tempfile::Builder::new().prefix(&prefix).tempdir();
             let sandbox = Sandbox {
-                dir: TempDir::new().expect("make a temporary folder"),
+                dir: folder.expect("make a temporary folder"),
             };
             for folder in ["bin", "home", "work"] {
                 fs::create_dir_all(sandbox.path(folder)).expect("make a folder");
@@ -821,8 +826,8 @@ esac"#;
             write(&registry, &text);
             self.link("tmux");
             // The program in a popup sets its terminal with stty. The fake AI agent CLI also uses
-            // stty, dd and tr.
-            for program in ["stty", "dd", "tr"] {
+            // stty and tr.
+            for program in ["stty", "tr"] {
                 self.link(program);
             }
         }

@@ -104,6 +104,38 @@ Each line with no coverage gets 1 of 3 results:
 - **An ignored SIGINT:** a script that starts the tests with `&` gives them an ignored SIGINT, and each program of a test inherits it. `kill -INT` then does nothing. `tests/common/mod.rs` sets the default action of SIGINT before `main` of each test program.
 - **A pipe with a second owner, on macOS:** macOS has `pipe2` since version 27.0, but Rust 1.100.1 does not use it there. It makes a pipe in 2 steps. A process that an other thread starts between the 2 steps gets a copy of the pipe. `Command::output` then waits until that process ends, for example the tmux server of a different test, and its text is old. So a wait of a test fails only after a check that started after its limit, as the waits of `Terminal` in `tests/common/mod.rs` do. Loopness itself starts each process through `src/process.rs`, 1 thread at a time (SC579).
 
+## A process that stays after its test
+
+Each test stops its programs. But a process can stay: a person stops the test program, or a program has a defect. Such a process uses memory and processor time until somebody finds it.
+
+**The check:** run `sh scripts/leftovers.sh` after `cargo test --locked`. It works on macOS and Linux.
+
+- With no option, it only lists the leftovers: 1 line for each, with the PID, the start time, the memory and the command. The exit code is 0 with no leftover, and 1 with 1 or more.
+- `--stop` stops them, and it lists what it stopped. The exit code is 0 when all are gone.
+- `--since 'YYYY-MM-DD HH:MM:SS'` limits both modes to the processes that started at that local time or later. A process below an older leftover belongs to that leftover, so it does not count: if the script stops a new child, the older process can end too.
+- A leftover is a tmux server `loopness-test-<pid>-<n>` whose test program `<pid>` does not live, with each program below it. A program of `tests/fixtures/` of this clone is a leftover too, when no living test program and no tmux server is above it.
+- An other program that a test started is a leftover when nothing of a living test is above it, and when its command proves the test. `Sandbox` in `tests/common/mod.rs` gives its folder the name `.tmp<inode>-<pid>-XXXXXX`: the inode number of the folder of the clone, and the PID of the test program. The proof is 1 of these:
+  - The program or the script is in such a folder, and `<pid>` does not live.
+  - The program is in `target/` of this clone, it has a path in such a folder in its arguments, and `<pid>` does not live. An example is `loopness workspace-watch --root <folder>`.
+  - The program is in `target/` of this clone, it has a path in a folder `.tmpXXXXXX` in its arguments, and no test program lives on this computer.
+- The script does not count a process with no sure proof, for example `loopness board watch` with nothing above it. So a new test uses `Sandbox` for each program that it starts.
+- A process gets 5 seconds to end normally. The script does not touch a test run that lives, a different user, or a tmux server with a different name. 1 exception: a program of `tests/fixtures/` that lost its server more than 5 seconds ago counts, also when its test program still lives.
+- On a Linux host, the script does not count a process of a container: a PID in its name is a PID of the container. Run the script in the container.
+- `sh scripts/quality.sh` runs the check at its end, also when a command failed. It stops the leftovers of its own run, and it only lists the older ones. A leftover does not change its exit code.
+
+**What to do with a result:** a line from your run is a defect of a test or of a fake. Find the cause before you stop the process: its command and its memory help. Then stop it with `--stop --since '<the start of your run>'`. An older line is from a different run: ask the maintainer before you stop it.
+
+**The defect of 2026-12-23:** a fake Claude Code ran for 34 hours after its test. It used 12 hours of processor time and up to 3.8 GB of memory. The cause:
+
+1. Its terminal closed, and a `printf` of the fake failed.
+2. `/bin/sh` of macOS (bash 3.2) keeps the text of a failed write in its output buffer. The next `$(...)` writes a copy of that text into its own output.
+3. So the fake read its own old text as new input, wrote a longer text, and failed again, with no end.
+
+So a fake that reads and writes in a loop follows 2 rules, as `tests/fixtures/fake-claude.sh` does:
+
+- **It ends when a write fails:** `printf ... || exit 1`.
+- **It has a time limit.** The limit of `fake-claude.sh` is 15 minutes. perl sets an alarm, and the alarm stays after `exec`. A child does not get the alarm, so the process that reads the input has its own alarm.
+
 ## The coverage build
 
 cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime writes the coverage of a program when the program exits. 2 cases lost the coverage before S13a:
