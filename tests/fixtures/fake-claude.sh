@@ -21,6 +21,8 @@
 # ends with exit 1, as Claude Code 2.1.353 and Codex 0.179.0 do for a session that they do not have.
 # With a file `.fake-resume-error`, such a start shows the error of Mistral Vibe 3.2.7, and it goes on.
 # With a file `.fake-late`, it shows its input line 1 second after its start.
+# With a file `.fake-queue`, the empty input line after a submit is the input line of Claude Code 2.1.358
+# that works and has queued messages: its text and its prompt mark are dim (docs/cli-checks.md).
 #
 # No fake stays after its test (docs/quality.md, "A process that stays after its test"):
 # - A write to the terminal that fails ends the fake: each such write uses `say`.
@@ -75,7 +77,9 @@ box() { say '%s\n❯ %s\n%s\n' "$rule" "$1" "$rule"; }
 # An empty input box: with `.fake-suggestion`, a suggestion in dim text, as Claude Code 2.1.346
 # shows at its start and after each reply.
 empty_box() {
-  if [ -f .fake-suggestion ]; then
+  if [ -f .fake-queue ] && [ -n "$submitted" ]; then
+    say '%s\n\033[2m❯ \033[39mPress up to edit queued messages\033[0m\n%s\n' "$rule" "$rule"
+  elif [ -f .fake-suggestion ]; then
     say '%s\n❯ \033[2mcheck the progress\033[0m\n%s\n' "$rule" "$rule"
   else
     box ''
@@ -136,6 +140,7 @@ while :; do
         slowed=1
       elif [ -z "$open" ] && [ ! -f .fake-stuck ]; then
         slowed=''
+        submitted=1
         text=$(text_of "$buffer")
         case "$text" in
           "/lines "*)

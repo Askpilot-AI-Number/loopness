@@ -2975,3 +2975,425 @@ fn sc596_the_popup_of_a_stuck_reviewer() {
         "{rows}"
     );
 }
+
+/// Write the board file with the messages `messages`: the ID, the text, the time, the cause and the end.
+fn wait_messages(state: &std::path::Path, messages: &[(u32, &str, &str, &str, Option<&str>)]) {
+    let message = |(id, text, since, cause, end): &(u32, &str, &str, &str, Option<&str>)| {
+        serde_json::json!({
+            "id": id, "text": text, "fact": "commit", "since": since,
+            "tried": "2026-12-12T12:01:10Z", "cause": cause, "end": end,
+        })
+    };
+    let messages: Vec<_> = messages.iter().map(message).collect();
+    let board = serde_json::json!({ "next": 1, "items": [], "messages": messages });
+    std::fs::write(state.join("board.json"), board.to_string()).unwrap();
+}
+
+fn message_popup(state: &std::path::Path, ids: &[u32]) -> loopness::ui::wait::WaitPopup {
+    let mut choice = wait_choice("message", state);
+    choice.service = "architect".to_string();
+    choice.tasks = Vec::new();
+    choice.messages = ids.to_vec();
+    // The local time is 1 hour east of UTC.
+    let mut popup = loopness::ui::wait::WaitPopup::new(choice, 3600);
+    popup.read();
+    popup
+}
+
+const ONE: &str = "CHECKS PASSED api: pull request 7, 21 checks. Board item B1.";
+const TWO: &str = "MERGED web: pull request 8, not by the loop. Board item B2.";
+const DRAFT: &str = "the input line has text";
+
+#[test]
+fn sc604_the_popup_of_the_messages() {
+    use loopness::ui::wait::WaitAnswer::{Close, Go};
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    let since = "2026-12-12T11:58:30Z";
+    wait_messages(state, &[(4, ONE, since, DRAFT, None)]);
+    let mut popup = message_popup(state, &[4]);
+
+    let rows = wait_texts(&popup);
+    assert_eq!(
+        rows[..8],
+        [
+            "WAITS FOR  architect",
+            "The board has 1 message for the Architect, and it cannot type it.",
+            "Cause:   the input line has text",
+            "Since:   12:58 (3 min).  Last try: 13:01:10.",
+            ONE,
+            "Next: submit or delete the text in the input line of the Architect.",
+            "The board tries again each 5 seconds.",
+            rows[7].as_str(),
+        ]
+    );
+    let frame = wait_frame(&popup);
+    let answer = |input: &[u8]| popup.answer(input, &frame.areas).0;
+    assert_eq!(answer(&click_label(&frame, "Go to the pane")), Some(Go));
+    assert_eq!(answer(&click_label(&frame, "Close")), Some(Close));
+    assert_eq!(answer(b"g"), Some(Go));
+    assert_eq!(answer(b"o"), None);
+
+    // A second message comes, with a different cause at the last try. A message with no refusal is
+    // not in the popup.
+    let earlier = "2026-12-12T11:51:30Z";
+    let new = (6, "NEW", since, "", None);
+    wait_messages(
+        state,
+        &[
+            (4, ONE, since, "no pane", None),
+            (5, TWO, earlier, "no pane", None),
+            new,
+        ],
+    );
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(
+        rows[1..7],
+        [
+            "The board has 2 messages for the Architect, and it cannot type them.",
+            "Cause:   no pane",
+            "Since:   12:51 (10 min).  Last try: 13:01:10.",
+            ONE,
+            TWO,
+            "Next: run `loopness pane open architect`.",
+        ]
+    );
+    assert!(!texts(&wait_frame(&popup)).contains("NEW"));
+
+    // 1 message ended: the other one still waits.
+    wait_messages(
+        state,
+        &[
+            (4, ONE, since, DRAFT, Some("dropped")),
+            (5, TWO, earlier, DRAFT, None),
+        ],
+    );
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert!(rows[1].starts_with("The board has 1 message "), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row == ONE), "{rows:#?}");
+
+    // The Architect got the other one. The popup stays as it is when the messages go.
+    wait_messages(state, &[(5, TWO, earlier, DRAFT, Some("got"))]);
+    popup.read();
+    let ended = [
+        "WAITS FOR  architect",
+        "The wait ended.",
+        "The Architect got the message.",
+        "Since:   12:51.  Last try: 13:01:10.",
+        TWO,
+        "The message is not true any more: loopness does not send it.",
+        "Since:   12:58.  Last try: 13:01:10.",
+        ONE,
+    ];
+    assert_eq!(wait_texts(&popup)[..8], ended);
+    wait_messages(state, &[(9, "NEW", since, DRAFT, None)]);
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(rows[..8], ended);
+    assert!(!rows.iter().any(|row| row.contains("Next: ")), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains("Cause: ")), "{rows:#?}");
+}
+
+#[test]
+fn sc604_the_texts_of_each_cause_and_each_end() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    let since = "2026-12-12T11:58:30Z";
+    let open = "Next: run `loopness pane open architect`.";
+    for (cause, next) in [
+        (
+            "the pane waits for a person",
+            "Next: answer the question in the pane of the Architect.",
+        ),
+        ("the CLI of the pane ended", open),
+        ("no pane", open),
+        (
+            "tmux gave an error",
+            "Next: The board tries again each 5 seconds.",
+        ),
+    ] {
+        wait_messages(state, &[(1, ONE, since, cause, None)]);
+        let rows = wait_texts(&message_popup(state, &[1]));
+        assert_eq!(rows[2], format!("Cause:   {cause}"));
+        assert_eq!(rows[5], next);
+        let tries = |row: &&String| row.contains("The board tries again each 5 seconds.");
+        assert_eq!(rows.iter().filter(tries).count(), 1, "{rows:#?}");
+    }
+
+    // No agent has a pane: `loopness pane open architect` gives an error there.
+    wait_messages(state, &[(1, ONE, since, "no pane", None)]);
+    let file = state.join("board.json");
+    let mut board: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    board["messages"][0]["alone"] = true.into();
+    std::fs::write(&file, board.to_string()).unwrap();
+    let rows = wait_texts(&message_popup(state, &[1]));
+    assert_eq!(rows[2], "Cause:   no pane");
+    assert_eq!(
+        rows[5],
+        "Next: run `loopness --stop`, then `loopness`: the start restores the Architect."
+    );
+
+    let end = |end: &str, count: u32| {
+        let messages: Vec<_> = (1..=count)
+            .map(|id| (id, ONE, since, DRAFT, Some(end)))
+            .collect();
+        wait_messages(state, &messages);
+        let ids: Vec<u32> = (1..=count).collect();
+        // The message ended between the click and the first read of the popup.
+        let rows = wait_texts(&message_popup(state, &ids));
+        assert_eq!(rows[1], "The wait ended.");
+        rows[2].clone()
+    };
+    for (name, one, more) in [
+        (
+            "got",
+            "The Architect got the message.",
+            "The Architect got the messages.",
+        ),
+        (
+            "stays",
+            "The text is in the input line of the Architect, and its CLI did not take it.",
+            "The texts are in the input line of the Architect, and its CLI did not take them.",
+        ),
+        (
+            "dropped",
+            "The message is not true any more: loopness does not send it.",
+            "The messages are not true any more: loopness does not send them.",
+        ),
+    ] {
+        assert_eq!(end(name, 1), one);
+        assert_eq!(end(name, 2), more);
+    }
+
+    // A control character of the board file does not go to the terminal, and a time that is not
+    // valid does not show.
+    let bad = "CHECKS\x1b]0;x\x07 PASSED";
+    wait_messages(state, &[(1, bad, "no time", "a \x1b[2J cause", None)]);
+    let popup = message_popup(state, &[1]);
+    let raw = wait_frame(&popup).rows.join("");
+    assert!(!raw.contains('\x07') && !raw.contains("\x1b[2J") && !raw.contains("\x1b]0"));
+    let rows = wait_texts(&popup);
+    assert_eq!(rows[3], "Last try: 13:01:10.");
+}
+
+/// Write the board file with B33 of `api`, a `pr` task, and 1 message. An empty `text`: no message.
+fn board_with_message(
+    state: &std::path::Path,
+    fact: serde_json::Value,
+    text: &str,
+    end: Option<&str>,
+) {
+    wait_board(state, "pr", "");
+    if text.is_empty() {
+        return;
+    }
+    let file = state.join("board.json");
+    let mut board: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    // The drop of a message takes its event away.
+    let told: &[&str] = match end {
+        Some("dropped") => &[],
+        _ => &["passed", "failed", "nocheck"],
+    };
+    board["items"][0]["pull"] = serde_json::json!({
+        "branch": "feat/waits", "head": "abc", "since": "2026-12-12T11:39:00Z", "told": told,
+    });
+    board["messages"] = serde_json::json!([{
+        "id": 1, "text": text, "fact": fact, "since": "2026-12-12T11:58:30Z", "end": end,
+    }]);
+    std::fs::write(&file, board.to_string()).unwrap();
+}
+
+#[test]
+fn sc604_a_popup_tells_the_delivery_only_after_it() {
+    use loopness::ui::wait::WaitPopup;
+    use loopness::vcs::PullState;
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    let checks = |service: &str, head: &str, event: &str| {
+        serde_json::json!({ "pull": {
+            "service": service, "tasks": ["B30"], "head": head, "event": event,
+        } })
+    };
+    let first = |popup: &mut WaitPopup| {
+        popup.read();
+        wait_texts(popup)[1..3].join(" ")
+    };
+    let new = || WaitPopup::new(wait_choice("pull", state), 0);
+    let pass = serde_json::json!({ "name": "tests", "bucket": "pass" });
+    let fail = serde_json::json!({ "name": "lint", "bucket": "fail" });
+    for (word, event, buckets, result) in [
+        (
+            "CHECKS PASSED",
+            "passed",
+            serde_json::json!([pass]),
+            "The checks of pull request 83 passed.",
+        ),
+        (
+            "CHECKS FAILED",
+            "failed",
+            serde_json::json!([pass, fail]),
+            "1 check of pull request 83 failed.",
+        ),
+        (
+            "CHECKS NONE",
+            "nocheck",
+            serde_json::json!([]),
+            "Pull request 83 has no check.",
+        ),
+    ] {
+        wait_pull(state, PULL_URL, PullState::Open, buckets, None);
+        // The message was made for B30. It is about the pull request of B33 too.
+        let own = || checks("api", "abc", event);
+        let line = format!("{word} api: pull request 83.");
+        let got = format!("{result} The Architect got {word}.");
+        let waits = format!("{result} The message {word} waits for the Architect.");
+        let has = |popup: &mut WaitPopup, text: &str| {
+            let row = first(popup);
+            assert!(row.starts_with(text), "{text}: {row}");
+        };
+        let mut popup = new();
+        board_with_message(state, own(), &line, None);
+        has(&mut popup, &waits);
+        // A good delivery with no refusal removes the message from the file.
+        board_with_message(state, checks("web", "abc", event), "OTHER", None);
+        has(&mut popup, &got);
+        // The end in the file, for a new popup.
+        for (end, text) in [
+            ("got", got.clone()),
+            (
+                "stays",
+                format!(
+                    "{result} The board typed {word} into the input line of the Architect, and its CLI did not take it."
+                ),
+            ),
+            (
+                "dropped",
+                match event {
+                    // The board waits again before it tells this event.
+                    "nocheck" => "The board waits for the checks of pull request 83.".to_string(),
+                    _ => format!(
+                        "{result} The message {word} is not true any more: loopness does not send it."
+                    ),
+                },
+            ),
+        ] {
+            board_with_message(state, own(), &line, Some(end));
+            has(&mut new(), &text);
+        }
+        // After the drop, the board has a new message for the event, and the Architect got it.
+        let file = state.join("board.json");
+        let change = |old: &str, new: &str| {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(old), "{text}");
+            std::fs::write(&file, text.replace(old, new)).unwrap();
+        };
+        change("\"told\":[]", &format!("\"told\":[\"{event}\"]"));
+        has(&mut new(), &got);
+        // The event has no message yet: the next read of the pull request makes it.
+        if event != "nocheck" {
+            change(&format!("\"told\":[\"{event}\"]"), "\"told\":[]");
+            change("\"end\":\"dropped\"", "\"end\":\"got\"");
+            change("\"head\":\"abc\",\"event\"", "\"head\":\"old\",\"event\"");
+            has(&mut new(), &waits);
+        }
+        // The message of a different head commit, a different service, or a different event.
+        for fact in [
+            checks("api", "old", event),
+            checks("web", "abc", event),
+            checks("api", "abc", "merged"),
+        ] {
+            board_with_message(state, fact, &line, None);
+            has(&mut new(), &got);
+        }
+    }
+}
+
+#[test]
+fn sc604_the_message_of_a_stuck_reviewer_waits() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    let mut choice = wait_choice("reviewer", state);
+    choice.service = "codereview-api".to_string();
+    choice.tasks = Vec::new();
+    let new = || loopness::ui::wait::WaitPopup::new(choice.clone(), 3600);
+    let (since, told) = ("2026-12-12T11:27:00Z", "2026-12-12T11:57:10Z");
+    let fact = |name: &str, told: &str| {
+        let told = loopness::messaging::log::parse_stamp(told).unwrap();
+        serde_json::json!({ "reviewer": { "name": name, "told": told } })
+    };
+    let own = || fact("codereview-api", told);
+    let stuck = || wait_reviewer(state, "codereview-api", &["api (idle)"], since, told);
+    let line = "REVIEWER IDLE codereview-api: idle for 30 minutes.";
+    let got = "Since 12:27 (34 min).  Message to the Architect: 12:57:10.";
+    let waits = "Since 12:27 (34 min).  The message REVIEWER IDLE waits for the Architect.";
+    stuck();
+    board_with_message(state, own(), line, None);
+    let mut popup = new();
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], waits);
+    // The next step stays the one of the reviewer, also when no agent has a pane.
+    let file = state.join("board.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("\"id\":1,", "\"id\":1,\"alone\":true,")).unwrap();
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert!(
+        rows[4].starts_with("Next: the Architect reads the pane"),
+        "{rows:#?}"
+    );
+
+    // The reviewer works again, then the board drops the message. The popup never tells a delivery.
+    wait_reviewer(state, "codereview-web", &["web (idle)"], since, told);
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(rows[1], "The wait ended.");
+    assert_eq!(
+        rows[3],
+        "The message REVIEWER IDLE waits for the Architect."
+    );
+    let dropped = "The message REVIEWER IDLE is not true any more: loopness does not send it.";
+    board_with_message(state, own(), line, Some("dropped"));
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], dropped);
+    // The end stays in the popup when the file does not have the message now.
+    board_with_message(state, own(), "", None);
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], dropped);
+    // The same is true when the file has only a different message.
+    board_with_message(state, fact("codereview-web", told), line, None);
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], dropped);
+
+    // The Architect got the message.
+    stuck();
+    board_with_message(state, own(), line, None);
+    let mut popup = new();
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], waits);
+    // A new message with the same ID is a different message.
+    board_with_message(state, fact("codereview-web", told), line, None);
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], got);
+
+    // The message waited, and it arrived at 13:20:05: the popup shows that time, not the time of the mark.
+    board_with_message(state, own(), line, Some("got"));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let late = "\"id\":1,\"tried\":\"2026-12-12T12:20:05Z\",";
+    std::fs::write(&file, text.replace("\"id\":1,", late)).unwrap();
+    let mut popup = new();
+    popup.read();
+    assert_eq!(
+        wait_texts(&popup)[3],
+        "Since 12:27 (34 min).  Message to the Architect: 13:20:05."
+    );
+
+    // A message of an earlier idle period is not the message of this one.
+    board_with_message(state, fact("codereview-api", since), line, None);
+    let mut popup = new();
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], got);
+}

@@ -11,7 +11,7 @@ use crate::agentcli::{TITLE, model};
 use crate::board::frame::{self, Cell, GitLine, ServiceRow, Services};
 use crate::board::git::{self, State};
 use crate::board::waits::{self, Kind, Store};
-use crate::board::{self, Board, idle, models, version};
+use crate::board::{self, Board, idle, messages, models, version};
 use crate::catalog::{self, Clis};
 use crate::config::edit::{self, AgentChange};
 use crate::config::{self, Config, Ship};
@@ -46,6 +46,8 @@ const FAST_PERIOD: Duration = Duration::from_secs(6);
 const GIT_PERIOD: Duration = Duration::from_secs(30);
 const FETCH_PERIOD: Duration = Duration::from_secs(120);
 const COMMIT_PERIOD: Duration = Duration::from_secs(30);
+/// The time between 2 looks at the messages that wait.
+const MESSAGE_PERIOD: Duration = Duration::from_secs(1);
 /// The time between 2 reads of the size of the terminal.
 const SIZE_PERIOD: Duration = Duration::from_millis(500);
 /// The time of the full frames after a new size of the pane.
@@ -372,20 +374,34 @@ fn for_person(folder: &Path) -> String {
     }
 }
 
-/// The thread of the commit check of the SHIP tasks.
-fn watch_commits(project: Project, waits: Arc<Store>) {
+/// The thread of the commit check of the SHIP tasks. `sender` wakes the thread of the messages.
+fn watch_commits(project: Project, waits: Arc<Store>, sender: mpsc::Sender<()>) {
     loop {
         let _ =
             board::commits(&project).map(|round| waits.change(|waits| waits.commits = round.waits));
+        let _ = sender.send(());
         std::thread::sleep(COMMIT_PERIOD);
     }
 }
 
-/// The thread of the pull requests of the `pr` tasks.
-fn watch_pulls(project: Project, waits: Arc<Store>) {
+/// The thread of the pull requests of the `pr` tasks. `sender` wakes the thread of the messages.
+fn watch_pulls(project: Project, waits: Arc<Store>, sender: mpsc::Sender<()>) {
     loop {
         let _ = board::pull::round(&project, &waits);
+        let _ = sender.send(());
         std::thread::sleep(board::pull::period());
+    }
+}
+
+/// The thread of the messages to the Architect. A new message of this process wakes it. It also reads
+/// the board file each `MESSAGE_PERIOD`: `loopness board check` can add a message, and a message that
+/// waits gets its next try. With no message, a read starts no process.
+fn watch_messages(project: Project, wake: Receiver<()>) {
+    let mut unsaved = Vec::new();
+    loop {
+        let _ = messages::deliver(&project, &mut unsaved);
+        // The loop of the pane holds a sender, as for the git thread.
+        let _ = wake.recv_timeout(MESSAGE_PERIOD);
     }
 }
 
@@ -460,6 +476,8 @@ enum Asking {
 struct Watch {
     /// Wakes the git thread: a sync changed a worktree.
     wake: mpsc::Sender<()>,
+    /// Wakes the thread of the messages: a reviewer is stuck.
+    sender: mpsc::Sender<()>,
     /// The worktrees of the work at the last frame.
     worktrees: Worktrees,
     project: Project,
@@ -881,7 +899,9 @@ impl Watch {
         self.main_cells = main_panes(&self.tmux, &self.project, &self.cells);
         self.write_needs_you();
         self.read_config();
-        idle::round(&self.project, &self.tmux, &panes, store);
+        if idle::round(&self.project, &self.tmux, &panes, store) {
+            let _ = self.sender.send(());
+        }
         self.read_title_tip();
         self.state_at = Some(Instant::now());
     }
@@ -1084,14 +1104,18 @@ impl Watch {
             return;
         };
         let tasks = waits::tasks(&self.board, kind, service);
+        let tasks = tasks.iter().map(|item| item.id.clone()).collect();
+        let messages = messages::refused(&self.board).map(|message| message.id);
         let data = ui::wait::WaitChoice {
             kind,
             service: service.to_string(),
             folder: for_person(&tree_folder(&self.project, service)),
-            tasks: tasks.iter().map(|item| item.id.clone()).collect(),
+            tasks,
+            messages: messages.collect(),
             dispatch: self.ship_way() != Ship::Person,
             state: self.project.state(),
             root: self.project.root.clone(),
+            work: self.project.work.clone(),
         };
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
@@ -1357,6 +1381,15 @@ pub fn watch(cwd: &Path) -> Result<()> {
     let waits = Arc::new(Store::new(project.state()));
     let store: GitStore = Arc::new(Mutex::new((BTreeMap::new(), Vec::new(), BTreeMap::new())));
     let (wake, woken) = mpsc::channel();
+    let (sender, added) = mpsc::channel();
+    {
+        let project = Project::new(
+            project.root.clone(),
+            project.config.clone(),
+            project.work.clone(),
+        );
+        std::thread::spawn(move || watch_messages(project, added));
+    }
     {
         let project = Project::new(
             project.root.clone(),
@@ -1373,7 +1406,8 @@ pub fn watch(cwd: &Path) -> Result<()> {
             project.work.clone(),
         );
         let waits = Arc::clone(&waits);
-        std::thread::spawn(move || watch_commits(project, waits));
+        let sender = sender.clone();
+        std::thread::spawn(move || watch_commits(project, waits, sender));
     }
     {
         let project = Project::new(
@@ -1382,7 +1416,8 @@ pub fn watch(cwd: &Path) -> Result<()> {
             project.work.clone(),
         );
         let waits = Arc::clone(&waits);
-        std::thread::spawn(move || watch_pulls(project, waits));
+        let sender = sender.clone();
+        std::thread::spawn(move || watch_pulls(project, waits, sender));
     }
     let newer: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     {
@@ -1404,6 +1439,7 @@ pub fn watch(cwd: &Path) -> Result<()> {
         .unwrap_or_default();
     let mut watch = Watch {
         wake,
+        sender,
         worktrees: BTreeMap::new(),
         runtimes: runtimes(&project.config, &clis),
         project,

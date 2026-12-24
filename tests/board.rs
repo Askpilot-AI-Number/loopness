@@ -67,6 +67,7 @@ fn full_board() -> Board {
             item("B7", "web", "Wait for the design", Status::Blocked),
             item("B8", "api", "Choose a database", Status::You),
         ],
+        ..Board::default()
     }
 }
 
@@ -545,6 +546,7 @@ fn sc311_the_edges_of_the_frame() {
     let board = Board {
         next: 2,
         items: vec![task],
+        ..Board::default()
     };
     let options = Tasks {
         width: 60,
@@ -1074,6 +1076,7 @@ fn long_board() -> Board {
         items: (1..=30)
             .map(|number| item(&format!("B{number}"), "s1", "A task", Status::Planned))
             .collect(),
+        ..Board::default()
     }
 }
 
@@ -1267,6 +1270,7 @@ fn sc510_a_low_pane() {
 mod waits_section {
     use super::{item, long_board, on_branch, pane_list, shop_row, strip};
     use loopness::board::frame::{self, Cell, PaneFrame, Services, Tips, WaitList};
+    use loopness::board::messages::{End, Fact, Message};
     use loopness::board::pull;
     use loopness::board::waits::{self, CommitWait, Kind, PullWait, ReviewerWait, Store, Waits};
     use loopness::board::{Board, Item, Status};
@@ -1319,7 +1323,11 @@ mod waits_section {
     }
 
     fn board_of(items: Vec<Item>) -> Board {
-        Board { next: 9, items }
+        Board {
+            next: 9,
+            items,
+            ..Board::default()
+        }
     }
 
     fn pr_board() -> Board {
@@ -1757,6 +1765,73 @@ mod waits_section {
         assert_eq!(frame::loaders(&shown, None, Duration::ZERO), "");
     }
 
+    /// A message of the board since `since`, with the cause of its last refusal.
+    fn message(id: u32, since: &str, cause: &str) -> Message {
+        Message {
+            id,
+            text: "COMMITTED".to_string(),
+            fact: Fact::Commit,
+            since: since.to_string(),
+            tried: NOW.to_string(),
+            cause: cause.to_string(),
+            alone: false,
+            end: None,
+        }
+    }
+
+    #[test]
+    fn sc604_the_row_of_the_messages() {
+        let mut board = board_of(vec![item("B1", "api", "Login", Status::Pr)]);
+        let mut waits = read(Some(pull(14, 0, 1, 6)));
+        waits.reviewers = vec![stuck("codereview-api")];
+        // A message with no try yet, and a message with an end: no row.
+        let mut ended = message(1, HEAD, "no pane");
+        ended.end = Some(End::Got);
+        board.messages = vec![ended, message(2, HEAD, "")];
+        assert_eq!(waits::rows(&board, &waits, Ship::Ask).len(), 2);
+
+        board
+            .messages
+            .push(message(3, "2026-12-12T11:58:00Z", "no pane"));
+        let row = |board: &Board| waits::rows(board, &waits, Ship::Ask)[0].clone();
+        assert_eq!(row(&board).text, "1 message waits");
+        // The time of the row is the time of the oldest message.
+        board
+            .messages
+            .push(message(4, "2026-12-12T11:57:00Z", "no pane"));
+        assert_eq!(row(&board).text, "2 messages wait");
+        assert_eq!(row(&board).since, "2026-12-12T11:57:00Z");
+
+        let rows = waits::rows(&board, &waits, Ship::Ask);
+        let shown = pane(&board, rows, (60, 40), (0, 0), (false, None));
+        let first = shown.waits_top;
+        assert_eq!(shown.lines[first - 1], " WAITS (3)");
+        let line = &shown.lines[first];
+        assert!(
+            line.starts_with(" ▅ architect       2 messages wait  "),
+            "{line}"
+        );
+        assert!(line.ends_with(" min"), "{line}");
+        assert!(shown.lines[first + 1].starts_with("   codereview-api  idle"));
+        assert!(shown.lines[first + 2].starts_with(" ▅ api             PR 83"));
+        let key = shown.rows.get(&(first + 1)).map(String::as_str);
+        assert_eq!(key, Some("wait:message:architect"));
+        let loaders = frame::loaders(&shown, None, Duration::ZERO);
+        assert!(loaders.contains(&format!("\x1b[{};2H", first + 1)));
+        let tips = Tips {
+            agents: &["architect", "codereview"],
+            opened: &[],
+            runtimes: &Default::default(),
+            board: &board,
+            worktrees: None,
+            base: "origin/main",
+        };
+        assert_eq!(
+            frame::tooltip(5, first + 1, 60, &shown, &tips),
+            "The board cannot type a message to the Architect: show the cause."
+        );
+    }
+
     #[test]
     fn sc591_the_file_of_the_reads() {
         let folder = tempfile::TempDir::new().unwrap();
@@ -2173,6 +2248,8 @@ mod sandbox {
     };
     use loopness::board::frame::{self, Cell, ServiceRow, Services, Tasks};
     use loopness::board::git::{self, State};
+    use loopness::board::messages::{End, Fact};
+    use loopness::board::pull::Event;
     use loopness::board::{Board, Status};
     use loopness::config::{self, Config, Flow};
     use loopness::detect::program::version_at_least;
@@ -3712,6 +3789,131 @@ mod sandbox {
         );
     }
 
+    /// The messages `facts` wait, and 1 try with no session comes: the result is the lines of the loop
+    /// log about them, and the board after the try. B1 of `api` has the status `pr` and the head commit
+    /// `aaa`, B2 is done, and B3 has the status `pr` and no pull request.
+    fn tried(facts: Vec<Fact>) -> (Vec<String>, Board) {
+        let sandbox = project();
+        let server = TmuxServer::new();
+        for (service, title) in [("api", "Login"), ("api", "Docs"), ("web", "Cart")] {
+            success(&board(&sandbox, &["add", service, title]));
+        }
+        let mut saved = file(&sandbox);
+        for (item, status) in saved
+            .items
+            .iter_mut()
+            .zip([Status::Pr, Status::Done, Status::Pr])
+        {
+            item.status = status;
+        }
+        saved.items[0].pull = Some(loopness::board::pull::Seen {
+            branch: "feat/x".to_string(),
+            head: "aaa".to_string(),
+            since: "2026-12-24T10:00:00Z".to_string(),
+            told: Vec::new(),
+        });
+        for (at, fact) in facts.into_iter().enumerate() {
+            loopness::board::messages::add(&mut saved, format!("M{at}"), fact);
+        }
+        let state = sandbox.path("work/shop/.loopness/state");
+        loopness::board::save(&state, &saved).unwrap();
+        let check = || {
+            let output = sandbox.session_as(&server, "work/shop", "architect", &["board", "check"]);
+            success(&output);
+        };
+        check();
+        let after = file(&sandbox);
+        // The second try comes 5 seconds later, not now.
+        check();
+        assert_eq!(file(&sandbox), after);
+        let log = log(&sandbox);
+        let lines = log.lines().filter_map(|line| line.split_once('\t'));
+        let own = lines.filter(|(_, line)| !line.starts_with("board: "));
+        (own.map(|(_, line)| line.to_string()).collect(), after)
+    }
+
+    const NO_SESSION: &str = "the session shop does not run. `loopness` starts it.";
+
+    #[test]
+    fn sc600_each_fact() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let fact = |tasks: &[&str], head: &str, event| Fact::Pull {
+            service: "api".to_string(),
+            tasks: ids(tasks),
+            head: head.to_string(),
+            event,
+        };
+        let checks = |tasks: &[&str], head: &str| fact(tasks, head, Event::Passed);
+        // A merge stays true with a new head commit.
+        let merged = |tasks: &[&str]| fact(tasks, "bbb", Event::Merged);
+
+        let (lines, board) = tried(vec![
+            Fact::Commit,
+            checks(&["B1"], "aaa"),
+            checks(&["B1"], "bbb"),
+            checks(&["B3", "B1"], "aaa"),
+            checks(&["B3"], "aaa"),
+            checks(&["B2"], "aaa"),
+            merged(&["B2", "B1"]),
+            merged(&["B2", "B9"]),
+        ]);
+
+        let refused = |id: u32| format!("board → architect: M{id} (NOT sent: {NO_SESSION})");
+        let dropped = |id: u32, cause: &str| format!("message dropped: M{id} ({cause})");
+        let head = "the pull request has a new head commit";
+        assert_eq!(
+            lines,
+            [
+                refused(0),
+                refused(1),
+                dropped(2, head),
+                refused(3),
+                dropped(4, head),
+                dropped(5, "the task B2 is done"),
+                refused(6),
+                dropped(7, "the task B2 is done, the task B9 is not on the board"),
+            ]
+        );
+        // The IDs are different, and the message that waits has the cause.
+        let left: Vec<(u32, &str)> = board
+            .messages
+            .iter()
+            .filter(|message| message.end.is_none())
+            .map(|message| (message.id, message.cause.as_str()))
+            .collect();
+        assert_eq!(left, [1, 2, 4, 7].map(|id| (id, NO_SESSION)));
+    }
+
+    #[test]
+    fn sc600_no_list_of_the_panes() {
+        // tmux cannot tell that the reviewer works again: the message waits.
+        let (lines, board) = tried(vec![Fact::Reviewer {
+            name: "codereview-api".to_string(),
+            told: 7,
+        }]);
+        assert_eq!(lines.len(), 1, "{lines:#?}");
+        assert!(
+            lines[0].starts_with("board → architect: M0 (NOT sent: tmux "),
+            "{lines:#?}"
+        );
+        assert_eq!(board.messages.len(), 1);
+        assert_eq!(board.messages[0].end, None);
+    }
+
+    #[test]
+    fn sc600_only_messages_that_are_not_true() {
+        let gone = Fact::Pull {
+            service: "api".to_string(),
+            tasks: vec!["B2".to_string()],
+            head: "aaa".to_string(),
+            event: Event::Merged,
+        };
+        let (lines, board) = tried(vec![gone]);
+        assert_eq!(lines, ["message dropped: M0 (the task B2 is done)"]);
+        let ends: Vec<Option<End>> = board.messages.iter().map(|message| message.end).collect();
+        assert_eq!(ends, [Some(End::Dropped)], "a popup can show it");
+    }
+
     #[test]
     fn sc310_the_edges_of_the_commit_check() {
         let sandbox = project();
@@ -3774,35 +3976,6 @@ mod sandbox {
             .find(|item| item.title == "Second")
             .unwrap();
         assert_eq!(second.status, Status::Build);
-
-        // The program of loopness is gone when the check tells the Architect: the loop log tells it.
-        success(&board(&sandbox, &["set", "B2", "ship"]));
-        commit_at("2090-01-03T00:00:00Z", "third.txt");
-        let copy = sandbox.path("copy/loopness");
-        common::copy_program(&copy);
-        sandbox.fake(
-            "git",
-            &format!(
-                "case \"$*\" in *--format=%s*) /bin/rm -f '{}';; esac\nexec '{}' \"$@\"",
-                copy.display(),
-                real.display()
-            ),
-        );
-        let output = process::output(
-            sandbox
-                .command(&copy)
-                .current_dir(sandbox.path("work/shop"))
-                .env("LOOPNESS_AGENT", "architect")
-                .args(["board", "check"]),
-        )
-        .unwrap();
-        sandbox.link("git");
-        success(&output);
-        assert!(
-            log(&sandbox).contains("the COMMITTED message did not start"),
-            "{}",
-            log(&sandbox)
-        );
 
         // The problems of a SHIP task: no service, no folder, and no worktree in a work. The loop log
         // gets each 1 time.

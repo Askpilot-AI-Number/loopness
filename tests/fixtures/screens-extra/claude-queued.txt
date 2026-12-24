@@ -1,0 +1,40 @@
+  one hundred seventy-three
+  one hundred seventy-four
+  one hundred seventy-five
+  one hundred seventy-six
+  one hundred seventy-seven
+  one hundred seventy-eight
+  one hundred seventy-nine
+  one hundred eighty
+  one hundred eighty-one
+  one hundred eighty-two
+  one hundred eighty-three
+  one hundred eighty-four
+  one hundred eighty-five
+  one hundred eighty-six
+  one hundred eighty-seven
+  one hundred eighty-eight
+  one hundred eighty-nine
+  one hundred ninety
+  one hundred ninety-one
+  one hundred ninety-two
+  one hundred ninety-three
+  one hundred ninety-four
+  one hundred ninety-five
+  one hundred ninety-six
+  one hundred ninety-seven
+  one hundred ninety-eight
+  one hundred ninety-nine
+  two hundred
+  two hundred one
+  two hundred two
+
+[37m[100m❯ Message one: reply with ONE.[39m
+
+[37m❯ Message two: reply with TWO.[39m
+[49m  [2m[37m⎿  Queued · ctrl+x ctrl+s to send now[0m
+
+[37m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[2m❯ [39mPress up to edit queued messages[0m
+[37m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [93m⏵⏵ auto mode on [2m[37m(shift+tab to cycle)[0m [2m[37m· esc to interrupt[0m

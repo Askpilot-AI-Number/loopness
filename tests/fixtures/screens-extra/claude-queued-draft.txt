@@ -1,0 +1,40 @@
+  two hundred six
+  two hundred seven
+  two hundred eight
+  two hundred nine
+  two hundred ten
+  two hundred eleven
+  two hundred twelve
+  two hundred thirteen
+  two hundred fourteen
+  two hundred fifteen
+  two hundred sixteen
+  two hundred seventeen
+  two hundred eighteen
+  two hundred nineteen
+  two hundred twenty
+  two hundred twenty-one
+  two hundred twenty-two
+  two hundred twenty-three
+  two hundred twenty-four
+  two hundred twenty-five
+  two hundred twenty-six
+  two hundred twenty-seven
+  two hundred twenty-eight
+  two hundred twenty-nine
+  two hundred thirty
+  two hundred thirty-one
+  two hundred thirty-two
+  two hundred thirty-three
+  two hundred thirty-four
+  two hundred thirty-five
+
+[37m[100m❯ Message one: reply with ONE.[39m
+
+[37m❯ Message two: reply with TWO.[39m
+[49m  [2m[37m⎿  Queued · ctrl+x ctrl+s to send now[0m
+
+[37m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[2m❯ [0ma draft
+[37m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [93m⏵⏵ auto mode on [2m[37m(shift+tab to cycle)[0m

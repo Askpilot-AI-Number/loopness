@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released
+
+- The board does not lose a message to the Architect any more. When the input line of the Architect has your text, when its pane waits for you, or when it has no pane, the message waits. The board tries again each 5 seconds, also after a stop and a start of the session, until the Architect gets the message or until it is not true any more. Before, the board sent `CHECKS PASSED`, `MERGED`, `COMMITTED` and `REVIEWER IDLE` 1 time only (SC598 to SC603, SC605).
+- The section `WAITS` shows such a message with the row `architect  1 message waits`. A click shows the cause and the next step, and the button `Go to the pane`. The popups of a pull request and of a stuck reviewer say that the Architect got a message only after the delivery (SC604).
+- `loopness send` and `loopness broadcast` read a Claude Code with queued messages correctly. Before, they gave the exit code 3 for a message that was in the queue (SC606).
+
 ## 0.7.0 — 2026-12-24
 
 - The board shows what it waits for. The new section `WAITS` above `SERVICES` has 1 row with a moving loader for the pull request of each service with a `pr` task, for example `PR 83: 15 of 21 checks`, and for the commit of each service with a `ship` task. With no wait, the section does not show (SC583 to SC586, SC589 to SC591).

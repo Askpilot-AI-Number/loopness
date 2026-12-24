@@ -1058,6 +1058,9 @@ pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips)
         Some((Kind::Reviewer, name)) => {
             format!("{name} is idle with no report: show its popup, and go to its pane.")
         }
+        Some((Kind::Message, _)) => {
+            "The board cannot type a message to the Architect: show the cause.".to_string()
+        }
         None => row_tip(key, x, width, tips),
     }
 }

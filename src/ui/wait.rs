@@ -6,12 +6,14 @@
 //! of their texts, and `gh` gets the URL only when it is the URL of a pull request.
 //!
 //! The popup of a stuck reviewer has the button `Go to the pane`: the popup ends with the exit code
-//! `GO`, and then the board pane gives the pane of the reviewer the focus.
+//! `GO`, and then the board pane gives the pane of the reviewer the focus. The popup of the messages that
+//! wait for the Architect has the same button.
 
-use crate::board::pull::Event;
-use crate::board::waits::{self, CommitWait, Kind, PullWait, ReviewerWait};
-use crate::board::{self, Item};
-use crate::messaging::log;
+use crate::board::messages::{self, End, Fact, Message};
+use crate::board::pull::{Event, Seen};
+use crate::board::waits::{self, CommitWait, Kind, PullWait, ReviewerWait, Waits};
+use crate::board::{self, Board, Item};
+use crate::messaging::{log, send};
 use crate::review::boxes::{FRAME, LOADER};
 use crate::ui::dialog::{self, Area, BASE, Frame, TEXT, TITLE, fit, heading, row, wrap};
 use crate::ui::sync::count;
@@ -26,18 +28,24 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitChoice {
     pub kind: Kind,
-    /// The service, or the stuck reviewer.
+    /// The service, the stuck reviewer, or `architect` for the messages that wait.
     pub service: String,
     /// The folder of the service for a person.
     pub folder: String,
     /// The IDs of the tasks that wait.
     pub tasks: Vec<String>,
+    /// The IDs of the messages that wait.
+    #[serde(default)]
+    pub messages: Vec<u32>,
     /// The ship way is `ask` or `auto`: the Architect can send a ship dispatch.
     pub dispatch: bool,
     /// The state folder of the session.
     pub state: PathBuf,
     /// The project root: the folder of the `gh` command.
     pub root: PathBuf,
+    /// The work of the session, or None for the main session.
+    #[serde(default)]
+    pub work: Option<String>,
 }
 
 /// The exit code of the popup after `Go to the pane`. `dialog::CLOSE` is the other one.
@@ -59,7 +67,7 @@ const GREY: &str = "38;5;245;48;2;0;0;0";
 pub enum WaitAnswer {
     /// Open on GitHub.
     Open,
-    /// Go to the pane of the reviewer.
+    /// Go to the pane of the reviewer, or of the Architect.
     Go,
     Close,
 }
@@ -67,7 +75,13 @@ pub enum WaitAnswer {
 /// A line of the popup: a text and its color. The popup wraps a long text.
 type Line = (String, &'static str);
 /// The labels at the start of a line. `room` is always larger than a label.
-const LABELS: [&str; 4] = ["Task:    ", "Branch:  ", "Folder:  ", "Services: "];
+const LABELS: [&str; 5] = [
+    "Task:    ",
+    "Branch:  ",
+    "Folder:  ",
+    "Services: ",
+    "Cause:   ",
+];
 
 /// The popup and the last values that it read.
 pub struct WaitPopup {
@@ -79,7 +93,10 @@ pub struct WaitPopup {
     pull: Option<PullWait>,
     commit: Option<CommitWait>,
     reviewer: Option<ReviewerWait>,
-    /// No task of the wait has its status now, or the reviewer is not stuck now.
+    /// The messages that waited while the popup was open, each with its end. For a pull request and a
+    /// reviewer, each message of the board that the popup read.
+    messages: Vec<Message>,
+    /// No task of the wait has its status now, the reviewer is not stuck now, or no message waits now.
     ended: bool,
     /// The seconds east of UTC of the local time zone.
     offset: i64,
@@ -98,6 +115,7 @@ impl WaitPopup {
             pull: None,
             commit: None,
             reviewer: None,
+            messages: Vec::new(),
             ended: false,
             offset,
             opening: None,
@@ -109,19 +127,29 @@ impl WaitPopup {
     pub fn size(data: &WaitChoice) -> (usize, usize) {
         match data.kind {
             Kind::Pull => (90, 34),
-            Kind::Commit => (90, 20),
+            Kind::Commit | Kind::Message => (90, 20),
             Kind::Reviewer => (90, 16),
         }
     }
 
     /// Read the 2 files. When the wait ended, the popup keeps the last read of the wait: a later
-    /// read can be of a different task. A board file that is not valid changes nothing.
+    /// read can be of a different task. A board file that is not valid changes nothing. The board
+    /// writes a message into `board.json`, and then its event into `waits.json`. So the popup reads them
+    /// in the other order: with a new event, it always has the message.
     pub fn read(&mut self) {
-        let Some(status) = self.data.kind.status() else {
-            self.read_reviewer();
+        let waits = waits::load(&self.data.state);
+        let board = board::load(&self.data.state);
+        if self.data.kind == Kind::Reviewer {
+            self.read_reviewer(&waits);
+        }
+        let Ok(board) = board else {
             return;
         };
-        let Ok(board) = board::load(&self.data.state) else {
+        if self.data.kind == Kind::Message {
+            return self.read_messages(&board);
+        }
+        self.track(&board);
+        let Some(status) = self.data.kind.status() else {
             return;
         };
         let own = |item: &Item| self.data.tasks.contains(&item.id);
@@ -134,17 +162,87 @@ impl WaitPopup {
         if self.ended {
             return;
         }
-        let waits = waits::load(&self.data.state);
         self.pull = waits.pull(&self.data.service).cloned();
         self.commit = waits.commit(&self.data.service).cloned();
     }
 
     /// Read the wait of the reviewer. When the wait ended, the popup keeps its last values.
-    fn read_reviewer(&mut self) {
-        let waits = waits::load(&self.data.state);
+    fn read_reviewer(&mut self, waits: &Waits) {
         let found = waits.reviewer(&self.data.service).cloned();
         self.ended = found.is_none();
         self.reviewer = found.or(self.reviewer.take());
+    }
+
+    /// Read each message of the board: it replaces the last read of the same fact. A message that waited
+    /// and that the file does not have now is delivered: each other end stays in the file for a time
+    /// (`messages.rs`).
+    fn track(&mut self, board: &Board) {
+        self.messages
+            .retain(|old| !board.messages.iter().any(|new| new.fact == old.fact));
+        for old in &mut self.messages {
+            old.end.get_or_insert(End::Got);
+        }
+        self.messages.extend(board.messages.iter().cloned());
+    }
+
+    /// The text `text` about the message with the word `word` when the Architect did not get it. None:
+    /// the Architect got it. `own` finds the message.
+    fn not_got(&self, word: &str, own: impl Fn(&Message) -> bool) -> Option<String> {
+        let found = self.messages.iter().rev().find(|message| own(message))?;
+        match found.end {
+            None => Some(waits_text(word)),
+            Some(End::Got) => None,
+            Some(End::Stays) => Some(format!(
+                "The board typed {word} into the input line of the Architect, and its CLI did not take it."
+            )),
+            Some(End::Dropped) => Some(format!(
+                "The message {word} is not true any more: loopness does not send it."
+            )),
+        }
+    }
+
+    /// `The Architect got CHECKS PASSED.` for the event `event` of `pull` with the name `word`, after the
+    /// delivery only.
+    fn told(&self, pull: &PullRequest, event: Event, word: &str) -> String {
+        // After a drop, the event has no message. Then the next read of the pull request makes a new one,
+        // and the drop does not count any more.
+        let has_message = |seen: &Seen| seen.told.contains(&event);
+        let open = self.seen(pull).any(|seen| !has_message(seen));
+        let own = |message: &Message| {
+            matches!(&message.fact, Fact::Pull { service, head, event: own, .. }
+                if *service == self.data.service && *head == pull.head && *own == event)
+                && (open || message.end != Some(End::Dropped))
+        };
+        self.not_got(word, own).unwrap_or_else(|| match open {
+            true => waits_text(word),
+            false => format!("The Architect got {word}."),
+        })
+    }
+
+    /// What the board keeps about the head commit of `pull`, for each task.
+    fn seen(&self, pull: &PullRequest) -> impl Iterator<Item = &Seen> {
+        let seen = self.items.iter().filter_map(|item| item.pull.as_ref());
+        seen.filter(|seen| seen.head == pull.head)
+    }
+
+    /// Read the messages that waited at the click, and each one that waits now. After the end of the
+    /// wait, the popup keeps them.
+    fn read_messages(&mut self, board: &Board) {
+        if self.ended {
+            return;
+        }
+        let waiting: Vec<u32> = messages::refused(board).map(|message| message.id).collect();
+        self.ended = waiting.is_empty();
+        for new in &board.messages {
+            let old = self.messages.iter_mut().find(|old| old.id == new.id);
+            match old {
+                Some(old) => old.clone_from(new),
+                None if waiting.contains(&new.id) || self.data.messages.contains(&new.id) => {
+                    self.messages.push(new.clone());
+                }
+                None => {}
+            }
+        }
     }
 
     /// Open the pull request in the browser, in a thread: `gh` asks GitHub first. 1 `gh` runs at a
@@ -181,10 +279,9 @@ impl WaitPopup {
         self.pull.as_ref()?.of(&items)
     }
 
-    /// True when the Architect got `CHECKS NONE` for the head commit of `pull`.
+    /// True when the board has the event `CHECKS NONE` for the head commit of `pull`.
     fn told_no_check(&self, pull: &PullRequest) -> bool {
-        let seen = self.items.iter().filter_map(|item| item.pull.as_ref());
-        seen.filter(|seen| seen.head == pull.head)
+        self.seen(pull)
             .any(|seen| seen.told.contains(&Event::NoCheck))
     }
 
@@ -206,7 +303,9 @@ impl WaitPopup {
             Kind::Pull => self.pull_lines(now),
             Kind::Commit => self.commit_lines(now),
             Kind::Reviewer => self.reviewer_lines(now),
+            Kind::Message => self.message_lines(now),
         };
+        let next = self.restart().unwrap_or_else(|| next.to_string());
         add(&mut body, &lines, room);
         if let Some(pull) = self.pull() {
             for part in check_rows(&pull.checks, room, now, elapsed) {
@@ -214,21 +313,32 @@ impl WaitPopup {
             }
         }
         body.push(row(&[]));
-        if !self.ended {
-            add(&mut body, &[(format!("Next: {next}"), TEXT)], room);
-        }
+        add(&mut body, &self.next_lines(&next), room);
         if let Some(error) = &self.error {
             let text = format!("The browser did not open: {error}");
             add(&mut body, &[(text, RED)], room);
         }
         body.push(row(&[]));
         let open: &[(i32, &str)] = match (self.data.kind, self.url()) {
-            (Kind::Reviewer, _) => &[(OPEN_AREA, "Go to the pane")],
+            (Kind::Reviewer | Kind::Message, _) => &[(OPEN_AREA, "Go to the pane")],
             (_, Some(_)) => &[(OPEN_AREA, "Open on GitHub")],
             (_, None) => &[],
         };
         let close = [(CLOSE_AREA, "Close")];
         fit(body, Vec::new(), open, &close, width, height)
+    }
+
+    /// The next step `next`. A message that waits also tells the next try. No line after the end of the
+    /// wait.
+    fn next_lines(&self, next: &str) -> Vec<Line> {
+        if self.ended {
+            return Vec::new();
+        }
+        let mut lines = vec![(format!("Next: {next}"), TEXT)];
+        if self.data.kind == Kind::Message && next != TRIES_AGAIN {
+            lines.push((TRIES_AGAIN.to_string(), TEXT));
+        }
+        lines
     }
 
     /// The first line: `text`, or the end of the wait. Then 1 line for each task. After the end of the
@@ -265,7 +375,10 @@ impl WaitPopup {
         let items: Vec<&Item> = self.items.iter().collect();
         let pull = self.pull();
         let (text, next) = match pull {
-            Some(pull) => pull_text(pull, self.told_no_check(pull)),
+            Some(pull) => {
+                let told = |event, word: &str| self.told(pull, event, word);
+                pull_text(pull, self.told_no_check(pull), told)
+            }
             None => (
                 format!(
                     "The board waits for the pull request of {}.",
@@ -341,10 +454,92 @@ impl WaitPopup {
             true => String::new(),
             false => self.since(&wait.since, now),
         };
-        let told = self.clock(&wait.told, "Message to the Architect: ", "");
+        // The message can wait for a long time: its last try is the delivery. With no message in the file,
+        // it arrived at the first try, at the time of the mark.
+        let own = |message: &Message| message.fact.is_of(&wait);
+        let message = self.messages.iter().rev().find(|message| own(message));
+        let tried = message.map(|message| &message.tried);
+        let time = tried.filter(|tried| !tried.is_empty());
+        let told = self.not_got("REVIEWER IDLE", own).unwrap_or_else(|| {
+            let time = time.unwrap_or(&wait.told);
+            self.clock(time, "Message to the Architect: ", "")
+        });
         lines.push((format!("{since}{told}"), TEXT));
         let next = "the Architect reads the pane, finds the run that hangs, and tells the reviewer to stop it and continue. Loopness never closes the reviewer.";
         (lines, next)
+    }
+
+    /// The lines of the messages that wait for the Architect, and the next step. After the end of the
+    /// wait, the result of the messages is in the place of the cause.
+    fn message_lines(&self, now: i64) -> (Vec<Line>, &'static str) {
+        if self.ended {
+            return (self.message_results(), "");
+        }
+        let waiting = self.messages.iter().filter(|message| message.end.is_none());
+        let waiting: Vec<&Message> = waiting.collect();
+        let text = match waiting.len() {
+            1 => "1 message for the Architect, and it cannot type it.".to_string(),
+            count => format!("{count} messages for the Architect, and it cannot type them."),
+        };
+        let mut lines = vec![(format!("The board has {text}"), TITLE)];
+        // Each try has all the messages: the newest one has the cause of the last try.
+        let last = waiting.last();
+        let cause = last.map_or("", |message| message.cause.as_str());
+        lines.push((format!("Cause:   {cause}"), TEXT));
+        lines.push((self.message_times(&waiting, Some(now)), TEXT));
+        lines.push((String::new(), TEXT));
+        lines.extend(waiting.iter().map(|message| (message.text.clone(), TEXT)));
+        (lines, next_step(cause))
+    }
+
+    /// The next step for a message that waits when no agent has a pane: `loopness pane open` gives an
+    /// error then. The session of a work has its own stop: `loopness --stop` stops the main session.
+    fn restart(&self) -> Option<String> {
+        let waiting = |message: &&Message| message.end.is_none();
+        let last = self.messages.iter().rfind(waiting)?;
+        if self.data.kind != Kind::Message || !last.alone {
+            return None;
+        }
+        let work = self.data.work.as_ref();
+        let work = work.map_or(String::new(), |work| format!(" --work {work}"));
+        Some(format!(
+            "run `loopness{work} --stop`, then `loopness{work}`: the start restores the Architect."
+        ))
+    }
+
+    /// The end of each message: first the messages that the Architect got.
+    fn message_results(&self) -> Vec<Line> {
+        let mut lines = vec![("The wait ended.".to_string(), TITLE)];
+        for (end, color) in [(End::Got, GREEN), (End::Stays, RED), (End::Dropped, TEXT)] {
+            let own = self
+                .messages
+                .iter()
+                .filter(|message| message.end == Some(end));
+            let own: Vec<&Message> = own.collect();
+            if own.is_empty() {
+                continue;
+            }
+            lines.push((end_text(end, own.len()), color));
+            lines.push((self.message_times(&own, None), TEXT));
+            lines.push((String::new(), TEXT));
+            lines.extend(own.iter().map(|message| (message.text.clone(), TEXT)));
+            lines.push((String::new(), TEXT));
+        }
+        lines
+    }
+
+    /// `Since:   12:01 (3 min).  Last try: 12:04:10.` for `messages`. With no `now`, the wait ended, and
+    /// its time does not go on.
+    fn message_times(&self, messages: &[&Message], now: Option<i64>) -> String {
+        let since = messages.iter().map(|message| message.since.as_str()).min();
+        let tried = messages.iter().map(|message| message.tried.as_str()).max();
+        let clock = log::parse_stamp(since.unwrap_or_default()).map_or(String::new(), |time| {
+            let clock = log::local_time(time, self.offset);
+            let span = now.map(|now| format!(" ({})", waits::span(now - time)));
+            let span = span.unwrap_or_default();
+            format!("Since:   {}{span}.  ", &clock[11..16])
+        });
+        clock + &self.clock(tried.unwrap_or_default(), "Last try: ", "")
     }
 
     /// `Since 11:39 (22 min).  ` in the local time, or an empty text for a text that is not a time.
@@ -367,7 +562,7 @@ impl WaitPopup {
     pub fn answer(&self, input: &[u8], areas: &[(i32, Area)]) -> (Option<WaitAnswer>, Vec<u8>) {
         let (events, rest) = dialog::events(input);
         let (open, keys) = match self.data.kind {
-            Kind::Reviewer => (WaitAnswer::Go, *b"gG"),
+            Kind::Reviewer | Kind::Message => (WaitAnswer::Go, *b"gG"),
             _ => (WaitAnswer::Open, *b"oO"),
         };
         for event in events {
@@ -381,6 +576,38 @@ impl WaitPopup {
         }
         (None, rest)
     }
+}
+
+/// The last line below the next step. For a cause with no known step, it is the next step.
+const TRIES_AGAIN: &str = "The board tries again each 5 seconds.";
+
+/// The next step of a person for a message that waits with the cause `cause`.
+fn next_step(cause: &str) -> &'static str {
+    match cause {
+        send::TEXT => "submit or delete the text in the input line of the Architect.",
+        send::WAITS_FOR_PERSON => "answer the question in the pane of the Architect.",
+        send::ENDED | send::NO_PANE => "run `loopness pane open architect`.",
+        _ => TRIES_AGAIN,
+    }
+}
+
+/// The result of `count` messages with the end `end`.
+fn end_text(end: End, count: usize) -> String {
+    let (one, more) = match end {
+        End::Got => (
+            "The Architect got the message.",
+            "The Architect got the messages.",
+        ),
+        End::Stays => (
+            "The text is in the input line of the Architect, and its CLI did not take it.",
+            "The texts are in the input line of the Architect, and its CLI did not take them.",
+        ),
+        End::Dropped => (
+            "The message is not true any more: loopness does not send it.",
+            "The messages are not true any more: loopness does not send them.",
+        ),
+    };
+    if count == 1 { one } else { more }.to_string()
 }
 
 /// The text with no control character: a text of a file can have an escape sequence.
@@ -412,9 +639,18 @@ fn add(body: &mut Vec<String>, lines: &[Line], room: usize) {
     }
 }
 
-/// What the board waits for in the state of `pull`, and the next step. `no_check`: the Architect got
-/// `CHECKS NONE`.
-fn pull_text(pull: &PullRequest, no_check: bool) -> (String, &'static str) {
+/// The text for the message with the word `word` before the Architect gets it.
+fn waits_text(word: &str) -> String {
+    format!("The message {word} waits for the Architect.")
+}
+
+/// What the board waits for in the state of `pull`, and the next step. `no_check`: the event is
+/// `CHECKS NONE`. `told` gives the text about the delivery of an event.
+fn pull_text(
+    pull: &PullRequest,
+    no_check: bool,
+    told: impl Fn(Event, &str) -> String,
+) -> (String, &'static str) {
     let number = pull.number;
     match (pull.state, pull.result()) {
         (PullState::Merged, _) => (
@@ -426,7 +662,10 @@ fn pull_text(pull: &PullRequest, no_check: bool) -> (String, &'static str) {
             "a person or the Architect decides. The Architect gets no message for this state.",
         ),
         (PullState::Open, Checks::None) if no_check => (
-            format!("Pull request {number} has no check. The Architect got CHECKS NONE."),
+            format!(
+                "Pull request {number} has no check. {}",
+                told(Event::NoCheck, "CHECKS NONE")
+            ),
             "the Architect merges the pull request, and the task ends.",
         ),
         (PullState::Open, Checks::None) => (
@@ -438,13 +677,17 @@ fn pull_text(pull: &PullRequest, no_check: bool) -> (String, &'static str) {
             "the Architect gets CHECKS PASSED or CHECKS FAILED, and continues the loop.",
         ),
         (PullState::Open, Checks::Passed) => (
-            format!("The checks of pull request {number} passed. The Architect got CHECKS PASSED."),
+            format!(
+                "The checks of pull request {number} passed. {}",
+                told(Event::Passed, "CHECKS PASSED")
+            ),
             "the Architect merges the pull request, and the task ends.",
         ),
         (PullState::Open, Checks::Failed(names)) => (
             format!(
-                "{} of pull request {number} failed. The Architect got CHECKS FAILED.",
-                waits::checks(names.len())
+                "{} of pull request {number} failed. {}",
+                waits::checks(names.len()),
+                told(Event::Failed, "CHECKS FAILED")
             ),
             "the Architect sends the cause to the service. After a push, the checks run again.",
         ),

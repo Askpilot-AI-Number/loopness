@@ -5,6 +5,7 @@
 //! folder of the session. Only the popup reads the file. A repository can change the file: a file
 //! that is not valid is the same as no file, and the popup shows no control character of it.
 
+use crate::board::messages::{self, RECIPIENT};
 use crate::board::{Board, Item, Status, now, pull};
 use crate::config::Ship;
 use crate::messaging::log;
@@ -32,21 +33,28 @@ pub enum Kind {
     /// The report of a stuck reviewer (`idle.rs`). It has the name of the reviewer in the place of the
     /// service.
     Reviewer,
+    /// The input line of the Architect: a message of the board waits for it (`messages.rs`).
+    Message,
 }
 
 impl Kind {
-    /// The status of the tasks that wait. A stuck reviewer has no task of its own.
+    /// The status of the tasks that wait. A stuck reviewer and a message have no task of their own.
     pub fn status(self) -> Option<Status> {
         match self {
             Kind::Pull => Some(Status::Pr),
             Kind::Commit => Some(Status::Ship),
-            Kind::Reviewer => None,
+            Kind::Reviewer | Kind::Message => None,
         }
     }
 
     /// The name of the kind in a row key.
     fn name(self) -> &'static str {
-        self.status().map_or("reviewer", Status::name)
+        match self {
+            Kind::Reviewer => "reviewer",
+            Kind::Message => "message",
+            Kind::Pull => Status::Pr.name(),
+            Kind::Commit => Status::Ship.name(),
+        }
     }
 
     /// The key of the row of `service`: `wait:pr:api`.
@@ -58,7 +66,7 @@ impl Kind {
 /// The kind and the service of the row key `key`. None: the key of a different row.
 pub fn of_key(key: &str) -> Option<(Kind, &str)> {
     let (name, service) = key.strip_prefix(KEY)?.split_once(':')?;
-    let kind = [Kind::Pull, Kind::Commit, Kind::Reviewer]
+    let kind = [Kind::Pull, Kind::Commit, Kind::Reviewer, Kind::Message]
         .into_iter()
         .find(|kind| kind.name() == name)?;
     Some((kind, service))
@@ -263,8 +271,24 @@ pub struct Row {
     pub stuck: bool,
 }
 
-/// The rows of `WAITS`: 1 row for each stuck reviewer, 1 row for each service with a `pr` task, then 1
-/// row for each service with a `ship` task. `ship`: the ship way of the session.
+/// The row of the messages to the Architect that wait after a refusal, with the time of the oldest one.
+fn message_row(board: &Board) -> Option<Row> {
+    let since = messages::refused(board).map(|message| &message.since);
+    let text = match messages::refused(board).count() {
+        1 => "1 message waits".to_string(),
+        count => format!("{count} messages wait"),
+    };
+    Some(Row {
+        key: Kind::Message.key(RECIPIENT),
+        name: RECIPIENT.to_string(),
+        text,
+        since: since.min()?.clone(),
+        stuck: false,
+    })
+}
+
+/// The rows of `WAITS`: the row of the messages that wait, 1 row for each stuck reviewer, 1 row for each
+/// service with a `pr` task, then 1 row for each service with a `ship` task. `ship`: the ship way of the session.
 pub fn rows(board: &Board, waits: &Waits, ship: Ship) -> Vec<Row> {
     let row = |kind: Kind, service: String| {
         let items = tasks(board, kind, &service);
@@ -298,7 +322,11 @@ pub fn rows(board: &Board, waits: &Waits, ship: Ship) -> Vec<Row> {
                 .map(move |service| (kind, service))
         })
         .map(|(kind, service)| row(kind, service));
-    stuck.chain(tasks).collect()
+    message_row(board)
+        .into_iter()
+        .chain(stuck)
+        .chain(tasks)
+        .collect()
 }
 
 /// The tasks of `service` that wait for `kind`.

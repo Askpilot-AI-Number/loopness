@@ -1,8 +1,9 @@
 //! The pull requests of the `pr` tasks (`docs/scenarios/ship.md`): the read of the pull request of
 //! a service, the messages of the board to the Architect, and the status changes of the ship loop.
 
+use crate::board::messages::{self, Fact};
 use crate::board::waits::{PullWait, Store};
-use crate::board::{Board, Item, Status, change, load, now, prune_done, tell_architect};
+use crate::board::{Board, Item, Status, change, load, now, prune_done};
 use crate::config::Flow;
 use crate::messaging::log;
 use crate::session::Project;
@@ -21,7 +22,7 @@ pub struct Seen {
     /// The head commit, and the time of its first read.
     pub head: String,
     pub since: String,
-    /// The events of this head commit that the Architect got.
+    /// The events of this head commit that have a message to the Architect.
     #[serde(default)]
     pub told: Vec<Event>,
 }
@@ -191,14 +192,14 @@ fn event(service: &str, pull: &PullRequest, waits: bool) -> Option<(Event, Strin
 }
 
 /// `Board item B1.`, or `Board items B1, B2.`
-fn items_text(ids: &[String]) -> String {
+pub fn items_text(ids: &[String]) -> String {
     let noun = if ids.len() == 1 { "item" } else { "items" };
     format!("Board {noun} {}.", ids.join(", "))
 }
 
-/// Write the read of `pull` into the `pr` tasks of `service` whose work it can have. The result is
-/// the line for the Architect when the pull request has an event that the Architect did not get, and
-/// the read for the section `WAITS`.
+/// Write the read of `pull` into the `pr` tasks of `service` whose work it can have. When the pull
+/// request has an event that the Architect did not get, the board gets a message for it. The result is
+/// the text of that message, and the read for the section `WAITS`.
 fn update(
     project: &Project,
     board: &mut Board,
@@ -217,11 +218,20 @@ fn update(
         item.pull = Some(seen.clone());
         ids.push(item.id.clone());
     }
+    messages::join(board, service, &pull.head, &ids);
     // The tasks can change between the read of the pull request and this write, and the pull request
     // can be older than the work of each task.
-    let line = new
-        .filter(|_| !ids.is_empty())
-        .map(|(_, line)| format!("{line} {}", items_text(&ids)));
+    let line = new.filter(|_| !ids.is_empty()).map(|(event, line)| {
+        let line = format!("{line} {}", items_text(&ids));
+        let fact = Fact::Pull {
+            service: service.to_string(),
+            tasks: ids.clone(),
+            head: pull.head.clone(),
+            event,
+        };
+        messages::add(board, line.clone(), fact);
+        line
+    });
     let wait = PullWait {
         tasks: ids,
         since: seen.since,
@@ -244,8 +254,8 @@ fn problem(board: &mut Board, service: &str, cause: &str) -> Vec<String> {
 }
 
 /// 1 round of the watch: read the pull request of each service with a `pr` task, 1 time for each
-/// service. The Architect gets 1 message with 1 line for each event, and the loop log gets 1 line
-/// for each event. No task changes its status. `waits` gets each read.
+/// service. The board gets a message for the Architect for each event, and the loop log gets 1 line for
+/// each event. No task changes its status. `waits` gets each read.
 pub fn round(project: &Project, waits: &Store) -> Result<()> {
     let state = project.state();
     let reads: Vec<(String, Result<Read>)> = services(&load(&state)?)
@@ -293,17 +303,8 @@ pub fn round(project: &Project, waits: &Store) -> Result<()> {
     for note in notes {
         log::write(&state, &note);
     }
-    if lines.is_empty() {
-        return Ok(());
-    }
     for line in &lines {
         log::write(&state, &format!("pull request seen: {line}"));
-    }
-    if let Err(error) = tell_architect(project, &lines.join("\n")) {
-        log::write(
-            &state,
-            &format!("pull request seen: the message did not start: {error:#}"),
-        );
     }
     Ok(())
 }
@@ -367,6 +368,17 @@ pub fn own_merge(state: &Path, service: &str, own: bool) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// The Architect did not get `event` of the head commit `head` of `service`: the next read of the pull
+/// request gives the message again when it is true then.
+pub fn forget(items: &mut [Item], service: &str, head: &str, event: Event) {
+    let own = items.iter_mut().filter(|item| item.service == service);
+    for seen in own.filter_map(|item| item.pull.as_mut()) {
+        if seen.head == head {
+            seen.told.retain(|told| *told != event);
+        }
+    }
 }
 
 /// The end of the `pr` tasks of `service`: `done` in the trunk flow, `integrated` in the integration

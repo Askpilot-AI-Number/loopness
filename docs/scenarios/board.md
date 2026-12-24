@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC580 to SC582 also have tests in `src/ui/dialog.rs`, which run on each system, and SC582 has 1 test in `tests/dialog.rs`. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`. SC583 to SC594 and SC596 are in `tests/board.rs` and `tests/dialog.rs` (the tests with no tmux) and in `tests/ship.rs` (the tests with a session). SC594 also has 1 test in `tests/restore.rs` and 1 in `tests/config.rs`. SC595 is in `tests/instructions.rs`.
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC580 to SC582 also have tests in `src/ui/dialog.rs`, which run on each system, and SC582 has 1 test in `tests/dialog.rs`. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`. SC583 to SC594 and SC596 are in `tests/board.rs` and `tests/dialog.rs` (the tests with no tmux) and in `tests/ship.rs` (the tests with a session). SC598 to SC605 are in the same files, and SC598 and SC604 also have 1 test in `src/board/messages.rs`. SC604 also has 1 test in `tests/works.rs`. SC594 also has 1 test in `tests/restore.rs` and 1 in `tests/config.rs`. SC595 is in `tests/instructions.rs`.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -405,7 +405,6 @@ Given a SHIP task of `api`
 When the commit check runs
 Then for a task of a folder with no commit at the state `ship`, only a later commit moves the task to done
 And a task that is not SHIP any more when the check writes the board stays as it is
-And when the program of Loopness is gone, the loop log tells that the COMMITTED message did not start
 And a task of a service that is not in the project gives 1 line in the loop log
 And a task of a folder that does not exist gives 1 line in the loop log
 And a task of a work with no worktree of its service gives 1 line in the loop log
@@ -862,7 +861,7 @@ And a terminal that is too low for the buttons and 1 row shows the first row, wi
 
 The board waits for events of other systems, and then it tells the Architect: the checks of a pull request, a merge, a commit of the person. The section `WAITS` shows each such wait. These are its rules (2026-12-23):
 
-- **The rows:** 1 row for each stuck reviewer, then 1 row for each service with a `pr` task, then 1 row for each service with a `ship` task. A row has the loader, the service, a short text and the time of the wait. The row of a stuck reviewer is red. It has no loader, because nothing works there, and its text has the time. With no wait, the section does not show.
+- **The rows:** 1 row for the messages to the Architect that wait (SC604), then 1 row for each stuck reviewer, then 1 row for each service with a `pr` task, then 1 row for each service with a `ship` task. A row has the loader, the service, a short text and the time of the wait. The row of a stuck reviewer is red. It has no loader, because nothing works there, and its text has the time. With no wait, the section does not show.
 - **The place:** directly above the title `SERVICES`. The task list gets fewer rows.
 - **The limit:** the section with its title has 1/4 of the rows of the pane at most, and 1 row below its title at least. With more waits, its rows scroll as the rows of the services, and the last row tells the lines above and below. So a low pane shows 1 wait and that row. The wheel moves the list below the pointer.
 - **The loader** is the loader of the review box: the same characters, 1 frame each 150 ms. The board writes only the cells of the loaders for a frame. It starts no process and reads nothing for it.
@@ -880,6 +879,7 @@ The board waits for events of other systems, and then it tells the Architect: th
 | `ship` task with `ship = person`, or in a work | `your commit` |
 | `ship` task with `ask` or `auto` | `the ship dispatch, or your commit` |
 | A stuck reviewer | `idle for 34 min` |
+| A message to the Architect that the board cannot type | `1 message waits`, or `2 messages wait` |
 
 - **The time** counts from the first read of the head commit, from the status `ship`, or from the status `pr`. In a narrow pane, the time goes away first, then the end of the text.
 - **`waits.json`** in the state folder has the result of the last read of each pull request and of each folder with a `ship` task, the stuck reviewers, and the last work of each service with a review. The board pane writes it when a read changed it. At its start, it keeps only the last work of the services. The popup reads it each second. The popup never calls GitHub for the checks.
@@ -973,7 +973,7 @@ A reviewer that is idle with no report stops the loop, and nobody sees it. On 20
 - **A service pane that goes:** its options go with it. So the board keeps the state and the end of the last work of each service with a review in `waits.json`. When a pane closes or its CLI ends in a turn, that work ended now. When an idle pane closes, the end of its last turn stays. A new board pane reads the list. A pane that closed while no board ran could work until then, so the idle time starts at the first read of the new board.
 - **Parts mode:** the runner writes the last time that it was alive into `state.json`. The idle time does not start before that time. A runner that ended with no result does not hide a stuck reviewer.
 - **Solo mode:** the reviewer runs the gate itself, and Loopness does not know that it runs. So a gate that hangs also gives the message.
-- **The message** goes to the Architect 1 time for each idle period: `REVIEWER IDLE codereview-api: idle for 30 minutes, and its review is not complete. Services: api (idle).` The pane option `@loopness-review-idle-told` of the reviewer has the time of the message, so a new board pane does not send it again. When tmux gives an error for that option, the board sends no message, and it tries again at the next read. Loopness never closes and never restarts the reviewer.
+- **The message** goes to the Architect 1 time for each idle period: `REVIEWER IDLE codereview-api: idle for 30 minutes, and its review is not complete. Services: api (idle).` The pane option `@loopness-review-idle-told` of the reviewer has the time of the message, so a new board pane does not send it again. When tmux gives an error for that option, or when the board file does not take the message, the board sends no message, and it tries again at the next read. Loopness never closes and never restarts the reviewer.
 - The board pane does the check. A closed board does no check.
 
 ### SC592 — A stuck reviewer
@@ -984,6 +984,7 @@ Then the Architect gets `REVIEWER IDLE codereview-api: idle for 30 minutes, and 
 And the board shows the red row `codereview-api  idle for 30 min` with no loader in `WAITS`, above the other waits
 And the loop log has 1 line `reviewer idle: ...` for it
 And a new board pane does not send the message again
+And when the board ends before the message is in `board.json`, the next board sends it 1 time
 And 2 stuck reviewers give 1 message with 2 lines
 
 ### SC593 — A reviewer that is not stuck
@@ -1020,3 +1021,92 @@ And a click on `Go to the pane`, or the key `g`, shows the pane of the reviewer,
 And when the reviewer works again while the popup is open, the popup shows `The wait ended.`, and it stays open until Close
 And when the pane of the reviewer is gone, `Go to the pane` gives an error in the message row of the board
 And a control character in `waits.json` does not go to the terminal
+
+## A message that waits
+
+The board tells the Architect about a commit, the checks, a merge and a stuck reviewer. Before, it sent each message 1 time. When the input line of the Architect had text, the message was lost. These are the rules (2026-12-24):
+
+- **The list:** a message waits in `board.json` until the CLI of the Architect took it, or until it is not true any more. The change of a task and its message go into the file in 1 write.
+- **1 place sends:** the board pane, 1 try at a time, with the lock of `loopness send`. All the messages that wait go in 1 text, 1 line for each, in their order. `loopness board check` also makes 1 try, because it can run with no board pane.
+- **The tries:** the first try comes at once. After a refusal, the next try comes 5 seconds later, with no end. A refusal is an exit code 2, 4 or 6 of `send`. When the text stays in the input line (exit code 3), no other try comes: it would type the text 2 times.
+- **The input line:** the board types only into an empty input line that it sees. A CLI that starts shows none. After a refusal, the board also waits for `settle_ms` of the CLI and looks again.
+- **Still true:** before each try, the board checks each message. `CHECKS ...` is true while a task of the pull request has the status `pr` with the same head commit. `MERGED` is true while a task has the status `pr`. A task that gets `pr` later with the same head commit counts too: each read of the pull request puts it into the message that waits. After a drop, the event can come again: the next read makes the message again when it is true then. `REVIEWER IDLE` is true while the reviewer is stuck in the same idle period, and its text gets the idle time of that moment. `COMMITTED` stays true.
+- **The loop log** has 1 line for the first refusal of a message, and 1 line for its end. The tries between them give no line.
+- **The row and the popup:** the row shows after the first refusal. A message with an end stays in the file for 1 minute, so an open popup can show the end. Only a message that arrives at the first try goes at once. A `REVIEWER IDLE` message that arrived stays while the reviewer is stuck in the same idle period: its popup shows the time of the delivery.
+- **The other popups:** the popup of a pull request and of a stuck reviewer say that the Architect got the message only after the delivery. The board writes a message into `board.json` before it writes the event into `waits.json`, and the popup reads the 2 files in the other order. A message that the CLI did not submit stays in the file while its checks or its idle period are the present ones.
+- **The board file takes no write**, for example with a full disk: before each paste, the board writes the time of the try. If that write fails, it types nothing. If the write of the result fails, the board keeps the result, and it sends nothing before the file takes it.
+- **The mark of a stuck reviewer:** the message goes into `board.json` first, then its mark into the pane of the reviewer. The message waits for the mark. A board that finds the message with no mark sets the mark, and adds no second message.
+- When a process stops between the paste and the write of the result, the message can come 2 times. A stop at a different point does not lose it.
+
+### SC598 — A draft in the input line of the Architect
+
+Given a `pr` task of `api`, and the text `hello` of a person in the input line of the Architect
+When all checks of the pull request pass
+Then the board types nothing, and `hello` stays in the input line
+And after the person submits the text, the Architect gets the line `CHECKS PASSED` 1 time, in 10 seconds or less
+And when the board file takes no write before the paste, the board types nothing, and the message arrives 1 time after the file takes a write
+And when the board file takes no write after the paste, the Architect gets the message 1 time, and the loop log has 1 line for its end
+
+### SC599 — A pane that is not ready
+
+Given a message of the board, and the pane of the Architect shows a question
+When the board tries to send it
+Then the message waits, and the Architect gets it 1 time after the question goes
+And the same is true when the CLI of the pane ended, and when the Architect has no pane
+And a CLI that starts gets no text before it shows its input line
+And when the pane changes in the time `settle_ms` of the CLI, the board types nothing, and the message waits
+
+### SC600 — A message that is not true any more
+
+Given the message `MERGED` waits
+When the Architect runs `loopness pr merge api`, and then the input line is empty
+Then the board does not send the message, and the loop log has 1 line `message dropped: <text> (the task B1 is done)`
+And a `CHECKS ...` message goes in the same way after a new head commit
+And while B1 waits, B2 gets `pr` with the same head commit, and then B1 ends: the message stays, with the text `Board items B1, B2.`
+And when the last task leaves `pr`, and then comes back with the same head commit, the message comes again
+And a `REVIEWER IDLE` message goes when the reviewer works again, and when its pane closes
+And when tmux gives no list of the panes, a `REVIEWER IDLE` message waits
+
+### SC601 — 2 messages
+
+Given a draft in the input line of the Architect
+When all checks of `api` pass, and then the reviewer of `web` is stuck
+Then after the draft goes, the Architect gets 1 message with the 2 lines, in their order
+And the line `REVIEWER IDLE` has the idle time of the delivery
+And the loop log has 1 line for the first refusal of each message and 1 line for the end of each message
+
+### SC602 — A stop and a start
+
+Given the message `CHECKS PASSED` waits
+When the session stops and starts again
+Then the Architect gets the message 1 time
+
+### SC603 — A CLI that does not submit
+
+Given a CLI of the Architect that keeps the text in its input line after 3 Enter presses
+When the board sends a message
+Then the text is in the input line 1 time, and the board does not type it again
+And the loop log line has `(NOT submitted)`
+
+### SC604 — The row and the popup
+
+Given a message waits
+When a person looks at the board
+Then `WAITS` has the row `architect  1 message waits` above the other rows, with a moving loader and the time of the oldest message
+And a click opens a popup with the cause, the time, the last try, the messages and the next step for that cause
+And `Go to the pane`, or the key `g`, shows the pane of the Architect
+And after the delivery, the row goes away, and the open popup shows `The wait ended.` and `The Architect got the message.`
+And for a message that is not true any more, the popup shows `The message is not true any more: loopness does not send it.`
+And while a `CHECKS ...` message waits, the popup of its pull request shows `The checks of pull request 7 passed. The message CHECKS PASSED waits for the Architect.`, and after the delivery it shows `The Architect got CHECKS PASSED.`
+And the popup of a stuck reviewer shows `The message REVIEWER IDLE waits for the Architect.` in the same way, and then the time of the delivery
+And the popup of a second task of the pull request shows the same texts
+And when the CLI did not submit the message, the 2 popups say that its text is in the input line, not that the Architect got it
+And when no agent has a pane, the next step is a stop and a start of the session: they bring back the Architect, and the message arrives
+And on the board of the work `fix`, that step names `loopness --work fix --stop` and `loopness --work fix`: `loopness --stop` stops the main session
+And a control character in `board.json` does not go to the terminal
+
+### SC605 — The cost with no message
+
+Given no message waits
+When the board runs for 10 seconds
+Then it starts no more processes than version 0.7.0

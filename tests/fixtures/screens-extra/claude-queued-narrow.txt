@@ -1,0 +1,40 @@
+  forty-four
+  nine hundred
+  forty-five
+  nine hundred forty-six
+  nine hundred
+  forty-seven
+  nine hundred
+  forty-eight
+  nine hundred
+  forty-nine
+  nine hundred fifty
+  nine hundred fifty-one
+  nine hundred fifty-two
+  nine hundred
+  fifty-three
+  nine hundred
+  fifty-four
+  nine hundred
+  fifty-five
+  nine hundred fifty-six
+  nine hundred
+  fifty-seven
+  nine hundred
+  fifty-eight
+  nine hundred
+  fifty-nine
+  nine hundred sixty
+  nine hundred sixty-one
+
+[37m[100m❯ Message one: reply [39m
+  [37mwith ONE.[39m
+
+[37m❯ Message two: reply [39m
+  [37mwith TWO.[39m
+[49m  [2m[37mctrl+x ctrl+s to send…
+  ctrl+y to paste del…[0m
+[37m────────────────────────
+[2m❯ [39mPress up to edit queu…
+[0m[37m────────────────────────
+  [93m⏵⏵ auto mode on [2m[37m· e…[0m

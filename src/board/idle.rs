@@ -9,14 +9,17 @@
 //! service of a review (`look`), in `waits.json`: a pane that closes does not end the idle time.
 
 use crate::agentcli::{AGENT, IDLE_SINCE, STATE, WAITING};
-use crate::board::tell_architect;
-use crate::board::waits::{Look, ReviewerWait, ServiceLook, Store};
+use crate::board::messages::{self, Fact};
+use crate::board::waits::{self, Look, ReviewerWait, ServiceLook, Store};
+use crate::board::{Board, change};
+use crate::config;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneInfo, Tmux};
 use crate::review::parts;
 use crate::session::reviewer::{COMPLETE, FOLDER, LEAD, REVIEW};
 use crate::session::{Project, SHIP};
 use crate::ui::sync::count;
+use anyhow::Result;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -145,6 +148,12 @@ fn idle_since(lead: &PaneInfo, services: &[&ServiceLook], panes: &[PaneInfo]) ->
     last.chain([own, runner_alive(lead)]).max()
 }
 
+/// True when a message of the time `told` is about the idle time that started at `since`. A message of an
+/// earlier idle time comes before the start of this one.
+pub fn is_of_period(told: u64, since: u64) -> bool {
+    told > since
+}
+
 /// `api (idle)`: the service `service` with the state of its pane, which does not work.
 fn service_text(service: &str, panes: &[PaneInfo]) -> String {
     let state = match panes.iter().find(|pane| option(pane, AGENT) == service) {
@@ -179,8 +188,7 @@ pub fn stuck<'a>(
                 .map(|look| service_text(&look.service, panes))
                 .collect(),
             since,
-            // A message of an earlier idle time comes before the start of this one.
-            told: time(pane, TOLD).filter(|told| *told > since),
+            told: time(pane, TOLD).filter(|told| is_of_period(*told, since)),
         })
     };
     // Only the lead pane of a reviewer has the services of a review.
@@ -199,50 +207,102 @@ pub fn message(stuck: &Stuck, now: u64) -> String {
     )
 }
 
-/// 1 round of the check: put the stuck reviewers for the section `WAITS` into `store`. The Architect
-/// gets 1 message with 1 line for each reviewer that it does not know yet, and the loop log gets 1 line
-/// for each. The mark comes before the message: with no mark, each round sends the message again.
-pub fn round(project: &Project, tmux: &Tmux, panes: &[PaneInfo], store: &Store) {
+/// A reviewer that is stuck now, for its message that waits.
+pub struct StuckNow {
+    pub name: String,
+    /// The start of the idle time, in seconds since 1970.
+    pub since: u64,
+    /// The pane has the mark of the message.
+    pub marked: bool,
+    /// The text of the message now.
+    pub text: String,
+}
+
+/// The reviewers that are stuck now. It reads the panes: the message can wait for a long time before it
+/// goes.
+pub fn facts(project: &Project) -> Result<Vec<StuckNow>> {
+    let panes = Tmux::loopness().panes(project.session(), &OPTIONS)?;
+    let now = parts::now();
+    let looks = look(&waits::load(&project.state()).services, &panes, now);
+    // `idle_minutes` can change while the board runs.
+    let minutes = config::load(&project.root)?.reviewers.idle_minutes;
+    let fact = |stuck: Stuck| StuckNow {
+        name: stuck.name.to_string(),
+        since: stuck.since,
+        marked: stuck.told.is_some(),
+        text: message(&stuck, now),
+    };
+    let stuck = stuck(&panes, &looks, minutes, now);
+    Ok(stuck.into_iter().map(fact).collect())
+}
+
+/// 1 round of the check: put the stuck reviewers for the section `WAITS` into `store`. The board gets a
+/// message for each reviewer that the Architect does not know yet, and the loop log gets 1 line for
+/// each. The message comes before the mark in the pane: when the board ends between them, the next board
+/// finds the message, and it sets the mark. The message also comes before `store`: a popup that reads the
+/// time of the message there also finds the message. The result is true with a new mark.
+pub fn round(project: &Project, tmux: &Tmux, panes: &[PaneInfo], store: &Store) -> bool {
     let now = parts::now();
     let looks = look(&store.get().services, panes, now);
-    let mut lines = Vec::new();
-    let mut waits = Vec::new();
-    for stuck in stuck(panes, &looks, project.config.reviewers.idle_minutes, now) {
-        let mark = || tmux.set_pane_option(&stuck.pane.id, TOLD, &now.to_string());
-        let new = stuck.told.is_none() && mark().is_ok();
-        if new {
-            lines.push(message(&stuck, now));
-        }
-        // With no mark, the Architect got no message.
-        let told = stuck.told.or(new.then_some(now));
-        waits.push(ReviewerWait {
+    let mut stuck = stuck(panes, &looks, project.config.reviewers.idle_minutes, now);
+    let new: Vec<&mut Stuck> = stuck.iter_mut().filter(|s| s.told.is_none()).collect();
+    let marked = !new.is_empty() && tell(project, tmux, new, now);
+    let waits = stuck
+        .iter()
+        .map(|stuck| ReviewerWait {
             name: stuck.name.to_string(),
-            services: stuck.services,
+            services: stuck.services.clone(),
             since: log::utc_stamp(stuck.since),
-            told: told.map_or(String::new(), log::utc_stamp),
-        });
-    }
+            told: stuck.told.map_or(String::new(), log::utc_stamp),
+        })
+        .collect();
     store.change(|all| {
         all.services = looks;
         all.reviewers = waits;
     });
-    tell(project, &lines);
+    marked
 }
 
-/// Write `lines` into the loop log, and send them to the Architect in 1 message: 2 sends at the same
-/// time can lose 1 (S11b).
-fn tell(project: &Project, lines: &[String]) {
-    if lines.is_empty() {
-        return;
-    }
+/// The time of the message that waits for the idle period of `stuck`: a round before this one did not
+/// set the mark.
+fn waiting(board: &Board, stuck: &Stuck) -> Option<u64> {
+    let mut waiting = board.messages.iter().filter(|m| m.end.is_none());
+    waiting.find_map(|message| match &message.fact {
+        Fact::Reviewer { name, told } if name == stuck.name && is_of_period(*told, stuck.since) => {
+            Some(*told)
+        }
+        _ => None,
+    })
+}
+
+/// Give the board a message for each of `new`, then set its mark and its time `told`. With no message in
+/// the board file or no mark, `told` stays None, and the next round tries again. The result is true when
+/// a pane got a mark.
+fn tell(project: &Project, tmux: &Tmux, mut new: Vec<&mut Stuck>, now: u64) -> bool {
     let state = project.state();
+    let added = change(&state, |board| {
+        let mut times = Vec::new();
+        let mut lines = Vec::new();
+        for stuck in &new {
+            times.push(waiting(board, stuck).unwrap_or_else(|| {
+                let text = message(stuck, now);
+                lines.push(format!("reviewer idle: {text}"));
+                let name = stuck.name.to_string();
+                messages::add(board, text, Fact::Reviewer { name, told: now });
+                now
+            }));
+        }
+        Ok((times, lines))
+    });
+    let Ok((times, lines)) = added else {
+        return false;
+    };
     for line in lines {
-        log::write(&state, &format!("reviewer idle: {line}"));
+        log::write(&state, &line);
     }
-    if let Err(error) = tell_architect(project, &lines.join("\n")) {
-        log::write(
-            &state,
-            &format!("reviewer idle: the message did not start: {error:#}"),
-        );
+    for (stuck, told) in new.iter_mut().zip(times) {
+        let mark = tmux.set_pane_option(&stuck.pane.id, TOLD, &told.to_string());
+        stuck.told = mark.is_ok().then_some(told);
     }
+    new.iter().any(|stuck| stuck.told.is_some())
 }

@@ -10,7 +10,7 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 - The service list: 1 row for each service. The cell before the name is green when the service has a pane, red when its pane waits for you, and dark gray with no pane.
 - Below each service come 2 lines: the branch of its folder, then the path of its folder, with `~` for your home folder. A checkout of a commit shows `detached at <commit>`, and a folder that git cannot read shows `-`. The branch is dark yellow when the main session has a pane of the service, else gray. A path with no room keeps its end.
 - The service list has half of the rows of the board pane at most. When it needs more rows, only the rows of the services scroll, and the last of them tells the lines above and below. The title, `architect`, `codereview` and the version row stay.
-- The section `WAITS` is directly above the service list. It has 1 row for each thing that the board waits for: the checks or the merge of a pull request, or your commit. A red row at the top shows a reviewer that is stuck (the next section). The orange loader of the row moves while the board waits. The row tells the state, for example `PR 83: 15 of 21 checks`, and the time of the wait at its right end. With no wait, the section does not show. It has 1/4 of the rows of the board pane at most, then its rows scroll.
+- The section `WAITS` is directly above the service list. It has 1 row for each thing that the board waits for: the checks or the merge of a pull request, or your commit. The row `architect` at the top shows a message that the Architect cannot get now ([A message that waits](#a-message-that-waits)). A red row shows a reviewer that is stuck ([A stuck reviewer](#a-stuck-reviewer)). The orange loader of the row moves while the board waits. The row tells the state, for example `PR 83: 15 of 21 checks`, and the time of the wait at its right end. With no wait, the section does not show. It has 1/4 of the rows of the board pane at most, then its rows scroll.
 - The git columns of each service come from your git flow: the commits that are not on the remote, the commits that are not released, and the number of uncommitted files. The board fetches each repository each 2 minutes. The fetch changes only the `origin/...` refs, never your branches or your files.
 - The row below the mouse pointer is dark gray, and the last row tells what the button below the pointer does.
 - The last row shows the Loopness version. It is red when the Loopness repository has a newer release tag. The board checks each 10 minutes: `LOOPNESS_VERSION_CHECK=0` stops the check, and `LOOPNESS_RELEASES` gives a different repository, for example a mirror.
@@ -22,6 +22,7 @@ The board is the side pane of the Architect. It shows the tasks, the state of ea
 - A click on a row of `WAITS` opens a popup that shows what the board waits for and what comes next. It changes while it is open, and it stays open until you close it.
   - For a pull request: the task, the branch, the URL, and each check with its result and its time. The failed checks come first. `Open on GitHub`, or the key `o`, opens the pull request in your browser with `gh`. You can close the popup before the browser opens.
   - For a commit: the folder, the number of the uncommitted files, and the task.
+  - For a message to the Architect: the message, the cause, and what you can do. `Go to the pane`, or the key `g`, shows the pane of the Architect.
   - For a stuck reviewer: its services, since when it is idle, and the time of the message to the Architect. `Go to the pane`, or the key `g`, shows its pane, also in a hidden window.
 - A click on the blue cell at the end of a row opens the popup for the CLI, the model and the effort level of that agent. The pane of the agent gets the new values at the next start of its CLI, also at the restore of a stopped session.
 - The blue cell of `codereview` opens the reviewers popup: a top row selects the lead reviewer or 1 of the 4 review parts, and each one can have its own CLI, model and effort level. A part with the values of the lead follows a change of the lead.
@@ -40,6 +41,16 @@ A reviewer can wait for a test run that does not end. Then the loop stops, and n
 - The section `WAITS` shows the red row `codereview-api  idle for 34 min`. The row has no loader, because nothing works there. It goes away when the reviewer works again.
 - Loopness never closes and never restarts the reviewer.
 - `[reviewers] idle_minutes` in `loopness.toml` changes the time, and 0 turns the check off: [The code review](code-review.md#a-reviewer-that-is-stuck).
+
+## A message that waits
+
+The board sends the Architect a message about a commit, the checks of a pull request, a merge and a stuck reviewer. It never types into your text: when the input line of the Architect has a draft, or its pane waits for you, the message waits.
+
+- `WAITS` shows the row `architect  1 message waits`. Its popup shows the cause and the next step, for example `submit or delete the text in the input line of the Architect`. When no agent has a pane, stop and start the session: the start restores the Architect.
+- The popup of a pull request and of a stuck reviewer also tells when its message still waits.
+- The board tries again each 5 seconds. When the pane is ready, the Architect gets all the messages that wait in 1 message.
+- A message that is not true any more goes away, for example `CHECKS PASSED` after a new commit. The loop log has a line `message dropped: ...` for it.
+- A message also waits through a stop and a start of the session. The board pane sends it: with a closed board pane, it waits until you open the board.
 
 ## The commit of a task
 

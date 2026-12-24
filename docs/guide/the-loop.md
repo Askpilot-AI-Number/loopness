@@ -138,3 +138,6 @@ Loopness never types into a pane that waits for a person. If an agent asks you a
 | `PUSHED <service> — <URL of the pull request>` | a service agent | the Architect | The pull request is open. |
 | `REVIEWER IDLE` | the board | the Architect | A reviewer is idle for 30 minutes, and its review is not complete ([The board](board.md#a-stuck-reviewer)). |
 | `CHECKS PASSED`, `CHECKS FAILED`, `CHECKS NONE`, `MERGED` | the board | the Architect | The result of the checks of the pull request, or a merge by you. |
+| `COMMITTED` | the board | the Architect | You committed the work of a `SHIP` task. |
+
+When the input line of the Architect has your text, a message of the board waits, and the board shows it ([A message that waits](board.md#a-message-that-waits)).
