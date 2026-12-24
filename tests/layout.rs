@@ -272,3 +272,136 @@ fn sc300_the_limits_of_a_layout() {
         "the column has too few rows"
     );
 }
+
+#[test]
+fn sc597_a_box_leaves_the_height_of_the_other_boxes() {
+    let tree = || {
+        let heights = [20, 7, 11, 5];
+        let panes = (1..).zip(heights).map(|(id, h)| Node::pane(id, 80, h));
+        column(80, panes.collect())
+    };
+    // The box 4 needs 12 rows. Without `kept`, the box 2 gives a row too.
+    let mut shared = tree();
+    assert_eq!(layout::resize_cell(&mut shared, 4, 12).unwrap(), 12);
+    assert_eq!(heights(&shared), [16, 6, 9, 12]);
+    let mut beside = tree();
+    let given = layout::resize_cell_beside(&mut beside, 4, 12, &[2]).unwrap();
+    assert_eq!(given, 12);
+    assert_eq!(heights(&beside), [15, 7, 9, 12]);
+    // The column cannot give all rows: the box 2 still keeps its height.
+    let mut low = tree();
+    let given = layout::resize_cell_beside(&mut low, 4, 60, &[2]).unwrap();
+    assert_eq!(given, 43 - 7 - 2 - 1);
+    assert_eq!(heights(&low), [2, 7, 1, 33]);
+    // A column in a row: the same rule.
+    let mut row = Node {
+        w: 161,
+        h: 46,
+        x: 0,
+        y: 0,
+        kind: Kind::Row(vec![tree(), Node::pane(9, 80, 46)]),
+    };
+    place(&mut row, 0, 0, 161, 46).unwrap();
+    let given = layout::resize_cell_beside(&mut row, 4, 12, &[2]).unwrap();
+    assert_eq!(given, 12);
+    assert_eq!(heights(&row), [15, 7, 9, 12, 46]);
+}
+
+#[test]
+fn sc597_boxes_in_1_column_come_to_rest() {
+    // 2 or 3 services, each with its box below it, in each height of the column. In turn, each box
+    // asks for its rows as `review box` does. No box changes a height after some rounds: before, the
+    // boxes of a low column took the rows from each other at each read.
+    for wanted in [vec![7, 7], vec![7, 2], vec![2, 2, 2], vec![7, 8, 7]] {
+        let boxes: Vec<u32> = (1..=wanted.len() as u32).map(|at| at * 2).collect();
+        let small = 3 * wanted.len();
+        for more in 0..40 {
+            let cells = boxes.iter().flat_map(|id| {
+                let rows = if *id == 2 { 2 + more } else { 2 };
+                [Node::pane(id - 1, 80, rows), Node::pane(*id, 80, 1)]
+            });
+            let mut tree = column(80, cells.collect());
+            let mut changes = 0;
+            for round in 0..10 {
+                changes = 0;
+                for (id, rows) in boxes.iter().zip(&wanted) {
+                    let others: Vec<u32> = boxes.iter().copied().filter(|b| b != id).collect();
+                    let mut new = tree.clone();
+                    if layout::fit_cell(&mut new, *id, *rows, &others).unwrap() {
+                        assert!(round < 5, "{wanted:?} with {more} rows more");
+                        tree = new;
+                        changes += 1;
+                    }
+                }
+            }
+            assert_eq!(changes, 0);
+            // Each box has its rows when the services keep 1 row, and the top pane 2 rows.
+            let sum = wanted.iter().sum::<usize>() + wanted.len() + 1;
+            if small + more >= sum {
+                let sizes = heights(&tree);
+                let got: Vec<usize> = sizes.into_iter().skip(1).step_by(2).collect();
+                assert_eq!(got, wanted, "{more} rows more");
+            }
+        }
+    }
+
+    // The box 2 has too many rows, and only the box 3 can take them: no change.
+    let mut full = column(
+        80,
+        vec![
+            Node::pane(1, 80, 2),
+            Node::pane(2, 80, 5),
+            Node::pane(3, 80, 2),
+        ],
+    );
+    assert!(!layout::fit_cell(&mut full, 2, 2, &[3]).unwrap());
+    // The column has no row to give.
+    let mut low = column(80, vec![Node::pane(1, 80, 2), Node::pane(2, 80, 1)]);
+    assert!(!layout::fit_cell(&mut low, 2, 2, &[]).unwrap());
+}
+
+#[test]
+fn sc597_the_title_line_of_a_box_at_the_top() {
+    // The cell of a pane at the top of the window has its title line too: 7 rows need 8 cells.
+    let mut top = column(80, vec![Node::pane(1, 80, 2), Node::pane(2, 80, 30)]);
+    assert!(layout::fit_cell(&mut top, 1, 7, &[]).unwrap());
+    assert_eq!(heights(&top), [8, 24]);
+    // The height is correct now.
+    assert!(!layout::fit_cell(&mut top, 1, 7, &[]).unwrap());
+    // The pane below it has its title line in the border.
+    assert!(layout::fit_cell(&mut top, 2, 7, &[]).unwrap());
+    assert_eq!(heights(&top), [25, 7]);
+    // The column cannot give all rows: the second try changes nothing.
+    assert!(layout::fit_cell(&mut top, 1, 60, &[]).unwrap());
+    assert_eq!(heights(&top), [31, 1]);
+    assert!(!layout::fit_cell(&mut top, 1, 60, &[]).unwrap());
+    // In a row: a box in the first line of the window, and a box below.
+    let columns = [1, 3].map(|id| {
+        let cells = vec![Node::pane(id, 80, 2), Node::pane(id + 1, 80, 30)];
+        column(80, cells)
+    });
+    let mut row = Node {
+        w: 161,
+        h: 33,
+        x: 0,
+        y: 0,
+        kind: Kind::Row(columns.to_vec()),
+    };
+    place(&mut row, 0, 0, 161, 33).unwrap();
+    assert!(layout::fit_cell(&mut row, 3, 2, &[]).unwrap());
+    assert!(layout::fit_cell(&mut row, 2, 4, &[]).unwrap());
+    assert_eq!(heights(&row), [28, 4, 3, 29]);
+}
+
+#[test]
+fn sc597_the_swaps_to_an_order() {
+    let swaps = |order: &[u32], wanted: &[u32]| layout::swaps(order.to_vec(), wanted);
+    assert_eq!(swaps(&[1, 2, 3], &[1, 2, 3]).unwrap(), []);
+    // Each swap puts 1 pane at its place: (the pane, the pane that is there).
+    assert_eq!(swaps(&[1, 3, 2], &[1, 2, 3]).unwrap(), [(2, 3)]);
+    assert_eq!(swaps(&[1, 2, 3], &[3, 1, 2]).unwrap(), [(3, 1), (1, 2)]);
+    // A pane opened or closed after the read of the layout.
+    let text = "the panes of the window changed during the command";
+    assert_eq!(error(swaps(&[1, 2, 3], &[1, 2])), text);
+    assert_eq!(error(swaps(&[1, 2], &[1, 2, 3])), text);
+}

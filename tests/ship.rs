@@ -1,5 +1,5 @@
 //! The scenarios of `docs/scenarios/ship.md`, SC439 to SC445 of `messaging.md`, and SC446 to SC451,
-//! SC457, SC460, SC463, SC464 and SC583 to SC591 of `board.md`. The git repositories have a local
+//! SC457, SC460, SC463, SC464 and SC583 to SC596 of `board.md`. The git repositories have a local
 //! bare repository as `origin`, and `gh` is a program of the test: no test goes to GitHub.
 #![cfg(unix)]
 
@@ -2454,4 +2454,345 @@ fn sc591_a_start_with_an_old_waits_file() {
     assert!(!read(&file).contains(&"f".repeat(40)), "{}", read(&file));
     write(&go, "");
     board_row(&server, "PR 12: 2 of 3 checks");
+}
+
+/// The seconds since 1970, `minutes` minutes and 5 seconds ago.
+fn ago(minutes: u64) -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.unwrap().as_secs() - minutes * 60 - 5
+}
+
+/// The pane of the CLI of `agent`: a review box has the name of its reviewer too.
+fn cli_pane(server: &TmuxServer, agent: &str) -> PaneId {
+    let options = ["@loopness-agent", "@loopness-box"];
+    let panes = server.tmux.panes("shop", &options).unwrap();
+    let pane = panes.into_iter().find(|pane| pane.options == [agent, ""]);
+    pane.unwrap_or_else(|| panic!("no pane of {agent}")).id
+}
+
+/// The last turn of `agent` ended `minutes` ago, as its hook writes it.
+fn idle(server: &TmuxServer, agent: &str, minutes: u64) {
+    let pane = cli_pane(server, agent);
+    let set = |name: &str, value: &str| server.tmux.set_pane_option(&pane, name, value).unwrap();
+    set("@loopness-idle-since", &ago(minutes).to_string());
+    set("@loopness-state", "idle");
+}
+
+fn busy(server: &TmuxServer, agent: &str) {
+    let pane = cli_pane(server, agent);
+    let set = server
+        .tmux
+        .set_pane_option(&pane, "@loopness-state", "busy");
+    set.unwrap();
+}
+
+/// The session with a board, the panes of `services`, and 1 reviewer for each service.
+fn review_session(sandbox: &Sandbox, services: &[&str]) -> TmuxServer {
+    let server = start(sandbox, &[]);
+    open_reviewers(sandbox, &server, services);
+    server
+}
+
+fn open_reviewers(sandbox: &Sandbox, server: &TmuxServer, services: &[&str]) {
+    for service in services {
+        success(&architect(sandbox, server, &["pane", "open", service]));
+        let args = ["reviewer", "open", service];
+        success(&architect(sandbox, server, &args));
+        let lead = format!("codereview-{service}");
+        wait_for(&server.tmux, &cli_pane(server, &lead), "agent=codereview");
+    }
+}
+
+/// The message of a stuck reviewer of `service` after `minutes`.
+fn idle_line(service: &str, minutes: u64) -> String {
+    format!(
+        "REVIEWER IDLE codereview-{service}: idle for {minutes} minutes, and its review is not complete. Services: {service} (idle)."
+    )
+}
+
+/// The time in which the board reads the panes 2 times or more.
+const TWO_READS: Duration = Duration::from_millis(5000);
+
+#[test]
+fn sc592_a_stuck_reviewer() {
+    let sandbox = project(&["api"], "person");
+    let server = review_session(&sandbox, &["api"]);
+    idle(&server, "api", 40);
+    idle(&server, "codereview-api", 30);
+
+    let line = idle_line("api", 30);
+    let message = format!("\x1b[200~{line}\x1b[201~\r");
+    until(&line, || to_architect(&sandbox).contains(&message));
+
+    until("the red row", || {
+        board_screen(&server).contains("codereview-api  idle for 30 min")
+    });
+    let screen = board_screen(&server);
+    let at = |text: &str| screen.lines().position(|line| line.contains(text));
+    let title = at(" WAITS (1)").expect("the title");
+    assert_eq!(at("idle for 30 min"), Some(title + 1), "{screen}");
+    // Nothing works there: the row has no loader.
+    let marks = loader_of(&server, "idle for 30 min");
+    assert_eq!(marks.into_iter().collect::<String>(), " ");
+    // A new board pane does not send the message again.
+    success(&architect(&sandbox, &server, &["board", "pane", "close"]));
+    success(&architect(&sandbox, &server, &["board", "pane", "open"]));
+    until("the row of the new board", || {
+        board_screen(&server).contains("codereview-api  idle for")
+    });
+    sleep(TWO_READS);
+    assert_eq!(to_architect(&sandbox).matches("REVIEWER IDLE").count(), 1);
+    let logged = format!("\treviewer idle: {line}\n");
+    assert_eq!(
+        log(&sandbox).matches(&logged).count(),
+        1,
+        "{}",
+        log(&sandbox)
+    );
+}
+
+#[test]
+fn sc592_two_stuck_reviewers() {
+    let sandbox = project(&["api", "web"], "person");
+    let server = review_session(&sandbox, &["api", "web"]);
+    for service in ["api", "web"] {
+        idle(&server, service, 40);
+    }
+    // 1 tmux command: the board sees the 2 reviewers in the same read.
+    let mut command: Vec<String> = Vec::new();
+    for lead in ["codereview-api", "codereview-web"] {
+        let pane = cli_pane(&server, lead).0;
+        for (name, value) in [
+            ("@loopness-idle-since", ago(30).to_string()),
+            ("@loopness-state", "idle".to_string()),
+        ] {
+            if !command.is_empty() {
+                command.push(";".to_string());
+            }
+            let set = ["set-option", "-p", "-t", &pane, name, &value];
+            command.extend(set.map(str::to_string));
+        }
+    }
+    let command: Vec<&str> = command.iter().map(String::as_str).collect();
+    server.raw(&command);
+
+    let (api, web) = (idle_line("api", 30), idle_line("web", 30));
+    let message = format!("\x1b[200~{api}\r{web}\x1b[201~\r");
+    until("1 message", || to_architect(&sandbox).contains(&message));
+    assert_eq!(log(&sandbox).matches("\treviewer idle: ").count(), 2);
+}
+
+#[test]
+fn sc592_the_message_did_not_start() {
+    let sandbox = project(&["api"], "person");
+    let program = sandbox.path("copy/loopness");
+    common::copy_program(&program);
+    let server = start_program(&sandbox, &program, &[]);
+    open_reviewers(&sandbox, &server, &["api"]);
+    // The program of loopness is gone when the board tells the Architect: the loop log tells it, and
+    // the row shows.
+    std::fs::remove_file(&program).unwrap();
+
+    idle(&server, "api", 30);
+    idle(&server, "codereview-api", 30);
+
+    until("the line of the failure", || {
+        log(&sandbox).contains("\treviewer idle: the message did not start: ")
+    });
+    until("the red row", || {
+        board_screen(&server).contains("codereview-api  idle for 30 min")
+    });
+}
+
+#[test]
+fn sc593_a_busy_service_and_a_sent_report() {
+    let sandbox = project(&["api"], "person");
+    let server = review_session(&sandbox, &["api"]);
+    busy(&server, "api");
+    idle(&server, "codereview-api", 60);
+    sleep(TWO_READS);
+    assert!(!board_screen(&server).contains("WAITS ("));
+    // The turn of the service ended 29 minutes ago.
+    idle(&server, "api", 29);
+    sleep(TWO_READS);
+    assert!(!board_screen(&server).contains("WAITS ("));
+    let report = ["send", "architect", "REVIEW COMPLETE — tasks/x/ — SHIP"];
+    success(&sandbox.session_as(&server, "work/shop", "codereview-api", &report));
+    idle(&server, "api", 60);
+    sleep(TWO_READS);
+    assert!(!board_screen(&server).contains("WAITS ("));
+    assert!(!to_architect(&sandbox).contains("REVIEWER IDLE"));
+}
+
+/// Check for the time of 2 reads and more that no reviewer is stuck.
+fn not_stuck(sandbox: &Sandbox, server: &TmuxServer, what: &str) {
+    sleep(TWO_READS);
+    assert!(!board_screen(server).contains("idle for"), "{what}");
+    assert!(!to_architect(sandbox).contains("REVIEWER IDLE"), "{what}");
+}
+
+fn new_board(sandbox: &Sandbox, server: &TmuxServer, between: impl FnOnce()) {
+    success(&architect(sandbox, server, &["board", "pane", "close"]));
+    between();
+    success(&architect(sandbox, server, &["board", "pane", "open"]));
+    until("the new board", || {
+        board_screen(server).contains("codereview")
+    });
+}
+
+#[test]
+fn sc593_the_pane_of_a_service_closes() {
+    let sandbox = project(&["api"], "person");
+    let server = review_session(&sandbox, &["api"]);
+    // The turn of `api` ended 5 minutes ago. The reviewer waits for 60 minutes.
+    idle(&server, "api", 5);
+    idle(&server, "codereview-api", 60);
+    not_stuck(&sandbox, &server, "the turn ended 5 minutes ago");
+    server.raw(&["kill-pane", "-t", &cli_pane(&server, "api").0]);
+    not_stuck(&sandbox, &server, "then the pane closed");
+    new_board(&sandbox, &server, || {});
+    not_stuck(&sandbox, &server, "a new board");
+}
+
+#[test]
+fn sc593_the_pane_of_a_service_closes_in_a_turn() {
+    let sandbox = project(&["api", "web"], "person");
+    let server = review_session(&sandbox, &["api", "web"]);
+    for service in ["api", "web"] {
+        busy(&server, service);
+        idle(&server, &format!("codereview-{service}"), 60);
+    }
+    not_stuck(&sandbox, &server, "the services work");
+    // The board sees that the pane of `api` closes. The pane of `web` closes while no board runs.
+    server.raw(&["kill-pane", "-t", &cli_pane(&server, "api").0]);
+    not_stuck(&sandbox, &server, "the pane of api closed");
+    let web = cli_pane(&server, "web");
+    new_board(&sandbox, &server, || {
+        server.raw(&["kill-pane", "-t", &web.0]);
+    });
+    not_stuck(&sandbox, &server, "the pane of web closed");
+}
+
+#[test]
+fn sc592_an_error_of_the_mark() {
+    let sandbox = project(&["api"], "person");
+    let server = review_session(&sandbox, &["api"]);
+    let real = loopness::detect::program::find("tmux").expect("tmux");
+    let told = "@loopness-review-idle-told";
+    sandbox.fake(
+        "tmux",
+        &format!(
+            "case \"$*\" in *'set-option '*' {told} '*) echo 'no mark' >&2; exit 1 ;; esac\nexec '{}' \"$@\"",
+            real.display()
+        ),
+    );
+    idle(&server, "api", 40);
+    idle(&server, "codereview-api", 30);
+    // With no mark, the board does not send the message: else each read sends it again.
+    until("the red row", || {
+        board_screen(&server).contains("codereview-api  idle for 30 min")
+    });
+    let waits = || loopness::board::waits::load(&sandbox.path(STATE));
+    let wait = waits().reviewers[0].clone();
+    assert_eq!(wait.told, "", "the Architect got no message");
+    sleep(TWO_READS);
+    assert!(!to_architect(&sandbox).contains("REVIEWER IDLE"));
+
+    sandbox.link("tmux");
+    until("the message", || {
+        to_architect(&sandbox).contains("REVIEWER IDLE")
+    });
+    until("the time of the message", || {
+        !waits().reviewers[0].told.is_empty()
+    });
+    sleep(TWO_READS);
+    assert_eq!(to_architect(&sandbox).matches("REVIEWER IDLE").count(), 1);
+}
+
+#[test]
+fn sc594_a_second_idle_period_and_the_key() {
+    let sandbox = project(&["api"], "person");
+    let server = review_session(&sandbox, &["api"]);
+    let count = || to_architect(&sandbox).matches("REVIEWER IDLE").count();
+    let row = |shows: bool, what: &str| {
+        until(what, || board_screen(&server).contains("idle for") == shows);
+    };
+    idle(&server, "api", 40);
+    idle(&server, "codereview-api", 31);
+    until("the first message", || count() == 1);
+    row(true, "the row");
+
+    busy(&server, "codereview-api");
+    row(false, "a row that goes");
+    // The time of the message is before the new idle period. The test moves it, not the clock.
+    let lead = cli_pane(&server, "codereview-api");
+    let told = "@loopness-review-idle-told";
+    assert!(server.tmux.pane_option(&lead, told).unwrap().is_some());
+    let before = ago(33).to_string();
+    server.tmux.set_pane_option(&lead, told, &before).unwrap();
+    idle(&server, "codereview-api", 32);
+    until("the second message", || count() == 2);
+    let line = idle_line("api", 32);
+    assert!(to_architect(&sandbox).contains(&line));
+    row(true, "the second row");
+
+    // The board reads the key while it runs.
+    let config = read(&sandbox.path(CONFIG));
+    let key = |minutes: u64| {
+        let text = format!("{config}\n[reviewers]\nidle_minutes = {minutes}\n");
+        write(&sandbox.path(CONFIG), &text);
+    };
+    key(0);
+    row(false, "no row with 0");
+    busy(&server, "codereview-api");
+    server.tmux.set_pane_option(&lead, told, "").unwrap();
+    idle(&server, "api", 6);
+    idle(&server, "codereview-api", 6);
+    sleep(TWO_READS);
+    assert_eq!(count(), 2, "no message with 0");
+    key(5);
+    until("the message after 5 minutes", || {
+        to_architect(&sandbox).contains(&idle_line("api", 6))
+    });
+}
+
+#[test]
+fn sc596_a_click_on_a_stuck_reviewer() {
+    let sandbox = project(&["api"], "person");
+    let server = review_session(&sandbox, &["api"]);
+    idle(&server, "api", 40);
+    idle(&server, "codereview-api", 34);
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+    let row = "codereview-api  idle for 3";
+    terminal.wait_for(row);
+    let window = || server.raw(&["display", "-p", "-t", "=shop:", "#{window_name}"]);
+    assert_eq!(window(), "agents");
+
+    terminal.click_text(row, "idle for");
+
+    terminal.wait_for("The reviewer codereview-api is idle, and its review is not complete.");
+    terminal.wait_for("api (idle)");
+    terminal.wait_for("Message to the Architect: ");
+    // The reviewer works again: the popup stays until Close.
+    busy(&server, "codereview-api");
+    terminal.wait_for("The wait ended.");
+    terminal.click_text(" Close ", "Close");
+    terminal.wait_gone("The wait ended.");
+    assert_eq!(window(), "agents");
+
+    idle(&server, "codereview-api", 34);
+    terminal.click_text(row, "idle for");
+    terminal.click_text(" Go to the pane ", "Go to the pane");
+    until("the hidden window", || window() == "codereview-api");
+    terminal.wait_for("agent=codereview-api");
+
+    // The pane of the reviewer goes while the popup is open.
+    server.raw(&["select-window", "-t", "=shop:agents"]);
+    terminal.click_text(row, "idle for");
+    terminal.wait_for("Go to the pane");
+    let lead = cli_pane(&server, "codereview-api");
+    server.raw(&["kill-pane", "-t", &lead.0]);
+    terminal.keys(&["g"]);
+    terminal.wait_for("codereview-api: `codereview-api` has no pane.");
 }

@@ -7,6 +7,7 @@
 
 pub mod frame;
 pub mod git;
+pub mod idle;
 pub mod models;
 pub mod pane;
 pub mod pull;

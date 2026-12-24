@@ -2,7 +2,7 @@
 //! place, and each AI agent CLI in its CLI session.
 
 use crate::agentcli::screen::{InputState, input_state};
-use crate::agentcli::{CLI_SESSION, MODEL, STATE, TITLE};
+use crate::agentcli::{CLI_SESSION, IDLE_SINCE, MODEL, STATE, TITLE};
 use crate::catalog::{self, Cli, Clis};
 use crate::config::Runtime;
 use crate::messaging::log;
@@ -478,9 +478,9 @@ impl<'a> Restore<'a> {
         arranged
     }
 
-    /// The pane options of each pane with a CLI: its title and model, the state `idle`, the options
-    /// of its review, its height from before a minimize, and the ID of the CLI session that it
-    /// resumes.
+    /// The pane options of each pane with a CLI: its title and model, the state `idle` from now, the
+    /// options of its review, its height from before a minimize, and the ID of the CLI session that
+    /// it resumes.
     fn options(&self) -> Result<()> {
         for opened in &self.opened {
             let pane = &opened.pane;
@@ -489,6 +489,9 @@ impl<'a> Restore<'a> {
                 self.tmux.set_pane_option(pane, MODEL, label)?;
             }
             self.tmux.set_pane_option(pane, STATE, "idle")?;
+            // The idle time of a reviewer starts again (`src/board/idle.rs`).
+            let now = crate::review::parts::now().to_string();
+            self.tmux.set_pane_option(pane, IDLE_SINCE, &now)?;
             for name in reviewer::KEPT.into_iter().chain([HEIGHT]) {
                 let refused = name == FOLDER && self.refused.contains(opened.name.as_str());
                 if !refused && !opened.option(name).is_empty() {

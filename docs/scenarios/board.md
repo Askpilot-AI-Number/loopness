@@ -1,7 +1,7 @@
 # Scenarios: the board
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC580 to SC582 also have tests in `src/ui/dialog.rs`, which run on each system, and SC582 has 1 test in `tests/dialog.rs`. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`. SC583 to SC591 are in `tests/board.rs` and `tests/dialog.rs` (the tests with no tmux) and in `tests/ship.rs` (the tests with a session).
+The tests are in `tests/board.rs` (Linux and macOS). SC150, SC151, SC165, SC166, SC246, SC247, SC372, SC500, SC501, SC506, SC507, SC509 and SC510, and 1 test of SC505 and of SC508, use no tmux and no sandbox: they run on each system. SC162, SC163, SC220, SC221, SC249, SC250, SC427, SC431, SC433 and SC435 to SC437 are in `tests/dialog.rs`, and they run on each system. SC580 to SC582 also have tests in `src/ui/dialog.rs`, which run on each system, and SC582 has 1 test in `tests/dialog.rs`. SC251, SC252 and SC502 are in `tests/works.rs`, with the git fixture of the works. SC446 to SC451, SC457, SC460, SC463 and SC464 are in `tests/ship.rs`. SC583 to SC594 and SC596 are in `tests/board.rs` and `tests/dialog.rs` (the tests with no tmux) and in `tests/ship.rs` (the tests with a session). SC594 also has 1 test in `tests/restore.rs` and 1 in `tests/config.rs`. SC595 is in `tests/instructions.rs`.
 
 - The board is the task list of the Architect. The file is `.loopness/state/board.json`, and the archive is `.loopness/state/board-archive.jsonl`. Git ignores `state/`: a tracked board file makes a service with the path `.` dirty, and the commit check needs a clean folder.
 - A task has an ID (`B1`, `B2`, ...), a service, a title, a description, a status, a bundle and a note.
@@ -862,7 +862,7 @@ And a terminal that is too low for the buttons and 1 row shows the first row, wi
 
 The board waits for events of other systems, and then it tells the Architect: the checks of a pull request, a merge, a commit of the person. The section `WAITS` shows each such wait. These are its rules (2026-12-23):
 
-- **The rows:** 1 row for each service with a `pr` task, then 1 row for each service with a `ship` task. A row has the loader, the service, a short text and the time of the wait. With no wait, the section does not show.
+- **The rows:** 1 row for each stuck reviewer, then 1 row for each service with a `pr` task, then 1 row for each service with a `ship` task. A row has the loader, the service, a short text and the time of the wait. The row of a stuck reviewer is red. It has no loader, because nothing works there, and its text has the time. With no wait, the section does not show.
 - **The place:** directly above the title `SERVICES`. The task list gets fewer rows.
 - **The limit:** the section with its title has 1/4 of the rows of the pane at most, and 1 row below its title at least. With more waits, its rows scroll as the rows of the services, and the last row tells the lines above and below. So a low pane shows 1 wait and that row. The wheel moves the list below the pointer.
 - **The loader** is the loader of the review box: the same characters, 1 frame each 150 ms. The board writes only the cells of the loaders for a frame. It starts no process and reads nothing for it.
@@ -879,9 +879,10 @@ The board waits for events of other systems, and then it tells the Architect: th
 | The board cannot read GitHub | `PR 83: cannot read GitHub`, or `the pull request: cannot read GitHub` before the first good read |
 | `ship` task with `ship = person`, or in a work | `your commit` |
 | `ship` task with `ask` or `auto` | `the ship dispatch, or your commit` |
+| A stuck reviewer | `idle for 34 min` |
 
 - **The time** counts from the first read of the head commit, from the status `ship`, or from the status `pr`. In a narrow pane, the time goes away first, then the end of the text.
-- **`waits.json`** in the state folder has the result of the last read of each pull request and of each folder with a `ship` task. The board pane writes it when a read changed it, and it writes an empty file at its start. The popup reads it each second. The popup never calls GitHub for the checks.
+- **`waits.json`** in the state folder has the result of the last read of each pull request and of each folder with a `ship` task, the stuck reviewers, and the last work of each service with a review. The board pane writes it when a read changed it. At its start, it keeps only the last work of the services. The popup reads it each second. The popup never calls GitHub for the checks.
 - **The file is input:** a file that is not valid is the same as no file. The popup shows no control character of a text, and `gh` gets the URL only when it is the URL of a pull request: `https://<host>/<owner>/<repository>/pull/<number>`.
 
 ### SC583 — The checks of a pull request
@@ -961,3 +962,61 @@ And the mouse wheel on the section moves its rows, and a click opens the popup o
 Given a session that stopped with a `pr` task, and a `waits.json` of a different head commit
 When the session starts again
 Then the row of the task shows at once with no old numbers, and the numbers come after the next read
+
+## A stuck reviewer
+
+A reviewer that is idle with no report stops the loop, and nobody sees it. On 2026-12-23, a reviewer waited from 02:04 to 08:53 for a test run that did not end. These are the rules:
+
+- **Stuck:** the reviewer is idle for `[reviewers] idle_minutes` full minutes (default 30) with no break, it sent no `REVIEW COMPLETE`, no part and no gate of its review runs, and each of its services is idle too. 0 turns the check off. 15 minutes gave a false alarm: a pane is also idle while it waits for its own background command.
+- **The idle time** starts at the last moment when the reviewer, 1 of its services or 1 of its parts was busy. The hook writes the time of each end of a turn into the pane option `@loopness-idle-since`. The board reads the panes each 2 seconds, and it can miss a shorter turn: so it does not measure the time itself. A restore of the session starts the time again.
+- **A pane that waits for a person** is not idle: the "needs you" icon shows it. A service with no pane, or with a CLI that ended, does not work: it counts as idle from that moment. A reviewer whose CLI ended is not idle: its review box shows it.
+- **A service pane that goes:** its options go with it. So the board keeps the state and the end of the last work of each service with a review in `waits.json`. When a pane closes or its CLI ends in a turn, that work ended now. When an idle pane closes, the end of its last turn stays. A new board pane reads the list. A pane that closed while no board ran could work until then, so the idle time starts at the first read of the new board.
+- **Parts mode:** the runner writes the last time that it was alive into `state.json`. The idle time does not start before that time. A runner that ended with no result does not hide a stuck reviewer.
+- **Solo mode:** the reviewer runs the gate itself, and Loopness does not know that it runs. So a gate that hangs also gives the message.
+- **The message** goes to the Architect 1 time for each idle period: `REVIEWER IDLE codereview-api: idle for 30 minutes, and its review is not complete. Services: api (idle).` The pane option `@loopness-review-idle-told` of the reviewer has the time of the message, so a new board pane does not send it again. When tmux gives an error for that option, the board sends no message, and it tries again at the next read. Loopness never closes and never restarts the reviewer.
+- The board pane does the check. A closed board does no check.
+
+### SC592 — A stuck reviewer
+
+Given the reviewer `codereview-api` with no report, and `api` with no open turn
+When the 2 panes are idle for 30 minutes
+Then the Architect gets `REVIEWER IDLE codereview-api: idle for 30 minutes, and its review is not complete. Services: api (idle).` 1 time
+And the board shows the red row `codereview-api  idle for 30 min` with no loader in `WAITS`, above the other waits
+And the loop log has 1 line `reviewer idle: ...` for it
+And a new board pane does not send the message again
+And 2 stuck reviewers give 1 message with 2 lines
+
+### SC593 — A reviewer that is not stuck
+
+Given a reviewer that is idle for 30 minutes
+When its service was busy in that time, or a part or the gate of its review runs, or its pane waits for a person, or its report is sent
+Then the Architect gets no message, and no red row shows
+And a turn that is shorter than the 2 seconds between 2 reads of the board also starts the time again
+And directly after the end of the last part, the time starts again
+And when the turn of the service ended 5 minutes ago and then its pane closes, no message comes, also with a new board pane
+And when the pane of the service closes in a turn, or its CLI ends in a turn, the time starts at that moment
+
+### SC594 — A second idle period, and the key
+
+Given a reviewer that was stuck, got a message, worked again, and is idle for 30 minutes again
+When the time ended
+Then the Architect gets a second message
+And when only the pane of its service closes, no second message comes
+And with `idle_minutes = 5` in `[reviewers]`, the time is 5 minutes, and with 0 no message comes
+And a restore of the session starts the time again
+
+### SC595 — The Architect knows what to do
+
+Given the skills of the Architect after `loopness update`
+When a person reads `delegate`
+Then it tells what to do after `REVIEWER IDLE`: read the pane, find the run that hangs, tell the reviewer to stop its own run and continue, and never close a reviewer with no report
+
+### SC596 — The popup of a stuck reviewer
+
+Given the red row of SC592
+When a person clicks on it
+Then the popup shows the reviewer, its services, since when it is idle, and the time of the message to the Architect
+And a click on `Go to the pane`, or the key `g`, shows the pane of the reviewer, also when it is in a hidden window
+And when the reviewer works again while the popup is open, the popup shows `The wait ended.`, and it stays open until Close
+And when the pane of the reviewer is gone, `Go to the pane` gives an error in the message row of the board
+And a control character in `waits.json` does not go to the terminal

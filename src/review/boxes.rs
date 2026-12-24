@@ -17,10 +17,10 @@
 //! The functions of the rows take values, so their tests need no tmux.
 
 use crate::agentcli::{STATE, WAITING};
-use crate::mux::{Mux, PaneId, Tmux};
+use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
 use crate::review::parts::{self, PARTS, State, Step};
 use crate::session::reviewer::{CAUSE, COMPLETE, FOLDER, LEAD, MODE, PART};
-use crate::session::{self, apply_tree, layout, named_panes};
+use crate::session::{self, BOX, layout, named_panes};
 use crate::ui::dialog::{Event, events};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -376,28 +376,53 @@ fn read(
     (lead, state, parts)
 }
 
-/// Give the box pane `pane` the height `rows`. A minimized box and a zoomed window keep their
-/// size.
+/// Give the box pane `pane` the height `rows`. A minimized box and a box in a zoomed window keep their
+/// size. The other boxes of the window keep their height: 2 boxes in a low column would take the rows
+/// from each other at each read. A minimized pane keeps its 1 row too.
 fn fit(tmux: &Tmux, pane: &PaneId, rows: usize) -> Result<()> {
-    let facts = tmux.display(
-        &pane.0,
-        "#{window_id}\t#{window_zoomed_flag}\t#{pane_height}",
-    )?;
-    // The format has 3 values, and no value has a tab.
+    // 1 read of all facts: with 2 reads, a zoom between them gives a mix of 2 states.
+    let format =
+        format!("#{{window_id}}\t#{{window_zoomed_flag}}\t#{{{MINIMIZED}}}\t#{{pane_height}}");
+    let facts = tmux.display(&pane.0, &format)?;
+    // The format has 4 values, and no value has a tab.
     let values: Vec<&str> = facts.split('\t').collect();
-    let (window, zoomed, height) = (values[0], values[1], values[2]);
-    let minimized = tmux.pane_option(pane, MINIMIZED)?.unwrap_or_default();
+    let (window, zoomed, minimized, height) = (values[0], values[1], values[2], values[3]);
     if zoomed == "1" || !minimized.is_empty() || height.parse() == Ok(rows) {
         return Ok(());
     }
     let (text, width, window_height) = tmux.layout(window)?;
     let mut tree = layout::parse(&text)?;
-    let id = session::panes::number(pane);
-    if layout::column_cell(&tree, id).is_none() {
+    let own = session::panes::number(pane);
+    if layout::column_cell(&tree, own).is_none() {
         return Ok(());
     }
-    layout::resize_cell(&mut tree, id, rows)?;
-    apply_tree(tmux, window, &mut tree, width, window_height)
+    // The mark of a minimized pane stays when a different command gives the pane more rows.
+    let keeps = |other: &PaneInfo| {
+        other.options[0] == "1" || (!other.options[1].is_empty() && other.height == 1)
+    };
+    let panes = tmux.panes(window, &[BOX, MINIMIZED])?;
+    let kept: Vec<u32> = panes
+        .iter()
+        .filter(|other| other.id != *pane && keeps(other))
+        .map(|other| session::panes::number(&other.id))
+        .collect();
+    if !layout::fit_cell(&mut tree, own, rows, &kept)? {
+        return Ok(());
+    }
+    layout::place(&mut tree, 0, 0, width, window_height)?;
+    // An other command can move a pane after the read of the layout, for example `reviewer open`. Then
+    // the old layout would move the pane back: the box writes nothing, and its next read tries again.
+    let order = panes.iter().map(|pane| session::panes::number(&pane.id));
+    let swaps = layout::swaps(order.collect(), &layout::panes(&tree))?;
+    tmux.change_layout(window, &text, &swaps, &layout::text(&tree))
+}
+
+/// Try to give the box the height of its `rows` when the terminal has a different `size`. The next read
+/// tries again after an error. A box with the correct height asks tmux for nothing.
+fn keep_height(tmux: &Tmux, own: &PaneId, size: Option<(usize, usize)>, rows: usize) {
+    if size.map(|(_, height)| height) != Some(rows) {
+        let _ = fit(tmux, own, rows);
+    }
 }
 
 /// Wait up to 1 frame for input, and run the action of each row that a person presses. The result:
@@ -453,22 +478,23 @@ pub fn run(cwd: &Path, name: &str) -> Result<()> {
     let mut drawn = String::new();
     let mut missing = 0;
     let mut frame = 0;
-    let mut asked = 0;
+    // The box compares its height with its rows after each read: 1 try can be lost.
+    let mut fresh = true;
     let result = loop {
         if read_at.elapsed() >= REFRESH {
             (lead, state, part_panes) = read(&tmux, &session, name);
             // The size needs a `stty` process: read it with the rest, not in each frame.
             size = crate::ui::terminal_size();
             read_at = Instant::now();
+            fresh = true;
             missing = if lead.pane.is_some() { 0 } else { missing + 1 };
             if missing >= STOP_AFTER {
                 break Ok(());
             }
         }
         let shown = rows(&lead, state.as_ref(), &part_panes, parts::now());
-        if shown.len() != asked {
-            asked = shown.len();
-            let _ = fit(&tmux, &own, asked);
+        if std::mem::take(&mut fresh) {
+            keep_height(&tmux, &own, size, shown.len());
         }
         let (width, height) = size.unwrap_or((60, shown.len()));
         let lines = render(&shown, width, frame, true);

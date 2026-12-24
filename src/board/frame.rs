@@ -854,19 +854,28 @@ pub struct WaitList {
 fn wait_row(row: &waits::Row, size: usize, now: i64, list: &Services) -> String {
     // 1 empty cell, the loader and 1 empty cell come before the text, as in a service row.
     let room = list.width.saturating_sub(4).max(1);
-    let mut text = cut(&format!("{:<size$}  {}", row.name, row.text), room);
     let time = waits::time_text(&row.since, now);
+    let text = format!("{:<size$}  {}", row.name, row.text);
+    let back = if list.hover == Some(&row.key) {
+        HOVER_ROW
+    } else {
+        SERVICE_ROW
+    };
+    if row.stuck {
+        // Nothing works there: a red row with no loader, and the time is in the text.
+        let text = cut(&format!("{text} {time}"), room);
+        return match list.color {
+            true => format!("\x1b[{back}m   \x1b[{WAITING_CELL}m{text}\x1b[K\x1b[0m"),
+            false => format!("   {text}"),
+        };
+    }
+    let mut text = cut(&text, room);
     if width_of(&text) + 2 + width_of(&time) <= room {
         text = format!("{text}{time:>size$}", size = room - width_of(&text));
     }
     if !list.color {
         return format!(" {LOADER_MARK} {text}");
     }
-    let back = if list.hover == Some(&row.key) {
-        HOVER_ROW
-    } else {
-        SERVICE_ROW
-    };
     format!("\x1b[{back}m \x1b[{LOADER_CELL}m{LOADER_MARK}\x1b[0;{back}m {text}\x1b[K\x1b[0m")
 }
 
@@ -900,13 +909,13 @@ fn wait_box(waits: &WaitList, list: &Services, height: usize) -> (Vec<String>, V
 }
 
 /// The text that draws the loader of each row of `WAITS` of the frame `shown` over its cell, for the
-/// time `elapsed` since the start. It is empty with no wait. `hover`: the key of the hover row.
+/// time `elapsed` since the start. A stuck reviewer has no loader. It is empty with no loader. `hover`: the key of the hover row.
 pub fn loaders(shown: &PaneFrame, hover: Option<&str>, elapsed: Duration) -> String {
     let mark = LOADER[(elapsed.as_millis() / FRAME.as_millis()) as usize % LOADER.len()];
     shown
         .rows
         .iter()
-        .filter(|(_, key)| waits::of_key(key).is_some())
+        .filter(|(_, key)| waits::of_key(key).is_some_and(|(kind, _)| kind != Kind::Reviewer))
         .map(|(y, key)| {
             let back = if hover == Some(key) {
                 HOVER_ROW
@@ -1045,6 +1054,9 @@ pub fn tooltip(x: usize, y: usize, width: usize, shown: &PaneFrame, tips: &Tips)
         }
         Some((Kind::Commit, service)) => {
             format!("Show the commit that the board waits for in {service}.")
+        }
+        Some((Kind::Reviewer, name)) => {
+            format!("{name} is idle with no report: show its popup, and go to its pane.")
         }
         None => row_tip(key, x, width, tips),
     }

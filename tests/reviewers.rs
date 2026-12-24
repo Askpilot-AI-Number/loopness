@@ -2835,3 +2835,265 @@ fn sc579_the_parts_start_while_the_gate_runs() {
     }
     assert_eq!(status("gate"), "green");
 }
+
+/// Put a `tmux` into `bin/` that writes each `select-layout` call as 1 line into `calls/layouts`. The
+/// first `errors` calls end with an error and change nothing.
+fn count_layouts(sandbox: &Sandbox, errors: usize) {
+    let real = loopness::detect::program::find("tmux").expect("tmux");
+    let calls = sandbox.path("calls/layouts");
+    write(&calls, "");
+    sandbox.fake(
+        "tmux",
+        &format!(
+            "case \" $* \" in\n*' select-layout '*)\n  echo call >> '{calls}'\n  count=0\n  \
+             while read -r line; do count=$((count + 1)); done < '{calls}'\n  \
+             if [ \"$count\" -le {errors} ]; then echo 'no layout' >&2; exit 1; fi ;;\n\
+             esac\nexec '{real}' \"$@\"",
+            calls = calls.display(),
+            real = real.display(),
+        ),
+    );
+}
+
+#[test]
+fn sc597_the_height_of_the_review_box() {
+    let (sandbox, server) = session(&["api"], "");
+    change(&sandbox, &[("lint", "echo ok")]);
+    open(&sandbox, &server, &["api"]);
+    reviewer(&sandbox, &server, "api");
+    let review_box = box_of(&server, "codereview-api").expect("the review box");
+    let height = || server.raw(&["display", "-p", "-t", &review_box.0, "#{pane_height}"]);
+    let layouts = || read(&sandbox.path("calls/layouts")).lines().count();
+    wait_until(10, "the box of 1 row", || height() == "1");
+    // The box has its height: it asks for no layout.
+    count_layouts(&sandbox, 1);
+    sleep(Duration::from_millis(2500));
+    assert_eq!(layouts(), 0);
+
+    success(&run(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &["review", "start", "api", "--folder", "r1"],
+    ));
+
+    // The first change of the height gives an error.
+    wait_until(10, "the lost try", || layouts() >= 1);
+    // The next read tries again. The count of the calls below shows that it was the second try: a limit
+    // of real time would fail on a slow computer.
+    wait_until(30, "the box of 2 rows", || height() == "2");
+    let screen = wait_for(&server.tmux, &review_box, "the mode of loopness.toml");
+    assert!(screen.contains("lead        starting"), "{screen}");
+    assert!(
+        screen.contains("solo        the lead does the gate"),
+        "{screen}"
+    );
+    sleep(Duration::from_millis(2500));
+    assert_eq!(layouts(), 2, "no new height");
+
+    // A box that a person minimized keeps its 1 row, and a box with a wrong height in a zoomed window
+    // keeps it until the zoom ends.
+    success(&run(
+        &sandbox,
+        &server,
+        "architect",
+        &["pane", "minimize", "codereview-api"],
+    ));
+    wait_until(10, "the minimized box", || height() == "1");
+    let minimized = layouts();
+    sleep(Duration::from_millis(2500));
+    assert_eq!((height().as_str(), layouts()), ("1", minimized));
+    let api = pane(&server, "api").0;
+    server.raw(&["resize-pane", "-Z", "-t", &api]);
+    server.raw(&[
+        "set-option",
+        "-p",
+        "-u",
+        "-t",
+        &review_box.0,
+        "@loopness-height",
+    ]);
+    sleep(Duration::from_millis(2500));
+    assert_eq!((height().as_str(), layouts()), ("1", minimized));
+    server.raw(&["resize-pane", "-Z", "-t", &api]);
+    wait_until(10, "the box of 2 rows after the zoom", || height() == "2");
+}
+
+/// Start the review of `api` in solo mode: its box needs 2 rows.
+fn solo_review(sandbox: &Sandbox, server: &TmuxServer) {
+    let args = ["review", "start", "api", "--folder", "r1"];
+    success(&run(sandbox, server, "codereview-api", &args));
+}
+
+/// The box of the review of `api` needs 1 more row. `change` runs directly after the box read the
+/// layout for its new height, and before it writes. The result: the height of the box.
+fn change_before_the_write(
+    sandbox: &Sandbox,
+    server: &TmuxServer,
+    change: impl Fn(&PaneId) -> String,
+) -> impl Fn() -> String {
+    self::change(sandbox, &[("lint", "echo ok")]);
+    open(sandbox, server, &["api", "web"]);
+    reviewer(sandbox, server, "api");
+    let review_box = box_of(server, "codereview-api").expect("the review box");
+    let (tmux, own) = (server.tmux.clone(), review_box.0.clone());
+    let height = move || tmux.display(&own, "#{pane_height}").unwrap();
+    wait_until(10, "the box of 1 row", || height() == "1");
+    // Only the box reads the marks of the minimized panes in a list, after it read the layout.
+    sandbox.tmux_before("*list-panes*@loopness-height*", &change(&review_box));
+    solo_review(sandbox, server);
+    let done = sandbox.path("tmux-before.done");
+    wait_until(10, "the change before the write", || done.exists());
+    height
+}
+
+#[test]
+fn sc597_a_move_before_the_box_writes() {
+    let (sandbox, server) = session(&["api", "web"], "");
+    let web = || pane(&server, "web").0;
+
+    let height = change_before_the_write(&sandbox, &server, |own| {
+        format!("swap-pane -d -s {} -t {}", own.0, web())
+    });
+
+    // The next read of the box tries again.
+    wait_until(30, "the box of 2 rows", || height() == "2");
+    sleep(Duration::from_millis(2500));
+    assert_eq!(height(), "2");
+    // Before the move, the box was between the 2 services.
+    let column = ["architect", "api", "web", "codereview-api"];
+    assert_eq!(server.columns("shop"), [column]);
+}
+
+#[test]
+fn sc597_a_zoom_before_the_box_writes() {
+    let (sandbox, server) = session(&["api", "web"], "");
+    let api = || pane(&server, "api").0;
+    let zoomed = || server.raw(&["display", "-p", "-t", &api(), "#{window_zoomed_flag}"]);
+
+    let height = change_before_the_write(&sandbox, &server, |_| {
+        format!("resize-pane -Z -t {}", api())
+    });
+
+    sleep(Duration::from_millis(2500));
+    assert_eq!(zoomed(), "1");
+    server.raw(&["resize-pane", "-Z", "-t", &api()]);
+    wait_until(30, "the box of 2 rows after the zoom", || height() == "2");
+}
+
+/// A person moves `web` to `api` with `join-pane` and `flags`. Then the list of the panes in tmux can
+/// have an other order than the layout. The box of `api` gets 1 more row, and each pane keeps its
+/// place. The result: the columns.
+fn columns_after_a_join(flags: &[&str]) -> Vec<Vec<String>> {
+    let (sandbox, server) = session(&["api", "web"], "");
+    server.raw(&["resize-window", "-t", "=shop:agents", "-x", "300"]);
+    change(&sandbox, &[("lint", "echo ok")]);
+    open(&sandbox, &server, &["api", "web"]);
+    reviewer(&sandbox, &server, "api");
+    let review_box = box_of(&server, "codereview-api").expect("the review box");
+    let height = || server.raw(&["display", "-p", "-t", &review_box.0, "#{pane_height}"]);
+    wait_until(10, "the box of 1 row", || height() == "1");
+    let (api, web) = (pane(&server, "api").0, pane(&server, "web").0);
+    let join = [&["join-pane", "-d"], flags, &["-s", &web, "-t", &api]].concat();
+    server.raw(&join);
+    let columns = server.columns("shop");
+
+    solo_review(&sandbox, &server);
+
+    wait_until(30, "the box of 2 rows", || height() == "2");
+    sleep(Duration::from_millis(2500));
+    assert_eq!(height(), "2");
+    assert_eq!(server.columns("shop"), columns);
+    columns
+}
+
+#[test]
+fn sc597_a_box_after_a_join_with_full_height() {
+    let columns = columns_after_a_join(&["-f", "-h"]);
+    assert!(columns.contains(&vec!["web".to_string()]), "{columns:?}");
+}
+
+#[test]
+fn sc597_a_box_after_a_join_above() {
+    let columns = columns_after_a_join(&["-b", "-v"]);
+    let column = ["web", "api", "codereview-api"].map(str::to_string);
+    assert!(columns.contains(&column.to_vec()), "{columns:?}");
+}
+
+#[test]
+fn sc597_a_minimized_service_above_its_box() {
+    let (sandbox, server) = session(&["api"], "");
+    // The service and its box are alone in their column: no other pane can take the rows.
+    server.raw(&["resize-window", "-t", "=shop:agents", "-x", "400"]);
+    change(&sandbox, &[("lint", "echo ok")]);
+    open(&sandbox, &server, &["api"]);
+    reviewer(&sandbox, &server, "api");
+    let review_box = box_of(&server, "codereview-api").expect("the review box");
+    let height_of = |pane: &PaneId| -> usize {
+        let height = server.raw(&["display", "-p", "-t", &pane.0, "#{pane_height}"]);
+        height.trim().parse().unwrap()
+    };
+    let api = pane(&server, "api");
+    wait_until(10, "the box of 1 row", || height_of(&review_box) == 1);
+    let before = height_of(&api);
+    assert!(before > 40, "{before}");
+    let minimize = || {
+        let args = ["pane", "minimize", "api"];
+        success(&run(&sandbox, &server, "architect", &args));
+    };
+
+    minimize();
+
+    // The box reads each second. It has all the other rows, and it does not give them to `api`.
+    for _ in 0..7 {
+        assert_eq!(height_of(&api), 1);
+        assert_eq!(height_of(&review_box), before);
+        sleep(Duration::from_millis(500));
+    }
+    // The rows of the box change: `api` stays minimized. Then the person opens it again.
+    solo_review(&sandbox, &server);
+    wait_for(&server.tmux, &review_box, "the mode of loopness.toml");
+    sleep(Duration::from_millis(2500));
+    assert_eq!(height_of(&api), 1);
+    minimize();
+    wait_until(10, "the box of 2 rows", || height_of(&review_box) == 2);
+    assert_eq!(height_of(&api), before - 1);
+    // The mark can stay on a pane that has its rows again: only a pane of 1 row is minimized. So `api`
+    // takes the rows when the box has too many.
+    let mark = ["set-option", "-p", "-t", &api.0, "@loopness-height", "5"];
+    server.raw(&mark);
+    server.raw(&["resize-pane", "-t", &review_box.0, "-y", "6"]);
+    wait_until(10, "the box of 2 rows again", || {
+        height_of(&review_box) == 2
+    });
+    assert_eq!(height_of(&api), before - 1);
+}
+
+#[test]
+fn sc597_a_box_at_the_top_of_a_column() {
+    let (sandbox, server) = session(&["api", "web", "app"], "");
+    server.raw(&["resize-window", "-t", "=shop:agents", "-x", "300"]);
+    change(&sandbox, &[("lint", "echo ok")]);
+    // `api` has no pane: the box gets the place of a new pane, and `app` comes below it.
+    reviewer(&sandbox, &server, "api");
+    open(&sandbox, &server, &["web"]);
+    open(&sandbox, &server, &["app"]);
+    let review_box = box_of(&server, "codereview-api").expect("the review box");
+    let fact = |name: &str| {
+        let format = format!("#{{{name}}}");
+        server.raw(&["display", "-p", "-t", &review_box.0, &format])
+    };
+    // The title line of the box is the first row of the window.
+    assert_eq!(fact("pane_top"), "1");
+
+    solo_review(&sandbox, &server);
+
+    wait_until(10, "the box of 2 rows", || fact("pane_height") == "2");
+    let screen = wait_for(&server.tmux, &review_box, "the mode of loopness.toml");
+    assert!(screen.contains("lead        starting"), "{screen}");
+    // The height is correct: the box asks for no more.
+    count_layouts(&sandbox, 0);
+    sleep(Duration::from_millis(2500));
+    assert_eq!(read(&sandbox.path("calls/layouts")), "");
+    assert_eq!(fact("pane_height"), "2");
+}

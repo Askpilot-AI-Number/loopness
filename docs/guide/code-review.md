@@ -19,7 +19,7 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 ## The reviewer
 
 - Each review gets a new reviewer with a clean context: for a review of `api`, the Architect opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
-- The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again. A click on the gate row shows the report of the gate in a popup.
+- The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again. A click on the gate row shows the report of the gate in a popup. The box keeps the height of its rows: when you change its height with the mouse, it gets its height again. To make it small, minimize it. When only a minimized pane is with it in the column, the box fills the column until you open the pane again.
 - The service agent reports `FIXED` to `codereview`, and Loopness gives it to the reviewer of that service.
 - After `REVIEW COMPLETE`, the Architect closes the reviewer. If the reviewer still works, it closes when it is idle.
 
@@ -35,6 +35,17 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 - A review has 4 parts: correctness, scenarios, tests and security. In solo mode (the default), the reviewer does them 1 at a time.
 - With `[reviewers] mode = "parts"`, 4 part sessions do them at the same time as the gate, for a change of `small_diff_lines` (default 80) or more. The reviewer then merges their findings.
 - The blue cell of `codereview` in the board opens the reviewers popup. Each part can have its own CLI, model and effort level: [The board](board.md) tells how.
+
+## A reviewer that is stuck
+
+When a reviewer is idle for 30 minutes and its review is not complete, the Architect gets the message `REVIEWER IDLE`, and the board shows a red row. [The board](board.md#a-stuck-reviewer) has the details. Change the time in `loopness.toml`:
+
+```toml
+[reviewers]
+idle_minutes = 60   # full minutes; the default is 30, and 0 turns the check off
+```
+
+The board reads the key again while it runs. In solo mode, the reviewer runs the gate itself, and Loopness does not see it. If your checks take more than 30 minutes, set a longer time.
 
 ## After a stop of the session
 

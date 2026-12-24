@@ -405,6 +405,27 @@ impl Mux for Tmux {
         self.ok(&["select-layout", "-t", window, text]).map(drop)
     }
 
+    fn change_layout(
+        &self,
+        window: &str,
+        from: &str,
+        swaps: &[(u32, u32)],
+        to: &str,
+    ) -> Result<()> {
+        // In a format, `,` and `}` end a value, and `#` before them stops that. In a zoom, the visible
+        // layout is different from the layout (tmux 3.4 and 3.7c). The checksum alone is not
+        // sufficient: it has 16 bits.
+        let from = from.replace(',', "#,").replace('}', "#}");
+        let same = format!("#{{==:#{{window_visible_layout}},{from}}}");
+        let mut write = String::new();
+        for (a, b) in swaps {
+            write.push_str(&format!("swap-pane -d -s '%{a}' -t '%{b}' ; "));
+        }
+        write.push_str(&format!("select-layout -t {window} '{to}'"));
+        self.ok(&["if-shell", "-F", "-t", window, &same, &write])
+            .map(drop)
+    }
+
     fn swap(&self, a: &PaneId, b: &PaneId) -> Result<()> {
         self.ok(&["swap-pane", "-d", "-s", &a.0, "-t", &b.0])
             .map(drop)

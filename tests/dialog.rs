@@ -2880,3 +2880,98 @@ fn sc588_the_frame_of_the_popup_of_a_commit() {
     assert_eq!(rows[1], "The wait ended.");
     assert_eq!(rows[3], "B33 is done: committed abc1234");
 }
+
+/// Write `waits.json` with the stuck reviewer `name`.
+fn wait_reviewer(state: &std::path::Path, name: &str, services: &[&str], since: &str, told: &str) {
+    let waits = serde_json::json!({ "reviewers": [
+        { "name": name, "services": services, "since": since, "told": told },
+    ]});
+    std::fs::write(state.join("waits.json"), waits.to_string()).unwrap();
+}
+
+#[test]
+fn sc596_the_popup_of_a_stuck_reviewer() {
+    use loopness::ui::wait::WaitAnswer::{Close, Go};
+    use loopness::ui::wait::WaitPopup;
+    let folder = tempfile::TempDir::new().unwrap();
+    let state = folder.path();
+    let mut choice = wait_choice("reviewer", state);
+    choice.service = "codereview-api".to_string();
+    choice.tasks = Vec::new();
+    assert_eq!(WaitPopup::size(&choice), (90, 16));
+    // The local time is 1 hour east of UTC.
+    let mut popup = WaitPopup::new(choice, 3600);
+    let (since, told) = ("2026-12-12T11:27:00Z", "2026-12-12T11:57:10Z");
+    let services = ["api (idle)", "web (no pane)"];
+    wait_reviewer(state, "codereview-api", &services, since, told);
+    popup.read();
+
+    let next = [
+        "Next: the Architect reads the pane, finds the run that hangs, and tells the reviewer",
+        "to stop it and continue. Loopness never closes the reviewer.",
+    ];
+    let rows = wait_texts(&popup);
+    assert_eq!(
+        rows[..6],
+        [
+            "WAITS FOR  codereview-api",
+            "The reviewer codereview-api is idle, and its review is not complete.",
+            "Services: api (idle), web (no pane)",
+            "Since 12:27 (34 min).  Message to the Architect: 12:57:10.",
+            next[0],
+            next[1],
+        ]
+    );
+
+    // The 2 buttons, and their keys. `o` is the key of a pull request.
+    let frame = wait_frame(&popup);
+    let answer = |input: &[u8]| popup.answer(input, &frame.areas).0;
+    assert_eq!(answer(&click_label(&frame, "Go to the pane")), Some(Go));
+    assert_eq!(answer(&click_label(&frame, "Close")), Some(Close));
+    for (key, expected) in [
+        ("g", Some(Go)),
+        ("G", Some(Go)),
+        ("o", None),
+        ("c", Some(Close)),
+        ("\r", Some(Close)),
+    ] {
+        assert_eq!(answer(key.as_bytes()), expected, "{key:?}");
+    }
+
+    // The reviewer works again, and a different one is stuck: the popup keeps its last values.
+    wait_reviewer(state, "codereview-web", &["web (idle)"], since, told);
+    popup.read();
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(
+        rows[..4],
+        [
+            "WAITS FOR  codereview-api",
+            "The wait ended.",
+            "Services: api (idle), web (no pane)",
+            "Message to the Architect: 12:57:10.",
+        ]
+    );
+    assert!(!texts(&wait_frame(&popup)).contains("Next: "));
+    assert!(texts(&wait_frame(&popup)).contains("Go to the pane"));
+
+    // It is stuck again. A control character of the file does not go to the terminal.
+    let bad = ["api\x1b]0;x\x07 (idle)"];
+    wait_reviewer(state, "codereview-api", &bad, "no time", "\x1b[2J");
+    popup.read();
+    let rows = wait_texts(&popup);
+    assert_eq!(rows[2], "Services: api]0;x (idle)");
+    assert!(rows[3].starts_with("Next: "), "{rows:#?}");
+    let raw = wait_frame(&popup).rows.join("");
+    assert!(!raw.contains('\x07') && !raw.contains("\x1b[2J"));
+
+    // A long list of services continues below its start.
+    let many = ["service-with-a-long-name (idle)"; 4];
+    wait_reviewer(state, "codereview-api", &many, since, told);
+    popup.read();
+    let rows = texts(&wait_frame(&popup));
+    assert!(
+        rows.contains("\n            service-with-a-long-name"),
+        "{rows}"
+    );
+}

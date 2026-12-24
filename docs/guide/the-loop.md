@@ -136,4 +136,5 @@ Loopness never types into a pane that waits for a person. If an agent asks you a
 | `REVIEW COMPLETE` | a reviewer | the Architect | The review is complete: `SHIP` or `DO NOT SHIP`. |
 | `/shiploop tasks/<bundle>/` | the Architect | a service agent | Commit, push and open a pull request (the ship loop). |
 | `PUSHED <service> — <URL of the pull request>` | a service agent | the Architect | The pull request is open. |
+| `REVIEWER IDLE` | the board | the Architect | A reviewer is idle for 30 minutes, and its review is not complete ([The board](board.md#a-stuck-reviewer)). |
 | `CHECKS PASSED`, `CHECKS FAILED`, `CHECKS NONE`, `MERGED` | the board | the Architect | The result of the checks of the pull request, or a merge by you. |

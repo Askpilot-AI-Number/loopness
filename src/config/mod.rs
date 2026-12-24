@@ -104,6 +104,10 @@ pub struct Reviewers {
     /// The most time of a part, in minutes.
     #[serde(default = "sixty")]
     pub part_timeout_minutes: f64,
+    /// The minutes that a reviewer with no report is idle before the Architect gets
+    /// `REVIEWER IDLE`. 0: no message.
+    #[serde(default = "thirty")]
+    pub idle_minutes: u64,
     /// The CLI, the model and the effort of each part: `[reviewers.parts.<part>]`. A value that
     /// is not there comes from `[agents.codereview]`.
     #[serde(default)]
@@ -127,6 +131,7 @@ impl Default for Reviewers {
             small_diff_lines: eighty(),
             part_limit: six(),
             part_timeout_minutes: sixty(),
+            idle_minutes: thirty(),
             parts: BTreeMap::new(),
         }
     }
@@ -146,6 +151,10 @@ fn eighty() -> usize {
 
 fn sixty() -> f64 {
     60.0
+}
+
+fn thirty() -> u64 {
+    30
 }
 
 #[derive(Debug, Clone, Deserialize)]

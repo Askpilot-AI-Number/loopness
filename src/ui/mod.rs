@@ -540,6 +540,7 @@ fn serve_wait(data: &wait::WaitChoice, out: &mut impl Write) -> i32 {
                 pending = rest;
                 match answer {
                     Some(wait::WaitAnswer::Open) => popup.open(),
+                    Some(wait::WaitAnswer::Go) => return wait::GO,
                     Some(wait::WaitAnswer::Close) => return dialog::CLOSE,
                     None => {}
                 }

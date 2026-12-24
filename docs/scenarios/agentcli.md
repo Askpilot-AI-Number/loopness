@@ -9,7 +9,7 @@ The tests are in `tests/agentcli.rs`. The tests with tmux run on Linux and macOS
 - The runtime of an agent is its CLI, its model and its effort.
 - A hook action changes the pane options of the pane of the agent:
   - `prompt`: `@loopness-state` is `busy`, `@loopness-prompts` gets 1 more, and `@loopness-waiting` goes.
-  - `busy` or `idle`: `@loopness-state` gets that value, and `@loopness-waiting` goes.
+  - `busy` or `idle`: `@loopness-state` gets that value, and `@loopness-waiting` goes. `idle` also sets `@loopness-idle-since` to the time now, in seconds since 1970 (SC593).
   - `wait`: `@loopness-waiting` is `1`.
   - `clear`: `@loopness-waiting` goes.
   - `none`: no change.
@@ -55,7 +55,7 @@ Given a pane of a private tmux server with `LOOPNESS_CLI=claude`
 When Claude Code sends `UserPromptSubmit`, then `PermissionRequest`, then `Stop` to `loopness hook claude`
 Then after the first event, `@loopness-state` is `busy` and `@loopness-prompts` is `1`
 And after the second event, `@loopness-waiting` is `1`
-And after the third event, `@loopness-state` is `idle` and `@loopness-waiting` has no value
+And after the third event, `@loopness-state` is `idle`, `@loopness-waiting` has no value, and `@loopness-idle-since` is the time of the event
 
 ### SC84 — A hook for a different CLI, or outside a pane
 

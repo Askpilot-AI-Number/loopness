@@ -664,6 +664,11 @@ pub fn column_cell(node: &Node, id: u32) -> Option<ColumnCell> {
 /// their heights. So a minimized pane stays minimized. When each other cell is at its smallest
 /// height, the next cell (below, or above the last cell) gives or takes the rows.
 pub fn resize_cell(node: &mut Node, id: u32, height: usize) -> Result<usize> {
+    resize_cell_beside(node, id, height, &[])
+}
+
+/// `resize_cell`, and a cell that holds a pane of `kept` gives no row.
+pub fn resize_cell_beside(node: &mut Node, id: u32, height: usize, kept: &[u32]) -> Result<usize> {
     let h = node.h;
     match &mut node.kind {
         Kind::Pane(_) => bail!("the pane is alone in its column"),
@@ -671,18 +676,62 @@ pub fn resize_cell(node: &mut Node, id: u32, height: usize) -> Result<usize> {
             let Some(cell) = cells.iter_mut().find(|cell| holds(cell, id)) else {
                 bail!("the layout has no pane %{id}");
             };
-            resize_cell(cell, id, height)
+            resize_cell_beside(cell, id, height, kept)
         }
         Kind::Column(cells) => {
             let Some(index) = cells.iter().position(|cell| holds(cell, id)) else {
                 bail!("the layout has no pane %{id}");
             };
             if column_cell(&cells[index], id).is_some() {
-                return resize_cell(&mut cells[index], id, height);
+                return resize_cell_beside(&mut cells[index], id, height, kept);
             }
-            resize_in_column(cells, h, index, height)
+            resize_in_column(cells, h, index, height, kept)
         }
     }
+}
+
+/// The swaps of 2 panes that change the order `order` into the order `wanted`. tmux gives the cells of
+/// a layout to the panes in the order of its list of the panes, and it ignores the IDs of the layout
+/// text. That order can be different from the layout, for example after a `join-pane` of a person.
+pub fn swaps(mut order: Vec<u32>, wanted: &[u32]) -> Result<Vec<(u32, u32)>> {
+    let (mut have, mut want) = (order.clone(), wanted.to_vec());
+    have.sort_unstable();
+    want.sort_unstable();
+    if have != want {
+        bail!("the panes of the window changed during the command");
+    }
+    let mut swaps = Vec::new();
+    for (index, id) in wanted.iter().enumerate() {
+        let at = order.iter().position(|other| other == id).unwrap_or(index);
+        if at != index {
+            swaps.push((*id, order[index]));
+            order.swap(index, at);
+        }
+    }
+    Ok(swaps)
+}
+
+/// True when the pane `id` is at the top of the window: its cell has its title line too
+/// (`min_height`).
+fn at_top(node: &Node, id: u32) -> bool {
+    match &node.kind {
+        Kind::Pane(pane) => *pane == id && node.y == 0,
+        Kind::Row(cells) | Kind::Column(cells) => cells.iter().any(|cell| at_top(cell, id)),
+    }
+}
+
+/// Give the pane `id` the height `rows`, and leave the height of the cells of `kept` as it is. True
+/// when its cell has a new height. False: the height is correct, the column has no row to give, or only
+/// a cell of `kept` can take the rows. Then the caller does not use `node`.
+pub fn fit_cell(node: &mut Node, id: u32, rows: usize, kept: &[u32]) -> Result<bool> {
+    let height = rows + usize::from(at_top(node, id));
+    let height_of = |node: &Node, id: u32| column_cell(node, id).map(|cell| cell.height);
+    let heights = |node: &Node| -> Vec<Option<usize>> {
+        kept.iter().map(|id| height_of(node, *id)).collect()
+    };
+    let before = (height_of(node, id), heights(node));
+    let given = resize_cell_beside(node, id, height, kept)?;
+    Ok(before.0 != Some(given) && heights(node) == before.1)
 }
 
 fn resize_in_column(
@@ -690,8 +739,13 @@ fn resize_in_column(
     column_height: usize,
     index: usize,
     height: usize,
+    kept: &[u32],
 ) -> Result<usize> {
-    let minimums: Vec<usize> = cells.iter().map(min_height).collect();
+    let minimum = |cell: &Node| match kept.iter().any(|id| holds(cell, *id)) {
+        true => cell.h,
+        false => min_height(cell),
+    };
+    let minimums: Vec<usize> = cells.iter().map(minimum).collect();
     let space = column_height + 1 - cells.len();
     let others: Vec<usize> = (0..cells.len()).filter(|other| *other != index).collect();
     let mut flexible: Vec<usize> = others

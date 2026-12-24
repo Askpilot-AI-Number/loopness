@@ -4,9 +4,12 @@
 //! The popup reads `waits.json` and `board.json` each second. It never asks GitHub for the checks:
 //! the board does that. A repository can change the 2 files, so the popup shows no control character
 //! of their texts, and `gh` gets the URL only when it is the URL of a pull request.
+//!
+//! The popup of a stuck reviewer has the button `Go to the pane`: the popup ends with the exit code
+//! `GO`, and then the board pane gives the pane of the reviewer the focus.
 
 use crate::board::pull::Event;
-use crate::board::waits::{self, CommitWait, Kind, PullWait};
+use crate::board::waits::{self, CommitWait, Kind, PullWait, ReviewerWait};
 use crate::board::{self, Item};
 use crate::messaging::log;
 use crate::review::boxes::{FRAME, LOADER};
@@ -23,6 +26,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitChoice {
     pub kind: Kind,
+    /// The service, or the stuck reviewer.
     pub service: String,
     /// The folder of the service for a person.
     pub folder: String,
@@ -35,6 +39,9 @@ pub struct WaitChoice {
     /// The project root: the folder of the `gh` command.
     pub root: PathBuf,
 }
+
+/// The exit code of the popup after `Go to the pane`. `dialog::CLOSE` is the other one.
+pub const GO: i32 = 101;
 
 /// The answer areas of the buttons.
 const OPEN_AREA: i32 = 1;
@@ -52,13 +59,15 @@ const GREY: &str = "38;5;245;48;2;0;0;0";
 pub enum WaitAnswer {
     /// Open on GitHub.
     Open,
+    /// Go to the pane of the reviewer.
+    Go,
     Close,
 }
 
 /// A line of the popup: a text and its color. The popup wraps a long text.
 type Line = (String, &'static str);
 /// The labels at the start of a line. `room` is always larger than a label.
-const LABELS: [&str; 3] = ["Task:    ", "Branch:  ", "Folder:  "];
+const LABELS: [&str; 4] = ["Task:    ", "Branch:  ", "Folder:  ", "Services: "];
 
 /// The popup and the last values that it read.
 pub struct WaitPopup {
@@ -69,7 +78,8 @@ pub struct WaitPopup {
     removed: bool,
     pull: Option<PullWait>,
     commit: Option<CommitWait>,
-    /// No task of the wait has its status now.
+    reviewer: Option<ReviewerWait>,
+    /// No task of the wait has its status now, or the reviewer is not stuck now.
     ended: bool,
     /// The seconds east of UTC of the local time zone.
     offset: i64,
@@ -87,6 +97,7 @@ impl WaitPopup {
             removed: false,
             pull: None,
             commit: None,
+            reviewer: None,
             ended: false,
             offset,
             opening: None,
@@ -99,18 +110,22 @@ impl WaitPopup {
         match data.kind {
             Kind::Pull => (90, 34),
             Kind::Commit => (90, 20),
+            Kind::Reviewer => (90, 16),
         }
     }
 
     /// Read the 2 files. When the wait ended, the popup keeps the last read of the wait: a later
     /// read can be of a different task. A board file that is not valid changes nothing.
     pub fn read(&mut self) {
+        let Some(status) = self.data.kind.status() else {
+            self.read_reviewer();
+            return;
+        };
         let Ok(board) = board::load(&self.data.state) else {
             return;
         };
         let own = |item: &Item| self.data.tasks.contains(&item.id);
         let found: Vec<Item> = board.items.into_iter().filter(own).collect();
-        let status = self.data.kind.status();
         self.ended = !found.iter().any(|item| item.status == status);
         self.removed = found.is_empty();
         if !self.removed {
@@ -122,6 +137,14 @@ impl WaitPopup {
         let waits = waits::load(&self.data.state);
         self.pull = waits.pull(&self.data.service).cloned();
         self.commit = waits.commit(&self.data.service).cloned();
+    }
+
+    /// Read the wait of the reviewer. When the wait ended, the popup keeps its last values.
+    fn read_reviewer(&mut self) {
+        let waits = waits::load(&self.data.state);
+        let found = waits.reviewer(&self.data.service).cloned();
+        self.ended = found.is_none();
+        self.reviewer = found.or(self.reviewer.take());
     }
 
     /// Open the pull request in the browser, in a thread: `gh` asks GitHub first. 1 `gh` runs at a
@@ -182,6 +205,7 @@ impl WaitPopup {
         let (lines, next) = match self.data.kind {
             Kind::Pull => self.pull_lines(now),
             Kind::Commit => self.commit_lines(now),
+            Kind::Reviewer => self.reviewer_lines(now),
         };
         add(&mut body, &lines, room);
         if let Some(pull) = self.pull() {
@@ -198,9 +222,10 @@ impl WaitPopup {
             add(&mut body, &[(text, RED)], room);
         }
         body.push(row(&[]));
-        let open: &[(i32, &str)] = match self.url() {
-            Some(_) => &[(OPEN_AREA, "Open on GitHub")],
-            None => &[],
+        let open: &[(i32, &str)] = match (self.data.kind, self.url()) {
+            (Kind::Reviewer, _) => &[(OPEN_AREA, "Go to the pane")],
+            (_, Some(_)) => &[(OPEN_AREA, "Open on GitHub")],
+            (_, None) => &[],
         };
         let close = [(CLOSE_AREA, "Close")];
         fit(body, Vec::new(), open, &close, width, height)
@@ -302,6 +327,26 @@ impl WaitPopup {
         (lines, next)
     }
 
+    /// The lines of a stuck reviewer, and the next step.
+    fn reviewer_lines(&self, now: i64) -> (Vec<Line>, &'static str) {
+        let name = &self.data.service;
+        let mut lines = self.head(format!(
+            "The reviewer {name} is idle, and its review is not complete."
+        ));
+        let wait = self.reviewer.clone().unwrap_or_default();
+        lines.push((format!("Services: {}", wait.services.join(", ")), TEXT));
+        lines.push((String::new(), TEXT));
+        // After the end of the wait, the reviewer works: its idle time does not go on.
+        let since = match self.ended {
+            true => String::new(),
+            false => self.since(&wait.since, now),
+        };
+        let told = self.clock(&wait.told, "Message to the Architect: ", "");
+        lines.push((format!("{since}{told}"), TEXT));
+        let next = "the Architect reads the pane, finds the run that hangs, and tells the reviewer to stop it and continue. Loopness never closes the reviewer.";
+        (lines, next)
+    }
+
     /// `Since 11:39 (22 min).  ` in the local time, or an empty text for a text that is not a time.
     fn since(&self, since: &str, now: i64) -> String {
         log::parse_stamp(since).map_or(String::new(), |time| {
@@ -317,12 +362,18 @@ impl WaitPopup {
         })
     }
 
-    /// The answer of the input: `Open on GitHub` or `o`, and Close, `c` or Enter.
+    /// The answer of the input: `Open on GitHub` or `o`, `Go to the pane` or `g`, and Close, `c` or
+    /// Enter.
     pub fn answer(&self, input: &[u8], areas: &[(i32, Area)]) -> (Option<WaitAnswer>, Vec<u8>) {
         let (events, rest) = dialog::events(input);
+        let (open, keys) = match self.data.kind {
+            Kind::Reviewer => (WaitAnswer::Go, *b"gG"),
+            _ => (WaitAnswer::Open, *b"oO"),
+        };
         for event in events {
             let answer = match dialog::area_and_key(event, areas) {
-                (Some(OPEN_AREA), _) | (_, Some(b'o' | b'O')) => WaitAnswer::Open,
+                (Some(OPEN_AREA), _) => open,
+                (_, Some(key)) if keys.contains(&key) => open,
                 (Some(CLOSE_AREA), _) | (_, Some(b'c' | b'C' | b'\r' | b'\n')) => WaitAnswer::Close,
                 _ => continue,
             };
