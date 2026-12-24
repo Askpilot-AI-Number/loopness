@@ -173,17 +173,15 @@ impl WaitPopup {
         self.reviewer = found.or(self.reviewer.take());
     }
 
-    /// Read each message of the board. A message that waited and that the file does not have now is
-    /// delivered: each other end stays in the file for a time (`messages.rs`).
+    /// Read each message of the board: it replaces the last read of the same fact. A message that waited
+    /// and that the file does not have now is delivered: each other end stays in the file for a time
+    /// (`messages.rs`).
     fn track(&mut self, board: &Board) {
-        let same = |a: &Message, b: &Message| a.id == b.id && a.fact == b.fact;
-        for old in &mut self.messages {
-            if old.end.is_none() && !board.messages.iter().any(|new| same(old, new)) {
-                old.end = Some(End::Got);
-            }
-        }
         self.messages
-            .retain(|old| !board.messages.iter().any(|new| same(old, new)));
+            .retain(|old| !board.messages.iter().any(|new| new.fact == old.fact));
+        for old in &mut self.messages {
+            old.end.get_or_insert(End::Got);
+        }
         self.messages.extend(board.messages.iter().cloned());
     }
 

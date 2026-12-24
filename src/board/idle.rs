@@ -148,6 +148,12 @@ fn idle_since(lead: &PaneInfo, services: &[&ServiceLook], panes: &[PaneInfo]) ->
     last.chain([own, runner_alive(lead)]).max()
 }
 
+/// True when a message of the time `told` is about the idle time that started at `since`. A message of an
+/// earlier idle time comes before the start of this one.
+pub fn is_of_period(told: u64, since: u64) -> bool {
+    told > since
+}
+
 /// `api (idle)`: the service `service` with the state of its pane, which does not work.
 fn service_text(service: &str, panes: &[PaneInfo]) -> String {
     let state = match panes.iter().find(|pane| option(pane, AGENT) == service) {
@@ -182,8 +188,7 @@ pub fn stuck<'a>(
                 .map(|look| service_text(&look.service, panes))
                 .collect(),
             since,
-            // A message of an earlier idle time comes before the start of this one.
-            told: time(pane, TOLD).filter(|told| *told > since),
+            told: time(pane, TOLD).filter(|told| is_of_period(*told, since)),
         })
     };
     // Only the lead pane of a reviewer has the services of a review.
@@ -263,7 +268,9 @@ pub fn round(project: &Project, tmux: &Tmux, panes: &[PaneInfo], store: &Store) 
 fn waiting(board: &Board, stuck: &Stuck) -> Option<u64> {
     let mut waiting = board.messages.iter().filter(|m| m.end.is_none());
     waiting.find_map(|message| match &message.fact {
-        Fact::Reviewer { name, told } if name == stuck.name && *told > stuck.since => Some(*told),
+        Fact::Reviewer { name, told } if name == stuck.name && is_of_period(*told, stuck.since) => {
+            Some(*told)
+        }
         _ => None,
     })
 }

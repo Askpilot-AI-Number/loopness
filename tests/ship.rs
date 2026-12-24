@@ -2217,9 +2217,11 @@ fn sc587_the_live_popup_of_a_pull_request() {
     });
     let file = std::fs::metadata(state.join("waits.json")).unwrap();
     let read = file.modified().unwrap();
-    terminal.wait_for("The Architect got CHECKS PASSED.");
+    terminal.wait_for("3 of 3 checks ended.");
     let time = read.elapsed().unwrap();
     assert!(time <= Duration::from_secs(2), "{time:?}");
+    // The delivery takes its own time.
+    terminal.wait_for("The Architect got CHECKS PASSED.");
     until("the message", || {
         to_architect(&sandbox).contains("CHECKS PASSED")
     });
@@ -2930,11 +2932,15 @@ fn sc598_a_result_that_the_board_file_does_not_take() {
     until("the paste", || pastes(&sandbox, PASSED) == 1);
     let lock = sandbox.path(&format!("{STATE}/board.lock"));
     write(&lock, "");
+    let before = ago(0);
 
     sleep(NO_WRITE);
 
     let messages = saved(&sandbox).messages;
     assert_eq!(messages[0].end, None, "the file did not take the result");
+    // The file has the time of this try, from before the paste. The try before it was 5 seconds earlier.
+    let tried = loopness::messaging::log::parse_stamp(&messages[0].tried).unwrap();
+    assert!(tried as u64 > before, "{tried}: {before}");
     assert_eq!(pastes(&sandbox, PASSED), 1);
     std::fs::remove_file(&lock).unwrap();
     until("the end", || {
@@ -2949,8 +2955,8 @@ fn pasted(lines: &[&str]) -> String {
     format!("\x1b[200~{}\x1b[201~\r", lines.join("\r"))
 }
 
-/// The message `COMMITTED` of a new commit of `api` waits with the cause `cause`: the result is its text.
-fn commit_waits(sandbox: &Sandbox, server: &TmuxServer, name: &str, cause: &str) -> String {
+/// The board finds a new commit of `api`: the result is the text of its message `COMMITTED`.
+fn committed(sandbox: &Sandbox, server: &TmuxServer, name: &str) -> String {
     board(sandbox, &["add", "api", name, "-s", "ship"]);
     write(&sandbox.path(&format!("{API}/{name}.txt")), name);
     sandbox.git(API, &["add", "-A"]);
@@ -2958,7 +2964,12 @@ fn commit_waits(sandbox: &Sandbox, server: &TmuxServer, name: &str, cause: &str)
     success(&architect(sandbox, server, &["board", "check"]));
     let short = git(sandbox, API, &["rev-parse", "--short=7", "HEAD"]);
     let id = saved(sandbox).items.last().unwrap().id.clone();
-    let line = format!("COMMITTED api: {short} {name}. Board item {id} is done.");
+    format!("COMMITTED api: {short} {name}. Board item {id} is done.")
+}
+
+/// The message of `committed` waits with the cause `cause`.
+fn commit_waits(sandbox: &Sandbox, server: &TmuxServer, name: &str, cause: &str) -> String {
+    let line = committed(sandbox, server, name);
     waits_for(sandbox, &line, cause);
     line
 }
@@ -3036,15 +3047,35 @@ fn sc599_a_cli_that_shows_no_input_line() {
     arrives(&sandbox, &line);
 }
 
-/// The input line of a CLI that starts can show before its question: after a refusal, the board looks
-/// again after `settle_ms`.
-#[test]
-fn sc599_a_pane_that_changes_in_the_settle_time() {
+/// A session with a `settle_ms` of 8 seconds for the CLI of the Architect.
+fn settles() -> (Sandbox, TmuxServer) {
     let sandbox = project(&["api"], "person");
     let catalog = sandbox.path("home/.config/loopness/clis.toml");
     let screen = "[clis.screen]\ninput = \"box\"\nprompt_mark = \"❯\"\nsettle_ms = 8000\n";
     write(&catalog, &format!("{}{screen}", read(&catalog)));
     let server = start(&sandbox, &[]);
+    (sandbox, server)
+}
+
+/// `settle_ms` is only for a try after a refusal.
+#[test]
+fn sc599_the_first_try_has_no_settle_time() {
+    let (sandbox, server) = settles();
+    wait_for(&server.tmux, &cli_pane(&server, "architect"), "❯");
+    let start = Instant::now();
+
+    let line = committed(&sandbox, &server, "one");
+
+    until(&line, || pastes(&sandbox, &line) == 1);
+    let time = start.elapsed();
+    assert!(time < Duration::from_secs(8), "{time:?}");
+}
+
+/// The input line of a CLI that starts can show before its question: after a refusal, the board looks
+/// again after `settle_ms`.
+#[test]
+fn sc599_a_pane_that_changes_in_the_settle_time() {
+    let (sandbox, server) = settles();
     draft(&server, "hello");
     let line = commit_waits(&sandbox, &server, "one", DRAFT);
 
@@ -3099,6 +3130,29 @@ fn sc600_a_new_head_commit_while_the_message_waits() {
     let dropped = format!("message dropped: {PASSED} (the pull request has a new head commit)");
     until(&dropped, || logged(&sandbox, &dropped) == 1);
     submit_draft(&server);
+    sleep(TWO_TRIES);
+    assert_eq!(to_architect(&sandbox), "hello\r");
+}
+
+/// At the next try, the input line is empty, and the 1 message is not true any more: the CLI of the
+/// Architect gets no paste and no Enter.
+#[test]
+fn sc600_a_try_with_only_a_dropped_message() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    // The lock of the messages holds the next try until the 2 changes are complete.
+    let lock = sandbox.path(&format!("{STATE}/send.lock"));
+    until("the lock", || std::fs::File::create_new(&lock).is_ok());
+    submit_draft(&server);
+    until("the submit", || to_architect(&sandbox) == "hello\r");
+    board(&sandbox, &["set", "B1", "done"]);
+    std::fs::remove_file(&lock).unwrap();
+
+    let dropped = format!("message dropped: {PASSED} (the task B1 is done)");
+    until(&dropped, || logged(&sandbox, &dropped) == 1);
+
     sleep(TWO_TRIES);
     assert_eq!(to_architect(&sandbox), "hello\r");
 }

@@ -353,7 +353,7 @@ fn try_tell(project: &Project, agent: &str, text: &str, again: bool) -> Result<T
     let cli = cli_of(&clis, pane)?;
     let mut cause = no_text(&tmux, pane, cli)?;
     // After a refusal, the CLI can start now: it can still ask a question for `settle_ms`.
-    if again && cause.is_none() && cli.screen.settle_ms > 0 {
+    if again && cause.is_none() {
         sleep(Duration::from_millis(cli.screen.settle_ms));
         cause = no_text(&tmux, pane, cli)?;
     }

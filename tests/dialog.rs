@@ -3363,6 +3363,10 @@ fn sc604_the_message_of_a_stuck_reviewer_waits() {
     board_with_message(state, own(), "", None);
     popup.read();
     assert_eq!(wait_texts(&popup)[3], dropped);
+    // The same is true when the file has only a different message.
+    board_with_message(state, fact("codereview-web", told), line, None);
+    popup.read();
+    assert_eq!(wait_texts(&popup)[3], dropped);
 
     // The Architect got the message.
     stuck();

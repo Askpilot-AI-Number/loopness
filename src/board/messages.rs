@@ -161,7 +161,7 @@ fn text_now(
     let (tasks, head, event) = match &message.fact {
         Fact::Commit => return Ok(text()),
         Fact::Reviewer { name, told } => {
-            let own = |now: &&StuckNow| now.name == *name && now.since < *told;
+            let own = |now: &&StuckNow| now.name == *name && idle::is_of_period(*told, now.since);
             return match stuck.iter().find(own) {
                 Some(now) => Ok(now.marked.then(|| now.text.clone())),
                 None => Err(format!("{name} is not idle now, or it is closed")),
