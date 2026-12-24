@@ -21,35 +21,49 @@
 # ends with exit 1, as Claude Code 2.1.353 and Codex 0.179.0 do for a session that they do not have.
 # With a file `.fake-resume-error`, such a start shows the error of Mistral Vibe 3.2.7, and it goes on.
 # With a file `.fake-late`, it shows its input line 1 second after its start.
-printf 'fake claude: agent=%s cli=%s\n' "$LOOPNESS_AGENT" "$LOOPNESS_CLI"
-[ -z "$LOOPNESS_WORK" ] || printf 'fake claude: work=%s\n' "$LOOPNESS_WORK"
+#
+# No fake stays after its test (docs/quality.md, "A process that stays after its test"):
+# - A write to the terminal that fails ends the fake: each such write uses `say`.
+# - The fake ends 900 seconds after its start, or after `FAKE_CLAUDE_LIMIT` seconds. For this, it starts
+#   itself again 1 time through perl: an alarm stays after `exec`, and the PID stays the same.
+#   `FAKE_CLAUDE_END` has that PID and the end time.
+if [ "${FAKE_CLAUDE_END%% *}" != "$$" ]; then
+  exec /usr/bin/perl -e '
+    my $limit = shift;
+    $ENV{FAKE_CLAUDE_END} = "$$ " . (time + $limit);
+    alarm $limit;
+    exec @ARGV' "${FAKE_CLAUDE_LIMIT:-900}" /bin/sh "$0" "$@"
+fi
+say() { printf "$@" || exit 1; }
+say 'fake claude: agent=%s cli=%s\n' "$LOOPNESS_AGENT" "$LOOPNESS_CLI"
+[ -z "$LOOPNESS_WORK" ] || say 'fake claude: work=%s\n' "$LOOPNESS_WORK"
 [ ! -f .fake-args ] || printf '%s\n' "$*" >> .fake-args
 case " $* " in
   *" --resume "* | " resume "*)
     if [ -f .fake-no-session ]; then
-      printf 'No conversation found with session ID\n'
+      say 'No conversation found with session ID\n'
       exit 1
     fi
-    [ ! -f .fake-resume-error ] || printf 'Error: Failed to resume session: Session not found\n'
+    [ ! -f .fake-resume-error ] || say 'Error: Failed to resume session: Session not found\n'
     ;;
 esac
 if [ -f .fake-late-dialog ]; then
   /bin/sleep 1.5
-  printf '──────────────────────────────\n❯ \n──────────────────────────────\n'
+  say '──────────────────────────────\n❯ \n──────────────────────────────\n'
   /bin/sleep 1
-  printf 'Quick safety check: Is this a project you created or one you trust?\n'
-  printf '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'
+  say 'Quick safety check: Is this a project you created or one you trust?\n'
+  say '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'
   if [ -f .fake-dialog-twice ]; then
     /bin/sleep 1.5
-    printf '\033[2J\033[H──────────────────────────────\n❯ \n──────────────────────────────\n'
+    say '\033[2J\033[H──────────────────────────────\n❯ \n──────────────────────────────\n'
     /bin/sleep 1
-    printf 'Second question\nenter to confirm · esc to cancel\n'
+    say 'Second question\nenter to confirm · esc to cancel\n'
   fi
   exec /bin/sleep 600
 fi
 if [ -f .fake-dialog ]; then
-  printf 'Quick safety check: Is this a project you created or one you trust?\n'
-  printf '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'
+  say 'Quick safety check: Is this a project you created or one you trust?\n'
+  say '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'
   exec /bin/sleep 600
 fi
 rule='──────────────────────────────'
@@ -57,12 +71,12 @@ start=$(printf '\033[200~')
 end=$(printf '\033[201~')
 cr=$(printf '\r')
 eot=$(printf '\004')
-box() { printf '%s\n❯ %s\n%s\n' "$rule" "$1" "$rule"; }
+box() { say '%s\n❯ %s\n%s\n' "$rule" "$1" "$rule"; }
 # An empty input box: with `.fake-suggestion`, a suggestion in dim text, as Claude Code 2.1.346
 # shows at its start and after each reply.
 empty_box() {
   if [ -f .fake-suggestion ]; then
-    printf '%s\n❯ \033[2mcheck the progress\033[0m\n%s\n' "$rule" "$rule"
+    say '%s\n❯ \033[2mcheck the progress\033[0m\n%s\n' "$rule" "$rule"
   else
     box ''
   fi
@@ -85,13 +99,22 @@ text_of() {
   done
   printf '%s' "$t" | tr '\r' '|'
 }
+# Read the bytes that are there, up to 65536. The reader is a different process, and it does not get
+# the alarm of the fake. So it sets its own alarm for the same end time.
+read_input() {
+  /usr/bin/perl -e '
+    my $left = (split " ", $ENV{FAKE_CLAUDE_END})[1] - time;
+    alarm($left > 0 ? $left : 1);
+    sysread STDIN, my $bytes, 65536;
+    print $bytes'
+}
 stty -icanon -echo -icrnl min 1 time 0
 [ ! -f .fake-late ] || /bin/sleep 1
 [ -f .fake-quiet ] || empty_box
 buffer=''
 while :; do
   # The `x` keeps a newline at the end of the input.
-  chunk=$(dd bs=65536 count=1 2>/dev/null; printf x)
+  chunk=$(read_input; printf x)
   chunk=${chunk%x}
   [ -z "$chunk" ] && exit 0
   printf '%s' "$chunk" >> .fake-input
@@ -117,14 +140,14 @@ while :; do
         case "$text" in
           "/lines "*)
             i=1
-            while [ "$i" -le "${text#/lines }" ]; do printf 'row %d\n' "$i"; i=$((i + 1)); done
+            while [ "$i" -le "${text#/lines }" ]; do say 'row %d\n' "$i"; i=$((i + 1)); done
             ;;
         esac
         buffer=''
         if [ -f .fake-clear ]; then
-          printf '\033[2J\033[Hgot: %s\n' "$text"
+          say '\033[2J\033[Hgot: %s\n' "$text"
         else
-          printf 'got: %s\n' "$text"
+          say 'got: %s\n' "$text"
           empty_box
         fi
         continue

@@ -40,6 +40,12 @@ sh scripts/scan.sh
 sh scripts/quality.sh
 ```
 
+After `cargo test --locked`, also after a run that failed or stopped, run `sh scripts/leftovers.sh`. It lists the processes that a test run left on the computer. `scripts/quality.sh` runs it at its end.
+
+- **No line, exit code 0:** no process stays.
+- **A line with a start time in your run:** a test or a fake has a defect. Write the line in your report, find the cause, then run `sh scripts/leftovers.sh --stop --since '<the start of your run>'`. The time has the form `YYYY-MM-DD HH:MM:SS`.
+- **An older line:** it is not from your run. Do not stop it. Tell the maintainer.
+
 Turn on the pre-push hook 1 time for each clone. It runs the scan before each push:
 
 ```sh
