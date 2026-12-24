@@ -2346,3 +2346,37 @@ fn sc361_the_errors_of_a_docker_command_on_a_worktree() {
         "{error}"
     );
 }
+
+/// `docs/scenarios/board.md`. With no pane of an agent in the work `fix`, the popup of the message names
+/// the stop and the start of the work, not of the main session.
+#[test]
+fn sc604_no_pane_of_an_agent_in_a_work() {
+    let sandbox = fixture(&[service("api", "api")], &["api"], &[]);
+    let server = TmuxServer::new();
+    success(&run(&sandbox, &server, &["work", "open", "fix", "api"]));
+    sessions_of_fix(&sandbox, &server);
+    let args = ["board", "add", "api", "One", "-s", "ship"];
+    success(&in_work(&sandbox, &server, &args));
+    let architect = || {
+        let format = "#{pane_id} #{@loopness-agent}";
+        let panes = server.raw(&["list-panes", "-s", "-t", "=shop-fix", "-F", format]);
+        let own = panes.lines().find(|line| line.ends_with(" architect"));
+        own.map(|line| line.split(' ').next().unwrap().to_string())
+    };
+    let pane = architect().expect("the pane of the Architect");
+    server.raw(&["kill-pane", "-t", &pane]);
+    commit(&sandbox, &format!("{TREE}/api"), "login.txt");
+    success(&in_work(&sandbox, &server, &["board", "check"]));
+    let row = "architect  1 message waits";
+    wait_for(&server.tmux, &board_in(&server, "shop-fix"), row);
+
+    let terminal = common::Terminal::attach(&server, "shop-fix", 200, 50);
+    terminal.settled(&server, "shop-fix");
+    terminal.click_text(row, "message");
+    terminal.wait_for("Next: run `loopness --work fix --stop`, then `loopness --work fix`: the");
+
+    success(&run(&sandbox, &server, &["--work", "fix", "--stop"]));
+    success(&run(&sandbox, &server, &["--work", "fix", "--no-attach"]));
+    let pane = architect().expect("the Architect is back");
+    wait_for(&server.tmux, &PaneId(pane), "got: COMMITTED api: ");
+}

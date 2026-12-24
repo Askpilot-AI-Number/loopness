@@ -131,12 +131,17 @@ fn is_empty(screen: &Screen, content: &str) -> bool {
 /// The text of a screen of `capture-pane -e`, with no escape sequence. With `drop_dim`, each dim
 /// character (SGR 2) is a space: a CLI draws a suggestion of its own in dim text.
 pub fn plain(escaped: &str, drop_dim: bool) -> String {
+    text_of(escaped, |c| drop_dim && c != '\n')
+}
+
+/// The text of a screen of `capture-pane -e`. Each dim character for which `drop` is true is a space.
+fn text_of(escaped: &str, drop: impl Fn(char) -> bool) -> String {
     let mut out = String::new();
     let mut dim = false;
     let mut chars = escaped.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\x1b' {
-            out.push(if dim && drop_dim && c != '\n' { ' ' } else { c });
+            out.push(if dim && drop(c) { ' ' } else { c });
             continue;
         }
         match chars.next() {
@@ -203,12 +208,15 @@ fn sgr_dim(parameters: &str, mut dim: bool) -> bool {
 }
 
 /// The state of the input line of a screen of `capture-pane -e`. With `dim_suggestions`, an input
-/// line with only dim text is empty: the text is a suggestion of the CLI, not of a person.
+/// line with only dim text is empty: the text is a suggestion of the CLI, not of a person. The prompt
+/// mark stays: Claude Code 2.1.358 draws it in dim text too while it works, for example before
+/// `Press up to edit queued messages`.
 pub fn input_state_escaped(screen: &Screen, escaped: &str) -> InputState {
     let state = input_state(screen, &plain(escaped, false));
+    let drop = |c| c != '\n' && !screen.prompt_mark.contains(c);
     if state == InputState::Pending
         && screen.dim_suggestions
-        && input_state(screen, &plain(escaped, true)) == InputState::Submitted
+        && input_state(screen, &text_of(escaped, drop)) == InputState::Submitted
     {
         return InputState::Submitted;
     }

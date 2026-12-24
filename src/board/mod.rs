@@ -8,18 +8,19 @@
 pub mod frame;
 pub mod git;
 pub mod idle;
+pub mod messages;
 pub mod models;
 pub mod pane;
 pub mod pull;
 pub mod version;
 pub mod waits;
 
+use crate::board::messages::{Fact, Message};
 use crate::board::waits::CommitWait;
 use crate::config::Config;
 use crate::lockfile::LockFile;
 use crate::messaging::{log, ship};
 use crate::output::{columns, put, result};
-use crate::process;
 use crate::say;
 use crate::session::{self, Project};
 use crate::vcs;
@@ -127,6 +128,9 @@ pub struct Board {
     pub next: u32,
     #[serde(default)]
     pub items: Vec<Item>,
+    /// The messages to the Architect that wait (`messages.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub messages: Vec<Message>,
 }
 
 fn first() -> u32 {
@@ -138,6 +142,7 @@ impl Default for Board {
         Board {
             next: 1,
             items: Vec::new(),
+            messages: Vec::new(),
         }
     }
 }
@@ -577,9 +582,13 @@ pub fn list(cwd: &Path, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `loopness board check`: the commit check of the SHIP tasks now.
+/// `loopness board check`: the commit check of the SHIP tasks now. Then 1 try for the messages to the
+/// Architect: the command can run with no board pane. A message that waits after it goes with the next
+/// board pane.
 pub fn check(cwd: &Path) -> Result<()> {
-    let done = commits(&project(cwd)?)?.done;
+    let project = project(cwd)?;
+    let done = commits(&project)?.done;
+    messages::deliver(&project, &mut Vec::new())?;
     match done.len() {
         0 => result("note", "No SHIP task has a new commit."),
         _ => {
@@ -679,9 +688,8 @@ fn commit_wait(service: &str, seen: &Seen) -> Option<CommitWait> {
     })
 }
 
-/// 1 round of the commit check. The task of each commit goes to `done`, and the loop log gets 1
-/// line. The Architect gets 1 message with 1 `COMMITTED` line for each commit: 2 sends at the same
-/// time can lose 1 (S11b). A folder that the check cannot read gets 1 loop log line, 1 time. The
+/// 1 round of the commit check. The task of each commit goes to `done`, the board gets a `COMMITTED`
+/// message for the Architect, and the loop log gets 1 line. A folder that the check cannot read gets 1 loop log line, 1 time. The
 /// result is the commits, and the folders that still wait for one.
 pub fn commits(project: &Project) -> Result<Round> {
     let state = project.state();
@@ -730,13 +738,19 @@ pub fn commits(project: &Project) -> Result<Round> {
                 Seen::Problem(_) | Seen::Nothing(_) => {}
             }
         }
+        for commit in &done {
+            let text = format!(
+                "COMMITTED {}: {} {}. Board item {} is done.",
+                commit.service, commit.short, commit.subject, commit.id
+            );
+            messages::add(board, text, Fact::Commit);
+        }
         prune_done(&state, board)?;
         Ok((done, notes))
     })?;
     for note in notes {
         log::write(&state, &note);
     }
-    let mut lines = Vec::new();
     for commit in &done {
         log::write(
             &state,
@@ -745,41 +759,6 @@ pub fn commits(project: &Project) -> Result<Round> {
                 commit.service, commit.short, commit.id
             ),
         );
-        lines.push(format!(
-            "COMMITTED {}: {} {}. Board item {} is done.",
-            commit.service, commit.short, commit.subject, commit.id
-        ));
-    }
-    if !lines.is_empty()
-        && let Err(error) = tell_architect(project, &lines.join("\n"))
-    {
-        log::write(
-            &state,
-            &format!("commit seen: the COMMITTED message did not start: {error:#}"),
-        );
     }
     Ok(Round { done, waits })
-}
-
-/// Send `text` to the Architect in the background: `send` waits for the pane, and the board does
-/// not wait for it.
-fn tell_architect(project: &Project, text: &str) -> Result<()> {
-    let program = std::env::current_exe().context("cannot find the loopness program")?;
-    // The work of the task: the check can get it from its folder, and `send` runs in the root.
-    let mut command = std::process::Command::new(program);
-    command
-        .args(["send", "architect", text])
-        .current_dir(&project.root)
-        .env(
-            session::work::ENV,
-            project.work.as_deref().unwrap_or_default(),
-        )
-        .env(crate::agentcli::ENV_AGENT, "board")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    let mut child = process::start(&mut command).context("cannot start loopness")?;
-    // The board pane runs for days: a thread collects the end of the process, so no zombie stays.
-    std::thread::spawn(move || child.wait());
-    Ok(())
 }

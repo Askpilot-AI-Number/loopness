@@ -273,3 +273,14 @@ Then the pane gets `/shiploop tasks/x/`, and the task gets the status `pr`
 And `loopness send codereview-api '$codereview review the changes'` gives the pane of Claude Code `/codereview review the changes`, and the review numbers get the event `dispatch`
 And `$codereview part tests` gives no event `dispatch`: it is the prompt of a part
 And a text that starts with `$` and a word that is not a skill of the recipient stays as it is, for example `$HOME is the folder`
+
+### SC606 — A Claude Code with queued messages
+
+A Claude Code that works puts a new message into its queue. Then its input line shows `Press up to edit queued messages` in dim text, and its prompt mark is dim too (`docs/cli-checks.md`, Claude Code 2.1.358). Loopness dropped the dim prompt mark, so it found no input line, and `send` gave the exit code 3.
+
+Given a Claude Code that works, with a queued message
+When the Architect sends 2 messages with `loopness send`
+Then each exit code is 0, and the queue gets each message 1 time
+And `loopness broadcast` gives the same result
+And the recorded screens with 2 queued messages have an empty input line, also in a pane of 24 columns that cuts the text
+And with a draft of a person in the input line, nothing is typed, and the exit code is 4

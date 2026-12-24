@@ -856,6 +856,12 @@ pub fn apply_tree(
 /// The project of `cwd` and the server, with a check that the session runs.
 pub fn running(cwd: &Path) -> Result<(Project, Tmux)> {
     let project = project(cwd, None)?;
+    let tmux = server_of(&project)?;
+    Ok((project, tmux))
+}
+
+/// The server of the session of `project`, with a check that the session runs.
+pub fn server_of(project: &Project) -> Result<Tmux> {
     let tmux = server()?;
     if !tmux.has_session(project.session())? {
         bail!(
@@ -863,7 +869,7 @@ pub fn running(cwd: &Path) -> Result<(Project, Tmux)> {
             project.session()
         );
     }
-    Ok((project, tmux))
+    Ok(tmux)
 }
 
 #[cfg(test)]

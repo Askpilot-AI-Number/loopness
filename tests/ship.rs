@@ -119,6 +119,12 @@ fn start(sandbox: &Sandbox, env: &[(&str, &str)]) -> TmuxServer {
 /// `start` with the loopness program at `program`.
 fn start_program(sandbox: &Sandbox, program: &Path, env: &[(&str, &str)]) -> TmuxServer {
     let server = TmuxServer::new();
+    start_on(&server, sandbox, program, env);
+    server
+}
+
+/// `start_program` on `server`.
+fn start_on(server: &TmuxServer, sandbox: &Sandbox, program: &Path, env: &[(&str, &str)]) {
     let output = process::output(
         sandbox
             .command(program)
@@ -140,7 +146,6 @@ fn start_program(sandbox: &Sandbox, program: &Path, env: &[(&str, &str)]) -> Tmu
         "-y",
         "50",
     ]);
-    server
 }
 
 fn architect(sandbox: &Sandbox, server: &TmuxServer, args: &[&str]) -> Output {
@@ -1126,16 +1131,17 @@ fn sc457_a_change_during_the_read() {
     assert_eq!(statuses(&sandbox), [Status::Build, Status::Pr]);
     assert!(!to_architect(&sandbox).contains("api"));
 
-    // The program of loopness is gone when the board tells the Architect: the loop log tells it.
+    // The program of loopness is gone: the board sends the message itself, with no other program.
     std::fs::remove_file(&program).unwrap();
     let mut merged = pull.clone();
     merged.state = "MERGED";
     merged.checks.clear();
     let merged = format!("printf '%s' '[{}]'", merged.json().replace(&head, "e"));
     sandbox.recorder("gh", &merged);
-    until("the line of the failure", || {
-        log(&sandbox).contains("\tpull request seen: the message did not start: ")
-    });
+    told(
+        &sandbox,
+        "MERGED web: pull request 12, not by the loop. Board item B2.",
+    );
 }
 
 #[test]
@@ -2583,25 +2589,33 @@ fn sc592_two_stuck_reviewers() {
 }
 
 #[test]
-fn sc592_the_message_did_not_start() {
+fn sc592_an_error_of_the_board_file() {
     let sandbox = project(&["api"], "person");
-    let program = sandbox.path("copy/loopness");
-    common::copy_program(&program);
-    let server = start_program(&sandbox, &program, &[]);
-    open_reviewers(&sandbox, &server, &["api"]);
-    // The program of loopness is gone when the board tells the Architect: the loop log tells it, and
-    // the row shows.
-    std::fs::remove_file(&program).unwrap();
-
-    idle(&server, "api", 30);
+    let server = review_session(&sandbox, &["api"]);
+    // The board file does not take the message.
+    let file = sandbox.path(&format!("{STATE}/board.json"));
+    write(&file, "not json\n");
+    idle(&server, "api", 40);
     idle(&server, "codereview-api", 30);
-
-    until("the line of the failure", || {
-        log(&sandbox).contains("\treviewer idle: the message did not start: ")
-    });
     until("the red row", || {
         board_screen(&server).contains("codereview-api  idle for 30 min")
     });
+    sleep(TWO_READS);
+    assert!(!log(&sandbox).contains("reviewer idle: "));
+    let lead = cli_pane(&server, "codereview-api");
+    let mark = server.tmux.pane_option(&lead, "@loopness-review-idle-told");
+    assert_eq!(mark.unwrap().unwrap_or_default(), "", "no mark stays");
+    let waits = loopness::board::waits::load(&sandbox.path(STATE));
+    assert_eq!(waits.reviewers[0].told, "", "no message");
+
+    std::fs::remove_file(&file).unwrap();
+
+    until("the message", || {
+        to_architect(&sandbox).contains("REVIEWER IDLE")
+    });
+    sleep(TWO_READS);
+    assert_eq!(to_architect(&sandbox).matches("REVIEWER IDLE").count(), 1);
+    assert_eq!(log(&sandbox).matches("\treviewer idle: ").count(), 1);
 }
 
 #[test]
@@ -2697,6 +2711,8 @@ fn sc592_an_error_of_the_mark() {
     assert_eq!(wait.told, "", "the Architect got no message");
     sleep(TWO_READS);
     assert!(!to_architect(&sandbox).contains("REVIEWER IDLE"));
+    // The message waits for its mark: no read adds a second one.
+    assert_eq!(saved(&sandbox).messages.len(), 1);
 
     sandbox.link("tmux");
     until("the message", || {
@@ -2707,6 +2723,32 @@ fn sc592_an_error_of_the_mark() {
     });
     sleep(TWO_READS);
     assert_eq!(to_architect(&sandbox).matches("REVIEWER IDLE").count(), 1);
+}
+
+/// The board process ends hard while it waits for the lock of the board file: no mark is in the pane, so
+/// the next board sends the message.
+#[test]
+fn sc592_a_board_that_ends_before_the_message() {
+    let sandbox = project(&["api"], "person");
+    let server = review_session(&sandbox, &["api"]);
+    let lock = sandbox.path(&format!("{STATE}/board.lock"));
+    write(&lock, "");
+    idle(&server, "api", 40);
+    idle(&server, "codereview-api", 30);
+    sleep(TWO_READS);
+    let board = pane(&server, "@loopness-board", "1");
+    let value = |format: &str| server.raw(&["display", "-p", "-t", &board.0, format]);
+    let pid = value("#{pane_pid}");
+    let kill = process::status(Command::new("kill").args(["-9", pid.trim()]));
+    assert!(kill.unwrap().success());
+    until("the end of the board", || value("#{pane_dead}") == "1");
+    std::fs::remove_file(&lock).unwrap();
+
+    success(&architect(&sandbox, &server, &["board", "pane", "open"]));
+
+    until("the message", || pastes(&sandbox, "REVIEWER IDLE") == 1);
+    sleep(TWO_READS);
+    assert_eq!(pastes(&sandbox, "REVIEWER IDLE"), 1);
 }
 
 #[test]
@@ -2795,4 +2837,530 @@ fn sc596_a_click_on_a_stuck_reviewer() {
     server.raw(&["kill-pane", "-t", &lead.0]);
     terminal.keys(&["g"]);
     terminal.wait_for("codereview-api: `codereview-api` has no pane.");
+}
+
+/// The text of a person in the input line of the Architect: the board can type nothing.
+fn draft(server: &TmuxServer, text: &str) {
+    let architect = cli_pane(server, "architect");
+    server.raw(&["send-keys", "-t", &architect.0, "-l", text]);
+    wait_for(&server.tmux, &architect, &format!("❯ {text}"));
+}
+
+/// The person submits the draft: the input line is empty.
+fn submit_draft(server: &TmuxServer) {
+    let architect = cli_pane(server, "architect");
+    server.raw(&["send-keys", "-t", &architect.0, "Enter"]);
+}
+
+/// The number of the lines of the loop log that end with `text`.
+fn logged(sandbox: &Sandbox, text: &str) -> usize {
+    let log = log(sandbox);
+    let ends = |line: &&str| line.split_once('\t').is_some_and(|(_, line)| line == text);
+    log.lines().filter(ends).count()
+}
+
+/// Wait until the first refusal of the message `line` is in the loop log.
+fn waits_for(sandbox: &Sandbox, line: &str, cause: &str) {
+    let refused = format!("board → architect: {line} (NOT sent: {cause})");
+    until(&refused, || logged(sandbox, &refused) == 1);
+}
+
+/// The time of 2 tries of the board and more.
+const TWO_TRIES: Duration = Duration::from_secs(12);
+const DRAFT: &str = "the input line has text";
+const PASSED: &str = "CHECKS PASSED api: pull request 12, 1 checks. Board item B1.";
+
+#[test]
+fn sc598_a_draft_in_the_input_line() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    sleep(TWO_TRIES);
+    assert_eq!(to_architect(&sandbox), "hello", "the draft stays alone");
+
+    submit_draft(&server);
+    let start = Instant::now();
+
+    let message = format!("hello\r\x1b[200~{PASSED}\x1b[201~\r");
+    until(PASSED, || to_architect(&sandbox) == message);
+    assert!(start.elapsed() <= Duration::from_secs(10));
+    sleep(TWO_TRIES);
+    assert_eq!(to_architect(&sandbox), message, "1 time");
+}
+
+/// The number of the pastes of `line` to the Architect.
+fn pastes(sandbox: &Sandbox, line: &str) -> usize {
+    to_architect(sandbox).matches(line).count()
+}
+
+/// Longer than the wait for the lock of the board file (10 seconds), and shorter than the age of a lock
+/// that a command left (30 seconds).
+const NO_WRITE: Duration = Duration::from_secs(15);
+
+/// A stopped command left the lock of the board file: no write gets into the file. The board types
+/// nothing, because it cannot keep the result.
+#[test]
+fn sc598_a_board_file_that_takes_no_write() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    let lock = sandbox.path(&format!("{STATE}/board.lock"));
+    until("a free board file", || !lock.exists());
+    write(&lock, "");
+    submit_draft(&server);
+
+    sleep(NO_WRITE);
+
+    assert_eq!(to_architect(&sandbox), "hello\r");
+    std::fs::remove_file(&lock).unwrap();
+    arrives(&sandbox, PASSED);
+}
+
+/// The board file takes no write after the paste: the board keeps the result, and it does not type the
+/// message again.
+#[test]
+fn sc598_a_result_that_the_board_file_does_not_take() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    submit_draft(&server);
+    until("the paste", || pastes(&sandbox, PASSED) == 1);
+    let lock = sandbox.path(&format!("{STATE}/board.lock"));
+    write(&lock, "");
+
+    sleep(NO_WRITE);
+
+    let messages = saved(&sandbox).messages;
+    assert_eq!(messages[0].end, None, "the file did not take the result");
+    assert_eq!(pastes(&sandbox, PASSED), 1);
+    std::fs::remove_file(&lock).unwrap();
+    until("the end", || {
+        let messages = saved(&sandbox).messages;
+        messages.iter().all(|message| message.end.is_some())
+    });
+    arrives(&sandbox, PASSED);
+}
+
+/// The paste of `lines` in 1 message, with 1 Enter.
+fn pasted(lines: &[&str]) -> String {
+    format!("\x1b[200~{}\x1b[201~\r", lines.join("\r"))
+}
+
+/// The message `COMMITTED` of a new commit of `api` waits with the cause `cause`: the result is its text.
+fn commit_waits(sandbox: &Sandbox, server: &TmuxServer, name: &str, cause: &str) -> String {
+    board(sandbox, &["add", "api", name, "-s", "ship"]);
+    write(&sandbox.path(&format!("{API}/{name}.txt")), name);
+    sandbox.git(API, &["add", "-A"]);
+    sandbox.git(API, &["commit", "--quiet", "-m", name]);
+    success(&architect(sandbox, server, &["board", "check"]));
+    let short = git(sandbox, API, &["rev-parse", "--short=7", "HEAD"]);
+    let id = saved(sandbox).items.last().unwrap().id.clone();
+    let line = format!("COMMITTED api: {short} {name}. Board item {id} is done.");
+    waits_for(sandbox, &line, cause);
+    line
+}
+
+/// Wait until the Architect got `line` 1 time, after 2 tries more too.
+fn arrives(sandbox: &Sandbox, line: &str) {
+    let message = pasted(&[line]);
+    until(line, || to_architect(sandbox).contains(&message));
+    sleep(Duration::from_secs(6));
+    assert_eq!(to_architect(sandbox).matches(line).count(), 1);
+    assert_eq!(logged(sandbox, &format!("board → architect: {line}")), 1);
+}
+
+#[test]
+fn sc599_a_pane_that_is_not_ready() {
+    let sandbox = project(&["api"], "person");
+    let folder = "work/shop/.loopness/the-architect";
+    let question = sandbox.path(&format!("{folder}/.fake-dialog"));
+    write(&question, "");
+    let server = start(&sandbox, &[]);
+    let first = cli_pane(&server, "architect");
+    wait_for(&server.tmux, &first, "enter to confirm");
+
+    // A question waits for a person.
+    let line = commit_waits(&sandbox, &server, "one", "the pane waits for a person");
+    assert_eq!(to_architect(&sandbox), "");
+    // The new program in the pane asks nothing.
+    std::fs::remove_file(&question).unwrap();
+    server.raw(&["respawn-pane", "-k", "-t", &first.0]);
+    arrives(&sandbox, &line);
+
+    // The CLI ended. The new one shows its input line 1 second after its start: no text goes to it
+    // before that.
+    write(
+        &sandbox.path("work/shop/.loopness/the-architect/.fake-late"),
+        "",
+    );
+    server.raw(&["send-keys", "-t", &first.0, "C-d"]);
+    until("the end of the CLI", || {
+        server.raw(&["display", "-p", "-t", &first.0, "#{pane_dead}"]) == "1"
+    });
+    let line = commit_waits(&sandbox, &server, "two", "the CLI of the pane ended");
+    success(&architect(
+        &sandbox,
+        &server,
+        &["pane", "open", "architect"],
+    ));
+    arrives(&sandbox, &line);
+
+    // No pane of the Architect. The window has a different agent pane.
+    success(&architect(&sandbox, &server, &["pane", "open", "api"]));
+    server.raw(&["kill-pane", "-t", &cli_pane(&server, "architect").0]);
+    let line = commit_waits(&sandbox, &server, "three", "no pane");
+    success(&architect(
+        &sandbox,
+        &server,
+        &["pane", "open", "architect"],
+    ));
+    arrives(&sandbox, &line);
+}
+
+#[test]
+fn sc599_a_cli_that_shows_no_input_line() {
+    let sandbox = project(&["api"], "person");
+    let quiet = sandbox.path("work/shop/.loopness/the-architect/.fake-quiet");
+    write(&quiet, "");
+    let server = start(&sandbox, &[]);
+    let line = commit_waits(&sandbox, &server, "one", "the pane shows no input line");
+    assert_eq!(to_architect(&sandbox), "");
+
+    // The person types and submits a text: then the input line shows.
+    draft(&server, "hello");
+    submit_draft(&server);
+
+    arrives(&sandbox, &line);
+}
+
+/// The input line of a CLI that starts can show before its question: after a refusal, the board looks
+/// again after `settle_ms`.
+#[test]
+fn sc599_a_pane_that_changes_in_the_settle_time() {
+    let sandbox = project(&["api"], "person");
+    let catalog = sandbox.path("home/.config/loopness/clis.toml");
+    let screen = "[clis.screen]\ninput = \"box\"\nprompt_mark = \"❯\"\nsettle_ms = 8000\n";
+    write(&catalog, &format!("{}{screen}", read(&catalog)));
+    let server = start(&sandbox, &[]);
+    draft(&server, "hello");
+    let line = commit_waits(&sandbox, &server, "one", DRAFT);
+
+    // The next try starts in 6 seconds or less, and it looks again 8 seconds after its start. The
+    // pane is not ready at that time.
+    submit_draft(&server);
+    sleep(Duration::from_millis(6000));
+    draft(&server, "more");
+    sleep(Duration::from_secs(9));
+    assert_eq!(to_architect(&sandbox), "hello\rmore");
+
+    submit_draft(&server);
+    arrives(&sandbox, &line);
+}
+
+/// A message that waits, and then it is not true any more.
+#[test]
+fn sc600_a_merge_while_the_message_waits() {
+    let (sandbox, mut pull) = mergeable("trunk");
+    let server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    let passed = "CHECKS PASSED api: pull request 12, 2 checks. Board item B1.";
+    arrives(&sandbox, passed);
+    draft(&server, "hello");
+    person_merges(&sandbox, &mut pull);
+    let line = "MERGED api: pull request 12, not by the loop. Board item B1.";
+    waits_for(&sandbox, line, DRAFT);
+
+    success(&merge(&sandbox));
+
+    let dropped = format!("message dropped: {line} (the task B1 is done)");
+    until(&dropped, || logged(&sandbox, &dropped) == 1);
+    submit_draft(&server);
+    sleep(TWO_TRIES);
+    assert!(!to_architect(&sandbox).contains("MERGED"));
+    assert_eq!(logged(&sandbox, &dropped), 1);
+    assert_eq!(saved(&sandbox).messages.len(), 1, "the end, for a popup");
+}
+
+#[test]
+fn sc600_a_new_head_commit_while_the_message_waits() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+
+    write(&sandbox.path(&format!("{API}/more.txt")), "more");
+    sandbox.git(API, &["add", "-A"]);
+    sandbox.git(API, &["commit", "--quiet", "-m", "more"]);
+    let head = git(&sandbox, API, &["rev-parse", "HEAD"]);
+    Pull::new(&head, &[("tests", "pending")]).show(&sandbox);
+
+    let dropped = format!("message dropped: {PASSED} (the pull request has a new head commit)");
+    until(&dropped, || logged(&sandbox, &dropped) == 1);
+    submit_draft(&server);
+    sleep(TWO_TRIES);
+    assert_eq!(to_architect(&sandbox), "hello\r");
+}
+
+/// B2 goes into the same pull request while the message for B1 waits, and then B1 ends: the message is
+/// still true for B2.
+#[test]
+fn sc600_a_second_task_after_the_event() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    add_pr(&sandbox, "api", "Second");
+    until("the pull request of B2", || {
+        saved(&sandbox).items[1].pull.is_some()
+    });
+    board(&sandbox, &["set", "B1", "done"]);
+    until("the board with no B1", || {
+        !board_screen(&server).contains("Login")
+    });
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+    terminal.click_text("PR 12: passed", "passed");
+    terminal.wait_for("B2 Second");
+    sleep(TWO_TRIES);
+    terminal.wait_for("The checks of pull request 12 passed. The message CHECKS PASSED waits for");
+
+    submit_draft(&server);
+
+    let line = "CHECKS PASSED api: pull request 12, 1 checks. Board items B1, B2.";
+    arrives(&sandbox, line);
+    terminal.wait_for("The Architect got CHECKS PASSED.");
+    assert!(!log(&sandbox).contains("message dropped: "));
+}
+
+/// The message goes with its last task. When the task comes back with the same head commit, the message
+/// comes again.
+#[test]
+fn sc600_a_task_that_comes_back() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    board(&sandbox, &["set", "B1", "review"]);
+    let dropped = format!("message dropped: {PASSED} (the task B1 is review)");
+    until(&dropped, || logged(&sandbox, &dropped) == 1);
+
+    submit_draft(&server);
+    board(&sandbox, &["set", "B1", "ship"]);
+    board(&sandbox, &["set", "B1", "pr"]);
+
+    arrives(&sandbox, PASSED);
+}
+
+#[test]
+fn sc600_a_reviewer_that_works_again_or_closes() {
+    let sandbox = project(&["api", "web"], "person");
+    let server = review_session(&sandbox, &["api", "web"]);
+    draft(&server, "hello");
+    for service in ["api", "web"] {
+        idle(&server, service, 40);
+        idle(&server, &format!("codereview-{service}"), 30);
+        waits_for(&sandbox, &idle_line(service, 30), DRAFT);
+    }
+
+    busy(&server, "codereview-api");
+    let web = cli_pane(&server, "codereview-web");
+    server.raw(&["kill-pane", "-t", &web.0]);
+
+    for service in ["api", "web"] {
+        let dropped = format!(
+            "message dropped: {} (codereview-{service} is not idle now, or it is closed)",
+            idle_line(service, 30)
+        );
+        until(&dropped, || logged(&sandbox, &dropped) == 1);
+    }
+    submit_draft(&server);
+    sleep(TWO_TRIES);
+    assert!(!to_architect(&sandbox).contains("REVIEWER IDLE"));
+}
+
+#[test]
+fn sc601_two_messages_in_their_order() {
+    let sandbox = project(&["api", "web"], "ask");
+    fake_gh(&sandbox);
+    let head = feature(&sandbox);
+    add_pr(&sandbox, "api", "Login");
+    let server = start(&sandbox, &[("LOOPNESS_PR_PERIOD", "1")]);
+    open_reviewers(&sandbox, &server, &["web"]);
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    idle(&server, "web", 40);
+    idle(&server, "codereview-web", 30);
+    let first = idle_line("web", 30);
+    waits_for(&sandbox, &first, DRAFT);
+    sleep(TWO_TRIES);
+
+    // The idle time of the message is the time of the delivery.
+    idle(&server, "codereview-web", 34);
+    submit_draft(&server);
+
+    let line = idle_line("web", 34);
+    let message = format!("hello\r{}", pasted(&[PASSED, &line]));
+    until("1 message", || to_architect(&sandbox) == message);
+    let ends = [PASSED, &line].map(|line| format!("board → architect: {line}"));
+    until("the ends", || {
+        ends.iter().all(|end| logged(&sandbox, end) == 1)
+    });
+    // 1 line for each first refusal, and 1 for each end.
+    assert_eq!(log(&sandbox).matches("board → architect: ").count(), 4);
+}
+
+#[test]
+fn sc602_a_stop_and_a_start() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+
+    success(&sandbox.session_as(&server, "work/shop", "", &["--stop"]));
+    assert_eq!(to_architect(&sandbox), "hello");
+    let loopness = Path::new(env!("CARGO_BIN_EXE_loopness"));
+    start_on(&server, &sandbox, loopness, &[("LOOPNESS_PR_PERIOD", "1")]);
+
+    arrives(&sandbox, PASSED);
+}
+
+#[test]
+fn sc603_a_cli_that_does_not_submit() {
+    let (sandbox, server, head) = watched("120");
+    write(
+        &sandbox.path("work/shop/.loopness/the-architect/.fake-stuck"),
+        "",
+    );
+    let architect = cli_pane(&server, "architect");
+    wait_for(&server.tmux, &architect, "❯");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+
+    let line = format!("board → architect: {PASSED} (NOT submitted)");
+    until(&line, || logged(&sandbox, &line) == 1);
+
+    sleep(TWO_TRIES);
+    let message = format!("\x1b[200~{PASSED}\x1b[201~\r\r\r");
+    assert_eq!(to_architect(&sandbox), message, "1 paste and 3 Enter");
+    // The popup of the pull request needs the end: the Architect did not get the message.
+    let messages = saved(&sandbox).messages;
+    assert_eq!(messages.len(), 1);
+    let stays = loopness::board::messages::End::Stays;
+    assert_eq!(messages[0].end, Some(stays));
+}
+
+#[test]
+fn sc604_the_row_and_the_live_popup() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    let row = "architect  1 message waits";
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+    terminal.wait_for(row);
+    let marks = loader_of(&server, "1 message waits");
+    assert!(marks.len() > 1, "the loader moves: {marks:?}");
+
+    terminal.click_text(row, "message");
+    for text in [
+        "WAITS FOR  architect",
+        "The board has 1 message for the Architect, and it cannot type it.",
+        "Cause:   the input line has text",
+        "Last try: ",
+        PASSED,
+        "Next: submit or delete the text in the input line of the Architect.",
+        "The board tries again each 5 seconds.",
+    ] {
+        terminal.wait_for(text);
+    }
+    terminal.click_text(" Go to the pane ", "Go to the pane");
+    terminal.wait_gone("Go to the pane");
+    until("the pane of the Architect", || {
+        server.raw(&["display", "-p", "-t", "=shop:", "#{pane_id}"])
+            == cli_pane(&server, "architect").0
+    });
+
+    // The Architect gets the message while the popup is open: the popup stays until Close.
+    terminal.click_text(row, "message");
+    terminal.wait_for("Next: submit or delete");
+    submit_draft(&server);
+    terminal.wait_for("The wait ended.");
+    terminal.wait_for("The Architect got the message.");
+    until("no row", || {
+        !board_screen(&server).contains("message waits")
+    });
+    sleep(Duration::from_millis(1500));
+    assert!(!terminal.screen().contains("Next: "));
+    terminal.click_text(" Close ", "Close");
+    terminal.wait_gone("The wait ended.");
+}
+
+#[test]
+fn sc604_the_live_popup_of_a_pull_request() {
+    let (sandbox, server, head) = watched("120");
+    draft(&server, "hello");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+    waits_for(&sandbox, PASSED, DRAFT);
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.settled(&server, "shop");
+
+    terminal.click_text("PR 12: passed", "passed");
+
+    terminal.wait_for("The checks of pull request 12 passed. The message CHECKS PASSED waits for");
+    submit_draft(&server);
+    terminal.wait_for("The Architect got CHECKS PASSED.");
+    assert!(to_architect(&sandbox).contains(&pasted(&[PASSED])));
+}
+
+#[test]
+fn sc604_no_pane_of_an_agent() {
+    let sandbox = project(&["api"], "person");
+    let server = start(&sandbox, &[]);
+    server.raw(&["kill-pane", "-t", &cli_pane(&server, "architect").0]);
+    let line = commit_waits(&sandbox, &server, "one", "no pane");
+    let row = "architect  1 message waits";
+    until("the row", || board_screen(&server).contains(row));
+    let terminal = Terminal::attach(&server, "shop", 200, 50);
+    terminal.click_text(row, "message");
+    terminal.wait_for("Cause:   no pane");
+    terminal.wait_for(
+        "Next: run `loopness --stop`, then `loopness`: the start restores the Architect.",
+    );
+
+    success(&sandbox.session_as(&server, "work/shop", "", &["--stop"]));
+    let loopness = Path::new(env!("CARGO_BIN_EXE_loopness"));
+    start_on(&server, &sandbox, loopness, &[]);
+
+    cli_pane(&server, "architect");
+    arrives(&sandbox, &line);
+}
+
+/// The programs that a board with no message starts in 10 seconds. The numbers are from a run of this
+/// test on version 0.7.0.
+#[test]
+fn sc605_no_message_and_no_cost() {
+    let sandbox = project(&["api"], "ask");
+    for name in ["gh", "git", "tmux", "stty"] {
+        let real = loopness::detect::program::find(name).expect(name);
+        sandbox.recorder(name, &format!("exec '{}' \"$@\"", real.display()));
+    }
+    let _server = start(&sandbox, &[]);
+    sleep(Duration::from_secs(6));
+
+    let calls = count_calls(&sandbox);
+
+    assert_eq!(calls[0], Vec::<String>::new(), "gh");
+    assert_eq!(calls[1], Vec::<String>::new(), "git");
+    // 5 passes of the board with 4 calls each, and 4 rounds of the watcher of the workspace with 4
+    // calls each: 36. 1 pass and 1 round more can be in the 10 seconds. No call reads a screen.
+    let kinds: std::collections::BTreeSet<&str> = calls[2]
+        .iter()
+        .filter_map(|call| call.split_whitespace().nth(5))
+        .collect();
+    let known = ["display-message", "list-panes", "show-options"];
+    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), known);
+    assert!(calls[2].len() <= 44, "{:#?}", calls[2]);
+    assert!(calls[3].len() <= 6, "{:#?}", calls[3]);
 }

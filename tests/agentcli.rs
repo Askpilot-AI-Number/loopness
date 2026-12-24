@@ -1222,6 +1222,24 @@ fn sc288_a_suggestion_in_the_empty_input_line_of_claude_code() {
     assert_eq!(plain("\x1b[38:2::1:2:2;2mab", true), "  ");
 }
 
+/// The recorded screens of Claude Code 2.1.358 that works, with 2 queued messages (`docs/cli-checks.md`).
+#[test]
+fn sc606_the_input_line_with_queued_messages() {
+    let clis = clis();
+    let screen = &clis.get("claude").unwrap().screen;
+    let state = |name: &str| {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/screens-extra");
+        let escaped = fs::read_to_string(folder.join(name)).unwrap();
+        // The prompt mark is dim too.
+        assert!(escaped.contains("\x1b[2m❯"), "{name}");
+        input_state_escaped(screen, &escaped)
+    };
+    assert_eq!(state("claude-queued.txt"), InputState::Submitted);
+    // A pane of 24 columns cuts the text: `Press up to edit queu…`.
+    assert_eq!(state("claude-queued-narrow.txt"), InputState::Submitted);
+    assert_eq!(state("claude-queued-draft.txt"), InputState::Pending);
+}
+
 #[cfg(unix)]
 #[test]
 fn sc366_a_hook_event_with_no_change() {

@@ -100,6 +100,25 @@ The check of 2026-12-22, with `claude -p` and the prompt "Reply with the word OK
 | `--model claude-opus-5-6` and `--model claude-sonnet-5-6` start, each with `--effort` low, medium, high, xhigh and max: 10 of 10 replies OK, with no warning. `modelUsage` of the JSON output names the same model. | live |
 | An unknown effort gives a warning, and Claude Code uses its default effort: "Unknown --effort value 'bogus' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max." | live |
 
+## Claude Code 2.1.358
+
+The check of the queued messages on 2026-12-24: a pane of 100 x 40 and of 24 x 40 cells in a private tmux server, a prompt that gives a long answer, then 2 messages in the turn, then a draft. `tests/fixtures/screens-extra/claude-queued.txt`, `claude-queued-narrow.txt` and `claude-queued-draft.txt` are the recorded screens.
+
+| Fact | Source |
+|---|---|
+| A message in a turn goes into a queue. The queue shows above the input box, with `Queued · ctrl+x ctrl+s to send now`. Then the input line shows `Press up to edit queued messages` in dim text (SGR 2). | live |
+| While Claude Code works, its prompt mark is dim too: `ESC[2m❯ ESC[39mPress up to edit queued messagesESC[0m` with a queue, and `ESC[2m❯ ESC[0m` with an empty input line. A draft is `ESC[2m❯ ESC[0ma draft`: only the mark is dim. So Loopness keeps the prompt mark when it drops the dim text. | live |
+| A narrow pane cuts the text: `Press up to edit queu…` in 24 columns. So Loopness reads the attribute, not the words. | live |
+
+The same check of the other CLIs on 2026-12-24. No one shows a text of its queue in the input line, so they need no change:
+
+| CLI | 2 messages in a turn | The input line |
+|---|---|---|
+| Codex 0.179.0 | The turn gets the message at once. | empty: `Ask Codex to do anything` |
+| Grok Build 1.0.116 | A list above the input box: `#1 Message one…`. | empty |
+| Mistral Vibe 3.2.7 | Rows above the input box, with `Queued — Enter to steer · Ctrl+C to cancel last queued message`. | empty |
+| Antigravity CLI 1.6.4 | Rows above the input box, with `(alt+m to send immediately)`. `Press up to edit queued messages` is in the row below the box. | empty |
+
 ## Codex 0.179.0
 
 The check of the model cache on 2026-12-20, with the installed version and with its source: the tag `rust-v0.179.0` of `github.com/openai/codex`.

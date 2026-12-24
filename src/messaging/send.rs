@@ -47,6 +47,27 @@ enum Check {
     Ended,
 }
 
+impl Check {
+    /// The cause when nothing can be typed, for the loop log and the board. None: the pane is ready.
+    fn cause(&self) -> Option<&'static str> {
+        match self {
+            Check::Ready => None,
+            Check::Text => Some(TEXT),
+            Check::Ended => Some(ENDED),
+            Check::Waits(_) => Some(WAITS_FOR_PERSON),
+        }
+    }
+}
+
+/// The causes of a message that `send` did not type. The board shows them, with the next step.
+pub const TEXT: &str = "the input line has text";
+pub const ENDED: &str = "the CLI of the pane ended";
+pub const WAITS_FOR_PERSON: &str = "the pane waits for a person";
+/// The causes that only the board has: `send` gives an error for the first one, and it types with no
+/// input line on the screen.
+pub const NO_PANE: &str = "no pane";
+const NO_INPUT_LINE: &str = "the pane shows no input line";
+
 /// The result of a message after Enter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Delivery {
@@ -193,7 +214,7 @@ const LOCK_WAIT: Duration = Duration::from_secs(30);
 /// A lock this old is from a command that stopped.
 const STALE_LOCK: Duration = Duration::from_secs(60);
 
-fn lock(state: &Path) -> Result<LockFile> {
+pub fn lock(state: &Path) -> Result<LockFile> {
     LockFile::take(
         &state.join(LOCK_FILE),
         LOCK_WAIT,
@@ -300,6 +321,65 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
     Ok(code)
 }
 
+/// The result of `tell`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    /// The CLI took the message (the exit code 0 of `send`).
+    Got,
+    /// The text stays in the input line (the exit code 3): a second message would type it again.
+    Stays,
+    /// Nothing was typed, with the cause (the exit codes 2, 4 and 6).
+    Refused(String),
+    /// Nothing was typed: `agent` has no pane. `alone`: no other agent has a pane too, and then
+    /// `loopness pane open` gives an error.
+    NoPane { alone: bool },
+}
+
+/// Send the text of the board to `agent`. The caller has the lock of the messages (`lock`), and it
+/// writes the loop log. `again`: a try before this one was refused.
+pub fn tell(project: &Project, agent: &str, text: &str, again: bool) -> Told {
+    try_tell(project, agent, text, again)
+        .unwrap_or_else(|error| Told::Refused(format!("{error:#}")))
+}
+
+fn try_tell(project: &Project, agent: &str, text: &str, again: bool) -> Result<Told> {
+    let tmux = session::server_of(project)?;
+    let panes = named_panes(&tmux, project.session())?;
+    let Some(pane) = pane_of(&panes, agent) else {
+        let alone = panes.is_empty();
+        return Ok(Told::NoPane { alone });
+    };
+    let clis = catalog::clis()?;
+    let cli = cli_of(&clis, pane)?;
+    let mut cause = no_text(&tmux, pane, cli)?;
+    // After a refusal, the CLI can start now: it can still ask a question for `settle_ms`.
+    if again && cause.is_none() && cli.screen.settle_ms > 0 {
+        sleep(Duration::from_millis(cli.screen.settle_ms));
+        cause = no_text(&tmux, pane, cli)?;
+    }
+    if let Some(cause) = cause {
+        return Ok(Told::Refused(cause.to_string()));
+    }
+    let typed = typed(project, &clis, agent, text, cli);
+    tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
+    let (results, _) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
+    Ok(match results[0] {
+        Delivery::Pending => Told::Stays,
+        Delivery::Submitted | Delivery::Unknown => Told::Got,
+    })
+}
+
+/// The cause when the board cannot type into `pane` now. The board tries again with no person, also
+/// while a CLI starts, for example after a restore. So it types only into an empty input line that it
+/// sees.
+fn no_text(tmux: &Tmux, pane: &PaneInfo, cli: &Cli) -> Result<Option<&'static str>> {
+    let cause = precheck(tmux, pane, cli)?.cause();
+    if cause.is_some() || session::takes_text(cli, &tmux.capture_escaped(&pane.id)?) {
+        return Ok(cause);
+    }
+    Ok(Some(NO_INPUT_LINE))
+}
+
 /// The exit code when the ship rules refuse the message, after its error and its line in the loop log.
 fn refused(project: &Project, sender: &str, recipient: &str, text: &str, cause: &str) -> u8 {
     let note = format!("(NOT sent: {cause})");
@@ -311,11 +391,12 @@ fn refused(project: &Project, sender: &str, recipient: &str, text: &str, cause: 
 /// The exit code when the pane of `agent` cannot get the text, after its error and its line in
 /// the loop log. The result is None when the pane is ready.
 fn not_ready(project: &Project, sender: &str, agent: &str, text: &str, check: Check) -> Option<u8> {
-    let not_sent = |note: &str| log::message(&project.state(), sender, agent, text, note);
+    let note = format!("(NOT sent: {})", check.cause().unwrap_or_default());
+    let not_sent = || log::message(&project.state(), sender, agent, text, &note);
     match check {
         Check::Ready => None,
         Check::Text => {
-            not_sent("(NOT sent: the input line has text)");
+            not_sent();
             error(
                 "fail",
                 &format!(
@@ -325,7 +406,7 @@ fn not_ready(project: &Project, sender: &str, agent: &str, text: &str, check: Ch
             Some(WAITS)
         }
         Check::Ended => {
-            not_sent("(NOT sent: the CLI of the pane ended)");
+            not_sent();
             let again = if agent.starts_with(reviewer::PREFIX) {
                 format!(
                     "Close it with `loopness reviewer close {agent} --force`, and open a new reviewer."
@@ -340,7 +421,7 @@ fn not_ready(project: &Project, sender: &str, agent: &str, text: &str, check: Ch
             Some(NO_CLI)
         }
         Check::Waits(what) => {
-            not_sent("(NOT sent: the pane waits for a person)");
+            not_sent();
             error(
                 "fail",
                 &format!(

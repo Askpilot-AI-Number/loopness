@@ -552,6 +552,34 @@ fn sc289_send_to_a_pane_with_a_suggestion() {
 }
 
 #[test]
+fn sc606_send_to_a_cli_with_queued_messages() {
+    let (sandbox, server) = session(&["api"], &["api/.fake-queue"]);
+    open(&sandbox, &server, &["api"]);
+
+    for text in ["one", "two"] {
+        let (exit, error) = code(&architect(&sandbox, &server, &["send", "api", text]));
+        assert_eq!((exit, error.as_str()), (0, ""), "{text}");
+        let screen = server.tmux.capture(&pane(&server, "api")).unwrap();
+        assert!(screen.contains("Press up to edit queued messages"));
+    }
+
+    // Each message came 1 time, with 1 Enter. `broadcast` uses the same check.
+    let queued = format!("{START}one{END}\r{START}two{END}\r");
+    assert_eq!(input(&sandbox, "api"), queued);
+    let output = architect(&sandbox, &server, &["broadcast", "three"]);
+    assert_eq!(code(&output).0, 0, "{}", code(&output).1);
+    let queued = format!("{queued}{START}three{END}\r");
+    assert_eq!(input(&sandbox, "api"), queued);
+
+    // A draft of a person.
+    server.raw(&["send-keys", "-t", &pane(&server, "api").0, "-l", "a draft"]);
+    wait_for(&server.tmux, &pane(&server, "api"), "❯ a draft");
+    let output = architect(&sandbox, &server, &["send", "api", "four"]);
+    assert_eq!(code(&output).0, 4, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "api"), format!("{queued}a draft"));
+}
+
+#[test]
 fn sc356_the_lock_of_a_command() {
     use loopness::lockfile::LockFile;
     let folder = tempfile::TempDir::new().unwrap();
