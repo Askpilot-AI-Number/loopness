@@ -202,10 +202,21 @@ impl Shop {
             .raw(&["capture-pane", "-p", "-J", "-S", "-200", "-t", &pane.0])
     }
 
+    /// Wait up to `WAIT` until the pane of `agent` shows `text`. A failure gives its screen and the
+    /// loop log: the sandbox is gone after the test.
     fn shows(&self, agent: &str, text: &str) {
-        until(&format!("`{text}` in {agent}"), || {
-            self.screen(agent).contains(text)
-        });
+        let start = Instant::now();
+        while !self.screen(agent).contains(text) {
+            if start.elapsed() >= common::WAIT {
+                let log = self.sandbox.path("work/shop/.loopness/state/loop.log");
+                panic!(
+                    "no `{text}` in {agent}\nscreen:\n{}\nloop.log:\n{}",
+                    self.screen(agent),
+                    std::fs::read_to_string(log).unwrap_or_default()
+                );
+            }
+            sleep(Duration::from_millis(50));
+        }
     }
 
     /// The name of the window of the pane of `agent`.
@@ -566,9 +577,16 @@ fn sc527_a_review_in_parts_mode_that_is_complete() {
 fn sc528_a_review_in_parts_mode_that_ran_at_the_stop() {
     let shop = Shop::parts(&["api"], "part_timeout_minutes = 0.2\n");
     shop.open_reviewer("api");
+    // The message has the order of the windows. With a gate that ends before the first check of the
+    // runner, `correctness` opens first. So the gate waits until the other parts run.
+    let wait = shop.sandbox.path("work/shop/wait");
+    write(&wait, "");
     shop.review("api", "r1", "");
     let lead = "codereview-api";
     for part in ["scenarios", "security", "tests", "correctness"] {
+        if part == "correctness" {
+            std::fs::remove_file(&wait).unwrap();
+        }
         shop.status("r1", part, "running");
         shop.session(&format!("{lead}-{part}"), &format!("P-{part}"), "idle");
     }
