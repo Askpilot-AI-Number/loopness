@@ -18,16 +18,15 @@ pub mod waits;
 use crate::board::messages::{Fact, Message};
 use crate::board::waits::CommitWait;
 use crate::config::Config;
-use crate::lockfile::LockFile;
 use crate::messaging::{log, ship};
 use crate::output::{columns, put, result};
 use crate::say;
 use crate::session::{self, Project};
+use crate::statefile::{self, LockFile};
 use crate::vcs;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -209,16 +208,14 @@ pub fn load(state: &Path) -> Result<Board> {
         .with_context(|| format!("{} is not a valid board file", file.display()))
 }
 
-/// Write the board with a temporary file and a rename, so a reader never gets half a file.
+/// Write the board.
 pub fn save(state: &Path, board: &Board) -> Result<()> {
     let file = path(state);
     let folder = file.parent().context("the board file has a folder")?;
     fs::create_dir_all(folder).with_context(|| format!("cannot make {}", folder.display()))?;
-    let temporary = folder.join(format!(".board-{}.tmp", std::process::id()));
     let mut text = serde_json::to_string_pretty(board)?;
     text.push('\n');
-    fs::write(&temporary, text).with_context(|| format!("cannot write {}", temporary.display()))?;
-    fs::rename(&temporary, &file).with_context(|| format!("cannot write {}", file.display()))
+    statefile::replace(&file, text)
 }
 
 /// The lock of the board file: the commands and the board pane change the board 1 at a time.
@@ -236,6 +233,8 @@ fn change<T>(state: &Path, apply: impl FnOnce(&mut Board) -> Result<T>) -> Resul
         STALE_LOCK,
         "a different change of the board",
     )?;
+    // Before the read: else the new board has the text of the target of a link.
+    statefile::own(&path(state))?;
     let mut board = load(state)?;
     let result = apply(&mut board)?;
     save(state, &board)?;
@@ -247,19 +246,12 @@ fn archive(state: &Path, items: &[Item]) -> Result<()> {
     if items.is_empty() {
         return Ok(());
     }
-    let file = state.join(ARCHIVE);
     let mut text = String::new();
     for item in items {
         text.push_str(&serde_json::to_string(item)?);
         text.push('\n');
     }
-    let mut handle = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&file)
-        .with_context(|| format!("cannot write {}", file.display()))?;
-    handle.write_all(text.as_bytes())?;
-    Ok(())
+    statefile::append(&state.join(ARCHIVE), &text)
 }
 
 /// Keep the `DONE_KEPT` newest done tasks, and move the older ones to the archive. The result is

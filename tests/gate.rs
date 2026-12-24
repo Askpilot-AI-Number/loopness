@@ -786,6 +786,75 @@ mod unix {
     }
 
     #[test]
+    fn sc607_the_report_of_the_gate() {
+        let sandbox = shop(&[("calc.py", "a\n")], &[("lint", "echo ok")]);
+        change(&sandbox, "calc.py", "b\n");
+        let report = sandbox.path("report");
+        std::fs::create_dir_all(&report).unwrap();
+        let targets = ["gate.md", "gate.json"].map(|name| {
+            let target = sandbox.path(&format!("outside/{name}"));
+            write(&target, "a text of a person\n");
+            std::os::unix::fs::symlink(&target, report.join(name)).unwrap();
+            target
+        });
+
+        let (code, _, error) = gate(&sandbox, &["api", "--out", &report.display().to_string()]);
+
+        assert_eq!(code, 0, "{error}");
+        for target in targets {
+            assert_eq!(read(&target), "a text of a person\n");
+        }
+        assert!(read(&report.join("gate.md")).contains("lint"));
+        let data: serde_json::Value =
+            serde_json::from_str(&read(&report.join("gate.json"))).unwrap();
+        assert_eq!(data["verdict"], "green");
+    }
+
+    /// The folder of the report is relative to the folder of codereview, as `lead.md` gives it.
+    #[test]
+    fn sc607_a_relative_report_folder() {
+        let sandbox = shop(&[("calc.py", "a\n")], &[("lint", "echo ok")]);
+        change(&sandbox, "calc.py", "b\n");
+        let codereview = sandbox.path("work/shop/.loopness/codereview");
+        let target = sandbox.path("outside/notes.txt");
+        write(&target, "a text of a person\n");
+        for out in [
+            "tasks/r1/gate-api",
+            "../codereview/tasks/r2/gate-api",
+            "../../report",
+        ] {
+            let folder = codereview.join(out);
+            std::fs::create_dir_all(&folder).unwrap();
+            for name in ["gate.md", "gate.json"] {
+                std::os::unix::fs::symlink(&target, folder.join(name)).unwrap();
+            }
+
+            let output = sandbox.loopness_as(
+                "work/shop/.loopness/codereview",
+                "codereview-api",
+                &["gate", "api", "--out", out],
+            );
+
+            assert!(output.status.success(), "{output:?}");
+            assert!(read(&folder.join("gate.md")).contains("lint"));
+        }
+
+        assert_eq!(read(&target), "a text of a person\n");
+        let log = std::fs::read_to_string(sandbox.path("work/shop/.loopness/state/loop.log"));
+        let log = log.unwrap_or_default();
+        for name in ["gate.md", "gate.json"] {
+            for review in ["r1", "r2"] {
+                let line = format!(
+                    "removed a symbolic link: `.loopness/codereview/tasks/{review}/gate-api/{name}` is a file of loopness"
+                );
+                assert_eq!(log.matches(&line).count(), 1, "{line}\n{log}");
+            }
+        }
+        // The report outside `.loopness` has no line.
+        assert_eq!(log.matches("removed a symbolic link").count(), 4, "{log}");
+    }
+
+    #[test]
     fn sc325_the_crap_check_with_no_row() {
         let sandbox = covered();
         let folder = sandbox.path("work/shop/api");

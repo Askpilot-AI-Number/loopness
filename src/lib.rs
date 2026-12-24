@@ -18,7 +18,6 @@ pub mod coverage;
 pub mod detect;
 pub mod exec;
 pub mod init;
-pub mod lockfile;
 pub mod messaging;
 pub mod mux;
 // On Windows, loopness runs in WSL, as for `selfupdate`.
@@ -34,6 +33,7 @@ pub mod review;
 #[cfg(not(windows))]
 pub mod selfupdate;
 pub mod session;
+pub mod statefile;
 pub mod ui;
 pub mod vcs;
 

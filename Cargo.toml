@@ -40,6 +40,10 @@ strip = true
 [profile.dist]
 inherits = "release"
 
+# `O_NOFOLLOW` of `src/statefile.rs`: its value is different for each system and processor.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

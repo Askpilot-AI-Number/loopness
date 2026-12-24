@@ -11,10 +11,9 @@ use crate::mux::Mux;
 use crate::output::dim;
 use crate::say;
 use crate::session;
+use crate::statefile;
 use crate::ui;
 use anyhow::{Result, bail};
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -64,10 +63,7 @@ fn write_line(state: &Path, text: &str) {
     let file = path(state);
     // The log is a file of the state folder: it has a parent folder.
     let _ = std::fs::create_dir_all(file.parent().expect("the log is in a folder"));
-    // 1 write in append mode: 2 commands at the same time do not mix their lines.
-    if let Ok(mut handle) = OpenOptions::new().create(true).append(true).open(&file) {
-        let _ = handle.write_all(format!("{}\t{text}\n", utc_stamp(seconds)).as_bytes());
-    }
+    let _ = statefile::append(&file, &format!("{}\t{text}\n", utc_stamp(seconds)));
 }
 
 /// The line of a message: its sender, its recipient and its text, and a note after it. A long

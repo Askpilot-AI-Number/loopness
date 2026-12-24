@@ -18,6 +18,7 @@ use crate::access::{ENV_PROGRAM, MARK};
 use crate::messaging::log;
 use crate::mux::{Mux, Tmux};
 use crate::process;
+use crate::statefile;
 use anyhow::{Context, Result, bail};
 use dialog::{LogView, Popup, View};
 use form::{End, Form};
@@ -279,7 +280,7 @@ fn serve_model(data: &ModelChoice, out: &mut impl Write) -> i32 {
                 match answer {
                     Some(dialog::OK) => {
                         let text = serde_json::to_string(&view.selection()).unwrap_or_default();
-                        return match std::fs::write(view.result(), text) {
+                        return match statefile::replace(view.result(), text) {
                             Ok(()) => dialog::OK,
                             Err(_) => dialog::CANCEL,
                         };
@@ -316,7 +317,7 @@ fn serve_reviewers(data: &ReviewersChoice, out: &mut impl Write) -> i32 {
                 match answer {
                     Some(dialog::OK) => {
                         let text = serde_json::to_string(&view.selections()).unwrap_or_default();
-                        return match std::fs::write(view.result(), text) {
+                        return match statefile::replace(view.result(), text) {
                             Ok(()) => dialog::OK,
                             Err(_) => dialog::CANCEL,
                         };

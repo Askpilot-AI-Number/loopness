@@ -8,6 +8,7 @@ use crate::mux::{Mux, Tmux};
 use crate::output::{self, result};
 use crate::session::layout::{self, Kind, Node};
 use crate::session::{self, Project, agent_window, apply_tree};
+use crate::statefile;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -195,13 +196,14 @@ pub fn save(cwd: &Path) -> Result<()> {
     let folder = project.state();
     fs::create_dir_all(&folder)
         .with_context(|| format!("cannot make the folder {}", folder.display()))?;
+    statefile::own(&path)?;
     if path.is_file() {
         fs::rename(&path, project.state().join(PREVIOUS_FILE))
             .context("cannot keep the grid from before")?;
     }
     let mut json = serde_json::to_string_pretty(&cell)?;
     json.push('\n');
-    fs::write(&path, json).with_context(|| format!("cannot write {}", path.display()))?;
+    statefile::replace(&path, json)?;
     let count = agents(&cell)
         .iter()
         .filter(|agent| *agent != BOARD_NAME)

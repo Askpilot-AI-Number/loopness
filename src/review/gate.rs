@@ -15,6 +15,7 @@ use crate::exec;
 use crate::output;
 use crate::process;
 use crate::session;
+use crate::statefile;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -229,14 +230,9 @@ pub fn run(
         std::fs::create_dir_all(out)
             .with_context(|| format!("cannot make the folder {}", out.display()))?;
         let text = out.join("gate.md");
-        std::fs::write(&text, markdown(&report))
-            .with_context(|| format!("cannot write {}", text.display()))?;
-        let data = out.join("gate.json");
-        std::fs::write(
-            &data,
-            format!("{}\n", serde_json::to_string_pretty(&report)?),
-        )
-        .with_context(|| format!("cannot write {}", data.display()))?;
+        statefile::replace(&text, markdown(&report))?;
+        let data = serde_json::to_string_pretty(&report)? + "\n";
+        statefile::replace(&out.join("gate.json"), data)?;
         output::result(
             mark,
             &format!("{}. Report: {}", one_line(&report), text.display()),

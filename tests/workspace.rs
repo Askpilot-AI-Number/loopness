@@ -2017,3 +2017,66 @@ fn sc575_the_save_of_a_stop_is_the_last_write() {
 
     writes_nothing(&sandbox, watcher);
 }
+
+/// A link at `name` of the state folder to a file with 5 lines. The result is that file.
+fn state_link(sandbox: &Sandbox, name: &str) -> std::path::PathBuf {
+    let target = sandbox.path("outside/notes.txt");
+    write(&target, NOTES);
+    let place = sandbox.path("work/shop/.loopness/state").join(name);
+    let _ = std::fs::remove_file(&place);
+    std::os::unix::fs::symlink(&target, place).unwrap();
+    target
+}
+
+const NOTES: &str = "1\n2\n3\n4\n5\n";
+
+#[test]
+fn sc607_the_lock_of_the_workspace() {
+    let (sandbox, server) = (shop(), TmuxServer::new());
+    let target = state_link(&sandbox, "workspace.lock");
+
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    success(&person(&sandbox, &server, &["--stop"]));
+
+    assert_eq!(read(&target), NOTES);
+    let lock = sandbox.path("work/shop/.loopness/state/workspace.lock");
+    assert!(std::fs::symlink_metadata(lock).unwrap().is_file());
+    let saved: serde_json::Value = serde_json::from_str(&read(&sandbox.path(WORKSPACE))).unwrap();
+    assert_eq!(saved["panes"][0]["name"], "architect");
+    let log = read(&sandbox.path(LOG));
+    let line = "removed a symbolic link: `.loopness/state/workspace.lock` is a file of loopness";
+    assert_eq!(log.matches(line).count(), 1, "{log}");
+}
+
+#[test]
+fn sc609_the_temporary_file_of_the_workspace() {
+    let (sandbox, server) = (shop(), TmuxServer::new());
+    // The watcher reads the session at its start, and then after 60 seconds: only the stop writes.
+    let mut start = command(&sandbox, &server, "work/shop", "", &["--no-attach"]);
+    success(&process::output(start.env("LOOPNESS_WORKSPACE_PERIOD", "60")).unwrap());
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+    let target = state_link(&sandbox, "workspace.json");
+    let place = sandbox.path("work/shop/.loopness/state");
+    // `exec` keeps the process ID of the shell. The second name is the name of version 0.7.0.
+    let script = format!(
+        "cd '{}' && for name in .workspace-$$.tmp workspace.json.$$.tmp; do ln -s '{}' $name; done; \
+         exec '{}' --stop",
+        place.display(),
+        target.display(),
+        env!("CARGO_BIN_EXE_loopness")
+    );
+    sandbox.link("ln");
+    let mut stop = sandbox.command("sh");
+    stop.args(["-c", &script])
+        .env("LOOPNESS_TMUX_SOCKET", &server.name)
+        .env("LOOPNESS_TMUX_CONFIG", "/dev/null")
+        .stdin(Stdio::null());
+    success(&process::output(&mut stop).unwrap());
+
+    assert_eq!(read(&target), NOTES);
+    let file = sandbox.path(WORKSPACE);
+    assert!(std::fs::symlink_metadata(&file).unwrap().is_file());
+    let saved: serde_json::Value = serde_json::from_str(&read(&file)).unwrap();
+    let panes = saved["panes"].as_array().unwrap();
+    assert!(panes.iter().any(|pane| pane["name"] == "web"), "{saved}");
+}

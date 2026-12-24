@@ -490,6 +490,31 @@ fn failure(output: &Output) -> String {
 }
 
 #[test]
+fn sc609_the_grid_file_is_a_link() {
+    let (sandbox, server) = session(&["api"]);
+    let state = sandbox.path("work/shop/.loopness/state");
+    let target = sandbox.path("outside/notes.txt");
+    let grid = state.join("grid.json");
+    for text in [Some("a text of a person\n"), None] {
+        let _ = std::fs::remove_file(&target);
+        let _ = std::fs::remove_file(&grid);
+        if let Some(text) = text {
+            write(&target, text);
+        }
+        std::os::unix::fs::symlink(&target, &grid).unwrap();
+
+        success(&loopness(&sandbox, &server, &["grid", "save"]));
+
+        assert_eq!(std::fs::read_to_string(&target).ok().as_deref(), text);
+        assert!(std::fs::symlink_metadata(&grid).unwrap().is_file());
+        assert!(read(&grid).contains("architect"));
+        // The grid from before is not the text of the target.
+        let previous = std::fs::symlink_metadata(state.join("grid.previous.json"));
+        assert!(previous.is_err());
+    }
+}
+
+#[test]
 fn sc301_the_edges_of_the_grid() {
     let (sandbox, server) = session(&["api", "web"]);
     let run = |args: &[&str]| loopness(&sandbox, &server, args);
