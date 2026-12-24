@@ -1,6 +1,6 @@
 [package]
 name = "loopness"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.90"
 description = "Run a plan, build and review loop of AI coding agents in tmux, with each AI agent CLI and each programming language"

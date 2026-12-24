@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.7.0 — 2026-12-24
 
 - The board shows what it waits for. The new section `WAITS` above `SERVICES` has 1 row with a moving loader for the pull request of each service with a `pr` task, for example `PR 83: 15 of 21 checks`, and for the commit of each service with a `ship` task. With no wait, the section does not show (SC583 to SC586, SC589 to SC591).
 - A click on a row of `WAITS` opens a live popup. It shows each check of the pull request with its result and its time, and the button `Open on GitHub`. For a commit, it shows the folder and the number of the uncommitted files (SC587, SC588).
