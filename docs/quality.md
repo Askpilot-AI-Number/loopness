@@ -143,6 +143,10 @@ cargo-llvm-cov builds Loopness with `--cfg coverage`. The profiler runtime write
 - **The environment:** some tests clear the environment of Loopness. They now give `LLVM_PROFILE_FILE` on: `Sandbox::command`, `Sandbox::terminal_with` and `profile_variable` in `tests/common/mod.rs`.
 - **The stop:** tmux stops a long program with SIGHUP, for example the board loop. `Tmux.attach` replaces its process with `tmux attach-session`. In a coverage build, `src/coverage.rs` writes the coverage first (SC295). A normal build has none of this code.
 
+On SIGHUP and SIGTERM, a thread writes the coverage, and then it ends the program with the signal. The signal handler only keeps the number of the signal and writes 1 byte into a pipe, and the thread waits for that byte. The cause: the profiler runtime calls `malloc`, which is not safe in a signal handler. Until 2026-12-25, the handler wrote the file itself. When the signal came in a call of `malloc`, the handler waited for a lock of its own thread, and the program did not end. Then SC314 failed some of the time in the job `quality`: 13 of 496 runs under load on Linux, and 0 of 774 runs of a normal build.
+
+Before an `exec`, `save` writes the coverage, and no other write starts until the `exec`. From then on, a signal ends the program at once. A signal that came in the write ends the program before the `exec`: else the `exec` stops the thread, and the signal is lost.
+
 ## CI
 
 - **The job `quality`** runs `sh scripts/quality.sh` on Linux, on each push to `main` and on each pull request. It has its own workflow, `.github/workflows/quality.yml`, so the README can show its state with the badge of GitHub.
@@ -346,5 +350,5 @@ S13d1 and S13d2 ran each mutant with only the tests that run its lines. A map of
 - The coverage comes from Linux in CI and from macOS on the computer of the maintainer. Code behind `cfg(windows)` has no coverage line, so it passes the check.
 - The CI job `quality` has tmux 3.7c, and the job `checks` has the tmux of Ubuntu (3.4): the tests of the job `checks` run the code for an older tmux with a real older tmux.
 - The tests with a folder or a file that Loopness cannot read or write (SC301, SC307, SC308, SC319, SC334, SC345, SC350, SC352, SC353, SC362) fail when the tests run as root: root can write each file.
-- The signal handler of a coverage build writes a file. If the signal comes in a call of `malloc`, the write can wait for ever. Only a coverage build has this handler.
+- In a coverage build, a program that gets SIGHUP or SIGTERM runs until its thread wrote the coverage. A normal build ends at once.
 - cargo-mutants does not change the files of `tests/`. So hand mutants prove the check itself (SC291 to SC294 and SC297).

@@ -592,7 +592,7 @@ impl Mux for Tmux {
         {
             use std::os::unix::process::CommandExt;
             #[cfg(coverage)]
-            crate::coverage::save();
+            let _saved = crate::coverage::save();
             let error = command.exec();
             Err(error).context("cannot start tmux attach-session")
         }

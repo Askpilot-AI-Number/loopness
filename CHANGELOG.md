@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.7.1 — 2026-12-25
 
 - The board does not lose a message to the Architect any more. When the input line of the Architect has your text, when its pane waits for you, or when it has no pane, the message waits. The board tries again each 5 seconds, also after a stop and a start of the session, until the Architect gets the message or until it is not true any more. Before, the board sent `CHECKS PASSED`, `MERGED`, `COMMITTED` and `REVIEWER IDLE` 1 time only (SC598 to SC603, SC605).
 - The section `WAITS` shows such a message with the row `architect  1 message waits`. A click shows the cause and the next step, and the button `Go to the pane`. The popups of a pull request and of a stuck reviewer say that the Architect got a message only after the delivery (SC604).
