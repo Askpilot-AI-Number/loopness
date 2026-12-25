@@ -40,7 +40,8 @@ strip = true
 [profile.dist]
 inherits = "release"
 
-# `O_NOFOLLOW` of `src/statefile.rs`: its value is different for each system and processor.
+# `O_NOFOLLOW` of `src/statefile.rs`: its value is different for each system and processor. A coverage
+# build also takes the signals of `src/coverage.rs` from it.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 

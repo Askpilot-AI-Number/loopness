@@ -68,7 +68,7 @@ fn update(program: &Path, newer: &str) -> Result<()> {
     selfupdate::install(&version::repository(), newer, folder)?;
     let program = folder.join("loopness");
     #[cfg(coverage)]
-    crate::coverage::save();
+    let _saved = crate::coverage::save();
     let error = Command::new(&program)
         .args(std::env::args_os().skip(1))
         .env(ENV_RESTARTED, std::process::id().to_string())
