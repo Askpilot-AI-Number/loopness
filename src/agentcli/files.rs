@@ -87,7 +87,7 @@ pub fn install(root: &Path, config: &Config, clis: &Clis) -> Result<Vec<String>>
         }
         if let Some(rules) = &cli.rules {
             let path = folder.join(&rules.file);
-            let new = rules_text(rules, agent == "architect");
+            let new = rules_text(cli, rules, agent == "architect");
             changed.extend(write(
                 root,
                 &folder,
@@ -133,15 +133,12 @@ fn write(
     Ok(changed)
 }
 
-/// The rules file of loopness: 1 line for each command. The Architect also gets its own commands.
-pub fn rules_text(rules: &Rules, architect: bool) -> String {
+/// The rules file of loopness: 1 line for each command of `rules`, or of the common lists of `cli`.
+/// The Architect also gets its own commands.
+pub fn rules_text(cli: &Cli, rules: &Rules, architect: bool) -> String {
     let mut text = String::from(RULES_HEADER);
-    let own = if architect {
-        rules.allow_architect.as_slice()
-    } else {
-        &[]
-    };
-    for command in rules.allow.iter().chain(own) {
+    let common = || cli.commands.allowed(architect);
+    for command in rules.own_commands(architect).unwrap_or_else(common) {
         let words: Vec<String> = command
             .split_whitespace()
             .map(|word| format!("\"{word}\""))

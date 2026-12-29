@@ -1,7 +1,7 @@
 //! The start command of an AI agent CLI in the pane of an agent.
 
 use crate::agentcli::{ENV_AGENT, ENV_CLI, hook_command, statusline_command};
-use crate::catalog::{Cli, Start};
+use crate::catalog::{Cli, Settings, Start};
 use crate::config::Runtime;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -16,8 +16,9 @@ pub struct StartCommand {
 
 /// The start command of `cli` for the agent `agent` in the folder `folder`, with the model and the
 /// effort of `runtime`. `tasks` is the folder of the task bundles of the Architect. `name` is the
-/// session name, for a CLI that has a name flag. The arguments come from the templates of
-/// `[clis.start]`, in this order: model, effort, name, trust, args.
+/// session name, for a CLI that has a name flag. `home` is the home folder of the person, for the
+/// permission rules of the person. The arguments come from the templates of `[clis.start]`, in this
+/// order: model, effort, name, trust, allow, args.
 pub fn start_command(
     cli: &Cli,
     runtime: &Runtime,
@@ -25,13 +26,15 @@ pub fn start_command(
     tasks: &Path,
     agent: &str,
     name: Option<&str>,
+    home: Option<&Path>,
 ) -> StartCommand {
-    command_of(cli, &cli.start, runtime, folder, tasks, agent, name)
+    let start = (cli, &cli.start, "[]");
+    command_of(start, runtime, folder, tasks, agent, name, home)
 }
 
 /// The start command of `cli` that resumes the CLI session `session`, as `start_command` with no
-/// name. `[clis.resume]` gives the resume arguments and the templates. `home` is the home folder of
-/// the person, for the part `<roots-toml>`. None when the CLI has no resume arguments.
+/// name. `[clis.resume]` gives the resume arguments and the templates. `home` also gives the part
+/// `<roots-toml>`. None when the CLI has no resume arguments.
 pub fn resume_command(
     cli: &Cli,
     runtime: &Runtime,
@@ -46,7 +49,6 @@ pub fn resume_command(
         .as_ref()
         .filter(|resume| !resume.args.is_empty())?;
     let start = resume.start.as_ref().unwrap_or(&cli.start);
-    let mut command = command_of(cli, start, runtime, folder, tasks, agent, None);
     let mut roots = resume
         .roots
         .as_ref()
@@ -54,9 +56,8 @@ pub fn resume_command(
     roots.push(tasks.to_string_lossy().into_owned());
     let roots: Vec<String> = roots.iter().map(|root| toml_string(root)).collect();
     let roots = format!("[{}]", roots.join(", "));
-    for arg in &mut command.args {
-        *arg = arg.replace("<roots-toml>", &roots);
-    }
+    let start = (cli, start, roots.as_str());
+    let mut command = command_of(start, runtime, folder, tasks, agent, None, home);
     let args = resume
         .args
         .iter()
@@ -66,16 +67,17 @@ pub fn resume_command(
     Some(command)
 }
 
-/// The start command with the templates of `start`.
+/// The start command with the templates of `start`. `roots` is the part `<roots-toml>`.
 fn command_of(
-    cli: &Cli,
-    start: &Start,
+    (cli, start, roots): (&Cli, &Start, &str),
     runtime: &Runtime,
     folder: &Path,
     tasks: &Path,
     agent: &str,
     name: Option<&str>,
+    home: Option<&Path>,
 ) -> StartCommand {
+    let rules = cli.rules_of(agent == "architect");
     let folder_text = folder.to_string_lossy().into_owned();
     let parts = [
         ("<model>", runtime.model.clone()),
@@ -83,20 +85,21 @@ fn command_of(
         ("<name>", name.unwrap_or_default().to_string()),
         ("<folder>", folder_text.clone()),
         ("<folder-toml>", toml_string(&folder_text)),
-        ("<settings>", settings(cli, &folder_text, agent)),
         ("<hooks-toml>", hooks_toml(cli)),
         ("<tasks>", tasks.to_string_lossy().into_owned()),
+        ("<rules-json>", json!(rules).to_string()),
+        ("<roots-toml>", roots.to_string()),
+        ("<settings>", settings(cli, &folder_text, agent, home)),
     ];
-    let fill = |template: &String| {
-        parts.iter().fold(template.clone(), |text, (part, value)| {
-            text.replace(part, value)
-        })
-    };
+    let fill = |template: &String| fill(template, &parts);
     let name_args = if name.is_some() {
         start.name.as_ref()
     } else {
         None
     };
+    let allow = rules
+        .iter()
+        .flat_map(|rule| start.allow.iter().map(|arg| arg.replace("<rule>", rule)));
     let args = [
         start.model.as_ref(),
         start.effort.as_ref(),
@@ -106,16 +109,36 @@ fn command_of(
     .into_iter()
     .flatten()
     .flatten()
-    .chain(&start.args)
     .map(fill)
+    .chain(allow)
+    .chain(start.args.iter().map(fill))
     .collect();
+    let mut env = vec![
+        (ENV_CLI.to_string(), cli.key.clone()),
+        (ENV_AGENT.to_string(), agent.to_string()),
+    ];
+    let own = start.env.iter();
+    env.extend(own.map(|(name, value)| (name.clone(), fill(value))));
     StartCommand {
         program: cli.program.clone(),
         args,
-        env: vec![
-            (ENV_CLI.to_string(), cli.key.clone()),
-            (ENV_AGENT.to_string(), agent.to_string()),
-        ],
+        env,
+    }
+}
+
+/// `template` with the value of each part of `parts`. A value does not change: a rule of the person
+/// in it can have the text of a part.
+fn fill(template: &str, parts: &[(&str, String)]) -> String {
+    let first = parts
+        .iter()
+        .filter_map(|(part, value)| Some((template.find(part)?, part.len(), value)))
+        .min_by_key(|(at, _, _)| *at);
+    match first {
+        Some((at, length, value)) => {
+            let rest = fill(&template[at + length..], parts);
+            format!("{}{value}{rest}", &template[..at])
+        }
+        None => template.to_string(),
     }
 }
 
@@ -136,8 +159,8 @@ pub fn claude_hooks(cli: &Cli) -> Value {
 }
 
 /// The JSON of `<settings>`: the hooks, the status line, the trusted folder and the permission
-/// rules that `[clis.settings]` asks for. The Architect also gets the rules of its own steps.
-fn settings(cli: &Cli, folder: &str, agent: &str) -> String {
+/// rules that `[clis.settings]` asks for.
+fn settings(cli: &Cli, folder: &str, agent: &str, home: Option<&Path>) -> String {
     let mut map = Map::new();
     if let Some(settings) = &cli.settings {
         if settings.hooks {
@@ -153,16 +176,41 @@ fn settings(cli: &Cli, folder: &str, agent: &str) -> String {
         if let Some(key) = &settings.trust_key {
             map.insert(key.clone(), json!([folder]));
         }
-        // Claude Code 2.1.346 adds these rules to the rules of the person (docs/cli-checks.md).
-        let mut allow = settings.allow.clone();
-        if agent == "architect" {
-            allow.extend(settings.allow_architect.iter().cloned());
-        }
-        if !allow.is_empty() {
-            map.insert("permissions".to_string(), json!({ "allow": allow }));
+        let permissions = permissions(cli, settings, agent == "architect", home);
+        if !permissions.is_empty() {
+            map.insert("permissions".to_string(), Value::Object(permissions));
         }
     }
     Value::Object(map).to_string()
+}
+
+/// The lists of `permissions` in the settings: the rules of the person, then in `allow` the rules
+/// of loopness, with no rule 2 times. An empty list is not there. Claude Code 2.1.346 adds the rules
+/// of its settings to the rules of the person (docs/cli-checks.md).
+fn permissions(
+    cli: &Cli,
+    settings: &Settings,
+    architect: bool,
+    home: Option<&Path>,
+) -> Map<String, Value> {
+    let common = || match settings.permissions {
+        true => cli.rules_of(architect),
+        false => Vec::new(),
+    };
+    let own = settings.own_rules(architect).unwrap_or_else(common);
+    let mut lists = Map::new();
+    for (name, own) in [("allow", own), ("ask", Vec::new()), ("deny", Vec::new())] {
+        let mut rules: Vec<String> = Vec::new();
+        for rule in settings.person_rules(home, name).into_iter().chain(own) {
+            if !rules.contains(&rule) {
+                rules.push(rule);
+            }
+        }
+        if !rules.is_empty() {
+            lists.insert(name.to_string(), json!(rules));
+        }
+    }
+    lists
 }
 
 /// The hooks of loopness as a TOML inline table, in the form of the Codex hooks.

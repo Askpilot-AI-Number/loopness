@@ -6,6 +6,8 @@
 # skills_home       The folder of an agent folder that holds the skills (decision D16). loopness writes
 #                   each skill there. Each other `skills_dir` of a CLI is a link to it.
 #
+# [commands]        The lists of the commands of loopness. A local catalog cannot change them.
+#
 # [[features]]      The features that the skills and the AGENTS.md blocks name with a neutral word.
 #   key, title      The CLI table of each AGENTS.md block has 1 row for each feature.
 #
@@ -31,6 +33,9 @@
 #   second_enter    Optional. true when a second Enter on an empty input line changes nothing, also
 #                   while the CLI works: `loopness send` then presses Enter again when the text stays
 #                   in the input line. The default is false.
+#   rule_forms      Optional. The permission rules of 1 command of [commands] that runs with no
+#                   question: a list of texts. <command> is the command. <exact> is the command with
+#                   its last character in brackets, for example `loopness inf[o]`.
 #
 # [clis.model_cache]  Optional. The file in which the CLI keeps the model list of the account of the
 #                   person. With 1 listed model or more in it, `init` and the popup of the board offer
@@ -82,20 +87,30 @@
 #                   as a TOML value, for a CLI with hooks = "config") and <tasks> (the folder of
 #                   the task bundles of the Architect).
 #   model, effort, name, trust   The arguments of each value. No template: the CLI has no such flag.
+#   allow           Optional. The arguments of 1 permission rule: <rule> is the rule. They repeat for
+#                   each rule of `rule_forms`.
 #   args            The arguments of each start.
+#   env             Optional. A table of environment variables of the CLI. It can have 1 more part:
+#                   <rules-json> (the JSON list of the rules of `rule_forms`).
 #
 # [clis.settings]   The JSON of the start flag <settings>, for a CLI with settings for 1 session.
 #   hooks           The hooks of loopness are in it, in the form of Claude Code.
 #   status_line     The status line command of loopness is in it.
 #   trust_key       The key of a list of trusted folders. The folder of the agent goes into it.
-#   allow           The permission rules of the commands that run with no question, for each agent.
-#   allow_architect The rules for the Architect only: the steps that only the Architect does.
+#   permissions     true: `permissions.allow` has the rules of `rule_forms`.
+#   person_settings Optional. The JSON settings file of the person (`~/` is the home folder). The lists
+#                   `allow`, `ask` and `deny` of its `permissions` go into the settings too, before the
+#                   rules of loopness. loopness reads the file at each start, and never writes it.
+#   allow           Optional, from version 0.7.1: own permission rules for each agent, as full texts.
+#   allow_architect Optional: own rules for the Architect only. With 1 of these 2 lists, the settings
+#                   have only the own rules, and no rule of `rule_forms`.
 #
 # [clis.rules]      The file of the permission rules of a CLI that reads them from the agent folder.
 #                   loopness writes it at `loopness update`, and adds it to `.git/info/exclude`.
 #   file            The path of the file in the agent folder.
 #   line            The line of 1 command. <words> is the list of the words, each in quotes.
-#   allow, allow_architect   The commands, as in [clis.settings].
+#   allow, allow_architect   Optional, from version 0.7.1: own commands, for each agent and for the
+#                   Architect only. With no such list, the file has the commands of [commands].
 #
 # [clis.capabilities]  How the CLI does each feature of [[features]]: a text for each key. A feature
 #                   with no text is "not available" in the CLI table.
@@ -155,6 +170,28 @@
 
 skills_home = ".claude/skills"
 
+# The commands of loopness, 1 time for all CLIs. A test compares the 3 lists with src/cli.rs.
+# With the rule for `loopness exec`, an agent can run each shell command with no question (decision D23).
+[commands]
+# These run with no question, for each agent.
+allow = [
+  "loopness info", "loopness where", "loopness doctor", "loopness diff", "loopness send",
+  "loopness capture", "loopness focus", "loopness log", "loopness pane list", "loopness gate",
+  "loopness review", "loopness pack list", "loopness pack show", "loopness exec",
+]
+# These also run with no question, for the Architect only.
+allow_architect = [
+  "loopness broadcast", "loopness board", "loopness pane open", "loopness position",
+  "loopness grid", "loopness reviewer", "loopness release status", "loopness pr",
+]
+# The CLI asks the person before these.
+ask = [
+  "loopness init", "loopness update", "loopness self-update", "loopness projects",
+  "loopness service", "loopness model", "loopness work", "loopness pack on",
+  "loopness pack off", "loopness pack set", "loopness pane close", "loopness pane minimize",
+  "loopness pane zoom",
+]
+
 [[features]]
 key = "clear"
 title = "Clear the context"
@@ -203,6 +240,7 @@ skill_call = "/<skill>"
 paste_wait_ms = [500, 500, 5000]
 # A second Enter on an empty input line changed nothing, idle and busy (docs/cli-checks.md, 2.1.345).
 second_enter = true
+rule_forms = ["Bash(<command> *)"]
 [clis.install]
 script = "curl -fsSL https://claude.ai/install.sh | bash"
 [clis.start]
@@ -213,33 +251,7 @@ args = ["--settings", "<settings>"]
 [clis.settings]
 hooks = true
 status_line = true
-# The commands of the loop run with no question. `exec`, `init`, `update`, `service`, `model`,
-# `pane close` and `--stop` still ask: `exec` runs each command.
-allow = [
-  "Bash(loopness info *)",
-  "Bash(loopness where *)",
-  "Bash(loopness doctor *)",
-  "Bash(loopness diff *)",
-  "Bash(loopness send *)",
-  "Bash(loopness capture *)",
-  "Bash(loopness focus *)",
-  "Bash(loopness log *)",
-  "Bash(loopness pane list *)",
-  "Bash(loopness gate *)",
-  "Bash(loopness review *)",
-  "Bash(loopness pack list *)",
-  "Bash(loopness pack show *)",
-]
-allow_architect = [
-  "Bash(loopness broadcast *)",
-  "Bash(loopness board *)",
-  "Bash(loopness pane open *)",
-  "Bash(loopness position *)",
-  "Bash(loopness grid *)",
-  "Bash(loopness reviewer *)",
-  "Bash(loopness release status *)",
-  "Bash(loopness pr *)",
-]
+permissions = true
 [clis.capabilities]
 clear = "`/clear`"
 plan_step = "plan mode: call `EnterPlanMode`, write the plan, then call `ExitPlanMode`. The person approves the plan in its dialog."
@@ -325,36 +337,10 @@ trust = ["-c", "projects={<folder-toml>={trust_level=\"trusted\"}}"]
 # start (Codex 0.172.0, S11b, docs/cli-checks.md).
 args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "-c", "check_for_update_on_startup=false", "--add-dir", "<tasks>", "--no-alt-screen"]
 # The sandbox of Codex blocks the tmux server and Docker. A rule `allow` runs the command with no
-# question and outside the sandbox (Codex 0.172.0, S11b). The commands are the commands of
-# [clis.settings] of Claude Code: `exec` and the other commands that change the project still ask.
+# question and outside the sandbox (Codex 0.172.0, S11b), also `loopness exec sh -c '...'` (0.179.0).
 [clis.rules]
 file = ".codex/rules/loopness.rules"
 line = 'prefix_rule(pattern = [<words>], decision = "allow")'
-allow = [
-  "loopness info",
-  "loopness where",
-  "loopness doctor",
-  "loopness diff",
-  "loopness send",
-  "loopness capture",
-  "loopness focus",
-  "loopness log",
-  "loopness pane list",
-  "loopness gate",
-  "loopness review",
-  "loopness pack list",
-  "loopness pack show",
-]
-allow_architect = [
-  "loopness broadcast",
-  "loopness board",
-  "loopness pane open",
-  "loopness position",
-  "loopness grid",
-  "loopness reviewer",
-  "loopness release status",
-  "loopness pr",
-]
 [clis.capabilities]
 clear = "`/clear`"
 subagents = "the `spawn_agent` tool"
@@ -413,6 +399,9 @@ skills_dir = ".agents/skills"
 skill_call = "/<skill>"
 # The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
 paste_wait_ms = [500, 500, 5000]
+# Grok Build 1.0.122: `Bash(x *)` does not cover `x` with no argument, and `Bash(x)` is a prefix with no
+# word border (docs/cli-checks.md).
+rule_forms = ["Bash(<command> *)", "Bash(<exact>)"]
 [clis.install]
 script = "curl -fsSL https://x.ai/cli/install.sh | bash"
 # Grok Build 1.0.116 (docs/cli-checks.md).
@@ -426,6 +415,7 @@ hidden = "info.hidden"
 model = ["-m", "<model>"]
 effort = ["--effort", "<effort>"]
 trust = ["--trust"]
+allow = ["--allow", "<rule>"]
 args = ["--no-alt-screen"]
 [clis.capabilities]
 clear = "`/clear`"
@@ -433,6 +423,8 @@ plan_step = "call `enter_plan_mode`, write the plan, then call `exit_plan_mode`"
 question = "the `ask_user_question` tool"
 subagents = "the `spawn_subagent` tool"
 background_command = "`run_terminal_command` with a short `block_until_ms`, then `get_command_or_subagent_output`"
+# "Sandbox mode is off by default" (the guide of Grok Build 1.0.122).
+outside_sandbox = "not necessary: the CLI has no sandbox by default"
 [clis.hooks]
 delivery = "claude-json"
 file = ".grok/hooks/loopness.json"
@@ -482,6 +474,7 @@ skills_dir = ".agents/skills"
 skill_call = "/<skill>"
 # The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
 paste_wait_ms = [500, 500, 5000]
+rule_forms = ["<command>"]
 [clis.install]
 script = "curl -LsSf https://mistral.ai/vibe/install.sh | bash"
 # Mistral Vibe 3.2.7 (docs/cli-checks.md). `requires`: the model needs a higher plan, and Vibe
@@ -505,10 +498,15 @@ hide = "hide"
 model = ["--model", "<model>"]
 effort = ["--thinking", "<effort>"]
 trust = ["--trust"]
+# Mistral Vibe 3.2.7 adds this list to the lists of the config files. A `.vibe/config.toml` in the agent
+# folder would hide the file of a parent folder (docs/cli-checks.md).
+env = { VIBE_TOOLS__BASH__ALLOWLIST_EXTRA = "<rules-json>" }
 [clis.capabilities]
 clear = "`/clear`"
 question = "the `ask_user_question` tool"
 subagents = "the `task` tool"
+# `experimental_enable_sandbox` is off by default (Mistral Vibe 3.2.7).
+outside_sandbox = "not necessary: the CLI has no sandbox by default"
 [clis.hooks]
 delivery = "vibe-toml"
 file = ".vibe/hooks.toml"
@@ -542,6 +540,7 @@ args = ["--resume", "<session>"]
 failed_marks = ["Failed to resume session"]
 [clis.resume.start]
 trust = ["--trust"]
+env = { VIBE_TOOLS__BASH__ALLOWLIST_EXTRA = "<rules-json>" }
 
 [[clis]]
 key = "antigravity"
@@ -561,6 +560,7 @@ skills_dir = ".agents/skills"
 skill_call = "/<skill>"
 # The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
 paste_wait_ms = [500, 500, 5000]
+rule_forms = ["command(<command>)"]
 [clis.install]
 script = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
 # Antigravity CLI 1.6.2 (docs/cli-checks.md). A line is for example `gemini-helium-high`, a tab, then
@@ -576,12 +576,16 @@ args = ["--settings", "<settings>"]
 [clis.settings]
 status_line = true
 trust_key = "trustedWorkspaces"
+permissions = true
+# It is not proved that the `permissions` of `--settings` add to the `permissions` of this file. So
+# `--settings` has the rules of the person too (Antigravity CLI 1.6.5, docs/cli-checks.md).
+person_settings = "~/.gemini/antigravity-cli/settings.json"
 [clis.capabilities]
 clear = "`/clear`"
 question = "the `ask_question` tool"
 subagents = "the `invoke_subagent` tool"
 background_command = "`run_command` with a short `WaitMsBeforeAsync`, then `manage_task`"
-outside_sandbox = "`run_command` with `BypassSandbox: true`"
+outside_sandbox = "`run_command` with `BypassSandbox: true`. Set it for each `loopness` command."
 [clis.hooks]
 delivery = "antigravity-json"
 file = ".agents/hooks.json"

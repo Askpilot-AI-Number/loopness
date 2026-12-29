@@ -294,7 +294,8 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         );
     }
     let tasks = crate::project::tasks_folder(&project.root);
-    let start = start_command(cli, &runtime, &folder, &tasks, &name, None);
+    let home = crate::config::registry::home();
+    let start = start_command(cli, &runtime, &folder, &tasks, &name, None, home.as_deref());
     let mut env = start.env;
     env.extend(project.environment(&tmux));
     let mut command = vec![start.program];

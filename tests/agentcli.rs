@@ -23,6 +23,11 @@ const TASKS: &str = "/work/shop/.loopness/the-architect/tasks";
 
 /// The start command of the agent `api` in `/work/shop/api` with the CLI `key` and its defaults.
 fn start(key: &str) -> StartCommand {
+    start_of(key, "api", None)
+}
+
+/// The start command of `start` for the agent `agent` and the home folder `home`.
+fn start_of(key: &str, agent: &str, home: Option<&Path>) -> StartCommand {
     let clis = clis();
     let cli = clis.get(key).unwrap();
     let runtime = Runtime {
@@ -36,13 +41,19 @@ fn start(key: &str) -> StartCommand {
         &runtime,
         Path::new("/work/shop/api"),
         Path::new(TASKS),
-        "api",
+        agent,
         None,
+        home,
     )
 }
 
 /// The start command of `start` that resumes the CLI session `S1`, or None.
 fn resume(key: &str, home: Option<&Path>, folder: &Path) -> Option<StartCommand> {
+    resume_of(key, "api", home, folder)
+}
+
+/// The start command of `resume` for the agent `agent`.
+fn resume_of(key: &str, agent: &str, home: Option<&Path>, folder: &Path) -> Option<StartCommand> {
     let clis = clis();
     let cli = clis.get(key).unwrap();
     let runtime = Runtime {
@@ -51,7 +62,7 @@ fn resume(key: &str, home: Option<&Path>, folder: &Path) -> Option<StartCommand>
         effort: cli.default_effort.clone(),
         sources: Default::default(),
     };
-    resume_command(cli, &runtime, folder, Path::new(TASKS), "api", "S1", home)
+    resume_command(cli, &runtime, folder, Path::new(TASKS), agent, "S1", home)
 }
 
 /// The resume arguments of each CLI of the catalog (`docs/scenarios/workspace.md`, SC467).
@@ -228,21 +239,13 @@ fn sc79_the_start_command() {
     );
 
     let grok = start("grok");
-    assert_eq!(
-        (grok.program.as_str(), &grok.args[..]),
-        (
-            "grok",
-            &[
-                "-m",
-                "grok-4.7",
-                "--effort",
-                "high",
-                "--trust",
-                "--no-alt-screen"
-            ]
-            .map(String::from)[..]
-        )
-    );
+    assert_eq!(grok.program, "grok");
+    let trust = ["-m", "grok-4.7", "--effort", "high", "--trust"];
+    assert_eq!(grok.args[..5], trust);
+    assert_eq!(grok.args[5..7], ["--allow", "Bash(loopness info *)"]);
+    // 2 arguments for each rule (SC623), then the arguments of each start.
+    assert_eq!(grok.args.len(), 5 + 2 * rules("grok", &grok).len() + 1);
+    assert_eq!(grok.args.last().unwrap(), "--no-alt-screen");
     let vibe = start("vibe");
     assert_eq!(
         (vibe.program.as_str(), &vibe.args[..]),
@@ -276,13 +279,16 @@ fn sc79_the_start_command() {
     );
 
     for key in ["claude", "codex", "grok", "vibe", "antigravity"] {
+        let env = start(key).env;
         assert_eq!(
-            start(key).env,
+            env[..2],
             [
                 ("LOOPNESS_CLI".to_string(), key.to_string()),
                 ("LOOPNESS_AGENT".to_string(), "api".to_string())
             ]
         );
+        // Mistral Vibe also gets the variable of its rules (SC623).
+        assert_eq!(env.len(), if key == "vibe" { 3 } else { 2 }, "{key}");
     }
 
     let clis = clis();
@@ -295,6 +301,7 @@ fn sc79_the_start_command() {
         Path::new(TASKS),
         "codereview",
         Some("reviewer"),
+        None,
     );
     let at = named
         .args
@@ -484,6 +491,7 @@ fn sc344_the_edges_of_the_labels_the_screen_and_the_hooks() {
         Path::new(TASKS),
         "api",
         None,
+        None,
     );
     let json = settings(&command);
     assert!(json.get("statusLine").is_none(), "{json}");
@@ -569,6 +577,7 @@ fn sc92_the_trust_of_the_folder() {
         Path::new(folder),
         Path::new(TASKS),
         "api",
+        None,
         None,
     );
     let trust = command
@@ -1052,22 +1061,7 @@ fn sc90_loopness_model() {
     assert_eq!(common::read(&path), text);
 }
 
-/// The commands of the rules of Claude Code: `Bash(loopness info *)` gives `loopness info`.
-#[cfg(unix)]
-fn claude_commands(rules: &[String]) -> Vec<String> {
-    rules
-        .iter()
-        .map(|rule| {
-            rule.strip_prefix("Bash(")
-                .and_then(|rest| rest.strip_suffix(" *)"))
-                .expect("a rule `Bash(<command> *)`")
-                .to_string()
-        })
-        .collect()
-}
-
 /// The lines of a Codex rules file for `commands`.
-#[cfg(unix)]
 fn codex_rules(commands: &[String]) -> Vec<String> {
     commands
         .iter()
@@ -1113,10 +1107,9 @@ fn sc276_the_rules_file_of_codex() {
         String::from_utf8_lossy(&output.stdout)
     );
 
-    let settings = clis().get("claude").unwrap().settings.clone().unwrap();
-    let service = claude_commands(&settings.allow);
-    let mut architect = service.clone();
-    architect.extend(claude_commands(&settings.allow_architect));
+    let commands = clis().commands;
+    let service = commands.allow.clone();
+    let architect = [commands.allow, commands.allow_architect].concat();
     let rules = |folder: &str| -> Vec<String> {
         common::read(&sandbox.path(&format!("{folder}/.codex/rules/loopness.rules")))
             .lines()
@@ -1507,4 +1500,212 @@ fn the_hook_and_status_line_programs_do_not_read_the_model_cache() {
     // The hook program read the catalog: the event changed the pane.
     assert!(!sandbox.calls("tmux").is_empty());
     assert!(sandbox.calls("agy").is_empty());
+}
+
+/// The rules of `command`, a start command of the CLI `key`: the JSON of `--settings`, the `--allow`
+/// arguments or the variable of Mistral Vibe.
+fn rules(key: &str, command: &StartCommand) -> Vec<String> {
+    let texts = |value: &Value| -> Vec<String> {
+        let list = value.as_array().expect("a list of rules").iter();
+        list.map(|rule| rule.as_str().unwrap().to_string())
+            .collect()
+    };
+    match key {
+        "grok" => {
+            let pairs = command.args.windows(2);
+            pairs
+                .filter(|pair| pair[0] == "--allow")
+                .map(|pair| pair[1].clone())
+                .collect()
+        }
+        "vibe" => {
+            let name = "VIBE_TOOLS__BASH__ALLOWLIST_EXTRA";
+            let (_, value) = command.env.iter().find(|(key, _)| key == name).unwrap();
+            texts(&serde_json::from_str(value).unwrap())
+        }
+        _ => texts(&settings(command)["permissions"]["allow"]),
+    }
+}
+
+/// The rules of `commands` in the form of the CLI `key`.
+fn rules_for(key: &str, commands: &[String]) -> Vec<String> {
+    let forms = |command: &String| match key {
+        "claude" => vec![format!("Bash({command} *)")],
+        "grok" => {
+            let (start, end) = command.split_at(command.len() - 1);
+            vec![
+                format!("Bash({command} *)"),
+                format!("Bash({start}[{end}])"),
+            ]
+        }
+        "vibe" => vec![command.clone()],
+        _ => vec![format!("command({command})")],
+    };
+    commands.iter().flat_map(forms).collect()
+}
+
+#[test]
+fn sc623_the_same_commands_on_each_cli() {
+    let lists = clis().commands;
+    assert!(lists.allow.contains(&"loopness exec".to_string()));
+    let each = lists.allow.clone();
+    let architect = [lists.allow, lists.allow_architect].concat();
+    for command in &lists.ask {
+        assert!(!architect.contains(command), "{command}");
+    }
+    let folder = Path::new("/work/shop/api");
+    // `codereview-api` is a reviewer, and `codereview-api-tests` is a part of its review.
+    for (agent, commands) in [
+        ("architect", &architect),
+        ("codereview", &each),
+        ("api", &each),
+        ("codereview-api", &each),
+        ("codereview-api-tests", &each),
+    ] {
+        for key in ["claude", "grok", "vibe", "antigravity"] {
+            let wanted = rules_for(key, commands);
+            let start = start_of(key, agent, None);
+            assert_eq!(rules(key, &start), wanted, "{key} {agent}");
+            let resume = resume_of(key, agent, None, folder).unwrap();
+            assert_eq!(rules(key, &resume), wanted, "{key} {agent}: a resume");
+        }
+    }
+
+    // Codex reads a file of the agent folder: a reviewer and a part work in the folder of codereview.
+    let project = tempfile::TempDir::new().unwrap();
+    let config = config::parse(
+        "schema = 1\n\n[project]\nname = \"shop\"\n\n[git]\nflow = \"trunk\"\nrelease = \"main\"\n\n\
+         [agents]\ncli = \"codex\"\n\n[[services]]\nname = \"api\"\npath = \"api\"\nexec = \"host\"\n",
+        Path::new("loopness.toml"),
+    )
+    .unwrap();
+    for folder in [".loopness/the-architect", ".loopness/codereview", "api"] {
+        fs::create_dir_all(project.path().join(folder)).unwrap();
+    }
+    loopness::agentcli::files::install(project.path(), &config, &clis()).unwrap();
+    for (folder, commands) in [
+        (".loopness/the-architect", &architect),
+        (".loopness/codereview", &each),
+        ("api", &each),
+    ] {
+        let file = project
+            .path()
+            .join(folder)
+            .join(".codex/rules/loopness.rules");
+        let text = common::read(&file);
+        let lines: Vec<&str> = text.lines().filter(|line| !line.starts_with('#')).collect();
+        assert_eq!(lines, codex_rules(commands), "{folder}");
+    }
+}
+
+/// True when `text` matches the glob `pattern` in full: `*` is each text, and `[x]` is `x`.
+fn glob(pattern: &str, text: &str) -> bool {
+    match pattern.chars().next() {
+        None => text.is_empty(),
+        Some('*') => (0..=text.len())
+            .filter(|at| text.is_char_boundary(*at))
+            .any(|at| glob(&pattern[1..], &text[at..])),
+        Some('[') => {
+            let (set, rest) = pattern[1..].split_once(']').expect("the end of a set");
+            text.chars()
+                .next()
+                .is_some_and(|c| set.contains(c) && glob(rest, &text[c.len_utf8()..]))
+        }
+        Some(c) => text
+            .strip_prefix(c)
+            .is_some_and(|text| glob(&pattern[c.len_utf8()..], text)),
+    }
+}
+
+#[test]
+fn sc624_the_rules_of_grok_build() {
+    let rules = rules("grok", &start("grok"));
+    // Grok Build 1.0.122: a rule is a prefix with no word border, or a glob of the full command.
+    let covered = |command: &str| {
+        rules.iter().any(|rule| {
+            let pattern = rule.strip_prefix("Bash(").unwrap();
+            let pattern = pattern.strip_suffix(')').unwrap();
+            command.starts_with(pattern) || glob(pattern, command)
+        })
+    };
+
+    for command in [
+        "loopness info",
+        "loopness pane list",
+        "loopness review status r1",
+        "loopness exec sh -c 'ls'",
+    ] {
+        assert!(covered(command), "{command}: {rules:?}");
+    }
+    for command in [
+        "loopness reviewer list",
+        "loopness projects",
+        "loopness information",
+    ] {
+        assert!(!covered(command), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn sc626_the_rules_of_the_person_in_antigravity_cli() {
+    let home = tempfile::TempDir::new().unwrap();
+    let file = home.path().join(".gemini/antigravity-cli/settings.json");
+    let permissions = || {
+        let command = start_of("antigravity", "api", Some(home.path()));
+        settings(&command)["permissions"].clone()
+    };
+    let own = rules_for("antigravity", &clis().commands.allow);
+    let only_own = serde_json::json!({ "allow": own });
+    assert_eq!(permissions(), only_own, "no file");
+
+    let with_own = |theirs: &[&str]| {
+        let theirs = theirs.iter().map(|rule| rule.to_string());
+        theirs.chain(own.clone()).collect::<Vec<String>>()
+    };
+    let text = r#"{"altScreenMode": "never", "permissions": {"allow": ["command(git fetch)"], "ask": ["command(git push)"], "deny": ["command(rm)"]}}"#;
+    common::write(&file, text);
+    assert_eq!(
+        permissions(),
+        serde_json::json!({
+            "allow": with_own(&["command(git fetch)"]),
+            "ask": ["command(git push)"],
+            "deny": ["command(rm)"],
+        })
+    );
+    assert_eq!(common::read(&file), text);
+    let command = start_of("antigravity", "api", Some(home.path()));
+    assert!(settings(&command).get("altScreenMode").is_none());
+
+    // A rule that the person has too is in the list 1 time, at the place of the person. A text of
+    // the person that is a part of a template does not change.
+    common::write(
+        &file,
+        r#"{"permissions": {"allow": ["command(loopness send)", "command(<tasks>)"], "ask": 1}}"#,
+    );
+    let mut allow = with_own(&["command(loopness send)", "command(<tasks>)"]);
+    let second = allow
+        .iter()
+        .rposition(|rule| rule == "command(loopness send)");
+    allow.remove(second.unwrap());
+    assert_eq!(permissions(), serde_json::json!({ "allow": allow }));
+
+    // The text of a rule does not change, at a start and at a resume.
+    let theirs = [
+        "command(echo \"a b\" 'c')",
+        "command(<roots-toml>)",
+        "command(<settings> <session>)",
+    ];
+    let text = serde_json::json!({ "permissions": { "allow": theirs, "deny": theirs } });
+    common::write(&file, &text.to_string());
+    let wanted = serde_json::json!({ "allow": with_own(&theirs), "deny": theirs });
+    assert_eq!(permissions(), wanted);
+    let folder = Path::new("/work/shop/api");
+    let resumed = resume_of("antigravity", "api", Some(home.path()), folder).unwrap();
+    assert_eq!(settings(&resumed)["permissions"], wanted);
+
+    for text in [r#"{"altScreenMode": "never"}"#, "{ not JSON", "[]"] {
+        common::write(&file, text);
+        assert_eq!(permissions(), only_own, "{text}");
+        assert_eq!(common::read(&file), text);
+    }
 }

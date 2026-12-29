@@ -1071,7 +1071,8 @@ impl Runner {
             .context("the project has the agent codereview")?;
         let name = format!("{}-{part}", self.review.lead);
         let tasks = crate::project::tasks_folder(&self.project.root);
-        let start = start_command(cli, &runtime, &folder, &tasks, &name, None);
+        let home = crate::config::registry::home();
+        let start = start_command(cli, &runtime, &folder, &tasks, &name, None, home.as_deref());
         let mut env = start.env;
         env.extend(self.project.environment(&self.tmux));
         let mut command = vec![start.program];

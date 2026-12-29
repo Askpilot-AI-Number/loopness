@@ -268,3 +268,22 @@ Given `agy models` with the lines `gemini-3.8-flash` and `gemini-helium-high`
 When the board pane runs it
 Then the popup offers `gemini-helium`, and not `gemini-3.8-flash`
 And a line with only an effort does not count
+
+## The lists of the commands
+
+### SC627 — A local catalog of version 0.7.1
+
+Given a local `clis.toml` that gives `claude` its own `[clis.settings]` with `allow` and `allow_architect`, and `codex` its own `[clis.rules]` with `allow` and `allow_architect`
+When Loopness loads the catalog and makes the rules of the 2 CLIs
+Then there is no error
+And the 2 CLIs have exactly the rules of the local lists, and no rule of the common list
+And a local table `settings` or `start` with no key for the rules gives no rules, and a local `[clis.rules]` with no list uses the common list
+And a local `[commands]` gives the error of an unknown key
+
+### SC628 — A new command in no list
+
+Given the visible commands and subcommands of `src/cli.rs`, and the 3 lists of the catalog
+When the test compares them
+Then each command is in exactly 1 list, directly or through its group (`loopness board add` through `loopness board`)
+And each entry of a list is a command of `src/cli.rs`
+And a command that is in no list makes the test red, with its name in the message

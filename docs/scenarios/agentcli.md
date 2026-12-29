@@ -134,7 +134,7 @@ Codex runs each command in its sandbox. The sandbox blocks the socket of the tmu
 Given a project with the Architect and `api` on Codex, and `api` in a git repository
 When `loopness update` runs
 Then the folder of the Architect and the folder of `api` have the file `.codex/rules/loopness.rules`, with 1 `prefix_rule` with `decision = "allow"` for each command of the loop
-And the commands are the commands that Claude Code runs with no question, and only the file of the Architect has the commands of the Architect
+And the commands are the lists of `[commands]` of the catalog, also `loopness exec`, and only the file of the Architect has the commands of the Architect
 And `.git/info/exclude` of the repository of `api` has the path of the file
 And a second `loopness update` changes nothing
 
@@ -222,3 +222,48 @@ Given the variables of a pane of Claude Code, and a tmux that logs its calls
 When `loopness hook claude` gets an event that changes nothing
 Then Loopness runs no tmux command
 And an event with a change runs `tmux set-option`
+
+## The commands with no question
+
+An agent runs `loopness` commands all the time: it reads the facts, sends messages and runs the checks. `[commands]` of `clis.toml` has the 3 lists of the commands 1 time for all CLIs: `allow` (each agent), `allow_architect` (the Architect only) and `ask` (the CLI asks the person). Each CLI gives only the form of its rules. The maintainer decided on 2026-12-29 that `loopness exec` runs with no question too (decision D23).
+
+### SC623 — The same commands on each CLI
+
+Given a project with the Architect, `codereview` and the service `api`, each of them on each of the 5 CLIs
+When Loopness makes the start command and the files of the agent
+Then each agent has a rule for each command of `allow`, also for `loopness exec`
+And only the Architect has the rules for the commands of `allow_architect`
+And no agent has a rule for a command of `ask`
+And the same applies to the start command of a resume, of a reviewer and of a review part
+
+### SC624 — The rules of Grok Build
+
+In Grok Build 1.0.122, `Bash(x *)` does not cover `x` with no argument, and `Bash(x)` is a prefix with no word border. So each command has 2 rules, for example `Bash(loopness info *)` and `Bash(loopness inf[o])`.
+
+Given the start command of Grok Build for `api`
+When the rules match a command in the way of Grok Build
+Then `loopness info`, `loopness pane list`, `loopness review status r1` and `loopness exec sh -c 'ls'` are covered
+And `loopness reviewer list`, `loopness projects` and `loopness information` are not covered
+
+### SC625 — The config files of Grok Build and Mistral Vibe
+
+Mistral Vibe 3.2.7 reads the nearest `.vibe/config.toml` only. A new file in the folder of an agent hides the file of the person.
+
+Given `api` on Mistral Vibe and `web` on Grok Build, and in the project root a `.vibe/config.toml` and a `.grok/config.toml` of the person
+When `loopness init`, `loopness update` and `loopness pane open` run
+Then Loopness changes neither file, and it makes no `.vibe/config.toml` and no `.grok/config.toml` in the folders of the agents
+And the pane of `api` has its rules in `VIBE_TOOLS__BASH__ALLOWLIST_EXTRA`, and the CLI of `web` has its rules in `--allow` arguments
+
+### SC626 — The rules of the person in Antigravity CLI
+
+`--settings` can replace a key of `settings.json`. So Loopness gives the rules of the person too.
+
+Given a home folder whose `.gemini/antigravity-cli/settings.json` has `permissions` with `allow = ["command(git fetch)"]`, `ask = ["command(git push)"]` and `deny = ["command(rm)"]`
+When Loopness makes the start command of `api` on Antigravity CLI
+Then `permissions` of `--settings` has the 3 rules of the person in their lists, and the rules of Loopness in `allow`
+And the rules of the person come first, and no rule is in a list 2 times
+And the text of a rule does not change, also with quotes, spaces or the name of a template part, for example `<roots-toml>`
+And the command that resumes a CLI session of `api` has the same `permissions`
+And in tmux, a pane, its resume, a reviewer and a part of a review get the rules of the person
+And the file of the person does not change
+And with no file, with no `permissions` in it, or with a file that is not valid JSON, `permissions` has only the rules of Loopness

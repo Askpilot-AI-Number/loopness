@@ -42,8 +42,10 @@ $LOOPNESS_CLI     # the key of your AI agent CLI, for example "claude"
 Use them to:
 
 - not send a message to yourself;
-- sign a message, so the recipient knows the sender: `loopness send api "[$LOOPNESS_AGENT] the contract is ready"`;
-- find your own folder: `loopness where "$LOOPNESS_AGENT"`.
+- sign a message, so the recipient knows the sender: `loopness send api "[architect] the contract is ready"`;
+- find your own folder: `loopness where architect`.
+
+Write the name itself, not `$LOOPNESS_AGENT`: with a variable in the command, the CLI can ask the person, or the command can fail in the sandbox.
 
 ## What arrives in a pane
 
@@ -100,10 +102,10 @@ If the last lines show work, leave the agent alone. If they show an input line t
 
 ### Do not send a message to yourself
 
-`loopness send "$LOOPNESS_AGENT" "hi"` types into your own pane: the text becomes a new prompt to yourself. Check the name first:
+`loopness send architect "hi"` types into your own pane: the text becomes a new prompt to yourself. Your own name is `architect`. Send only to a different name:
 
 ```bash
-[ "$agent" != "$LOOPNESS_AGENT" ] && loopness send "$agent" "$message"
+loopness send <agent> "<message>"
 ```
 
 ## Failures and their causes

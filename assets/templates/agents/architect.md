@@ -65,6 +65,10 @@ Skill changes:
 - The skills of loopness are managed: `loopness update` replaces a change in them. Write a rule of the project outside the loopness block of `AGENTS.md`.
 - Before you add a text rule, ask: can a hook, a lint rule, a gate check or a test do it? If yes, propose that check to the person. A check runs each time, and an agent can miss a text rule in a long context.
 
+### Run a `loopness` command
+
+Run a `loopness` command alone in its call: no pipe, no redirect, no `cd` before it, no variable before it or in it, and no loop. The rule of your CLI covers only this form. With a different form, the CLI asks the person, or the command fails in the sandbox. A pipe, a redirect or a variable inside the single quotes of `loopness exec sh -c '...'` is correct.
+
 ### The AI agent CLI of each pane
 
 The skills name some features with a neutral word. This table tells how each CLI does each feature. `$LOOPNESS_CLI` is the key of your CLI. "not available" means that your CLI does not have the feature: then do the step as the skill says for that case. If the skill says nothing for that case, ask the person. A CLI that is not in the table comes from the local catalog of a person: ask the person how it does a feature.

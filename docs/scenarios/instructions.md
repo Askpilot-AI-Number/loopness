@@ -102,9 +102,9 @@ And no text has an absolute path
 
 Given the start command of Claude Code
 When Loopness makes the settings of the Architect
-Then `permissions.allow` has a rule for `loopness send`, `loopness board`, `loopness capture`, `loopness reviewer`, `loopness pack show`, `loopness release status` and `loopness pr`
-And it has no rule for `loopness exec`, `loopness init`, `loopness update`, `loopness pack set` or `loopness pack on`
-And the settings of the service `api` have the rules for `loopness send`, `loopness capture`, `loopness gate`, `loopness review` and `loopness pack show`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open`, `loopness reviewer`, `loopness release` or `loopness pr`: only the Architect does these steps
+Then `permissions.allow` has a rule for `loopness send`, `loopness board`, `loopness capture`, `loopness reviewer`, `loopness pack show`, `loopness exec`, `loopness release status` and `loopness pr`
+And it has no rule for `loopness init`, `loopness update`, `loopness pack set` or `loopness pack on`
+And the settings of the service `api` have the rules for `loopness send`, `loopness capture`, `loopness gate`, `loopness review`, `loopness pack show` and `loopness exec`, and no rule for `loopness board`, `loopness broadcast`, `loopness pane open`, `loopness reviewer`, `loopness release` or `loopness pr`: only the Architect does these steps
 
 ### SC180 — A service folder that is missing for a time
 
@@ -197,3 +197,12 @@ And `delegate` has the exit code 7, the status `pr` and the 4 lines of the board
 And the `shiploop` skill of a service has `gh auth status`, `PUSHED <service> — <URL of the pull request>` and its 6 git write commands, and it does not merge
 And before the commit, the service skill reads `git status --short --untracked-files=all`: for a file that is not part of the work of the task, or that looks like a secret, it makes no commit, and it reports `BLOCKED` with the file names
 And no skill and no block has `$shiploop`: `loopness send` makes the skill call of the CLI of the recipient
+
+### SC629 — The form of a `loopness` command in the blocks
+
+Given a project after `loopness init` or `loopness update`
+When an agent reads the block of the Architect, of `codereview` or of a service
+Then the block tells the agent to run a `loopness` command alone in its call: no pipe, no redirect, no `cd`, no variable before it or in it, and no loop
+And the block says that a pipe, a redirect or a variable inside the single quotes of `loopness exec sh -c '...'` is correct
+And the row "A command outside the sandbox" tells Antigravity CLI to set `BypassSandbox: true` for each `loopness` command
+And the same row says for Grok Build and Mistral Vibe that it is not necessary: they have no sandbox by default
