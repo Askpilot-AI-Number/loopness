@@ -9,6 +9,11 @@
 - `loopness review status` says `1 finding`, not `1 findings`.
 - Loopness knows the screen "Sign in with your Mistral account" of Mistral Vibe. It types nothing into it: `loopness send` gives the exit code 4 (SC622).
 - In your own catalog file, `[clis.screen]` has the new optional key `decoration`: the characters that a CLI draws in its empty input line (SC612).
+- Each AI agent CLI runs the commands of the loop with no question. Before, only Claude Code and Codex did: Grok Build, Mistral Vibe and Antigravity CLI asked you for each `loopness` command (SC623 to SC625).
+- **`loopness exec` runs with no question too, in each CLI.** The agents run each check with it. The effect: an agent can run each shell command with no question, and in Codex this is outside the sandbox. A `deny` rule of yours for a different command does not see the command inside `loopness exec`. You can change the rules of a CLI in your own catalog file ([The commands with no question](docs/guide/clis.md#the-commands-with-no-question)).
+- Your own permission rules stay. For Antigravity CLI, Loopness reads your `allow`, `ask` and `deny` rules and gives them together with its own. It never writes your file (SC626).
+- Run `loopness update` after the installation: it writes the new rules file of Codex, and the `AGENTS.md` blocks tell each agent the form of a `loopness` command that runs with no question (SC629).
+- In your own catalog file, a CLI has the new optional key `rule_forms`. `[clis.settings]` has the new optional keys `permissions` and `person_settings`, and `[clis.start]` has `allow` and `env`. Your lists `allow` and `allow_architect` of version 0.7.1 keep their effect. A `[clis.rules]` with no list now gets the common list (SC627).
 
 ## 0.7.1 — 2026-12-25
 

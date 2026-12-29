@@ -1960,6 +1960,55 @@ fn sc219_a_part_starts_with_its_runtime() {
     );
 }
 
+/// The rules of the person in Antigravity CLI (`docs/scenarios/agentcli.md`, SC626).
+#[test]
+fn sc626_a_reviewer_and_a_part_have_the_rules_of_the_person() {
+    let (sandbox, server) = session(
+        &["api"],
+        "[agents.codereview]\ncli = \"antigravity\"\n\
+         [reviewers]\nmode = \"parts\"\nsmall_diff_lines = 1\n",
+    );
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
+    sandbox.cli_program("antigravity", std::path::Path::new(fake));
+    let catalog = sandbox.path("home/.config/loopness/clis.toml");
+    let screen = "[clis.screen]\ninput = \"box\"\nprompt_mark = \"❯\"\n";
+    write(&catalog, &(read(&catalog) + screen));
+    write(
+        &sandbox.path("home/.gemini/antigravity-cli/settings.json"),
+        r#"{"permissions": {"deny": ["command(rm)"]}}"#,
+    );
+    let args = sandbox.path("work/shop/.loopness/codereview/.fake-args");
+    write(&args, "");
+    let starts = || {
+        let text = read(&args);
+        let rule = r#""deny":["command(rm)"]"#;
+        assert!(text.lines().all(|line| line.contains(rule)), "{text}");
+        text.lines().count()
+    };
+    change(&sandbox, &[("lint", "echo ok"), ("tests", "echo ok")]);
+    open(&sandbox, &server, &["api"]);
+
+    reviewer(&sandbox, &server, "api");
+
+    assert_eq!(starts(), 1);
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--skip",
+            "correctness,scenarios,tests",
+        ],
+    ));
+    wait_until(20, "the security part", || starts() == 2);
+}
+
 /// The events of `.loopness/state/reviews.jsonl`.
 fn events(sandbox: &Sandbox) -> Vec<serde_json::Value> {
     read(&sandbox.path("work/shop/.loopness/state/reviews.jsonl"))

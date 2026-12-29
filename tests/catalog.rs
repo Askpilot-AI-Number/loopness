@@ -2,9 +2,12 @@
 
 mod common;
 
+use clap::CommandFactory;
 use common::{MODEL_CACHE, MODEL_CACHE_FILE, write};
-use loopness::catalog::{self, Clis, ModelCache, ModelFilter};
-use loopness::config::{self, Config};
+use loopness::agentcli::files::rules_text;
+use loopness::agentcli::start::{StartCommand, start_command};
+use loopness::catalog::{self, Clis, Commands, ModelCache, ModelFilter};
+use loopness::config::{self, Config, Runtime};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -890,4 +893,164 @@ fn sc563_each_command_works_with_a_local_list_with_no_default_model() {
         let line = format!("model: {want} (the catalog)\n");
         assert!(shown.contains(&line), "{shown}");
     }
+}
+
+/// The start command of the CLI `key` of `clis` for the agent `agent`, with no home folder.
+fn start(clis: &Clis, key: &str, agent: &str) -> StartCommand {
+    let cli = clis.get(key).unwrap();
+    let runtime = Runtime {
+        cli: key.to_string(),
+        model: cli.default_model.clone(),
+        effort: cli.default_effort.clone(),
+        sources: Default::default(),
+    };
+    let (folder, tasks) = (Path::new("/work/shop/api"), Path::new("/work/tasks"));
+    start_command(cli, &runtime, folder, tasks, agent, None, None)
+}
+
+#[test]
+fn sc627_a_local_catalog_of_version_0_7_1() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let local = folder.path().join("clis.toml");
+    let load = |text: &str| {
+        write(&local, text);
+        catalog::clis_with(Some(&local)).unwrap()
+    };
+    // The `permissions` of `--settings` of Claude Code.
+    let permissions = |clis: &Clis, agent: &str| -> serde_json::Value {
+        let command = start(clis, "claude", agent);
+        let at = command.args.iter().position(|arg| arg == "--settings");
+        let settings = &command.args[at.unwrap() + 1];
+        let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
+        settings["permissions"].clone()
+    };
+    // The lines of the rules file of Codex, with no comment.
+    let codex = |clis: &Clis, architect: bool| -> Vec<String> {
+        let cli = clis.get("codex").unwrap();
+        let text = rules_text(cli, cli.rules.as_ref().unwrap(), architect);
+        let lines = text.lines().filter(|line| !line.starts_with('#'));
+        lines.map(str::to_string).collect()
+    };
+
+    let clis = load(
+        "[[clis]]\nkey = \"claude\"\n[clis.settings]\nhooks = true\n\
+         allow = [\"Bash(my-tool *)\"]\nallow_architect = [\"Bash(my-plan *)\"]\n\n\
+         [[clis]]\nkey = \"codex\"\n[clis.rules]\nfile = \"my.rules\"\nline = \"<words>\"\n\
+         allow = [\"my-tool run\"]\nallow_architect = [\"my-plan\"]\n",
+    );
+    assert_eq!(
+        permissions(&clis, "api"),
+        serde_json::json!({ "allow": ["Bash(my-tool *)"] })
+    );
+    assert_eq!(
+        permissions(&clis, "architect"),
+        serde_json::json!({ "allow": ["Bash(my-tool *)", "Bash(my-plan *)"] })
+    );
+    assert_eq!(codex(&clis, false), ["\"my-tool\", \"run\""]);
+    assert_eq!(codex(&clis, true), ["\"my-tool\", \"run\"", "\"my-plan\""]);
+
+    // 1 of the 2 lists is sufficient, also next to `permissions = true`.
+    let clis = load(
+        "[[clis]]\nkey = \"claude\"\n[clis.settings]\npermissions = true\n\
+         allow_architect = [\"Bash(my-plan *)\"]\n\n\
+         [[clis]]\nkey = \"codex\"\n[clis.rules]\nfile = \"my.rules\"\nline = \"<words>\"\n\
+         allow_architect = [\"my-plan\"]\n",
+    );
+    assert!(permissions(&clis, "api").is_null());
+    assert_eq!(
+        permissions(&clis, "architect"),
+        serde_json::json!({ "allow": ["Bash(my-plan *)"] })
+    );
+    assert!(codex(&clis, false).is_empty());
+    assert_eq!(codex(&clis, true), ["\"my-plan\""]);
+
+    // A local table with no key for the rules.
+    let clis = load(
+        "[[clis]]\nkey = \"claude\"\n[clis.settings]\nhooks = true\n\n\
+         [[clis]]\nkey = \"codex\"\n[clis.rules]\nfile = \"my.rules\"\nline = \"<words>\"\n\n\
+         [[clis]]\nkey = \"grok\"\n[clis.start]\nargs = [\"--no-alt-screen\"]\n\n\
+         [[clis]]\nkey = \"vibe\"\n[clis.start]\ntrust = [\"--trust\"]\n",
+    );
+    assert!(permissions(&clis, "architect").is_null());
+    assert_eq!(codex(&clis, false).len(), clis.commands.allow.len());
+    assert_eq!(start(&clis, "grok", "api").args, ["--no-alt-screen"]);
+    let vibe = start(&clis, "vibe", "api");
+    let names: Vec<&str> = vibe.env.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["LOOPNESS_CLI", "LOOPNESS_AGENT"]);
+
+    write(&local, "[commands]\nallow = [\"loopness init\"]\n");
+    let error = format!("{:#}", catalog::clis_with(Some(&local)).unwrap_err());
+    assert!(
+        error.ends_with("the key `commands` is not a key of a CLI catalog"),
+        "{error}"
+    );
+}
+
+/// The visible commands of `command` with no visible subcommand, each with its full name.
+fn leaves(command: &clap::Command, name: &str) -> Vec<String> {
+    let visible = command.get_subcommands().filter(|sub| !sub.is_hide_set());
+    let leaves: Vec<String> = visible
+        .flat_map(|sub| leaves(sub, &format!("{name} {}", sub.get_name())))
+        .collect();
+    if leaves.is_empty() {
+        vec![name.to_string()]
+    } else {
+        leaves
+    }
+}
+
+/// What is wrong in the 3 lists of `commands` for the command definition `cli`: 1 line for each
+/// problem.
+fn list_problems(cli: &clap::Command, commands: &Commands) -> Vec<String> {
+    let lists = [&commands.allow, &commands.allow_architect, &commands.ask];
+    let entries: Vec<&String> = lists.into_iter().flatten().collect();
+    let leaves = leaves(cli, "loopness");
+    // The entry is the command, or a group of the command.
+    let covers = |entry: &str, leaf: &str| format!("{leaf} ").starts_with(&format!("{entry} "));
+    let mut problems = Vec::new();
+    for leaf in &leaves {
+        let count = entries.iter().filter(|entry| covers(entry, leaf)).count();
+        if count != 1 {
+            problems.push(format!("`{leaf}` is in {count} lists of [commands]"));
+        }
+    }
+    for entry in entries {
+        if !leaves.iter().any(|leaf| covers(entry, leaf)) {
+            problems.push(format!("`{entry}` is not a command of loopness"));
+        }
+    }
+    problems
+}
+
+#[test]
+fn sc628_a_new_command_in_no_list() {
+    let commands = catalog::clis_with(None).unwrap().commands;
+    let cli = loopness::cli::Cli::command();
+    let none: [&str; 0] = [];
+    assert_eq!(list_problems(&cli, &commands), none);
+
+    let sub = clap::Command::new;
+    let new = cli
+        .clone()
+        .subcommand(sub("deploy"))
+        .subcommand(sub("secret").hide(true))
+        .mut_subcommand("pack", |pack| pack.subcommand(sub("buy")));
+    assert_eq!(
+        list_problems(&new, &commands),
+        [
+            "`loopness deploy` is in 0 lists of [commands]",
+            "`loopness pack buy` is in 0 lists of [commands]"
+        ]
+    );
+
+    let mut wrong = commands.clone();
+    wrong.ask.push("loopness board add".to_string());
+    wrong.ask.push("loopness inf".to_string());
+    assert_eq!(
+        list_problems(&cli, &wrong),
+        [
+            "`loopness board add` is in 2 lists of [commands]",
+            "`loopness inf` is not a command of loopness"
+        ]
+    );
 }

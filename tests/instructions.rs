@@ -262,6 +262,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
             Path::new("/work/shop/.loopness/the-architect/tasks"),
             agent,
             None,
+            None,
         );
         let at = command.args.iter().position(|a| a == "--settings").unwrap();
         let settings: serde_json::Value = serde_json::from_str(&command.args[at + 1]).unwrap();
@@ -281,13 +282,13 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "Bash(loopness capture *)",
         "Bash(loopness reviewer *)",
         "Bash(loopness pack show *)",
+        "Bash(loopness exec *)",
         "Bash(loopness release status *)",
         "Bash(loopness pr *)",
     ] {
         assert!(architect.iter().any(|r| r == rule), "{rule}: {architect:?}");
     }
     for command in [
-        "loopness exec",
         "loopness init",
         "loopness update",
         "loopness pack set",
@@ -305,6 +306,7 @@ fn sc179_claude_code_runs_the_commands_of_the_loop() {
         "Bash(loopness gate *)",
         "Bash(loopness review *)",
         "Bash(loopness pack show *)",
+        "Bash(loopness exec *)",
     ] {
         assert!(api.iter().any(|r| r == rule), "{rule}: {api:?}");
     }
@@ -816,6 +818,67 @@ mod sandbox {
         assert_eq!(plan[2], "not available", "Codex has no plan tool");
         assert!(!sandbox.path("work/api/MINE.md").exists());
         assert!(!sandbox.path("work/.loopness/the-architect/.mine").exists());
+    }
+
+    #[test]
+    fn sc629_the_form_of_a_loopness_command() {
+        let sandbox = Sandbox::complete();
+        sandbox.repository("work/api");
+        init(&sandbox, ANSWERS, &[]);
+        let blocks = [
+            "work/.loopness/the-architect/AGENTS.md",
+            "work/.loopness/codereview/AGENTS.md",
+            "work/api/AGENTS.md",
+        ];
+        let check = || {
+            for path in blocks {
+                let text = read(&sandbox.path(path));
+                let rule = text
+                    .lines()
+                    .find(|line| line.starts_with("Run a `loopness` command alone in its call"))
+                    .unwrap_or_else(|| panic!("{path}: no rule"));
+                for part in [
+                    "no pipe",
+                    "no redirect",
+                    "no `cd` before it",
+                    "no variable before it or in it",
+                    "no loop",
+                    "covers only this form",
+                    "asks the person",
+                    "fails in the sandbox",
+                    "A pipe, a redirect or a variable inside the single quotes of `loopness exec sh -c '...'` is correct",
+                ] {
+                    assert!(rule.contains(part), "{path}: no `{part}`: {rule}");
+                }
+                let rows = table(&text);
+                let row = rows
+                    .iter()
+                    .find(|row| row[0] == "A command outside the sandbox")
+                    .unwrap();
+                let none = "not necessary: the CLI has no sandbox by default";
+                assert_eq!(row[3], none, "{path}: Grok Build");
+                assert_eq!(row[4], none, "{path}: Mistral Vibe");
+                assert_eq!(
+                    row[5],
+                    "`run_command` with `BypassSandbox: true`. Set it for each `loopness` command.",
+                    "{path}: Antigravity CLI"
+                );
+            }
+        };
+        check();
+
+        // `update` brings the text into a block of an earlier version.
+        for path in blocks {
+            let path = sandbox.path(path);
+            let text = read(&path);
+            let kept = text
+                .lines()
+                .filter(|line| !line.starts_with("Run a `loopness` command alone"));
+            write(&path, &(kept.collect::<Vec<_>>().join("\n") + "\n"));
+        }
+        let output = sandbox.loopness("work", &["update", "--on-conflict", "replace"]);
+        assert!(output.status.success());
+        check();
     }
 
     #[test]

@@ -284,6 +284,42 @@ Antigravity CLI updated itself from 1.5.20 to 1.5.29 between 2026-12-11 morning 
 | Antigravity CLI reads the skills of `.agents/skills`. | live |
 | A skill starts with `/<name>`. The program has `SkillsManager.GetCachedSlashSkills` and "The user has explicitly invoked the (%s) skill". The live check stopped at the trust question of a new folder: Loopness does not answer it for the person. | program text |
 
+## The commands with no question (2026-12-29)
+
+The checks ran on macOS with tmux 3.7c, on private tmux servers and in temporary folders. The first table is from a probe program that only prints its arguments. The command form is `<program> exec sh -c 'd=$(mktemp -d) && echo "$d" ; rm -rf "$d"'`.
+
+| CLI | Fact | Source |
+|---|---|---|
+| Codex 0.179.0 | A line `prefix_rule` for the first 2 words ran the command form with no question, and the program reached the tmux socket. With no rule, the sandbox blocked the socket. | live (`codex exec`) |
+| Claude Code 2.1.358 | The rule `Bash(loopness exec *)` in `--settings` ran the command form. With no rule, Claude Code refused the call. | live (`claude -p --permission-mode default`) |
+| Grok Build 1.0.122 | `--allow 'Bash(<program> exec *)'` ran the command form, with `-p` and in a pane. With no rule, Grok Build refused the call. | live (the refusal: `-p`) |
+| Grok Build 1.0.122 | A rule with no wildcard is a prefix with no word border. `[...]` in a rule is a glob, and a glob matches the full command. The rules of `--allow` and of each config file are 1 set, with deny before ask before allow. | `22-permissions-and-safety.md` of its guide |
+| Grok Build 1.0.122 | "Sandbox mode is off by default". | `18-sandbox.md` of its guide |
+| Mistral Vibe 3.2.7 | `VIBE_TOOLS__BASH__ALLOWLIST_EXTRA='["<program> exec"]'` ran the command form, with `-p` and in a pane. With no variable, Vibe refused the call. | live (the refusal: `-p`) |
+| Mistral Vibe 3.2.7 | An entry matches the same command, or a command that starts with the entry and a space. | `_matches_pattern` in `vibe/core/tools/builtins/bash.py` |
+| Mistral Vibe 3.2.7 | The variable adds to the lists of `~/.vibe/config.toml` and of the project file. | `_merge_allowlist_additions` in `vibe/core/config/builder.py`, run with 3 sample files |
+| Mistral Vibe 3.2.7 | A `.vibe/config.toml` in the agent folder hides the file of a parent folder, with its `denylist`. | `_discover_config_file` in `vibe/core/config/layers/project.py` |
+| Mistral Vibe 3.2.7 | The setting `experimental_enable_sandbox` is off by default. | `vibe/core/config/vibe_schema.py` |
+| Antigravity CLI 1.6.5 | `agy --settings '<json>' -p "/permissions"` shows the rules of `--settings` in the scope `global`. A `deny` rule in `--settings` refused the command. | live |
+| Antigravity CLI 1.6.5 | A rule has a word border: `agy --settings '{"permissions":{"allow":["command(<program> pr)"]}}' --mode accept-edits -p ...` ran `<program> pr list`, and it refused `<program> projects list`. | live |
+| Antigravity CLI 1.6.5 | In its sandbox, a command does not reach the tmux socket. With `BypassSandbox: true`, it does. | live |
+| Antigravity CLI 1.6.5 | NOT PROVED: if the `permissions` of `--settings` add to the `permissions` of `settings.json`, or replace them. So Loopness gives the rules of the person too. | — |
+
+The live check of SC623 used the built program and a temporary project, with 1 agent on each CLI. Each agent ran `loopness info`, then the command form with `loopness exec`. No CLI asked a question for these 2 commands. The settings files of the 5 CLIs in the home folder did not change.
+
+| CLI | The mode | The 2 commands | A command with no rule |
+|---|---|---|---|
+| Claude Code 2.1.358 (the Architect) | `--permission-mode default` | no question. `loopness exec` had `--agent <service>`: the Architect is not a service | `loopness projects`: "Do you want to proceed?" |
+| Codex 0.179.0 | the default | no question | not checked |
+| Grok Build 1.0.122 | auto-review, from the settings of the person | no question: "allow" after 4 and 6 ms in its event log | `loopness projects`: "allow" after 3243 ms, from the automatic review, not from a rule |
+| Mistral Vibe 3.2.7 | `-p --approval-policy ask` | no question | see below |
+| Antigravity CLI 1.6.5 | `--mode accept-edits` | no question. So the effect of an `allow` rule of `--settings` is proved | `loopness projects`: "Run this command?" |
+
+- **Claude Code:** the start command had `--strict-mcp-config` too, because the home folder of the check has an `.mcp.json` file and Claude Code asked about it.
+- **Mistral Vibe:** the variable was in the environment of its pane, with the 14 commands. The 2 commands ran with `-p`, not in the pane: the pane showed the sign-in screen before the first turn. `~/.vibe/config.toml` of the check has the entry `loopness`, so this run does not prove the effect of the variable. The first table does.
+- **Mistral Vibe, the sign-in screen:** it can also come directly after the start. In 1 run, it came between the look of `loopness send` at the screen and the Enter. Then Enter started the sign-in, with the screen "Switching to Mistral account sign-in" and the footer "Enter open  c copy  Esc cancel".
+- **Codex, a variable in an argument:** `loopness capture "$LOOPNESS_AGENT" 3` got no rule, and the sandbox blocked the tmux socket ("Operation not permitted"). `loopness capture codexsvc 3` passed. So the skills write the name of the agent in the command.
+
 ## Instruction files, skills and features (2026-12-12)
 
 Session S7a checked these facts with the installed versions: Claude Code 2.1.346, Codex 0.172.0, Grok Build 1.0.106, Mistral Vibe 3.1.5, Antigravity CLI 1.5.29. The live checks ran in the print mode of each CLI, in a probe folder with an `AGENTS.md`, a 1-line `CLAUDE.md` (`@AGENTS.md`), a skill in `.claude/skills`, and the link `.agents/skills` → `../.claude/skills`. A prompt asked for a word of `AGENTS.md` and for the skills, with no tool.

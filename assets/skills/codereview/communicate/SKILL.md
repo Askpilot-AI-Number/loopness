@@ -38,10 +38,10 @@ In parts mode, each part of your review has a pane with the name `<the name of y
 - Do not send a message to yourself, or to a different reviewer.
 - Never broadcast. A reviewer has no cause to send a text to each agent.
 
-Sign each message to a service with the name of your pane, so the recipient knows the sender:
+Sign each message to a service with the name of your pane, so the recipient knows the sender. Write the name itself, not `$LOOPNESS_AGENT`: with a variable in the command, the CLI can ask the person, or the command can fail in the sandbox.
 
 ```bash
-loopness send api "[$LOOPNESS_AGENT] Where is your plan for this work?"
+loopness send api "[codereview-api] Where is your plan for this work?"
 ```
 
 The REVIEW COMPLETE report has the name of your pane in its first line: start it with `REVIEW COMPLETE`, with no sign (`codereview` skill, `lead.md`). `loopness send` marks your pane when the Architect gets the report, and the Architect can close your pane only with that mark.

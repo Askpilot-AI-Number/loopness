@@ -309,7 +309,8 @@ pub fn keyed_pane<'a>(
         .get(&runtime.cli)
         .context("the runtime has a CLI of the catalog")?;
     let tasks = crate::project::tasks_folder(&project.root);
-    let start = start_command(cli, &runtime, &folder, &tasks, name, None);
+    let home = registry::home();
+    let start = start_command(cli, &runtime, &folder, &tasks, name, None, home.as_deref());
     Ok((pane_spec(tmux, project, folder, start), runtime, cli))
 }
 

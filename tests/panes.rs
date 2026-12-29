@@ -932,3 +932,77 @@ fn sc365_answers_of_tmux_with_the_wrong_form() {
         "{error}"
     );
 }
+
+#[test]
+fn sc625_the_config_files_of_grok_build_and_mistral_vibe() {
+    let (sandbox, server) = session(&["api", "web"]);
+    // The fake of Mistral Vibe keeps the variable of its rules, and the fake of Grok Build keeps its
+    // arguments.
+    let local = sandbox.path("home/.config/loopness/clis.toml");
+    // Each fake shows the input line of Claude Code.
+    let screen = "[clis.screen]\ninput = \"box\"\nprompt_mark = \"❯\"\n";
+    sandbox.service_cli("web", "grok");
+    write(&local, &(read(&local) + screen));
+    write(&sandbox.path("work/shop/web/.fake-args"), "");
+    let fake = format!(
+        "{}/tests/fixtures/fake-claude.sh",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    sandbox.fake(
+        "vibe",
+        &format!(
+            "printf '%s' \"$VIBE_TOOLS__BASH__ALLOWLIST_EXTRA\" > .rules\nexec '{fake}' \"$@\""
+        ),
+    );
+    sandbox.cli_program("vibe", &sandbox.path("bin/vibe"));
+    write(&local, &(read(&local) + screen));
+    let config = sandbox.path("work/shop/.loopness/loopness.toml");
+    let text = read(&config).replace("path = \"api\"\n", "path = \"api\"\ncli = \"vibe\"\n");
+    write(&config, &text);
+    let files = [
+        (".vibe/config.toml", "[tools.bash]\ndenylist = [\"rm\"]\n"),
+        (
+            ".grok/config.toml",
+            "[permission]\ndeny = [\"Bash(rm *)\"]\n",
+        ),
+    ];
+    for (file, text) in files {
+        write(&sandbox.path(&format!("work/shop/{file}")), text);
+    }
+
+    let answers = sandbox.path("answers.toml");
+    write(&answers, "[project]\nname = \"shop\"\n");
+    let answers = answers.to_str().unwrap();
+    success(&loopness(
+        &sandbox,
+        &server,
+        &["init", "--answers", answers],
+    ));
+    success(&loopness(&sandbox, &server, &["update"]));
+    let text = success(&loopness(
+        &sandbox,
+        &server,
+        &["pane", "open", "api", "web"],
+    ));
+    assert_eq!(text.matches("is ready").count(), 2, "{text}");
+
+    let runtime = read(&config);
+    assert!(runtime.contains("cli = \"vibe\"") && runtime.contains("cli = \"grok\""));
+    for (file, text) in files {
+        assert_eq!(read(&sandbox.path(&format!("work/shop/{file}"))), text);
+        for folder in [
+            "api",
+            "web",
+            ".loopness/the-architect",
+            ".loopness/codereview",
+        ] {
+            let path = sandbox.path(&format!("work/shop/{folder}/{file}"));
+            assert!(!path.exists(), "{}", path.display());
+        }
+    }
+    let rules: Vec<String> =
+        serde_json::from_str(&read(&sandbox.path("work/shop/api/.rules"))).unwrap();
+    assert!(rules.contains(&"loopness exec".to_string()), "{rules:?}");
+    let args = read(&sandbox.path("work/shop/web/.fake-args"));
+    assert!(args.contains("--allow Bash(loopness exec *)"), "{args}");
+}

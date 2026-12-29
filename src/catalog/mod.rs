@@ -86,7 +86,28 @@ pub struct Clis {
     /// The features that the skills name with a neutral word: the rows of the CLI table.
     #[serde(default)]
     pub features: Vec<Feature>,
+    pub commands: Commands,
     pub clis: Vec<Cli>,
+}
+
+/// `[commands]`: the commands of loopness, 1 time for all CLIs.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Commands {
+    /// The commands that run with no question, for each agent.
+    pub allow: Vec<String>,
+    /// The commands that also run with no question, for the Architect only.
+    pub allow_architect: Vec<String>,
+    /// The commands before which the CLI asks the person.
+    pub ask: Vec<String>,
+}
+
+impl Commands {
+    /// The commands that run with no question for an agent, or for the Architect.
+    pub fn allowed(&self, architect: bool) -> Vec<String> {
+        let own = self.allow_architect.iter().filter(|_| architect);
+        self.allow.iter().chain(own).cloned().collect()
+    }
 }
 
 /// A feature that the skills name with a neutral word.
@@ -125,6 +146,13 @@ pub struct Cli {
     /// The wait before the Enter of a message, in milliseconds: a base time, a time for each 1000
     /// characters of the message, and a most time. The CLI must read the paste first.
     pub paste_wait_ms: [u64; 3],
+    /// The lists of [`Clis::commands`]. The load of the catalog fills them.
+    #[serde(skip)]
+    pub commands: Commands,
+    /// The texts of the permission rules of 1 command: `<command>` is the command, and `<exact>` is
+    /// the command with its last character in brackets.
+    #[serde(default)]
+    pub rule_forms: Vec<String>,
     pub start: Start,
     pub settings: Option<Settings>,
     /// The rules file of a CLI that reads its permission rules from a file in the agent folder.
@@ -305,8 +333,14 @@ pub struct Start {
     pub effort: Option<Vec<String>>,
     pub name: Option<Vec<String>>,
     pub trust: Option<Vec<String>>,
+    /// The arguments of 1 permission rule, `<rule>`. They repeat for each rule.
+    #[serde(default)]
+    pub allow: Vec<String>,
     #[serde(default)]
     pub args: Vec<String>,
+    /// The environment variables of the CLI: `<rules-json>` is the JSON list of the rules.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 }
 
 /// The JSON of the `<settings>` part of the start command.
@@ -318,12 +352,44 @@ pub struct Settings {
     #[serde(default)]
     pub status_line: bool,
     pub trust_key: Option<String>,
-    /// The permission rules of the commands that run with no question, for each agent.
+    /// True: `permissions.allow` has the rules of the CLI ([`Cli::rules_of`]).
     #[serde(default)]
-    pub allow: Vec<String>,
-    /// The rules for the Architect only: the steps that only the Architect does.
-    #[serde(default)]
-    pub allow_architect: Vec<String>,
+    pub permissions: bool,
+    /// The JSON settings file of the person, whose permission rules go into the settings too.
+    pub person_settings: Option<String>,
+    /// Own rules for each agent, in place of the rules of the CLI (version 0.7.1).
+    pub allow: Option<Vec<String>>,
+    /// Own rules for the Architect only.
+    pub allow_architect: Option<Vec<String>>,
+}
+
+impl Settings {
+    /// The own rules of the table. None: the table has no list.
+    pub fn own_rules(&self, architect: bool) -> Option<Vec<String>> {
+        own_list(&self.allow, &self.allow_architect, architect)
+    }
+
+    /// The rules of the person in the list `list` (`allow`, `ask` or `deny`) of `permissions` of
+    /// `person_settings`. Empty with no list.
+    pub fn person_rules(&self, home: Option<&Path>, list: &str) -> Vec<String> {
+        let file = self.person_settings.as_ref();
+        let file = file.and_then(|file| json_of(file, home));
+        let rules = file.as_ref().and_then(|file| file.get("permissions"));
+        let rules = rules.and_then(|rules| rules.get(list)?.as_array());
+        let rules = rules.into_iter().flatten().filter_map(Value::as_str);
+        rules.map(str::to_string).collect()
+    }
+}
+
+/// The entries of `allow`, and for the Architect also of `allow_architect`. None with no list.
+fn own_list(
+    allow: &Option<Vec<String>>,
+    allow_architect: &Option<Vec<String>>,
+    architect: bool,
+) -> Option<Vec<String>> {
+    allow.as_ref().or(allow_architect.as_ref())?;
+    let own = allow_architect.iter().filter(|_| architect);
+    Some(allow.iter().chain(own).flatten().cloned().collect())
 }
 
 /// The permission rules of loopness in a file of the agent folder (`docs/scenarios/agentcli.md`).
@@ -334,12 +400,17 @@ pub struct Rules {
     pub file: String,
     /// The line of 1 command: `<words>` is the list of its words, each in quotes.
     pub line: String,
-    /// The commands that run with no question, for each agent.
-    #[serde(default)]
-    pub allow: Vec<String>,
-    /// The commands for the Architect only.
-    #[serde(default)]
-    pub allow_architect: Vec<String>,
+    /// Own commands for each agent, in place of the common lists (version 0.7.1).
+    pub allow: Option<Vec<String>>,
+    /// Own commands for the Architect only.
+    pub allow_architect: Option<Vec<String>>,
+}
+
+impl Rules {
+    /// The own commands of the table. None: the table has no list.
+    pub fn own_commands(&self, architect: bool) -> Option<Vec<String>> {
+        own_list(&self.allow, &self.allow_architect, architect)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -456,6 +527,14 @@ fn rule_min() -> usize {
 }
 
 impl Clis {
+    /// This catalog, with its lists of the commands in each CLI.
+    fn with_commands(mut self) -> Clis {
+        for cli in &mut self.clis {
+            cli.commands = self.commands.clone();
+        }
+        self
+    }
+
     /// The CLI with the key `key`.
     pub fn get(&self, key: &str) -> Option<&Cli> {
         self.clis.iter().find(|cli| cli.key == key)
@@ -671,6 +750,23 @@ impl ModelCommand {
 }
 
 impl Cli {
+    /// The permission rules of the commands that run with no question, in the forms of the CLI. The
+    /// Architect also gets the rules of its own commands.
+    pub fn rules_of(&self, architect: bool) -> Vec<String> {
+        let mut rules = Vec::new();
+        for command in self.commands.allowed(architect) {
+            let mut exact = command.clone();
+            let last = exact.pop().map(|last| format!("[{last}]"));
+            exact.extend(last);
+            let rule = |form: &String| {
+                form.replace("<command>", &command)
+                    .replace("<exact>", &exact)
+            };
+            rules.extend(self.rule_forms.iter().map(rule));
+        }
+        rules
+    }
+
     /// Offer `models`, the model list of the account. The other models of the CLI stay valid, but
     /// they are hidden.
     fn offer(&mut self, mut models: Vec<Model>) {
@@ -922,9 +1018,10 @@ pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
     // The catalog of the binary is valid: each test loads it (`docs/scenarios/catalog.md`).
     let mut base: toml::Table = text.parse().expect("the CLI catalog is valid TOML");
     let Some(local) = local.filter(|local| local.is_file()) else {
-        return Ok(toml::Value::Table(base)
+        let clis: Clis = toml::Value::Table(base)
             .try_into()
-            .expect("the CLI catalog is valid"));
+            .expect("the CLI catalog is valid");
+        return Ok(clis.with_commands());
     };
     let context = || format!("the local CLI catalog {} is not valid", local.display());
     let text =
@@ -966,7 +1063,8 @@ pub fn clis_with(local: Option<&Path>) -> Result<Clis> {
             }
         }
     }
-    toml::Value::Table(base).try_into().with_context(context)
+    let clis: Clis = toml::Value::Table(base).try_into().with_context(context)?;
+    Ok(clis.with_commands())
 }
 
 /// Change the CLI `base` with the values of its local entry `mine`: a table or a list replaces the

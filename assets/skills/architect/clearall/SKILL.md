@@ -14,11 +14,10 @@ disable-model-invocation: true
 
 ## Procedure
 
-1. List the agents and their panes, and find your own name:
+1. List the agents and their panes. Your own pane is the pane of `architect`:
 
    ```bash
    loopness pane list
-   echo "own pane: $LOOPNESS_AGENT"
    ```
 
    Use each agent that has a pane (the column `pane` is not `-`) and whose state is not `ended`.
@@ -48,9 +47,9 @@ disable-model-invocation: true
 5. If all the panes gave a good result, send `/clear` to your own pane:
 
    ```bash
-   loopness send "$LOOPNESS_AGENT" /clear
+   loopness send architect /clear
    ```
 
-   Your pane is busy, so `/clear` waits in the queue until your turn ends. For this cause, `send` can give the exit code 3 here. Run `loopness capture "$LOOPNESS_AGENT" 30`, and make sure that `/clear` is in the queue. Do not send `/clear` again.
+   Your pane is busy, so `/clear` waits in the queue until your turn ends. For this cause, `send` can give the exit code 3 here. Run `loopness capture architect 30`, and make sure that `/clear` is in the queue. Do not send `/clear` again.
 
 6. End the turn with 1 line, for example "Sent /clear to 3 panes." Do not start other work. Then `/clear` runs in your pane.

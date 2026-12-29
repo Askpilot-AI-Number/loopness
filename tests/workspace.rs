@@ -408,6 +408,38 @@ fn close_button(server: &TmuxServer, session: &str) -> (usize, usize) {
     (pane.left + 5, pane.top)
 }
 
+/// The rules of the person in Antigravity CLI (`docs/scenarios/agentcli.md`, SC626).
+#[test]
+fn sc626_a_pane_and_its_resume_have_the_rules_of_the_person() {
+    let sandbox = shop();
+    sandbox.service_cli("web", "antigravity");
+    let config = read(&sandbox.path(CONFIG)).replace("cli = \"codex\"\n", "");
+    write(&sandbox.path(CONFIG), &config);
+    let catalog = sandbox.path("home/.config/loopness/clis.toml");
+    let screen = "[clis.screen]\ninput = \"box\"\nprompt_mark = \"❯\"\n";
+    write(&catalog, &(read(&catalog) + screen));
+    write(
+        &sandbox.path("home/.gemini/antigravity-cli/settings.json"),
+        r#"{"permissions": {"deny": ["command(rm)"]}}"#,
+    );
+    let rule = r#""deny":["command(rm)"]"#;
+    let server = TmuxServer::new();
+    success(&person(&sandbox, &server, &["--no-attach"]));
+
+    success(&architect(&sandbox, &server, &["pane", "open", "web"]));
+
+    let args = last_args(&sandbox, "work/shop/web");
+    assert!(args.contains(rule), "{args}");
+    let input = r#"{"hookEventName":"PreInvocation","invocationNum":0,"rootConversationId":"G1"}"#;
+    hook(&sandbox, &server, "shop", "web", "antigravity", input);
+    workspace_has(&sandbox, WORKSPACE, &["\"G1\""]);
+    success(&person(&sandbox, &server, &["--stop"]));
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    let args = last_args(&sandbox, "work/shop/web");
+    assert!(args.ends_with("--conversation G1"), "{args}");
+    assert!(args.contains(rule), "{args}");
+}
+
 #[test]
 fn sc467_stop_and_restore() {
     if !buttons_tmux() {

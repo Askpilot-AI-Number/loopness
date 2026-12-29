@@ -27,7 +27,7 @@ The dispatch names a task bundle: `tasks/<yyyy-mm-dd-name>/` in the folder of th
 If the dispatch names no bundle, ask the Architect. Do not guess:
 
 ```bash
-loopness send architect "[$LOOPNESS_AGENT] Which task bundle is this work in?"
+loopness send architect "[<your agent name>] Which task bundle is this work in?"
 ```
 
 ## Step 2: plan

@@ -55,6 +55,27 @@ You need your own account for each CLI that you use. [docs/cli-checks.md](../cli
 
 ## The commands with no question
 
-- Claude Code gets the commands of the loop as allowed commands in its start settings. Each agent can read the facts of the project, send a message, read a pane and run a review with no question. Only the Architect can also change the board, open and move the panes, and open and close the reviewers with no question. The CLI still asks you before an agent runs a command of a service, closes a pane, stops the session, or changes the project, for example with `loopness init`, `update`, `service`, `pack on` or `model`. Your own permission rules stay.
-- Codex gets the same commands as rules in `.codex/rules/loopness.rules` of its agent folder. They run with no question and outside the sandbox of Codex: the sandbox blocks the tmux server and Docker. `init` and `update` write the file, and Loopness adds it to `.git/info/exclude`. A Codex agent can also write to the task folder of the Architect (`--add-dir`). When Codex resumes a CLI session, it gets this folder as a writable root, together with your own `writable_roots` of `~/.codex/config.toml` or of `.codex/config.toml` in the agent folder. Loopness does not read the roots of a Codex profile or of an other `CODEX_HOME`.
+An agent runs `loopness` commands all the time. Each of the 5 CLIs runs the commands of the loop with no question:
+
+- **Each agent** can read the facts of the project, send a message, read a pane, run the gate and a review, and run a command in the place where a service runs its commands.
+- **Only the Architect** can also change the board, send a message to all agents, open and move the panes, open and close the reviewers, and use the pull request commands of the ship loop with no question.
+- **The CLI still asks you** before these commands: `init`, `update`, `self-update`, `projects`, `service`, `model`, `work`, `pack on`, `pack off` and `pack set`. It also asks before `loopness --stop`, and before an agent closes, minimizes or zooms a pane.
+
+**Warning: an agent can run each shell command with no question, not only the checks.** The cause is the rule for the Loopness command that runs a command of a service: it takes each command. In Codex, such a command also runs outside the sandbox. If you have a `deny` rule for a different command, for example `rm`, your CLI does not see that command inside the Loopness command. You can change the rules of a CLI in your own catalog file, as below.
+
+| CLI | How it gets the rules |
+|---|---|
+| Claude Code | In its start settings (`--settings`) |
+| Codex | In the file `.codex/rules/loopness.rules` of its agent folder |
+| Grok Build | In its start command (`--allow`) |
+| Mistral Vibe | In the variable `VIBE_TOOLS__BASH__ALLOWLIST_EXTRA` of its pane |
+| Antigravity CLI | In its start settings (`--settings`) |
+
+- Your own permission rules stay. Loopness does not change `~/.vibe/config.toml`, `~/.grok/config.toml` or a config file of your project, and it makes no such file in an agent folder.
+- For Antigravity CLI, Loopness reads the `permissions` of `~/.gemini/antigravity-cli/settings.json` at each start of the CLI, and gives your `allow`, `ask` and `deny` rules together with its own. It never writes that file. The rules go into the start command, and tmux refuses a command of about 16 KB: with some hundred rules of your own, the pane does not open, and the error is "command too long". Then remove rules that you do not need from that file.
+- If you export `VIBE_TOOLS__BASH__ALLOWLIST_EXTRA` yourself, the value of Loopness replaces it in the panes. Put your own commands into `~/.vibe/config.toml`.
+- The rules cover only a `loopness` command that is alone in its call. With a pipe, a redirect, a loop, a `cd` before it, or a variable before it or in it, the CLI asks you, or the command fails in the sandbox. A pipe, a redirect or a variable is correct inside the quoted shell line that an agent gives to the Loopness command for a service. The `AGENTS.md` blocks tell this to the agents.
+- Codex runs a command in a sandbox, which blocks the tmux server and Docker. Its rules run a `loopness` command outside the sandbox. The sandbox of Antigravity CLI blocks the tmux server. So in Antigravity CLI, the agent sets `BypassSandbox: true` for each `loopness` command.
+- `[commands]` of the Loopness catalog has the lists, and your own catalog file cannot change it. But your file can give 1 CLI its own lists: `allow` and `allow_architect` in `[clis.settings]` (full rules, for example `Bash(loopness info *)`) or in `[clis.rules]` (commands, for Codex). That CLI then uses only these lists. For Grok Build and Mistral Vibe, a `[clis.start]` with no `allow` and no `env` gives no rules: the CLI then asks you before each `loopness` command. A local table replaces the full table of the CLI, so copy its other keys too.
+- `init` and `update` write the rules file of Codex, and Loopness adds it to `.git/info/exclude`. After an update of Loopness, run `loopness update`: the file then has the new commands. A Codex agent can also write to the task folder of the Architect (`--add-dir`). When Codex resumes a CLI session, it gets this folder as a writable root, together with your own `writable_roots` of `~/.codex/config.toml` or of `.codex/config.toml` in the agent folder. Loopness does not read the roots of a Codex profile or of an other `CODEX_HOME`.
 - Codex shows no update question at its start: Loopness turns its update check off. Update Codex yourself.
