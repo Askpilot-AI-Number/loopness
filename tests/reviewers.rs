@@ -7,6 +7,7 @@ use common::{Mode, Sandbox, Terminal, TmuxServer, UNTIL_GO, read, wait_for, writ
 use loopness::detect::program::version_at_least;
 use loopness::mux::{Mux, PaneId};
 use loopness::process;
+use std::path::Path;
 use std::process::{Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -1276,6 +1277,20 @@ fn sc536_a_result_during_the_start_of_a_part() {
     assert_eq!(step(&sandbox, "r1", "correctness")["status"], "skipped");
 }
 
+/// Each call of tmux with arguments of the shell pattern `call` waits until `file` exists. So a slow
+/// computer does not change the order of the steps.
+fn hold_tmux(sandbox: &Sandbox, call: &str, file: &Path) {
+    let real = loopness::detect::program::find("tmux").expect("tmux");
+    let (file, real) = (file.display(), real.display());
+    // The program ends when the sandbox is gone.
+    let body = format!(
+        "case \"$*\" in {call})\n\
+         while [ ! -e '{file}' ]; do [ -e \"$0\" ] || exit 1; /bin/sleep 0.05; done ;;\n\
+         esac\nexec '{real}' \"$@\""
+    );
+    sandbox.fake("tmux", &body);
+}
+
 #[test]
 fn sc213_the_order_of_the_parts_and_the_timeout() {
     let (sandbox, server) = parts_session(
@@ -1304,24 +1319,35 @@ fn sc213_the_order_of_the_parts_and_the_timeout() {
 
     let folder = review_folder(&sandbox, "r1");
     let has = |part: &str| windows(&server).contains(&format!("codereview-api-{part}"));
+    // The runner makes its log a short time after the start of the review.
+    let log = || std::fs::read_to_string(folder.join("runner.log")).unwrap_or_default();
+    // The part has its window and its prompt. Its status can change at each read of the runner.
+    let started = |part: &str| {
+        let start = format!("{part}: started in ");
+        let line = |line: &str| line.contains(&start) && line.ends_with("(send exit 0)");
+        log().lines().any(line)
+    };
+    // `scenarios` and `correctness` must not come to the time limit of 6 seconds on a slow computer. So
+    // each result is there before the first read of the runner after the start of the part.
+    write(&folder.join("part-scenarios.md"), "Findings: 0.\n");
+    write(&folder.join("part-correctness.md"), "F1\n\nFindings: 1.\n");
     // The 3 parts start, and the gate still runs.
     for part in ["scenarios", "tests", "security"] {
-        wait_until(20, part, || has(part));
+        wait_until(60, part, || started(part));
     }
-    write(&folder.join("part-scenarios.md"), "Findings: 0.\n");
     assert_eq!(step(&sandbox, "r1", "gate")["status"], "running");
     assert_eq!(step(&sandbox, "r1", "correctness")["status"], "waiting");
     assert!(!has("correctness"));
-    write(&sandbox.path("work/shop/go"), "");
-    wait_until(20, "the correctness part", || {
-        step(&sandbox, "r1", "correctness")["status"] == "running"
-    });
-    assert_eq!(step(&sandbox, "r1", "gate")["status"], "green");
-    write(&folder.join("part-correctness.md"), "F1\n\nFindings: 1.\n");
-    // The CLI of the lead does not submit PARTS DONE (exit 3): the runner sends it 1 time.
+    // The CLI of the lead does not submit PARTS DONE (exit 3): the runner sends it 1 time. The file is also
+    // for the CLI of `correctness`, so it comes after the prompt of that part. The Enter to the lead waits
+    // for the file.
     let stuck = sandbox.path("work/shop/.loopness/codereview/.fake-stuck");
-    write(&stuck, "");
     let lead = pane(&server, "codereview-api");
+    hold_tmux(&sandbox, &format!("*'-t {} Enter'", lead.0), &stuck);
+    write(&sandbox.path("work/shop/go"), "");
+    wait_until(60, "the correctness part", || started("correctness"));
+    assert_eq!(step(&sandbox, "r1", "gate")["status"], "green");
+    write(&stuck, "");
     let done = "correctness 1 findings; scenarios 0 findings; tests timeout; security timeout";
     wait_until(30, "PARTS DONE with 2 timeouts", || {
         joined(&server, &lead).contains(done)
@@ -1330,9 +1356,9 @@ fn sc213_the_order_of_the_parts_and_the_timeout() {
     assert!(!has("tests") && !has("security"));
     assert!(read(&folder.join("state.json")).contains("\"timeout\""));
     wait_until(20, "the log of the message", || {
-        read(&folder.join("runner.log")).contains("message to codereview-api (send exit")
+        log().contains("message to codereview-api (send exit")
     });
-    let log = read(&folder.join("runner.log"));
+    let log = log();
     assert!(
         log.contains("message to codereview-api (send exit 3)"),
         "{log}"
@@ -3653,6 +3679,10 @@ fn sc638_the_wait_costs_no_time_of_a_part() {
         assert_eq!(status(part), "running");
     }
     let before = step(&sandbox, "r1", "gate")["started"].as_u64().unwrap();
+    // After the verdict, the runner opens the window of the correctness part. It stands still there until
+    // the results of the 2 parts are in their files: a slow computer does not give them a timeout.
+    let results = sandbox.path("work/shop/results");
+    hold_tmux(&sandbox, "*new-window*", &results);
     // The gate of the review ends directly after its wait: only the wait is longer than 6 seconds.
     write(&sandbox.path("work/shop/go"), "");
     write(&sandbox.path("work/shop/first"), "");
@@ -3663,6 +3693,7 @@ fn sc638_the_wait_costs_no_time_of_a_part() {
         assert_eq!(status(part), "running");
         write(&folder.join(format!("part-{part}.md")), "Findings: 0.\n");
     }
+    write(&results, "");
     let gate = step(&sandbox, "r1", "gate");
     assert!(gate["started"].as_u64().unwrap() >= before + 9, "{gate}");
     let report = read(&folder.join("gate-api/gate.json"));

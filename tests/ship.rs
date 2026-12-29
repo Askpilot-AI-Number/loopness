@@ -9,6 +9,7 @@ use common::{Sandbox, Terminal, TmuxServer, UNTIL_GO, read, wait_for, write};
 use loopness::board::{Board, Status};
 use loopness::mux::{Mux, PaneId};
 use loopness::process;
+use loopness::statefile::LockFile;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
@@ -2784,8 +2785,7 @@ fn sc592_an_error_of_the_mark() {
 fn sc592_a_board_that_ends_before_the_message() {
     let sandbox = project(&["api"], "person");
     let server = review_session(&sandbox, &["api"]);
-    let lock = sandbox.path(&format!("{STATE}/board.lock"));
-    write(&lock, "");
+    let lock = take(&sandbox, "board.lock");
     idle(&server, "api", 40);
     idle(&server, "codereview-api", 30);
     sleep(TWO_READS);
@@ -2795,7 +2795,7 @@ fn sc592_a_board_that_ends_before_the_message() {
     let kill = process::status(Command::new("kill").args(["-9", pid.trim()]));
     assert!(kill.unwrap().success());
     until("the end of the board", || value("#{pane_dead}") == "1");
-    std::fs::remove_file(&lock).unwrap();
+    drop(lock);
 
     success(&architect(&sandbox, &server, &["board", "pane", "open"]));
 
@@ -2947,6 +2947,14 @@ fn pastes(sandbox: &Sandbox, line: &str) -> usize {
     to_architect(sandbox).matches(line).count()
 }
 
+/// Take the lock `file` of the state folder, as a different command does. The board also takes these locks:
+/// a write into its lock file is not a lock, because the board removes the file.
+fn take(sandbox: &Sandbox, file: &str) -> LockFile {
+    let path = sandbox.path(&format!("{STATE}/{file}"));
+    let wait = Duration::from_secs(20);
+    LockFile::take(&path, wait, Duration::from_secs(60), "the board").unwrap()
+}
+
 /// Longer than the wait for the lock of the board file (10 seconds), and shorter than the age of a lock
 /// that a command left (30 seconds).
 const NO_WRITE: Duration = Duration::from_secs(15);
@@ -2959,16 +2967,30 @@ fn sc598_a_board_file_that_takes_no_write() {
     draft(&server, "hello");
     Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
     waits_for(&sandbox, PASSED, DRAFT);
-    let lock = sandbox.path(&format!("{STATE}/board.lock"));
-    until("a free board file", || !lock.exists());
-    write(&lock, "");
+    // With the lock of the messages, no try of the board is between its write and its paste.
+    let no_try = take(&sandbox, "send.lock");
+    let lock = take(&sandbox, "board.lock");
     submit_draft(&server);
+    drop(no_try);
 
     sleep(NO_WRITE);
 
     assert_eq!(to_architect(&sandbox), "hello\r");
-    std::fs::remove_file(&lock).unwrap();
+    drop(lock);
     arrives(&sandbox, PASSED);
+}
+
+/// Each Enter that loopness types from now on waits until the file `go` exists.
+fn hold_enter(sandbox: &Sandbox, go: &Path) {
+    let real = loopness::detect::program::find("tmux").expect("tmux");
+    let (go, real) = (go.display(), real.display());
+    // The program ends when the sandbox is gone.
+    let body = format!(
+        "case \"$*\" in *'send-keys '*' Enter')\n\
+         while [ ! -e '{go}' ]; do [ -e \"$0\" ] || exit 1; /bin/sleep 0.05; done ;;\n\
+         esac\nexec '{real}' \"$@\""
+    );
+    sandbox.fake("tmux", &body);
 }
 
 /// The board file takes no write after the paste: the board keeps the result, and it does not type the
@@ -2979,21 +3001,28 @@ fn sc598_a_result_that_the_board_file_does_not_take() {
     draft(&server, "hello");
     Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
     waits_for(&sandbox, PASSED, DRAFT);
+    // With the lock of the messages, no try of the board runs.
+    let no_try = take(&sandbox, "send.lock");
+    let first = saved(&sandbox).messages[0].tried.clone();
+    let go = sandbox.path("go");
+    hold_enter(&sandbox, &go);
     submit_draft(&server);
+    drop(no_try);
     until("the paste", || pastes(&sandbox, PASSED) == 1);
-    let lock = sandbox.path(&format!("{STATE}/board.lock"));
-    write(&lock, "");
-    let before = ago(0);
+    // The result comes after the Enter, and the Enter waits for `go`.
+    let lock = take(&sandbox, "board.lock");
+    write(&go, "");
 
     sleep(NO_WRITE);
 
     let messages = saved(&sandbox).messages;
     assert_eq!(messages[0].end, None, "the file did not take the result");
     // The file has the time of this try, from before the paste. The try before it was 5 seconds earlier.
-    let tried = loopness::messaging::log::parse_stamp(&messages[0].tried).unwrap();
-    assert!(tried as u64 > before, "{tried}: {before}");
+    let tried = |stamp: &str| loopness::messaging::log::parse_stamp(stamp).unwrap();
+    let (first, this) = (tried(&first), tried(&messages[0].tried));
+    assert!(this > first, "{this}: {first}");
     assert_eq!(pastes(&sandbox, PASSED), 1);
-    std::fs::remove_file(&lock).unwrap();
+    drop(lock);
     until("the end", || {
         let messages = saved(&sandbox).messages;
         messages.iter().all(|message| message.end.is_some())
