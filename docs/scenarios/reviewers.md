@@ -225,6 +225,61 @@ When the runner sends the part prompt, and `send` types nothing
 Then the part is `error: the prompt did not arrive (send exit 4)` at once, with no wait for its time limit
 And `PARTS DONE` gives `security error`
 
+### The status of a part with `error` or `timeout`
+
+A person can send the prompt by hand to a part that did not get it, and the part then does its work. So the status of such a part comes from `state.json`, its part file and the state of its pane:
+
+| Status in `state.json` | Part file | Pane | Status of the part |
+|---|---|---|---|
+| `error` | complete | each state | `done` with the findings of the file, with no time |
+| `timeout` | complete | each state | `done` with the findings of the file, with its times |
+| `error` | not complete | busy, or waits for a person | `running`, with no time |
+| `error` | not complete | idle, ended, or no pane | `error` with its detail |
+
+The box, `review status`, the plan of the parts after a restore and `PARTS DONE` use this rule. The box and `review status` write nothing. The runner writes the new status into `state.json`. `review status` uses the state of the panes only when the lead works on the review of that folder.
+
+### SC617 — A prompt by hand while the runner works
+
+Given a review in parts mode: `security` has `error: the prompt did not arrive (send exit 4)`, and `tests` runs
+When the person sends the part prompt to the pane of `security` by hand, and the pane works
+Then the status of `security` in `state.json` is `running`, and its time limit starts at that moment
+And the runner waits for `security`, also when `tests` is complete before it
+And `PARTS DONE` has the findings of `security`
+And the same applies when the person sends the prompt while the runner starts the last part that waits
+
+### SC618 — A part with an error that gets no prompt
+
+Given `security` with `error` and an idle pane, and `tests` that runs
+When `tests` is complete
+Then `PARTS DONE` comes with no wait for `security`, and it says `security error`
+
+### SC619 — A red gate stops a part with a prompt by hand
+
+Given the part `security` of SC617 that runs after a prompt by hand
+When the gate is red
+Then the window of the part closes, and its status is `skipped: the gate is red`
+
+### SC620 — A part with an error after the end of the runner
+
+Given `security` with `error` in `state.json`, a runner that ended, and no complete `part-security.md`
+When the pane of the part is busy
+Then the box and `loopness review status` say `running`, with no time
+And when the pane waits for a person, the box says `waits for a person: click this row`
+And when the last line of the file is `Findings: 1.` and the pane is idle, the box says `1 finding`, and `loopness review status` says `done, 1 finding`
+And when the pane is busy again after that, the box says `re-check (1 finding)`
+And with an idle pane, or a pane whose CLI ended, and no complete file, the box and `loopness review status` give the error
+And `state.json` does not change in each of these cases
+And `loopness review status` of a different review of the same lead does not use the state of the pane
+And `loopness review status` works with no session
+
+### SC621 — The complete file wins
+
+The test is in `tests/restore.rs`.
+
+Given a part with the status `error`, and a part with the status `timeout`, each with a complete part file
+When Loopness makes the box, `loopness review status`, `PARTS DONE`, and the plan of the parts after a restore
+Then each of the 4 gives the findings of the 2 files, and the runner starts neither part again
+
 ## The runtime of a part, the events, the numbers and the index (S8d)
 
 - A part starts with the runtime of its key `codereview.<part>` (`docs/scenarios/config.md`, SC218).

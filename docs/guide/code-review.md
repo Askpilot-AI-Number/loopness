@@ -35,6 +35,7 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 - A review has 4 parts: correctness, scenarios, tests and security. In solo mode (the default), the reviewer does them 1 at a time.
 - With `[reviewers] mode = "parts"`, 4 part sessions do them at the same time as the gate, for a change of `small_diff_lines` (default 80) or more. The reviewer then merges their findings.
 - The blue cell of `codereview` in the board opens the reviewers popup. Each part can have its own CLI, model and effort level: [The board](board.md) tells how.
+- When the CLI of a part asks a question at its start, the part does not get its prompt, and its row shows `error`. Click the row, answer the question, and send the prompt by hand: `/codereview part <part> <review folder>` (Codex: `$codereview`). The row then shows `running`. While the review still runs, it waits for that part.
 
 ## A reviewer that is stuck
 

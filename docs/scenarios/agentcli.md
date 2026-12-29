@@ -157,6 +157,23 @@ And the line `❯ check billing progress` in normal text has text, and a typed `
 And a color code such as `38;5;244`, `38;2;1;2;3` or `38:2::1:2:2`, and the double underline `4:2` of tmux 3.7c, do not make text dim
 And for a CLI with no `dim_suggestions`, the dim line has text
 
+### SC612 — Dots in the empty input line of Codex
+
+With some models, for example `gpt-6.3-astra`, Codex 0.179.0 draws an animation of Braille dots in its empty input line for about 16 seconds. Loopness read the dots as the text of a person. So the first message of a new pane got the exit code 4. The 8 characters are data: `decoration` in `[clis.screen]`.
+
+Given 2 screens of Codex with dots, with their attributes (`tests/fixtures/screens-extra/codex-dots.txt` and `codex-dots-2.txt`)
+When Loopness reads the input line
+Then the input line is empty
+And the screen with no dots (`codex-no-dots.txt`) is empty too
+
+### SC613 — Dots and a text
+
+Given the input line `› hello   ⠈  ⠂` of Codex
+When Loopness reads the input line
+Then the input line has text
+And a line with only dots and no placeholder has text too
+And for a CLI with no `decoration`, a line with dots has text
+
 ### SC344 — The edges of the labels, the screen and the hook events
 
 Given the labels, the screen parser and the hook events at their limits

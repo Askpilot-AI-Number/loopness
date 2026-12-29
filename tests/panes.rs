@@ -197,6 +197,64 @@ fn sc275_a_question_after_the_input_line() {
     assert_eq!(last, Some("enter to confirm · esc to cancel"), "{screen}");
 }
 
+/// The session with `api` on Codex, whose fake shows the input line of Codex with dots. `draft` is
+/// the text of its file `.fake-draft`.
+fn codex_session(draft: Option<&str>) -> (Sandbox, TmuxServer) {
+    let (sandbox, server) = session(&["api"]);
+    sandbox.service_cli("api", "codex");
+    write(&sandbox.path("work/shop/api/.fake-dots"), "");
+    if let Some(draft) = draft {
+        write(&sandbox.path("work/shop/api/.fake-draft"), draft);
+    }
+    (sandbox, server)
+}
+
+#[test]
+fn sc614_the_start_does_not_wait_for_the_end_of_the_dots() {
+    let (sandbox, server) = codex_session(None);
+
+    let start = std::time::Instant::now();
+    let text = success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+
+    let seconds = start.elapsed().as_secs();
+    assert!(text.contains("api: Codex is ready."), "{text}");
+    assert!((2..16).contains(&seconds), "{seconds} seconds");
+    let api = pane_of(&server, "api");
+    let screen = server.tmux.capture(&api).unwrap();
+    assert!(screen.contains("›⠁Ask Codex to do anything⡀"), "{screen}");
+    success(&loopness(&sandbox, &server, &["send", "api", "first"]));
+    wait_for(&server.tmux, &api, "got: first");
+}
+
+#[test]
+fn sc615_a_text_starts_the_time_again() {
+    let (sandbox, server) = codex_session(Some("\n"));
+
+    let start = std::time::Instant::now();
+    let text = success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+
+    // 1 second empty, 1.5 seconds with a text, and 2 seconds empty.
+    let time = start.elapsed();
+    assert!(text.contains("api: Codex is ready."), "{text}");
+    assert!(time.as_millis() >= 4500, "{time:?}");
+}
+
+#[test]
+fn sc616_the_other_ends_of_the_wait() {
+    let (sandbox, server) = codex_session(Some("stay\n"));
+
+    let text = success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+
+    assert!(
+        text.contains("api: Codex did not show its input line in 30 seconds."),
+        "{text}"
+    );
+    let (sandbox, server) = session(&["api"]);
+    write(&sandbox.path("work/shop/api/.fake-suggestion"), "");
+    let text = success(&loopness(&sandbox, &server, &["pane", "open", "api"]));
+    assert!(text.contains("api: Claude Code is ready."), "{text}");
+}
+
 #[test]
 fn sc108_close_a_pane() {
     let (sandbox, server) = session(&["api", "web"]);

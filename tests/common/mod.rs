@@ -832,6 +832,28 @@ esac"#;
             }
         }
 
+        /// The CLI `key` of the catalog runs the program `program` of the tests. Its other values stay
+        /// the values of the catalog, for example the marks of its screen.
+        pub fn cli_program(&self, key: &str, program: &Path) {
+            let path = self.path("home/.config/loopness/clis.toml");
+            let entry = format!(
+                "\n[[clis]]\nkey = \"{key}\"\nprogram = \"{}\"\n",
+                program.display()
+            );
+            write(&path, &(super::read(&path) + &entry));
+        }
+
+        /// The service `service` of the project `shop` uses the CLI `key`, and the fake Claude Code
+        /// of the tests takes the place of that CLI.
+        pub fn service_cli(&self, service: &str, key: &str) {
+            let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-claude.sh");
+            self.cli_program(key, &fake);
+            let path = self.path("work/shop/.loopness/loopness.toml");
+            let old = format!("path = \"{service}\"\n");
+            let text = super::read(&path).replace(&old, &format!("{old}cli = \"{key}\"\n"));
+            write(&path, &text);
+        }
+
         /// Run loopness with `args` in `folder`, on the private tmux server `server`.
         pub fn session(&self, server: &TmuxServer, folder: &str, args: &[&str]) -> Output {
             self.session_as(server, folder, "", args)

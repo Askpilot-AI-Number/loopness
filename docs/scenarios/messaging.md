@@ -284,3 +284,11 @@ Then each exit code is 0, and the queue gets each message 1 time
 And `loopness broadcast` gives the same result
 And the recorded screens with 2 queued messages have an empty input line, also in a pane of 24 columns that cuts the text
 And with a draft of a person in the input line, nothing is typed, and the exit code is 4
+
+### SC622 — The sign-in screen of Mistral Vibe
+
+After a reply, Mistral Vibe 3.2.7 can show "Sign in with your Mistral account" in place of its input line, with the footer `Enter sign in  Ctrl+C quit` (`docs/cli-checks.md`). An Enter there opens the sign-in in the browser of the person.
+
+Given the CLI Mistral Vibe of `api` with that screen (`tests/fixtures/screens-extra/vibe-sign-in.txt`)
+When the Architect sends a message to `api`
+Then the screen shows a dialog, nothing is typed, and the exit code is 4

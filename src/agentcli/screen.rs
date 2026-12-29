@@ -114,14 +114,18 @@ fn line_content(screen: &Screen, text: &str) -> Option<String> {
     Some(row[screen.prompt_mark.len()..].to_string())
 }
 
-/// True for an input line with no text: only spaces, side borders or a placeholder.
+/// True for an input line with no text: only spaces, side borders or a placeholder. With a decoration
+/// character of the CLI, only a placeholder is no text.
 fn is_empty(screen: &Screen, content: &str) -> bool {
     let mut text = clean(content);
     if let Some(border) = &screen.border {
         text = text.replace(border.as_str(), " ");
     }
+    let decoration = |c| screen.decoration.contains(c);
+    let decorated = text.contains(decoration);
+    let text = text.replace(decoration, " ");
     let text = text.trim();
-    text.is_empty()
+    (text.is_empty() && !decorated)
         || screen
             .placeholders
             .iter()

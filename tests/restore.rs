@@ -734,6 +734,76 @@ fn sc528_the_state_at_the_stop() {
 }
 
 #[test]
+fn sc621_the_complete_file_wins() {
+    let shop = Shop::parts(&["api"], "");
+    shop.open_reviewer("api");
+    shop.review("api", "r1", "correctness");
+    let lead = "codereview-api";
+    let parts = ["scenarios", "tests", "security"];
+    for part in parts {
+        shop.status("r1", part, "running");
+        shop.session(&format!("{lead}-{part}"), &format!("P-{part}"), "idle");
+    }
+    shop.session(lead, "L1", "idle");
+    shop.status("r1", "gate", "green");
+    shop.stop();
+    shop.runner_ended("r1");
+    shop.change_state("r1", |state| {
+        state["steps"]["scenarios"] =
+            json!({"status": "error", "detail": "no prompt", "started": 100, "ended": 100});
+        state["steps"]["tests"] =
+            json!({"status": "timeout", "detail": "no result", "started": 100, "ended": 130});
+    });
+    shop.result("r1", "scenarios", 2);
+    shop.result("r1", "tests", 1);
+    // `review status` with no session and no runner.
+    let file = shop.folder("r1").join("state.json");
+    let state = read(&file);
+    let status = shop.run(lead, &["review", "status", "r1"]);
+    assert!(
+        status.contains("  scenarios    done, 2 findings\n"),
+        "{status}"
+    );
+    assert!(
+        status.contains("  tests        done, 1 finding\n"),
+        "{status}"
+    );
+    assert_eq!(read(&file), state);
+
+    // The box, before the runner writes the state: it waits for the lock.
+    let lock = shop.lock("r1");
+    shop.start();
+    let review_box = shop.review_box(lead);
+    wait_for(&shop.server.tmux, &review_box, "scenarios   2 findings");
+    let screen = wait_for(
+        &shop.server.tmux,
+        &review_box,
+        "tests       1 finding · 0:30",
+    );
+    assert!(!screen.contains("2 findings ·"), "{screen}");
+    assert_eq!(shop.step("r1", "scenarios")["status"], "error");
+    lock.unlock().unwrap();
+
+    shop.status("r1", "scenarios", "done");
+    shop.status("r1", "tests", "done");
+    assert_eq!(shop.step("r1", "scenarios")["findings"], 2);
+    assert_eq!(shop.step("r1", "tests")["ended"], 130);
+    shop.result("r1", "security", 0);
+    shop.shows(
+        lead,
+        "; scenarios 2 findings; tests 1 findings; security 0 findings.",
+    );
+    // Each part started 1 time only, before the stop, and it gets no message.
+    let log = read(&shop.folder("r1").join("runner.log"));
+    for part in ["scenarios", "tests"] {
+        let start = format!("{part}: started in %");
+        assert_eq!(log.matches(&start).count(), 1, "{log}");
+        let screen = shop.screen(&format!("{lead}-{part}"));
+        assert!(!screen.contains("got:"), "{screen}");
+    }
+}
+
+#[test]
 fn sc529_a_scheduled_close() {
     let shop = Shop::new(&["api"], "");
     shop.open_reviewer("api");

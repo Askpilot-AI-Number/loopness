@@ -808,3 +808,26 @@ fn sc576_a_dispatch_in_the_form_of_each_cli() {
     typed("$teamwork tasks/x/", "$teamwork tasks/x/");
     typed("/teamwork tasks/x/", "$teamwork tasks/x/");
 }
+
+#[test]
+fn sc622_the_sign_in_screen_of_mistral_vibe() {
+    let (sandbox, server) = session(&["api"], &[]);
+    sandbox.service_cli("api", "vibe");
+    let screen = include_str!("fixtures/screens-extra/vibe-sign-in.txt");
+    write(&sandbox.path("work/shop/api/.fake-screen"), screen);
+    // The recorded screen has 148 columns.
+    server.raw(&["resize-window", "-t", "=shop:agents", "-x", "400"]);
+    let text = success(&architect(&sandbox, &server, &["pane", "open", "api"]));
+    assert!(text.contains("asks a question"), "{text}");
+    let api = pane(&server, "api");
+    wait_for(&server.tmux, &api, "Enter sign in  Ctrl+C quit");
+    let before = server.tmux.capture(&api).unwrap();
+
+    let output = architect(&sandbox, &server, &["send", "api", "secret"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 4, "{error}");
+    assert!(error.contains("a dialog"), "{error}");
+    sleep(Duration::from_millis(500));
+    assert_eq!(server.tmux.capture(&api).unwrap(), before);
+}

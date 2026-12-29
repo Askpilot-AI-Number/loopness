@@ -1,7 +1,7 @@
 //! `loopness pane open|close|list` (`docs/scenarios/panes.md`).
 
 use crate::agentcli::CLI_SESSION;
-use crate::agentcli::screen::{InputState, input_state, shows_dialog};
+use crate::agentcli::screen::{plain, shows_dialog};
 use crate::catalog::{self, Cli};
 use crate::messaging::log;
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
@@ -157,8 +157,8 @@ pub(crate) fn place(
     apply_tree(tmux, window, &mut tree, width, height)
 }
 
-/// Wait until the CLI of the pane shows its input line or a dialog, and tell the result. After the
-/// input line, a CLI can still ask a question for `settle_ms` of its screen (Codex 0.172.0: "Hooks
+/// Wait until the CLI of the pane shows its empty input line or a dialog, and tell the result. After
+/// the input line, a CLI can still ask a question for `settle_ms` of its screen (Codex 0.172.0: "Hooks
 /// need review" about 1 second after its input line).
 pub(crate) fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String {
     let question = || {
@@ -168,19 +168,16 @@ pub(crate) fn wait(tmux: &Tmux, pane: &PaneId, agent: &str, cli: &Cli) -> String
         )
     };
     let start = Instant::now();
-    let mut ready_at: Option<Instant> = None;
+    let mut since = None;
     while start.elapsed() < START_TIMEOUT {
         // A pane that tmux cannot read is gone, for example closed by a stop of its review.
-        let Ok(screen) = tmux.capture(pane) else {
+        let Ok(escaped) = tmux.capture_escaped(pane) else {
             return format!("{agent}: the pane closed before its CLI was ready.");
         };
-        if shows_dialog(&cli.screen, &screen) {
+        if shows_dialog(&cli.screen, &plain(&escaped, false)) {
             return question();
         }
-        if ready_at.is_none() && input_state(&cli.screen, &screen) != InputState::Unknown {
-            ready_at = Some(Instant::now());
-        }
-        if ready_at.is_some_and(|at| at.elapsed() >= Duration::from_millis(cli.screen.settle_ms)) {
+        if session::settled(cli, &escaped, &mut since) {
             return format!("{agent}: {} is ready.", cli.label);
         }
         std::thread::sleep(Duration::from_millis(250));

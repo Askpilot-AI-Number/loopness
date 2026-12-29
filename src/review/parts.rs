@@ -12,7 +12,8 @@
 //!    mutant needs a suite that passes.
 //! 3. Each part writes `part-<name>.md` in the review folder. Its last line `Findings: <n>.` tells
 //!    that it is complete. When each part is complete or at its time limit, the runner tells the
-//!    lead 1 time (PARTS DONE).
+//!    lead 1 time (PARTS DONE). A part that did not get its prompt has the status `error`. When a
+//!    person sends the prompt by hand, the runner waits for that part too.
 //!
 //! `state.json` has the state of each step. A runner that starts after a restore of the session
 //! continues from it (`docs/scenarios/workspace.md`, SC528): a complete step keeps its result, and
@@ -23,7 +24,7 @@
 
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::start::start_command;
-use crate::agentcli::{AGENT, CLI, STATE, TITLE};
+use crate::agentcli::{AGENT, CLI, STATE, TITLE, WAITING};
 use crate::catalog::{self, Cli};
 use crate::config::{ReviewMode, Reviewers};
 use crate::messaging::log;
@@ -36,7 +37,7 @@ use crate::review::numbers::{self, Event};
 use crate::say;
 use crate::session::panes::{self, pane_of};
 use crate::session::reviewer::{self, CAUSE, CONTINUE, FOLDER, LEAD, MODE, PART};
-use crate::session::{self, Project, named_panes, set_agent_options, takes_text, workspace};
+use crate::session::{self, Project, named_panes, set_agent_options, settled, workspace};
 use crate::statefile::{self, LockFile};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -259,6 +260,51 @@ pub fn part_findings(path: &Path) -> Option<usize> {
         .strip_suffix('.')?
         .parse()
         .ok()
+}
+
+/// The part panes of a review that are open: the pane of each part, and the state of its CLI.
+pub type PartPanes = BTreeMap<String, (PaneId, String)>;
+
+/// The step `step` of a part as it is now. A person can send the prompt by hand to a part that did not
+/// get it. So for `error` and `timeout`, the result comes from the part file `file` first, and then from
+/// the state `pane_state` of its pane (`docs/scenarios/reviewers.md`). A step with no time of its start
+/// shows no time.
+fn part_now(step: &Step, file: &Path, pane_state: &str) -> Step {
+    let error = step.status == "error";
+    if !error && step.status != "timeout" {
+        return step.clone();
+    }
+    let new = |status: &str| Step {
+        status: status.to_string(),
+        ..Step::default()
+    };
+    match part_findings(file) {
+        Some(findings) => Step {
+            findings: Some(findings),
+            // The times of an error are the times of a prompt that did not arrive.
+            started: if error { 0 } else { step.started },
+            ended: if error { 0 } else { step.ended },
+            ..new("done")
+        },
+        None if error && matches!(pane_state, "busy" | "waiting") => new("running"),
+        None => step.clone(),
+    }
+}
+
+/// The file of the findings of the part `part`.
+fn part_file(folder: &Path, part: &str) -> PathBuf {
+    folder.join(format!("part-{part}.md"))
+}
+
+/// The state `state` of the review in `folder`, with each part as it is now (`part_now`).
+pub fn live(folder: &Path, mut state: State, panes: &PartPanes) -> State {
+    for part in PARTS {
+        if let Some(step) = state.steps.get_mut(part) {
+            let pane_state = panes.get(part).map_or("", |(_, state)| state.as_str());
+            *step = part_now(step, &part_file(folder, part), pane_state);
+        }
+    }
+    state
 }
 
 /// `loopness review start SERVICE… --folder DIR …`. The lead runs it in its pane.
@@ -576,13 +622,27 @@ fn parts_lock(folder: &Path) -> Result<LockFile> {
     )
 }
 
-/// The part panes of the lead `lead`: (part, pane).
-fn part_panes(tmux: &Tmux, session: &str, lead: &str) -> Result<Vec<(String, PaneId)>> {
+/// The part panes of the lead `lead`: the part, its pane and the state of its CLI. The state is
+/// `ended`, `waiting` (for a person), or the state of the last hook.
+pub fn part_panes(
+    tmux: &Tmux,
+    session: &str,
+    lead: &str,
+) -> Result<Vec<(String, (PaneId, String))>> {
     Ok(tmux
-        .panes(session, &[PART, LEAD])?
+        .panes(session, &[PART, LEAD, STATE, WAITING])?
         .into_iter()
         .filter(|pane| !pane.options[0].is_empty() && pane.options[1] == lead)
-        .map(|pane| (pane.options[0].clone(), pane.id))
+        .map(|pane| {
+            let state = if pane.dead {
+                "ended"
+            } else if pane.options[3] == "1" {
+                "waiting"
+            } else {
+                &pane.options[2]
+            };
+            (pane.options[0].clone(), (pane.id, state.to_string()))
+        })
         .collect())
 }
 
@@ -610,7 +670,7 @@ pub fn stop(
             did.push("stopped the runner".to_string());
         }
     }
-    for (part, pane) in part_panes(tmux, project.session(), lead)? {
+    for (part, (pane, _)) in part_panes(tmux, project.session(), lead)? {
         tmux.kill_window(&pane)?;
         did.push(format!("closed the part {part}"));
     }
@@ -632,12 +692,27 @@ pub fn stop_command(cwd: &Path, folder: &str) -> Result<()> {
     Ok(())
 }
 
+/// The part panes of the review `review`. None with no session, and none when its lead works on a
+/// different review: the panes are then the panes of that review.
+fn review_panes(cwd: &Path, review: &Review) -> Result<PartPanes> {
+    let (project, tmux) = session::running(cwd)?;
+    let named = named_panes(&tmux, project.session())?;
+    let lead = pane_of(&named, &review.lead).context("the lead has no pane")?;
+    if tmux.pane_option(&lead.id, FOLDER)?.as_ref() != Some(&review.folder) {
+        return Ok(PartPanes::new());
+    }
+    let panes = part_panes(&tmux, project.session(), &review.lead)?;
+    Ok(panes.into_iter().collect())
+}
+
 /// `loopness review status DIR`.
 pub fn status(cwd: &Path, folder: &str) -> Result<()> {
     let project = session::project(cwd, None)?;
     let folder = folder_of(&project, folder)?;
     let state =
         load_state(&folder).with_context(|| format!("no state.json in {}", folder.display()))?;
+    let panes = review_panes(cwd, &state.review).unwrap_or_default();
+    let state = live(&folder, state, &panes);
     say!(
         "{}: mode {} ({})",
         folder.display(),
@@ -653,9 +728,11 @@ pub fn status(cwd: &Path, folder: &str) -> Result<()> {
         "runner",
     ] {
         if let Some(step) = state.steps.get(name) {
-            let findings = step
-                .findings
-                .map_or(String::new(), |count| format!(", {count} findings"));
+            let findings = match step.findings {
+                None => String::new(),
+                Some(1) => ", 1 finding".to_string(),
+                Some(count) => format!(", {count} findings"),
+            };
             let detail = if step.detail.is_empty() {
                 String::new()
             } else {
@@ -1031,7 +1108,7 @@ impl Runner {
     /// Tell each part that worked at the stop of the session to continue, 1 time: its pane has the
     /// option `CONTINUE` until then. A part whose CLI session did not resume knows nothing of its
     /// work: it gets its prompt again. `ready` has the time since the input line of a pane shows.
-    fn continue_parts(&self, ready: &mut BTreeMap<String, Instant>) -> Result<()> {
+    fn continue_parts(&self, ready: &mut BTreeMap<String, Option<Instant>>) -> Result<()> {
         let clis = catalog::clis()?;
         let panes = self
             .tmux
@@ -1061,22 +1138,21 @@ impl Runner {
         Ok(())
     }
 
-    /// True when a text can go into the pane `pane`: its empty input line shows for `settle_ms` of
-    /// its screen. After its input line, a CLI can still ask a question.
-    fn ready(&self, pane: &PaneId, cli: &Cli, since: &mut BTreeMap<String, Instant>) -> bool {
+    /// True when a text can go into the pane `pane` (`settled`).
+    fn ready(
+        &self,
+        pane: &PaneId,
+        cli: &Cli,
+        since: &mut BTreeMap<String, Option<Instant>>,
+    ) -> bool {
         let screen = self.tmux.capture_escaped(pane).unwrap_or_default();
-        if !takes_text(cli, &screen) {
-            since.remove(&pane.0);
-            return false;
-        }
-        let start = since.entry(pane.0.clone()).or_insert_with(Instant::now);
-        start.elapsed() >= Duration::from_millis(cli.screen.settle_ms)
+        settled(cli, &screen, since.entry(pane.0.clone()).or_default())
     }
 
     /// Close each part window of the lead: also a part that is complete, because the review
     /// starts again after the fix round.
     fn close_parts(&self) -> Result<()> {
-        for (_, pane) in part_panes(&self.tmux, self.project.session(), &self.review.lead)? {
+        for (_, (pane, _)) in part_panes(&self.tmux, self.project.session(), &self.review.lead)? {
             let _ = self.tmux.kill_window(&pane);
         }
         Ok(())
@@ -1091,6 +1167,8 @@ impl Runner {
             // The session stopped before the lead got the message of the end.
             return self.end(&text);
         }
+        // A part file can be complete since the last read of the runner before.
+        self.follow_parts(&mut Running::new())?;
         let state = load_state(&self.folder).context("no state.json")?;
         let gate_done = matches!(step_status(&state, "gate"), "green" | "incomplete");
         if !gate_done {
@@ -1165,6 +1243,7 @@ impl Runner {
             let mut state = load_state(&self.folder).context("no state.json")?;
             state.alive = now();
             save_state(&self.folder, &state)?;
+            self.follow_parts(&mut running)?;
             // The results come after this read of the gate and before `gate_end`: a part that wrote
             // its result before the end of a red gate keeps it. They also come before
             // `continue_parts`: a part can write its result before the stop of the session.
@@ -1180,12 +1259,48 @@ impl Runner {
                 self.continue_parts(&mut ready)?;
             }
             self.start_parts(&mut waiting, &mut running, gate_done, limit)?;
-            if gate_done && waiting.is_empty() && running.is_empty() {
+            if gate_done && waiting.is_empty() && self.complete(&mut running)? {
                 return Ok(true);
             }
             std::thread::sleep(Duration::from_secs_f64(poll()));
         }
         Ok(false)
+    }
+
+    /// True when no part runs. The start of a part can take 30 seconds: in that time, a person can send
+    /// the prompt by hand to a part with an error. Then the review is not complete.
+    fn complete(&self, running: &mut Running) -> Result<bool> {
+        if running.is_empty() {
+            self.follow_parts(running)?;
+        }
+        Ok(running.is_empty())
+    }
+
+    /// Write the new status of each part with `error` or `timeout` (`part_now`). A part that works after
+    /// a prompt by hand goes into `running`, with a new time limit.
+    fn follow_parts(&self, running: &mut Running) -> Result<()> {
+        let state = load_state(&self.folder).context("no state.json")?;
+        let mut panes: PartPanes =
+            part_panes(&self.tmux, self.project.session(), &self.review.lead)?
+                .into_iter()
+                .collect();
+        let new = live(&self.folder, state.clone(), &panes);
+        for part in PARTS {
+            let (before, status) = (step_status(&state, part), step_status(&new, part));
+            if status == before {
+                continue;
+            }
+            self.log(&format!("{part}: {status}, after {before}"));
+            let mut step = new.steps[part].clone();
+            if status == "running"
+                && let Some((pane, _)) = panes.remove(part)
+            {
+                step.started = now();
+                running.insert(part, (Instant::now(), pane));
+            }
+            set_step(&self.folder, part, |old| *old = step)?;
+        }
+        Ok(())
     }
 
     /// True when the session of the runner ended, or when the review stopped: then the runner has
@@ -1209,20 +1324,20 @@ impl Runner {
     /// result keeps it. A part that worked at the stop of the session works again, and its time limit
     /// starts again. Each other part waits, or it is skipped with its cause.
     fn plan_parts(&self, state: &State) -> Result<(Vec<&'static str>, Running)> {
-        let mut open: BTreeMap<String, PaneId> =
+        let mut open: PartPanes =
             part_panes(&self.tmux, self.project.session(), &self.review.lead)?
                 .into_iter()
                 .collect();
         let (mut waiting, mut running) = (Vec::new(), Running::new());
         for part in PARTS {
             match (step_status(state, part), open.remove(part)) {
-                ("running", Some(pane)) => {
+                ("running", Some((pane, _))) => {
                     set_step(&self.folder, part, |step| step.started = now())?;
                     running.insert(part, (Instant::now(), pane));
                 }
                 ("" | "waiting" | "running", _) if self.plan_part(part)? => waiting.push(part),
                 // The old runner can complete a part after the restore read the state.
-                (_, Some(pane)) => {
+                (_, Some((pane, _))) => {
                     let _ = workspace::clear(&self.tmux, &pane, CONTINUE);
                 }
                 _ => {}
@@ -1394,7 +1509,7 @@ impl Runner {
     fn check_running(&self, running: &mut Running, timeout: f64) -> Result<()> {
         let mut complete = Vec::new();
         for (part, (begin, pane)) in running.iter() {
-            if let Some(findings) = part_findings(&self.folder.join(format!("part-{part}.md"))) {
+            if let Some(findings) = part_findings(&part_file(&self.folder, part)) {
                 let ended = now();
                 set_step(&self.folder, part, |step| {
                     step.status = "done".to_string();
@@ -1480,4 +1595,52 @@ fn done_message(review: &Review, state: &State) -> String {
         review.folder,
         items.join("; ")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table of `docs/scenarios/reviewers.md`, "The status of a part with `error` or `timeout`".
+    #[test]
+    fn the_status_of_a_part_now() {
+        let folder = tempfile::tempdir().unwrap();
+        let (complete, open) = (folder.path().join("complete"), folder.path().join("open"));
+        statefile::replace(&complete, "F1\n\nFindings: 2.\n").unwrap();
+        statefile::replace(&open, "F1\n").unwrap();
+        let missing = folder.path().join("missing");
+        let now = |status: &str, file: &Path, pane_state: &str| {
+            let step = Step {
+                status: status.to_string(),
+                detail: "a cause".to_string(),
+                started: 100,
+                ended: 130,
+                ..Step::default()
+            };
+            let step = part_now(&step, file, pane_state);
+            let times = (step.started, step.ended);
+            (step.status, step.detail, step.findings, times)
+        };
+        let step = |status: &str, detail: &str, findings, times| {
+            (status.to_string(), detail.to_string(), findings, times)
+        };
+        for state in ["busy", "waiting", "idle", "ended", ""] {
+            let done = |times| step("done", "", Some(2), times);
+            assert_eq!(now("error", &complete, state), done((0, 0)), "{state}");
+            assert_eq!(now("timeout", &complete, state), done((100, 130)));
+            for file in [&open, &missing] {
+                let error = match state {
+                    "busy" | "waiting" => step("running", "", None, (0, 0)),
+                    _ => step("error", "a cause", None, (100, 130)),
+                };
+                assert_eq!(now("error", file, state), error, "{state}");
+            }
+            for status in ["waiting", "running", "done", "skipped", "timeout"] {
+                let same = step(status, "a cause", None, (100, 130));
+                assert_eq!(now(status, &open, state), same, "{status} {state}");
+            }
+            let running = step("running", "a cause", None, (100, 130));
+            assert_eq!(now("running", &complete, state), running, "{state}");
+        }
+    }
 }

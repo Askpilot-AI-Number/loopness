@@ -1222,6 +1222,52 @@ fn sc288_a_suggestion_in_the_empty_input_line_of_claude_code() {
     assert_eq!(plain("\x1b[38:2::1:2:2;2mab", true), "  ");
 }
 
+/// The state of the input line in the recorded screen `name`, after the change `change` of its text.
+fn recorded(cli: &str, name: &str, change: impl Fn(String) -> String) -> InputState {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/screens-extra");
+    let escaped = change(fs::read_to_string(folder.join(name)).unwrap());
+    input_state_escaped(&clis().get(cli).unwrap().screen, &escaped)
+}
+
+/// The recorded screens of Codex 0.179.0 with `gpt-6.3-astra` (`docs/cli-checks.md`).
+#[test]
+fn sc612_dots_in_the_empty_input_line_of_codex() {
+    for name in ["codex-dots.txt", "codex-dots-2.txt", "codex-no-dots.txt"] {
+        assert_eq!(
+            recorded("codex", name, |text| text),
+            InputState::Submitted,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn sc613_dots_and_a_text() {
+    let line = |line: &'static str| {
+        recorded("codex", "codex-dots.txt", |text| {
+            let rows = text.lines().map(|row| match row.contains('›') {
+                true => line,
+                false => row,
+            });
+            rows.collect::<Vec<_>>().join("\n")
+        })
+    };
+    assert_eq!(line("› hello   ⠈  ⠂"), InputState::Pending);
+    assert_eq!(line("›   ⠈  ⠂"), InputState::Pending);
+    // Each of the 8 characters.
+    let all = "›⠁⠂⠄⠈Ask Codex to do anything⠐⠠⡀⢀";
+    assert_eq!(line(all), InputState::Submitted);
+    // An other Braille character is text.
+    let other = "› Ask Codex to do anything ⠿";
+    assert_eq!(line(other), InputState::Pending);
+    // Claude Code has no `decoration`.
+    let dots = |text: String| text.replace("\x1b[2mcheck billing progress\x1b[0m", "⠈  ⠂");
+    assert_eq!(
+        recorded("claude", "claude-suggestion.txt", dots),
+        InputState::Pending
+    );
+}
+
 /// The recorded screens of Claude Code 2.1.358 that works, with 2 queued messages (`docs/cli-checks.md`).
 #[test]
 fn sc606_the_input_line_with_queued_messages() {
