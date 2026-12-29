@@ -142,6 +142,9 @@
 #                   with `prompt_mark`.
 #   border          A side border of the box: not text.
 #   placeholders    The text of an empty input line.
+#   decoration      Optional. Each character of this text is a decoration that the CLI draws in its
+#                   empty input line. An input line with such a character is empty only when the rest
+#                   of it is a placeholder.
 #   dim_suggestions True when the CLI draws a suggestion in dim text (SGR 2) in its empty input
 #                   line. loopness then reads the screen with its attributes (`capture-pane -e`).
 #   busy_marks, trust_marks   A text on the screen that shows that the CLI works, or asks for trust.
@@ -367,6 +370,9 @@ events = { SessionStart = "idle", UserPromptSubmit = "prompt", PreToolUse = "bus
 input = "line"
 prompt_mark = "›"
 placeholders = ["Ask Codex to do anything"]
+# Codex 0.179.0 with some models, for example gpt-6.3-astra: dots around the placeholder for about 16
+# seconds (docs/cli-checks.md).
+decoration = "⠁⠂⠄⠈⠐⠠⡀⢀"
 busy_marks = ["esc to interrupt"]
 trust_marks = ["Trust this folder?"]
 dialog_marks = ["Press enter to confirm", "enter confirm ·", "enter continue ·", "esc skip", "Would you like to run the following command?", "Hooks need review"]
@@ -523,7 +529,8 @@ input = "box"
 prompt_mark = ">"
 busy_marks = ["to interrupt)"]
 trust_marks = ["Trust this folder?"]
-dialog_marks = ["Enter select", "Esc reject", "Trust this folder?", "↑↓/jk navigate"]
+# "Enter sign in": the screen "Sign in with your Mistral account" of 3.2.7 (docs/cli-checks.md).
+dialog_marks = ["Enter select", "Esc reject", "Trust this folder?", "↑↓/jk navigate", "Enter sign in"]
 # Mistral Vibe 3.2.7: `session_id` in each hook input. A subagent has its own ID, and
 # `parent_session_id` is null only in the main session. A resume refuses `--model` and `--thinking`
 # ("--model only applies to a new session"). An unknown ID shows an error in the TUI, and the CLI

@@ -1637,6 +1637,274 @@ fn sc217_a_part_whose_prompt_does_not_arrive() {
     });
 }
 
+/// The review `r1` in parts mode with the parts tests and security, and the checks `checks`. The CLI
+/// of security shows a question at its start: the part has the status `error`. Tests runs.
+fn blocked_part(checks: &[(&str, &str)]) -> (Sandbox, TmuxServer) {
+    let (sandbox, server) = parts_session("[reviewers.parts.security]\ncli = \"codex\"\n", checks);
+    sandbox.link("sleep");
+    let question = "printf 'Press enter to confirm\\n'; exec /bin/sleep 600";
+    sandbox.fake("question", question);
+    sandbox.cli_program("codex", &sandbox.path("bin/question"));
+    success(&run_as(
+        &sandbox,
+        &server,
+        "codereview-api",
+        &POLL,
+        &[
+            "review",
+            "start",
+            "api",
+            "--folder",
+            "r1",
+            "--skip",
+            "correctness,scenarios",
+        ],
+    ));
+    wait_until(30, "the error of security", || {
+        step(&sandbox, "r1", "security")["status"] == "error"
+    });
+    let security = step(&sandbox, "r1", "security");
+    assert_eq!(security["detail"], NO_PROMPT, "{security}");
+    assert_eq!(step(&sandbox, "r1", "tests")["status"], "running");
+    (sandbox, server)
+}
+
+const NO_PROMPT: &str = "the prompt did not arrive (send exit 4)";
+
+/// Set the state and the waiting mark of the pane of the part `part`, as its hooks do.
+fn part_state(server: &TmuxServer, part: &str, state: &str, waiting: &str) {
+    let pane = pane(server, &format!("codereview-api-{part}"));
+    for (option, value) in [("@loopness-state", state), ("@loopness-waiting", waiting)] {
+        server.tmux.set_pane_option(&pane, option, value).unwrap();
+    }
+}
+
+#[test]
+fn sc614_a_part_on_a_cli_with_dots() {
+    let (sandbox, server) = parts_session(
+        "[reviewers.parts.security]\ncli = \"codex\"\n",
+        &[("lint", "echo ok"), ("tests", "echo '1 passed'")],
+    );
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
+    sandbox.cli_program("codex", std::path::Path::new(fake));
+    write(
+        &sandbox.path("work/shop/.loopness/codereview/.fake-dots"),
+        "",
+    );
+
+    let skip = "correctness,scenarios,tests";
+    let args = ["review", "start", "api", "--folder", "r1", "--skip", skip];
+    success(&run_as(&sandbox, &server, "codereview-api", &POLL, &args));
+
+    let folder = review_folder(&sandbox, "r1");
+    wait_until(30, "the start of the part", || {
+        folder.join("runner.log").is_file()
+            && read(&folder.join("runner.log")).contains("security: started in %")
+    });
+    let log = read(&folder.join("runner.log"));
+    assert!(log.contains("codereview-api-security: Codex is ready."));
+    assert!(log.contains("(send exit 0)"), "{log}");
+    wait_until(20, "the part runs", || {
+        step(&sandbox, "r1", "security")["status"] == "running"
+    });
+    let prompt = format!("part security {}", folder.display());
+    let security = pane(&server, "codereview-api-security");
+    assert!(joined(&server, &security).contains(&prompt));
+}
+
+#[test]
+fn sc617_a_prompt_by_hand_while_the_runner_works() {
+    let (sandbox, server) = blocked_part(&[("lint", "echo ok"), ("tests", "echo '1 passed'")]);
+    let folder = review_folder(&sandbox, "r1");
+    // The next second: the new start time is different from the start time of the error.
+    sleep(Duration::from_millis(1100));
+    let prompted = loopness::review::parts::now();
+
+    part_state(&server, "security", "busy", "");
+
+    wait_until(20, "security runs", || {
+        step(&sandbox, "r1", "security")["status"] == "running"
+    });
+    let security = step(&sandbox, "r1", "security");
+    assert!(
+        security["started"].as_u64().unwrap() >= prompted,
+        "{security}"
+    );
+    assert_eq!(security["ended"], 0, "{security}");
+    assert_eq!(security["detail"], "", "{security}");
+    write(&folder.join("part-tests.md"), "Findings: 0.\n");
+    wait_until(20, "the end of tests", || {
+        step(&sandbox, "r1", "tests")["status"] == "done"
+    });
+    wait_until(20, "the end of the gate", || {
+        step(&sandbox, "r1", "gate")["status"] == "green"
+    });
+    sleep(Duration::from_secs(1));
+    let lead = pane(&server, "codereview-api");
+    assert!(!joined(&server, &lead).contains("PARTS DONE"));
+    write(&folder.join("part-security.md"), "Findings: 3.\n");
+    wait_until(20, "PARTS DONE with the findings", || {
+        joined(&server, &lead).contains("; tests 0 findings; security 3 findings.")
+    });
+}
+
+#[test]
+fn sc617_a_prompt_by_hand_during_the_start_of_a_part() {
+    let runtimes = "[reviewers.parts.security]\ncli = \"codex\"\n\
+                    [reviewers.parts.correctness]\ncli = \"codex\"\n";
+    let gate = "while [ ! -e ../go ]; do sleep 0.1 || exit 1; done; echo '1 passed'";
+    let (sandbox, server) = parts_session(runtimes, &[("lint", "echo ok"), ("tests", gate)]);
+    sandbox.link("sleep");
+    // The CLI shows its question after 3 seconds: the start of the part takes that time.
+    let question = "/bin/sleep 3; printf 'Press enter to confirm\\n'; exec /bin/sleep 600";
+    sandbox.fake("question", question);
+    sandbox.cli_program("codex", &sandbox.path("bin/question"));
+    let skip = "scenarios,tests";
+    let args = ["review", "start", "api", "--folder", "r1", "--skip", skip];
+    success(&run_as(&sandbox, &server, "codereview-api", &POLL, &args));
+    let status = |part: &str| step(&sandbox, "r1", part)["status"].clone();
+    wait_until(30, "the error of security", || {
+        status("security") == "error"
+    });
+    write(&sandbox.path("work/shop/go"), "");
+    wait_until(30, "the start of correctness", || {
+        windows(&server).contains(&"codereview-api-correctness".to_string())
+    });
+
+    part_state(&server, "security", "busy", "");
+
+    wait_until(30, "the error of correctness", || {
+        status("correctness") == "error"
+    });
+    wait_until(20, "security runs", || status("security") == "running");
+    let folder = review_folder(&sandbox, "r1");
+    write(&folder.join("part-security.md"), "Findings: 1.\n");
+    let lead = pane(&server, "codereview-api");
+    wait_until(20, "PARTS DONE with the findings", || {
+        let screen = joined(&server, &lead);
+        screen.contains("— correctness error; ") && screen.contains("; security 1 findings.")
+    });
+}
+
+#[test]
+fn sc618_a_part_with_an_error_that_gets_no_prompt() {
+    let (sandbox, server) = blocked_part(&[("lint", "echo ok"), ("tests", "echo '1 passed'")]);
+    part_state(&server, "security", "idle", "");
+
+    write(
+        &review_folder(&sandbox, "r1").join("part-tests.md"),
+        "Findings: 0.\n",
+    );
+
+    let lead = pane(&server, "codereview-api");
+    wait_until(20, "PARTS DONE with the error", || {
+        joined(&server, &lead).contains("; tests 0 findings; security error.")
+    });
+    let security = step(&sandbox, "r1", "security");
+    assert_eq!(security["status"], "error", "{security}");
+    assert_eq!(security["detail"], NO_PROMPT, "{security}");
+}
+
+#[test]
+fn sc619_a_red_gate_stops_a_part_with_a_prompt_by_hand() {
+    let (sandbox, server) = blocked_part(&[
+        ("lint", "printf 'calc.py:1:1: E1 a problem\\n'; exit 1"),
+        (
+            "tests",
+            "while [ ! -e ../go ]; do sleep 0.1 || exit 1; done; echo ok",
+        ),
+    ]);
+    part_state(&server, "security", "busy", "");
+    wait_until(20, "security runs", || {
+        step(&sandbox, "r1", "security")["status"] == "running"
+    });
+
+    write(&sandbox.path("work/shop/go"), "");
+
+    let lead = pane(&server, "codereview-api");
+    wait_until(30, "GATE RED", || {
+        joined(&server, &lead).contains("got: GATE RED")
+    });
+    assert_eq!(windows(&server), ["agents", "codereview-api"]);
+    let security = step(&sandbox, "r1", "security");
+    assert_eq!(security["status"], "skipped", "{security}");
+    assert_eq!(security["detail"], "the gate is red", "{security}");
+}
+
+#[test]
+fn sc620_a_part_with_an_error_after_the_end_of_the_runner() {
+    let (sandbox, server) = blocked_part(&[("lint", "echo ok"), ("tests", "echo '1 passed'")]);
+    let folder = review_folder(&sandbox, "r1");
+    write(&folder.join("part-tests.md"), "Findings: 2.\n");
+    let lead = pane(&server, "codereview-api");
+    wait_until(30, "PARTS DONE", || {
+        read(&folder.join("runner.log")).contains("message to codereview-api (send exit 0)")
+    });
+    assert!(joined(&server, &lead).contains("security error"));
+    let state = read(&folder.join("state.json"));
+    let review_box = box_of(&server, "codereview-api").unwrap();
+    // The row of security in the box, with no mark, and its line of `review status`.
+    let row = || {
+        let screen = server.tmux.capture(&review_box).unwrap();
+        let line = screen.lines().find(|line| line.contains("security"));
+        line.map_or(String::new(), |line| {
+            line.trim().chars().skip(2).collect::<String>()
+        })
+    };
+    let status = |review: &str| {
+        let output = run(
+            &sandbox,
+            &server,
+            "codereview-api",
+            &["review", "status", review],
+        );
+        let text = success(&output);
+        let line = text.lines().find(|line| line.contains("security"));
+        line.unwrap().trim().to_string()
+    };
+    let shows = |text: &str, line: &str| {
+        let wanted = format!("security    {text}");
+        wait_until(10, &wanted, || row() == wanted);
+        assert_eq!(status("r1"), format!("security     {line}"));
+        assert_eq!(read(&folder.join("state.json")), state);
+    };
+    let error = format!("error: {NO_PROMPT}");
+    let error_line = format!("error ({NO_PROMPT})");
+    let waits = "waits for a person: click this row";
+
+    shows(&error, &error_line);
+    part_state(&server, "security", "busy", "");
+    shows("running", "running");
+    // A different review of the same lead: the pane is not the pane of its part.
+    let other = review_folder(&sandbox, "r2");
+    let text = state.replace(&folder.display().to_string(), &other.display().to_string());
+    write(&other.join("state.json"), &text);
+    assert_eq!(status("r2"), format!("security     {error_line}"));
+    part_state(&server, "security", "busy", "1");
+    shows(waits, "running");
+    let file = folder.join("part-security.md");
+    write(&file, "F1 a finding\n\nFindings: 1.\n");
+    part_state(&server, "security", "idle", "");
+    shows("1 finding", "done, 1 finding");
+    part_state(&server, "security", "busy", "");
+    shows("re-check (1 finding)", "done, 1 finding");
+    write(&file, "F1 a finding\n");
+    part_state(&server, "security", "idle", "");
+    shows(&error, &error_line);
+    // The CLI ends while its last state is busy.
+    part_state(&server, "security", "busy", "");
+    shows("running", "running");
+    let security = pane(&server, "codereview-api-security");
+    server.raw(&["respawn-pane", "-k", "-t", &security.0, "true"]);
+    shows(&error, &error_line);
+
+    // With no session, no pane has a state. The complete file counts.
+    success(&sandbox.session(&server, "work/shop", &["--stop"]));
+    assert_eq!(status("r1"), format!("security     {error_line}"));
+    write(&file, "Findings: 2.\n");
+    assert_eq!(status("r1"), "security     done, 2 findings");
+}
+
 #[test]
 fn sc219_a_part_starts_with_its_runtime() {
     let (sandbox, server) = parts_session(

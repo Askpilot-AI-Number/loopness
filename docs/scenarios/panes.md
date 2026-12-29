@@ -47,6 +47,29 @@ When the Architect runs `loopness pane open api`
 Then the output tells that the CLI of `api` asks a question in its pane, not that it is ready
 And Loopness typed nothing into the pane
 
+### SC614 — The start does not wait for the end of the dots
+
+Given the CLI Codex of `api`, whose empty input line shows dots for 16 seconds (SC612)
+When the Architect runs `loopness pane open api`, or the runner of a review starts a part on that CLI
+Then the pane is ready after `settle_ms` (2 seconds), not after 16 seconds
+And the first message arrives with the exit code 0
+
+The test of the runner is in `tests/reviewers.rs`. The dots of the fake CLI never go away.
+
+### SC615 — A text starts the time again
+
+Given the CLI of `api` with `settle_ms = 2000`, whose input line is empty for 1 second, then has a text, then is empty again
+When the Architect runs `loopness pane open api`
+Then `api: Codex is ready.` comes only after the input line is empty for the full 2 seconds again
+
+### SC616 — The other ends of the wait
+
+Given the CLI of `api`, whose input line has a text for 30 seconds
+When the Architect runs `loopness pane open api`
+Then the output is `api: Codex did not show its input line in 30 seconds.`
+And a dialog and a pane that closed give the texts of SC107 and SC302
+And with a dim suggestion in the input line of Claude Code (SC288), the pane is ready
+
 ### SC108 — Close a pane
 
 Given the session with the Architect, `api` and `web` in 3 columns

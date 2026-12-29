@@ -139,6 +139,21 @@ The check of the model cache on 2026-12-22, with the installed version 0.179.0. 
 | Codex retires `gpt-5.6-terra`. Its entry has `visibility = "hide"`, `upgrade.retirement_at = "2026-12-23T20:00:00Z"` and `upgrade.model = "gpt-6.1-terra"`. Its `upgrade.migration_markdown` is "GPT-5.6 Terra retires on December 23, 2026. Switch to GPT-6.1 Terra to continue working in Codex." So the catalog of Loopness does not have this model. | cache |
 | 8 models other than `gpt-5.6-terra` have `ultra` in their own efforts: 7 listed and 1 hidden. `gpt-6-luna` and `gpt-5.6-luna` do not have `ultra`. So the efforts of Codex in the catalog do not have `ultra`: a model of the cache has the efforts of the cache. | cache |
 
+The check of the dots on 2026-12-29, with the installed version 0.179.0 on macOS and tmux 3.7c. Codex ran on a private tmux server.
+
+| Fact | Source |
+|---|---|
+| With `gpt-6.3-astra`, the empty input line has Braille dots around the placeholder. The dots come only in an attached session whose terminal gives its background color. | live |
+| The line had no dot at 1 and 2 seconds, it had dots from 3 to 14 seconds, and it had no dot at 18 and 22 seconds. | live |
+| 11 screens had only the 8 characters U+2801, U+2802, U+2804, U+2808, U+2810, U+2820, U+2840 and U+2880. The placeholder is dim, and the dots are not dim. `tests/fixtures/screens-extra/` has 3 of the screens. | live |
+
+The live check of SC614 on the same day: a temporary project with the services `api` and `web` on Codex with `gpt-6.3-astra` and the effort `low`, on a private tmux server (`LOOPNESS_TMUX_SOCKET`). A second private server with `window-style 'bg=#101010,fg=#e0e0e0'` attached to it. The prompt was "Reply with the word OK."
+
+| Agent | `loopness pane open` | The input line directly before the message | `loopness send` | The prompt hook, then `idle` | Reply |
+|---|---|---|---|---|---|
+| `api` | "Codex is ready." after 2.2 seconds | dots around the placeholder | exit 0 | prompt 1, then `idle` | OK |
+| `web` | "Codex is ready." after 2.3 seconds | dots around the placeholder | exit 0 | prompt 1, then `idle` | OK |
+
 ## Codex 0.172.0
 
 | Fact | Source |
@@ -214,6 +229,12 @@ The check of the model list on 2026-12-22, with the installed version and its Py
 | The filter can also name a model by an alias of the model file. The filter of the account names only IDs, so Loopness compares the ID only. | `_apply_catalog_filter` in `core/config/_catalog_filter.py`, cache |
 | `requires` with `kind = "higher_plan"`: the picker shows the model to offer the plan, and Vibe refuses each turn on it ("… requires a plan upgrade"). With a different value, Vibe drops the model. No model of the account has a value in `requires`. | `core/config/layers/model_catalog.py`, `app_server/_unified_harness_backend_adapter.py`, cache |
 | `zai-glm-5-3-flash-vibe-free` was in the file of 2026-12-21. The file of 2026-12-22 does not have it, and Vibe refuses it. So the fixed list of Loopness does not have it. | cache, live |
+
+The check of the sign-in screen on 2026-12-29, with the installed version.
+
+| Fact | Source |
+|---|---|
+| After the first reply, Vibe can show "Sign in with your Mistral account" in place of its input box, with the footer "Enter sign in  Ctrl+C quit". An Enter there starts the sign-in. The mark of the dialog is `Enter sign in` (`tests/fixtures/screens-extra/vibe-sign-in.txt`). | live |
 
 ## Mistral Vibe 3.1.5
 

@@ -23,6 +23,11 @@
 # With a file `.fake-late`, it shows its input line 1 second after its start.
 # With a file `.fake-queue`, the empty input line after a submit is the input line of Claude Code 2.1.358
 # that works and has queued messages: its text and its prompt mark are dim (docs/cli-checks.md).
+# With a file `.fake-screen`, it shows the text of that file and waits.
+# With a file `.fake-dots`, a pane of Codex shows the input line of Codex 0.179.0 with its dots, which
+# never go away (docs/cli-checks.md).
+# With a file `.fake-draft`, its input line is empty for 1 second. Then it has a text for 1.5 seconds,
+# or for the full time with the word `stay` in the file.
 #
 # No fake stays after its test (docs/quality.md, "A process that stays after its test"):
 # - A write to the terminal that fails ends the fake: each such write uses `say`.
@@ -68,16 +73,29 @@ if [ -f .fake-dialog ]; then
   say '❯ No, exit\n  Yes, I trust this folder\nenter to confirm · esc to cancel\n'
   exec /bin/sleep 600
 fi
+if [ -f .fake-screen ]; then
+  /bin/cat .fake-screen || exit 1
+  exec /bin/sleep 600
+fi
 rule='──────────────────────────────'
 start=$(printf '\033[200~')
 end=$(printf '\033[201~')
 cr=$(printf '\r')
 eot=$(printf '\004')
-box() { say '%s\n❯ %s\n%s\n' "$rule" "$1" "$rule"; }
+dots() { [ "$LOOPNESS_CLI" = codex ] && [ -f .fake-dots ]; }
+box() {
+  if dots; then
+    say '› %s   ⠈  ⠂\n' "$1"
+  else
+    say '%s\n❯ %s\n%s\n' "$rule" "$1" "$rule"
+  fi
+}
 # An empty input box: with `.fake-suggestion`, a suggestion in dim text, as Claude Code 2.1.346
 # shows at its start and after each reply.
 empty_box() {
-  if [ -f .fake-queue ] && [ -n "$submitted" ]; then
+  if dots; then
+    say '›⠁\033[2mAsk Codex to do anything\033[0m⡀   ⠈  ⠂\n'
+  elif [ -f .fake-queue ] && [ -n "$submitted" ]; then
     say '%s\n\033[2m❯ \033[39mPress up to edit queued messages\033[0m\n%s\n' "$rule" "$rule"
   elif [ -f .fake-suggestion ]; then
     say '%s\n❯ \033[2mcheck the progress\033[0m\n%s\n' "$rule" "$rule"
@@ -115,6 +133,15 @@ read_input() {
 stty -icanon -echo -icrnl min 1 time 0
 [ ! -f .fake-late ] || /bin/sleep 1
 [ -f .fake-quiet ] || empty_box
+if [ -f .fake-draft ]; then
+  /bin/sleep 1
+  box 'a draft'
+  read -r draft < .fake-draft
+  if [ "$draft" != stay ]; then
+    /bin/sleep 1.5
+    empty_box
+  fi
+fi
 buffer=''
 while :; do
   # The `x` keeps a newline at the end of the input.

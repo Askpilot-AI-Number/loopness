@@ -16,14 +16,12 @@
 //!
 //! The functions of the rows take values, so their tests need no tmux.
 
-use crate::agentcli::{STATE, WAITING};
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
-use crate::review::parts::{self, PARTS, State, Step};
-use crate::session::reviewer::{CAUSE, COMPLETE, FOLDER, LEAD, MODE, PART};
+use crate::review::parts::{self, PARTS, PartPanes, State, Step};
+use crate::session::reviewer::{CAUSE, COMPLETE, FOLDER, MODE};
 use crate::session::{self, BOX, layout, named_panes};
 use crate::ui::dialog::{Event, events};
 use anyhow::{Context, Result};
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -150,13 +148,9 @@ fn result(step: &Step) -> String {
 }
 
 /// The rows of the box. `state` is `state.json` of the review folder (None before parts mode, and
-/// in solo mode). `parts`: the pane and the state of each part pane that is open.
-pub fn rows(
-    lead: &Lead,
-    state: Option<&State>,
-    parts: &BTreeMap<String, (PaneId, String)>,
-    now: u64,
-) -> Vec<Row> {
+/// in solo mode), with each part as it is now (`parts::live`). `parts`: the pane and the state of each
+/// part pane that is open.
+pub fn rows(lead: &Lead, state: Option<&State>, parts: &PartPanes, now: u64) -> Vec<Row> {
     let waits_for_parts = state.is_some_and(|state| parts_open(state, parts));
     let mut out = vec![lead_row(lead, waits_for_parts).target(lead.pane.as_ref())];
     if lead.mode == "solo" {
@@ -189,7 +183,7 @@ fn step_of(state: &State, name: &str) -> Step {
 }
 
 /// True while the gate runs, a part waits or runs, or a part pane is busy.
-fn parts_open(state: &State, parts: &BTreeMap<String, (PaneId, String)>) -> bool {
+fn parts_open(state: &State, parts: &PartPanes) -> bool {
     PARTS
         .iter()
         .any(|part| matches!(step_of(state, part).status.as_str(), "waiting" | "running"))
@@ -324,11 +318,7 @@ pub fn render(rows: &[Row], width: usize, frame: usize, color: bool) -> Vec<Stri
 
 /// The lead, the state of the review and the part panes of the lead `name`, from tmux and the
 /// files.
-fn read(
-    tmux: &Tmux,
-    session: &str,
-    name: &str,
-) -> (Lead, Option<State>, BTreeMap<String, (PaneId, String)>) {
+fn read(tmux: &Tmux, session: &str, name: &str) -> (Lead, Option<State>, PartPanes) {
     let mut lead = Lead::default();
     let mut folder = String::new();
     if let Some(pane) = named_panes(tmux, session)
@@ -353,27 +343,16 @@ fn read(
         folder = option(FOLDER);
         lead.pane = Some(pane.id);
     }
-    let state = (!folder.is_empty())
-        .then(|| parts::load_state(Path::new(&folder)))
-        .flatten();
-    let parts = tmux
-        .panes(session, &[PART, LEAD, STATE, WAITING])
-        .map(|panes| {
-            panes
-                .into_iter()
-                .filter(|pane| !pane.options[0].is_empty() && pane.options[1] == name)
-                .map(|pane| {
-                    let state = if !pane.dead && pane.options[3] == "1" {
-                        "waiting".to_string()
-                    } else {
-                        pane.options[2].clone()
-                    };
-                    (pane.options[0].clone(), (pane.id, state))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    (lead, state, parts)
+    let panes: PartPanes = parts::part_panes(tmux, session, name)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let folder = Path::new(&folder);
+    let state = (!folder.as_os_str().is_empty())
+        .then(|| parts::load_state(folder))
+        .flatten()
+        .map(|state| parts::live(folder, state, &panes));
+    (lead, state, panes)
 }
 
 /// Give the box pane `pane` the height `rows`. A minimized box and a box in a zoomed window keep their

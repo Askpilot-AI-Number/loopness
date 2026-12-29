@@ -673,6 +673,18 @@ pub(crate) fn takes_text(cli: &Cli, escaped: &str) -> bool {
         && input_state_escaped(&cli.screen, escaped) == InputState::Submitted
 }
 
+/// True when the pane with the screen `escaped` takes a text for the full `settle_ms` of its CLI: after
+/// its input line, a CLI can still ask a question. `since` has the time of the first such screen. A
+/// screen that does not take a text starts the time again.
+pub(crate) fn settled(cli: &Cli, escaped: &str, since: &mut Option<Instant>) -> bool {
+    if !takes_text(cli, escaped) {
+        *since = None;
+        return false;
+    }
+    let start = since.get_or_insert_with(Instant::now);
+    start.elapsed() >= Duration::from_millis(cli.screen.settle_ms)
+}
+
 /// Wait until the input line of the CLI `cli` of `pane` shows, then type `text`, or the call of
 /// `/loopness-init` with no `text`. Type nothing while a dialog shows. After its input line, a CLI
 /// can still ask a question for `settle_ms` of its screen: type only after that time. Stop when the
@@ -689,19 +701,14 @@ fn type_when_ready(pane: &str, cli: &str, text: Option<&str>) -> Result<bool> {
         str::to_string,
     );
     let limit = reviewer::seconds(ENV_FIRST_RUN_TIMEOUT, FIRST_RUN_TIMEOUT);
-    let settle = Duration::from_millis(entry.screen.settle_ms);
     let start = Instant::now();
-    let mut ready_at: Option<Instant> = None;
+    let mut since = None;
     while start.elapsed().as_secs_f64() < limit {
         std::thread::sleep(Duration::from_millis(500));
         let Ok(escaped) = tmux.capture_escaped(&pane) else {
             return Ok(false);
         };
-        if !takes_text(entry, &escaped) {
-            ready_at = None;
-            continue;
-        }
-        if ready_at.get_or_insert_with(Instant::now).elapsed() >= settle {
+        if settled(entry, &escaped, &mut since) {
             tmux.send_text(&pane, &text)?;
             std::thread::sleep(Duration::from_millis(300));
             tmux.send_enter(&pane)?;

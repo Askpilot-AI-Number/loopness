@@ -1,5 +1,15 @@
 # Changelog
 
+## Not released
+
+- A new Codex pane takes its first message. With some models, for example `gpt-6.3-astra`, Codex shows moving dots in its empty input line for about 16 seconds. Before, Loopness read the dots as your text: `loopness send` gave the exit code 4, and a review part got `error: the prompt did not arrive (send exit 4)` (SC612 to SC614).
+- `loopness pane open`, `loopness reviewer open` and the start of a review part say that a CLI is ready only when its input line is empty for the full start time. Before, a text in the input line was ready too (SC615, SC616).
+- When a review part has an error and you send its prompt by hand, the review goes on with that part. The review box and `loopness review status` show `running`, the runner waits for the part, and `PARTS DONE` has its findings. Before, the part stayed `error` until the review closed (SC617 to SC620).
+- A review part that wrote its complete findings gives these findings, also after an error or a timeout (SC621).
+- `loopness review status` says `1 finding`, not `1 findings`.
+- Loopness knows the screen "Sign in with your Mistral account" of Mistral Vibe. It types nothing into it: `loopness send` gives the exit code 4 (SC622).
+- In your own catalog file, `[clis.screen]` has the new optional key `decoration`: the characters that a CLI draws in its empty input line (SC612).
+
 ## 0.7.1 — 2026-12-25
 
 - The board does not lose a message to the Architect any more. When the input line of the Architect has your text, when its pane waits for you, or when it has no pane, the message waits. The board tries again each 5 seconds, also after a stop and a start of the session, until the Architect gets the message or until it is not true any more. Before, the board sent `CHECKS PASSED`, `MERGED`, `COMMITTED` and `REVIEWER IDLE` 1 time only (SC598 to SC603, SC605).

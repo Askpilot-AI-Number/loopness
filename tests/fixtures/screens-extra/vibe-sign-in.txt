@@ -1,0 +1,50 @@
+
+  ⡠⣒⠄  ⡔⢄⠔⡄   Mistral Vibe v3.2.7
+ ⢸⠸⣀⡔⢉⠱⣃⡢⣂⡣   Mistral 5 Nano (Preview)[high] · Free
+  ⠉⠒⠣⠤⠵⠤⠬⠮⠆   Type /help for more information
+
+
+
+> Run exactly this 1 shell command with your shell tool, 1 time, with no change and nothing added, then reply with its output only. If the tool call
+  is refused, reply REFUSED. The command: loopness exec sh -c 'd=$(mktemp -d) && echo "$d" ; rm
+  -rf "$d"'
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+⏵ Ran 1 command, thought
+
+  PROBE-OK 4 args: exec sh -c d=$(mktemp -d) && echo "$d" ; rm -rf "$d"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                                                             ⌕ search
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Sign in with your Mistral account                                                                                                                  │
+│                                                                                                                                                    │
+│ Legacy Vibe API keys are retiring — press Enter to sign in with your Mistral account.                                                              │
+│                                                                                                                                                    │
+│  Sign in now — Sign in with your browser or device code                                                                                            │
+│                                                                                                                                                    │
+│ Enter sign in  Ctrl+C quit                                                                                                                         │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+/work/shop/api                                                 usage ▋      10% · ctx ▏      10.9k/400k

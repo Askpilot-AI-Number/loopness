@@ -32,6 +32,22 @@ struct Shop {
     server: TmuxServer,
 }
 
+/// The process IDs of a program that is paused. It continues at the drop, also after a failure.
+struct Paused(Vec<String>);
+
+impl Paused {
+    fn signal(&self, name: &str) {
+        let status = process::status(Command::new("kill").arg(name).args(&self.0));
+        assert!(status.unwrap().success(), "kill {name} {:?}", self.0);
+    }
+}
+
+impl Drop for Paused {
+    fn drop(&mut self) {
+        self.signal("-CONT");
+    }
+}
+
 impl Shop {
     /// The session of the project with the services and the config text `extra`, in a window of
     /// 200 x 50. Each service is a git repository with a change of 3 lines and the gate `GATE`.
@@ -292,6 +308,19 @@ impl Shop {
 
     fn workspace(&self) -> Value {
         serde_json::from_str(&read(&self.sandbox.path(WORKSPACE))).unwrap()
+    }
+
+    /// Pause the runner of the review `folder` until the caller drops the result.
+    fn pause_runner(&self, folder: &str) -> Paused {
+        let run = format!("review run {}", self.folder(folder).display());
+        let mut ps = Command::new("ps");
+        let list = text(&process::output(ps.args(["-A", "-ww", "-o", "pid=,args="])).unwrap());
+        let ids = list.lines().filter(|line| line.contains(&run));
+        let ids = ids.map(|line| line.split_whitespace().next().unwrap().to_string());
+        let paused = Paused(ids.collect());
+        assert!(!paused.0.is_empty(), "{list}");
+        paused.signal("-STOP");
+        paused
     }
 
     /// Change each pane of the kind `kind` in the workspace of a session that stopped.
@@ -734,6 +763,76 @@ fn sc528_the_state_at_the_stop() {
 }
 
 #[test]
+fn sc621_the_complete_file_wins() {
+    let shop = Shop::parts(&["api"], "");
+    shop.open_reviewer("api");
+    shop.review("api", "r1", "correctness");
+    let lead = "codereview-api";
+    let parts = ["scenarios", "tests", "security"];
+    for part in parts {
+        shop.status("r1", part, "running");
+        shop.session(&format!("{lead}-{part}"), &format!("P-{part}"), "idle");
+    }
+    shop.session(lead, "L1", "idle");
+    shop.status("r1", "gate", "green");
+    shop.stop();
+    shop.runner_ended("r1");
+    shop.change_state("r1", |state| {
+        state["steps"]["scenarios"] =
+            json!({"status": "error", "detail": "no prompt", "started": 100, "ended": 100});
+        state["steps"]["tests"] =
+            json!({"status": "timeout", "detail": "no result", "started": 100, "ended": 130});
+    });
+    shop.result("r1", "scenarios", 2);
+    shop.result("r1", "tests", 1);
+    // `review status` with no session and no runner.
+    let file = shop.folder("r1").join("state.json");
+    let state = read(&file);
+    let status = shop.run(lead, &["review", "status", "r1"]);
+    assert!(
+        status.contains("  scenarios    done, 2 findings\n"),
+        "{status}"
+    );
+    assert!(
+        status.contains("  tests        done, 1 finding\n"),
+        "{status}"
+    );
+    assert_eq!(read(&file), state);
+
+    // The box, before the runner writes the state: it waits for the lock.
+    let lock = shop.lock("r1");
+    shop.start();
+    let review_box = shop.review_box(lead);
+    wait_for(&shop.server.tmux, &review_box, "scenarios   2 findings");
+    let screen = wait_for(
+        &shop.server.tmux,
+        &review_box,
+        "tests       1 finding · 0:30",
+    );
+    assert!(!screen.contains("2 findings ·"), "{screen}");
+    assert_eq!(shop.step("r1", "scenarios")["status"], "error");
+    lock.unlock().unwrap();
+
+    shop.status("r1", "scenarios", "done");
+    shop.status("r1", "tests", "done");
+    assert_eq!(shop.step("r1", "scenarios")["findings"], 2);
+    assert_eq!(shop.step("r1", "tests")["ended"], 130);
+    shop.result("r1", "security", 0);
+    shop.shows(
+        lead,
+        "; scenarios 2 findings; tests 1 findings; security 0 findings.",
+    );
+    // Each part started 1 time only, before the stop, and it gets no message.
+    let log = read(&shop.folder("r1").join("runner.log"));
+    for part in ["scenarios", "tests"] {
+        let start = format!("{part}: started in %");
+        assert_eq!(log.matches(&start).count(), 1, "{log}");
+        let screen = shop.screen(&format!("{lead}-{part}"));
+        assert!(!screen.contains("got:"), "{screen}");
+    }
+}
+
+#[test]
 fn sc529_a_scheduled_close() {
     let shop = Shop::new(&["api"], "");
     shop.open_reviewer("api");
@@ -999,10 +1098,15 @@ fn sc532_the_runner_of_a_session_that_stopped() {
     until("the message", || message.exists());
     assert!(read(&message).starts_with("PARTS DONE"));
     assert!(!shop.screen(lead).contains("got:"), "{}", shop.screen(lead));
+    // The old runner waits for the input line of the lead. It is paused during the restart, so the
+    // next pane that it reads is the new pane of the lead, with the same ID.
+    let paused = shop.pause_runner("r1");
     shop.stop();
     // The CLI of the lead shows its input line after 1 second.
     shop.fake(".fake-late", true);
     shop.start();
+    assert_eq!(shop.pane(lead), pane);
+    drop(paused);
     shop.shows(lead, "security 2 findings");
     until("the end of the message", || !message.exists());
     sleep(Duration::from_secs(1));
@@ -1010,6 +1114,9 @@ fn sc532_the_runner_of_a_session_that_stopped() {
     assert_eq!(shop.gate_runs().len(), 2);
     let log = read(&shop.folder("r1").join("runner.log"));
     assert!(!log.contains("error"), "{log}");
+    // The new runner gave the lead the message, not the old runner.
+    assert_eq!(log.matches("runner: the session ended").count(), 2, "{log}");
+    assert!(!log.contains("runner: the review is complete"), "{log}");
     assert!(
         log.contains("codereview-api: Claude Code is ready."),
         "{log}"
