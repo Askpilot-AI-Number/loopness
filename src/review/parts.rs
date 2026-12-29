@@ -954,16 +954,17 @@ impl Runner {
     /// cannot type it again, and the person or the CLI submits it. When the session ends first, the
     /// message stays in the review folder.
     fn tell_lead(&self, text: &str) {
-        let mut code = self.send(RUNNER, &self.review.lead, text);
-        for _ in 1..MESSAGE_TRIES {
-            if code == 0 || code == 3 || self.stopped() {
-                break;
-            }
-            std::thread::sleep(Duration::from_secs_f64(3.0 * poll()));
+        let mut code = 0;
+        for _ in 0..MESSAGE_TRIES {
+            // Also before the first try: in `wait_for_lead`, the session can end and start again.
             if self.ended() {
                 return;
             }
             code = self.send(RUNNER, &self.review.lead, text);
+            if code == 0 || code == 3 || self.stopped() {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs_f64(3.0 * poll()));
         }
         let _ = std::fs::remove_file(self.folder.join(MESSAGE_FILE));
         self.log(&format!(
