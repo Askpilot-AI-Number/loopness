@@ -456,7 +456,7 @@ fn sc525_a_reviewer_in_solo_mode() {
     assert_eq!(shop.geometry(), before);
 
     let list = shop.run("architect", &["reviewer", "list"]);
-    assert!(list.contains("Reviewers: 1 of 3"), "{list}");
+    assert!(list.contains("Reviewers: 1\n"), "{list}");
     assert!(list.contains("codereview-api  services: api"), "{list}");
     assert!(list.contains("open: 5 min  review in work"), "{list}");
     shop.run("api", &["send", "codereview", "FIXED api: done"]);
@@ -714,13 +714,15 @@ fn sc528_a_review_in_parts_mode_that_ran_at_the_stop() {
 
 #[test]
 fn sc528_the_state_at_the_stop() {
-    let shop = Shop::parts(&["api"], "part_limit = 1\n");
+    let shop = Shop::parts(&["api"], "");
+    // The gate runs at the stop, so `correctness` waits.
+    write(&shop.sandbox.path("work/shop/wait"), "");
     shop.open_reviewer("api");
-    shop.review("api", "r1", "correctness,scenarios");
+    shop.review("api", "r1", "scenarios,security");
     let tests = "codereview-api-tests";
-    let security = "codereview-api-security";
+    let correctness = "codereview-api-correctness";
     shop.status("r1", "tests", "running");
-    shop.status("r1", "gate", "green");
+    until("the gate", || shop.gate_runs() == ["start"]);
     shop.session(tests, "P-tests", "busy");
     shop.stop();
     shop.runner_ended("r1");
@@ -737,8 +739,7 @@ fn sc528_the_state_at_the_stop() {
 
     lock.unlock().unwrap();
 
-    // The limit is 1 part: the complete part does not count.
-    shop.status("r1", "security", "running");
+    shop.status("r1", "correctness", "running");
     assert_eq!(shop.step("r1", "tests")["status"], "done");
     assert_eq!(shop.option(tests, "@loopness-review-continue"), "");
     let screen = shop.screen(tests);
@@ -750,15 +751,15 @@ fn sc528_the_state_at_the_stop() {
     shop.stop();
     let mut workspace = shop.workspace();
     let panes = workspace["panes"].as_array_mut().unwrap();
-    panes.retain(|pane| pane["name"] != security);
+    panes.retain(|pane| pane["name"] != correctness);
     write(&shop.sandbox.path(WORKSPACE), &workspace.to_string());
     shop.start();
     let folder = shop.folder("r1").display().to_string();
-    let prompt = format!("got: /codereview part security {folder}");
-    shop.shows(security, &prompt);
-    shop.status("r1", "security", "running");
+    let prompt = format!("got: /codereview part correctness {folder}");
+    shop.shows(correctness, &prompt);
+    shop.status("r1", "correctness", "running");
     assert!(!shop.screen("codereview-api").contains("PARTS DONE"));
-    shop.result("r1", "security", 0);
+    shop.result("r1", "correctness", 0);
     shop.shows("codereview-api", "got: PARTS DONE");
 }
 
@@ -863,31 +864,102 @@ fn sc529_a_scheduled_close() {
 }
 
 #[test]
-fn sc530_the_limit_of_the_reviewers() {
-    let shop = Shop::new(&["api", "app", "bot", "web"], "");
-    for service in ["api", "app", "bot"] {
+fn sc530_each_reviewer_comes_back() {
+    let shop = Shop::parts(&["api", "app", "bot", "web"], "");
+    let services = ["api", "app", "bot"];
+    let parts = ["correctness", "security"];
+    for service in services {
         shop.open_reviewer(service);
+        shop.review(service, service, "scenarios,tests");
+    }
+    for service in services {
+        for part in parts {
+            shop.status(service, part, "running");
+            let agent = format!("codereview-{service}-{part}");
+            shop.session(&agent, &format!("P-{service}-{part}"), "busy");
+        }
     }
 
     shop.stop();
     shop.start();
 
     let list = shop.run("architect", &["reviewer", "list"]);
-    assert!(list.contains("Reviewers: 3 of 3"), "{list}");
-    for service in ["api", "app", "bot"] {
+    assert!(list.contains("Reviewers: 3\n"), "{list}");
+    for service in services {
         let review_box = shop.review_box(&format!("codereview-{service}"));
         let title = shop.server.tmux.pane_option(&review_box, "@loopness-title");
         let wanted = format!("REVIEW: {} · Claude Code", service.to_uppercase());
         assert_eq!(title.unwrap(), Some(wanted));
+        for part in parts {
+            let agent = format!("codereview-{service}-{part}");
+            shop.shows(&agent, &format!("got: {CONTINUE}"));
+            assert_eq!(shop.step(service, part)["status"], "running");
+        }
     }
-    let output = shop.command("architect", &["reviewer", "open", "web"]);
-    let output = process::output(&mut { output }).unwrap();
-    assert_eq!(output.status.code(), Some(2));
+    let output = shop.run("architect", &["reviewer", "open", "web"]);
     assert!(
-        text(&output).contains("the limit of 3 reviewers is reached"),
-        "{}",
-        text(&output)
+        output.contains("Opened: the reviewer `codereview-web` for web."),
+        "{output}"
     );
+}
+
+#[test]
+fn sc631_12_parts_at_the_same_time() {
+    let services = ["api", "app", "bot"];
+    // The old key has no effect.
+    let shop = Shop::parts(&services, "part_limit = 6\n");
+    let parts = ["correctness", "scenarios", "tests", "security"];
+    // Each review starts while the parts of the reviews before work.
+    for service in services {
+        shop.open_reviewer(service);
+        shop.review(service, service, "");
+        for part in parts {
+            shop.status(service, part, "running");
+            // The hook of the CLI gives the state of a part that works.
+            let agent = format!("codereview-{service}-{part}");
+            shop.set(&agent, "@loopness-state", "busy");
+        }
+        assert_eq!(shop.step(service, "gate")["status"], "green");
+    }
+
+    for service in services {
+        for part in parts {
+            assert_eq!(shop.step(service, part)["status"], "running");
+        }
+    }
+}
+
+#[test]
+fn sc635_a_restore_with_no_space_for_a_box() {
+    let shop = Shop::parts(&["api", "web"], "");
+    for service in ["api", "web"] {
+        shop.open_reviewer(service);
+        shop.review(service, service, "correctness,scenarios,tests");
+        shop.status(service, "security", "running");
+        shop.session(&format!("codereview-{service}-security"), service, "busy");
+    }
+    shop.stop();
+
+    // The window gets small directly before the first box: it has space for 1 box (tmux 3.7c).
+    let first_box = "*split-window*'sh -c :'*";
+    let small = "resize-window -t =shop:agents -x 3 -y 4";
+    shop.sandbox.tmux_before(first_box, small);
+
+    let screen = shop.start();
+
+    let note =
+        "codereview-web: the window has no space for the review box. The review works with no box.";
+    assert!(screen.contains(note), "{screen}");
+    assert_eq!(screen.matches("no space for").count(), 1, "{screen}");
+    assert!(shop.find("codereview-api", true).is_some());
+    assert!(shop.find("codereview-web", true).is_none());
+    for service in ["api", "web"] {
+        let lead = format!("codereview-{service}");
+        assert_eq!(shop.window(&lead), lead);
+        shop.shows(&format!("{lead}-security"), &format!("got: {CONTINUE}"));
+    }
+    let list = shop.run("architect", &["reviewer", "list"]);
+    assert!(list.contains("Reviewers: 2\n"), "{list}");
 }
 
 #[test]
@@ -1529,19 +1601,20 @@ fn sc535_a_review_folder_with_wrong_values() {
 }
 
 #[test]
-fn sc534_the_part_limit_after_a_restore() {
+fn sc534_no_part_waits_for_a_part_of_a_different_review() {
+    // The old key has no effect.
     let shop = Shop::parts(&["api", "web"], "part_limit = 1\n");
-    let skip = "correctness,scenarios,tests";
     shop.open_reviewer("api");
     shop.open_reviewer("web");
-    shop.review("api", "r1", skip);
+    shop.review("api", "r1", "correctness,scenarios,tests");
+    shop.status("r1", "gate", "green");
     shop.status("r1", "security", "running");
-    let (first, second) = ("codereview-api-security", "codereview-web-security");
+    let (first, second) = ("codereview-api-security", "codereview-web-correctness");
     shop.session(first, "P1", "busy");
-    shop.review("web", "r2", skip);
-    shop.status("r2", "gate", "green");
-    assert_eq!(shop.step("r2", "security")["status"], "waiting");
-    assert!(shop.find(second, false).is_none());
+    write(&shop.sandbox.path("work/shop/wait"), "");
+    shop.review("web", "r2", "scenarios,tests,security");
+    until("the gate of web", || shop.gate_runs().len() == 2);
+    assert_eq!(shop.step("r2", "correctness")["status"], "waiting");
     shop.stop();
     // The part does not get its message: its CLI shows a dialog.
     shop.fake(".fake-dialog", true);
@@ -1549,21 +1622,17 @@ fn sc534_the_part_limit_after_a_restore() {
     shop.start();
 
     shop.shows(first, "enter to confirm");
-    sleep(Duration::from_secs(2));
-    assert_eq!(shop.option(first, "@loopness-state"), "idle");
+    until("the gate of web again", || shop.gate_runs().len() == 3);
     assert!(shop.find(second, false).is_none());
+    // The CLI of the first part keeps its dialog, and a new CLI has none.
     shop.fake(".fake-dialog", false);
-    // The hook of the CLI gives the state when the CLI takes the message.
-    shop.set(first, "@loopness-state", "busy");
+    std::fs::remove_file(shop.sandbox.path("work/shop/wait")).unwrap();
+    shop.shows(second, "got: /codereview part correctness");
+    shop.status("r2", "correctness", "running");
+    assert_eq!(shop.option(first, "@loopness-review-continue"), "1");
     let pane = shop.pane(first);
     shop.server.raw(&["respawn-pane", "-k", "-t", &pane.0]);
     shop.shows(first, &format!("got: {CONTINUE}"));
-    sleep(Duration::from_secs(1));
-    assert!(shop.find(second, false).is_none());
-    shop.result("r1", "security", 0);
-    shop.status("r1", "security", "done");
-    shop.set(first, "@loopness-state", "idle");
-    shop.status("r2", "security", "running");
 }
 
 #[test]

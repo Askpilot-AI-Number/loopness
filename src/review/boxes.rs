@@ -226,6 +226,8 @@ fn solo_note(cause: &str) -> Row {
 fn gate_row(gate: &Step, now: u64) -> Row {
     match gate.status.as_str() {
         "" => Row::new("gate", "waiting", Color::Gray),
+        // The gate waits for a free place: its time did not start.
+        "running" if !gate.detail.is_empty() => Row::new("gate", gate.detail.as_str(), Color::Gray),
         "running" => Row::new(
             "gate",
             format!("running{}", elapsed(gate, now)),

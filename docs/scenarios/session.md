@@ -104,3 +104,15 @@ When a person starts `loopness` in a terminal with no `LOOPNESS_TMUX_CONFIG`
 Then the terminal shows the session, and the session has no `LOOPNESS_TMUX_CONFIG`
 And `loopness` in a pane of its own server changes the session of the client, and it starts no nested client
 And that `loopness` ends with the exit code 0
+
+### SC632 — The old limits of the reviewers
+
+A `loopness.toml` of version 0.7.1 or earlier can have `limit` and `part_limit` in `[reviewers]`. They have no effect now.
+
+Given `limit = 1` and `part_limit = 1` in `[reviewers]`
+When a person starts the session with `loopness`
+Then the session starts with the exit code 0, and the output has 1 note: `` `limit` and `part_limit` of [reviewers] in loopness.toml have no effect now. You can remove them. ``
+And with only 1 of the keys, the note names only that key: `` `limit` of [reviewers] in loopness.toml has no effect now. You can remove it. ``
+And reviewers for 2 services open
+And a second `loopness` that attaches to the session, `loopness --stop` and `loopness reviewer list` give no note
+And the start of a session that comes back gives the note too

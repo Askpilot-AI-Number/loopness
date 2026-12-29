@@ -14,6 +14,9 @@
 - Your own permission rules stay. For Antigravity CLI, Loopness reads your `allow`, `ask` and `deny` rules and gives them together with its own. It never writes your file (SC626).
 - Run `loopness update` after the installation: it writes the new rules file of Codex, and the `AGENTS.md` blocks tell each agent the form of a `loopness` command that runs with no question (SC629).
 - In your own catalog file, a CLI has the new optional key `rule_forms`. `[clis.settings]` has the new optional keys `permissions` and `person_settings`, and `[clis.start]` has `allow` and `env`. Your lists `allow` and `allow_architect` of version 0.7.1 keep their effect. A `[clis.rules]` with no list now gets the common list (SC627).
+- **No limit of the reviews.** The Architect can open a reviewer for each service at the same time, and each review part starts as soon as it can. `limit` and `part_limit` of `[reviewers]` in `loopness.toml` have no effect now: you can remove them. The start of a session tells you when they are there. `loopness reviewer list` starts with `Reviewers: 2`, not `Reviewers: 2 of 3` (SC630 to SC632). Run `loopness update`: the skill `delegate` tells the Architect the new rule.
+- A review starts also when the window has no space for its box. Before, `loopness reviewer open` gave an error, and the hidden window of the reviewer stayed. A session with such a review comes back too (SC634, SC635).
+- **The gates wait for each other.** The new key `gate_limit` of `[reviewers]` is the most gates of your computer that run their tests at the same time, in all your projects. The default is 2, and 0 turns the queue off. The review box, `loopness review status` and `loopness review wait-gate` tell when a gate waits. The wait does not count in the time of the gate or of a review part, and it gives no `REVIEWER IDLE` (SC636 to SC641).
 
 ## 0.7.1 — 2026-12-25
 

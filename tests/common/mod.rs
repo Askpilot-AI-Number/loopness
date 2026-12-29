@@ -157,10 +157,11 @@ mod unix {
     use loopness::detect::program;
     use loopness::mux::{Mux, PaneId, Tmux};
     use loopness::process;
+    use std::io::{BufRead, BufReader, Read};
     use std::os::fd::OwnedFd;
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Output, Stdio};
+    use std::process::{Child, ChildStderr, Command, Output, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
     use std::{env, fs, thread};
@@ -521,6 +522,44 @@ mod unix {
             "{}/tests/fixtures/fake-agent.sh",
             env!("CARGO_MANIFEST_DIR")
         )
+    }
+
+    /// The tests command of the queue of the gates (`docs/scenarios/gate.md`): it adds a line to
+    /// `../starts`, and it runs until the file `../$GO` exists (`../go` with no `GO`). `../$GO.pid` has its
+    /// process ID. It ends when the sandbox is gone.
+    pub const UNTIL_GO: &str = "echo $$ > \"../${GO:-go}.pid\"; echo start >> ../starts; \
+        while [ ! -e \"../${GO:-go}\" ]; do sleep 0.1 || exit 1; done; echo '1 passed'";
+
+    /// A `loopness gate` that runs.
+    pub struct Gate {
+        child: Child,
+        errors: BufReader<ChildStderr>,
+    }
+
+    impl Gate {
+        /// The next line of its error output. Empty: the gate ended.
+        pub fn line(&mut self) -> String {
+            let mut line = String::new();
+            self.errors.read_line(&mut line).expect("read the gate");
+            line
+        }
+
+        /// Kill it with `kill -9`.
+        pub fn kill(mut self) {
+            self.child.kill().expect("kill the gate");
+            self.child.wait().expect("wait for the gate");
+        }
+
+        /// Wait for its end. The result is its exit code, its output and the rest of its error output.
+        pub fn end(mut self) -> (i32, String, String) {
+            let mut errors = String::new();
+            self.errors
+                .read_to_string(&mut errors)
+                .expect("read the gate");
+            let output = self.child.wait_with_output().expect("wait for the gate");
+            let text = String::from_utf8_lossy(&output.stdout).into_owned();
+            (output.status.code().unwrap_or(-1), text, errors)
+        }
     }
 
     /// Wait until the screen of the pane shows `text`, and give the screen. Stop the test after
@@ -894,6 +933,54 @@ esac"#;
                     .stdin(Stdio::null()),
             )
             .expect("run loopness")
+        }
+
+        /// Start `loopness gate ARGS` in `folder` with the variables `env`, and do not wait for its end.
+        /// A check that does not end stops after 2 minutes: then the test fails and does not hang.
+        pub fn start_gate(&self, folder: &str, env: &[(&str, &str)], args: &[&str]) -> Gate {
+            let mut command = self.command(env!("CARGO_BIN_EXE_loopness"));
+            command
+                .current_dir(self.path(folder))
+                .env("LOOPNESS_AGENT", "a-gate-of-a-test")
+                .env("LOOPNESS_GATE_TIMEOUT", "120")
+                .envs(env.iter().copied())
+                .arg("gate")
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let mut child = process::start(&mut command).expect("start the gate");
+            let errors = BufReader::new(child.stderr.take().expect("the error output"));
+            Gate { child, errors }
+        }
+
+        /// Add the text `extra` to the config of the project `name`.
+        pub fn add_config(&self, name: &str, extra: &str) {
+            let path = self.path(&format!("work/{name}/.loopness/loopness.toml"));
+            write(&path, &format!("{}\n{extra}", super::read(&path)));
+        }
+
+        /// The number of starts of [`UNTIL_GO`] in the project `name`.
+        pub fn starts(&self, name: &str) -> usize {
+            fs::read_to_string(self.path(&format!("work/{name}/starts")))
+                .map_or(0, |text| text.lines().count())
+        }
+
+        /// Make the project `blog` with the service `db`: a git repository with a changed file, and
+        /// the tests command [`UNTIL_GO`]. `extra` is the end of its config.
+        pub fn blog(&self, extra: &str) {
+            self.project("blog", &["db"]);
+            self.link("sleep");
+            let file = self.path("work/blog/db/a.txt");
+            self.repository("work/blog/db");
+            write(&file, "1\n");
+            self.git("work/blog/db", &["add", "-A"]);
+            self.git("work/blog/db", &["commit", "--quiet", "-m", "first"]);
+            write(&file, "one\n");
+            let set = ["service", "set", "db", "--tests", UNTIL_GO];
+            let output = self.loopness("work/blog", &set);
+            assert!(output.status.success(), "{output:?}");
+            self.add_config("blog", extra);
         }
 
         /// Make `folder` a new git repository.

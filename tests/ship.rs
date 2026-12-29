@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Sandbox, Terminal, TmuxServer, read, wait_for, write};
+use common::{Sandbox, Terminal, TmuxServer, UNTIL_GO, read, wait_for, write};
 use loopness::board::{Board, Status};
 use loopness::mux::{Mux, PaneId};
 use loopness::process;
@@ -2645,6 +2645,57 @@ fn not_stuck(sandbox: &Sandbox, server: &TmuxServer, what: &str) {
     sleep(TWO_READS);
     assert!(!board_screen(server).contains("idle for"), "{what}");
     assert!(!to_architect(sandbox).contains("REVIEWER IDLE"), "{what}");
+}
+
+#[test]
+fn sc638_the_wait_costs_no_idle_time() {
+    let sandbox = project(&["api"], "person");
+    sandbox.link("sleep");
+    let set = ["service", "set", "api", "--tests", UNTIL_GO];
+    success(&sandbox.loopness("work/shop", &set));
+    sandbox.add_config("shop", "[reviewers]\nidle_minutes = 1\ngate_limit = 1\n");
+    let server = review_session(&sandbox, &["api"]);
+    let first = sandbox.start_gate("work/shop", &[("GO", "first")], &["api"]);
+    until("the first gate", || sandbox.starts("shop") == 1);
+    let env = [
+        ("LOOPNESS_AGENT", "codereview-api"),
+        ("LOOPNESS_TMUX_SOCKET", server.name.as_str()),
+        ("LOOPNESS_TMUX_CONFIG", "/dev/null"),
+    ];
+    let mut own = sandbox.start_gate("work/shop", &env, &["api"]);
+    assert!(own.line().contains("waits for a free place"));
+    let lead = cli_pane(&server, "codereview-api");
+    let waited = || {
+        let value = server.tmux.pane_option(&lead, "@loopness-gate-waited");
+        value.unwrap().unwrap_or_default()
+    };
+    until("the time of the wait", || !waited().is_empty());
+
+    // The reviewer waits for its gate, and its last turn ended long ago.
+    idle(&server, "api", 40);
+    idle(&server, "codereview-api", 30);
+
+    not_stuck(&sandbox, &server, "the gate waits");
+    write(&sandbox.path("work/shop/first"), "");
+    assert_eq!(first.end().0, 0);
+    until("the gate of the reviewer", || sandbox.starts("shop") == 2);
+    // The idle time starts again at the end of the wait.
+    not_stuck(&sandbox, &server, "the gate runs");
+    let end = waited();
+    sleep(Duration::from_secs(2));
+    assert_eq!(waited(), end, "no time after the wait");
+    let set = |value: u64| {
+        let value = value.to_string();
+        let set = server
+            .tmux
+            .set_pane_option(&lead, "@loopness-gate-waited", &value);
+        set.unwrap();
+    };
+    set(ago(2));
+    let line = idle_line("api", 2);
+    until(&line, || to_architect(&sandbox).contains(&line));
+    write(&sandbox.path("work/shop/go"), "");
+    assert_eq!(own.end().0, 0);
 }
 
 fn new_board(sandbox: &Sandbox, server: &TmuxServer, between: impl FnOnce()) {

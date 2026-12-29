@@ -9,16 +9,18 @@
 
 use super::crap::{self, Change};
 use super::forms::{self, Location, Place};
+use super::queue;
 use crate::catalog;
 use crate::config::{Exec, Service};
 use crate::exec;
 use crate::output;
 use crate::process;
-use crate::session;
+use crate::session::{self, Project};
 use crate::statefile;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -117,6 +119,17 @@ struct Run {
     stopped: bool,
 }
 
+/// The place in the queue of a gate with the checks `selected` (`queue::place`). None: the gate runs no
+/// tests of `service`.
+fn place(project: &Project, service: &Service, selected: &[&str]) -> Result<Option<File>> {
+    let checks = &service.checks;
+    let coverage = checks.coverage.is_some() && checks.coverage_report.is_some();
+    if !selected.contains(&"tests") || (checks.tests.is_none() && !coverage) {
+        return Ok(None);
+    }
+    queue::place(project, &service.name)
+}
+
 /// `loopness gate SERVICE [--base REF] [--only CHECKS] [--out DIR] [--json]`. The result is the
 /// exit code of the verdict.
 pub fn run(
@@ -144,6 +157,8 @@ pub fn run(
     let folder = project.service_folder(service)?;
     let (start, prefix) = git_ready(&folder, base)?;
     container_runs(service)?;
+    // The place stays until the end of the gate. The wait for it is not in the time of the gate.
+    let _place = place(&project, service, &selected)?;
     let clock = Instant::now();
     let (changed, new, deleted) =
         changed(&folder, &start, service.checks.coverage_report.as_deref())?;

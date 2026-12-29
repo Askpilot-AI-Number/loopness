@@ -130,3 +130,12 @@ Then the command works: a hidden model of the cache and a model of the catalog a
 And `loopness model api` shows `gpt-5.6-terra`, and `loopness model web` shows `gpt-mine`
 And the popup of an agent on Claude Code offers only `gpt-b` and `gpt-a` for Codex, not `gpt-5.6-terra`
 And the popup offers the effort `ultra` for `gpt-b`
+
+### SC633 — The keys of the reviewers
+
+Given a config with the table `[reviewers]`
+When Loopness reads it with `limits = 3`
+Then it gives the error for an unknown key, and the error names `limits`
+And `limit` and `part_limit` are good with each value, for example `-1` or a text
+And `gate_limit` is 2 when the key is not there, and `gate_limit = 0` is good
+And `gate_limit = -1` gives an error that names the key

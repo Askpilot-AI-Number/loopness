@@ -2031,6 +2031,15 @@ mod idle_reviewers {
     }
 
     #[test]
+    fn sc638_the_time_of_a_gate_that_waits() {
+        let waited =
+            |time: u64| found(|panes| set(&mut panes[LEAD], "gate-waited", &time.to_string()));
+        // The wait ended 29 minutes ago, and 1 minute before the last turn.
+        assert_eq!(waited(NOW - 29 * 60), None);
+        assert_eq!(waited(SINCE - 60), Some((SINCE, None)));
+    }
+
+    #[test]
     fn sc593_the_pane_of_the_service_goes() {
         let same: &Change = &|_| {};
         let ended_turn: &Change = &|panes| {

@@ -9,6 +9,7 @@ pub mod registry;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs;
@@ -89,18 +90,21 @@ fn ten() -> f64 {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reviewers {
-    /// The most reviewers that a session runs at the same time. Each is 1 more AI agent session.
-    #[serde(default = "three")]
-    pub limit: usize,
+    /// The keys `limit` and `part_limit` of version 0.7.1 and earlier. They have no effect: each
+    /// value is good, and `loopness` tells the person at the start of a session.
+    #[serde(default)]
+    pub limit: Option<IgnoredAny>,
+    #[serde(default)]
+    pub part_limit: Option<IgnoredAny>,
     /// The mode of a review: 1 session does the 4 parts, or 4 part sessions run at the same time.
     #[serde(default)]
     pub mode: ReviewMode,
     /// A change with fewer changed lines gets solo mode: 4 sessions cost more than its review.
     #[serde(default = "eighty")]
     pub small_diff_lines: usize,
-    /// The most parts that work in a session at the same time.
-    #[serde(default = "six")]
-    pub part_limit: usize,
+    /// The most gates of the computer that run their tests at the same time. 0: no limit.
+    #[serde(default = "two")]
+    pub gate_limit: usize,
     /// The most time of a part, in minutes.
     #[serde(default = "sixty")]
     pub part_timeout_minutes: f64,
@@ -126,10 +130,11 @@ pub enum ReviewMode {
 impl Default for Reviewers {
     fn default() -> Reviewers {
         Reviewers {
-            limit: three(),
+            limit: None,
+            part_limit: None,
             mode: ReviewMode::Solo,
             small_diff_lines: eighty(),
-            part_limit: six(),
+            gate_limit: two(),
             part_timeout_minutes: sixty(),
             idle_minutes: thirty(),
             parts: BTreeMap::new(),
@@ -137,12 +142,8 @@ impl Default for Reviewers {
     }
 }
 
-fn three() -> usize {
-    3
-}
-
-fn six() -> usize {
-    6
+fn two() -> usize {
+    2
 }
 
 fn eighty() -> usize {

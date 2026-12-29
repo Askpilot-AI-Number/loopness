@@ -16,6 +16,7 @@ use crate::config;
 use crate::messaging::log;
 use crate::mux::{Mux, PaneInfo, Tmux};
 use crate::review::parts;
+use crate::review::queue::WAITED;
 use crate::session::reviewer::{COMPLETE, FOLDER, LEAD, REVIEW};
 use crate::session::{Project, SHIP};
 use crate::ui::sync::count;
@@ -29,8 +30,8 @@ pub const TOLD: &str = "@loopness-review-idle-told";
 
 /// The pane options that the board reads for each pane of its session. `stuck` needs a list of the
 /// panes with these options.
-pub const OPTIONS: [&str; 10] = [
-    AGENT, WAITING, SHIP, STATE, IDLE_SINCE, REVIEW, COMPLETE, LEAD, FOLDER, TOLD,
+pub const OPTIONS: [&str; 11] = [
+    AGENT, WAITING, SHIP, STATE, IDLE_SINCE, REVIEW, COMPLETE, LEAD, FOLDER, TOLD, WAITED,
 ];
 
 /// A reviewer that is stuck.
@@ -145,7 +146,9 @@ fn idle_since(lead: &PaneInfo, services: &[&ServiceLook], panes: &[PaneInfo]) ->
     }
     let last = parts().filter_map(|pane| time(pane, IDLE_SINCE));
     let last = last.chain(services.iter().map(|service| service.worked));
-    last.chain([own, runner_alive(lead)]).max()
+    // A gate that the reviewer started itself waited for a free place until this time.
+    let waited = time(lead, WAITED).unwrap_or(0);
+    last.chain([own, runner_alive(lead), waited]).max()
 }
 
 /// True when a message of the time `told` is about the idle time that started at `since`. A message of an

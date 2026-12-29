@@ -183,10 +183,6 @@ fn report_sent(tmux: &Tmux, pane: &PaneInfo) -> bool {
         == Some("1")
 }
 
-fn limit(project: &Project) -> usize {
-    project.config.reviewers.limit
-}
-
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -194,8 +190,7 @@ fn now() -> u64 {
 }
 
 /// An error when the reviewer `name` of the services `wanted` cannot open. The causes: a service
-/// has a reviewer, a pane has the name, or the reviewers are at their limit. `panes` are the panes
-/// of the agent window.
+/// has a reviewer, or a pane has the name. `panes` are the panes of the agent window.
 fn check_room(
     tmux: &Tmux,
     project: &Project,
@@ -204,8 +199,7 @@ fn check_room(
     name: &str,
 ) -> Result<()> {
     let named = named_panes(tmux, project.session())?;
-    let open_now = reviewers(tmux, &named);
-    for reviewer in &open_now {
+    for reviewer in reviewers(tmux, &named) {
         let taken: Vec<&str> = wanted
             .iter()
             .copied()
@@ -221,23 +215,6 @@ fn check_room(
     }
     if pane_of(&named, name).is_some() || pane_of(panes, name).is_some() {
         bail!("a pane with the name `{name}` exists. Give a different --name, or close it first.");
-    }
-    if open_now.len() >= limit(project) {
-        let listed: Vec<String> = open_now
-            .iter()
-            .map(|reviewer| {
-                format!(
-                    "{} ({})",
-                    name_of(reviewer.pane),
-                    reviewer.services.join(" ")
-                )
-            })
-            .collect();
-        bail!(
-            "the limit of {} reviewers is reached: {}. Wait for a REVIEW COMPLETE, close that reviewer, then try again.",
-            limit(project),
-            listed.join(", ")
-        );
     }
     Ok(())
 }
@@ -315,8 +292,10 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
     tmux.set_pane_option(&lead, OPENED, &now().to_string())?;
     // The box: the place of the reviewer in the grid, with its name.
     let before = tmux.layout(&window)?;
-    let pane = panes::add(&tmux, &panes, &box_program(&project, &tmux, &name)?)?;
-    set_box_options(&tmux, &pane, &name, &title)?;
+    let review_box = panes::add(&tmux, &panes, &box_program(&project, &tmux, &name)?).ok();
+    if let Some(pane) = &review_box {
+        set_box_options(&tmux, pane, &name, &title)?;
+    }
     log::write(
         &project.state(),
         &format!("reviewer opened: {name} for {}", wanted.join(", ")),
@@ -328,20 +307,46 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
         "ok",
         &format!("Opened: the reviewer `{name}` for {}.", wanted.join(", ")),
     );
-    let home = wanted
+    match review_box {
+        Some(pane) => {
+            let at = (window.as_str(), &panes[..], before);
+            place_box(&tmux, &project, at, &wanted, &pane, &name);
+        }
+        None => result("note", &no_box(&name)),
+    }
+    say!("The lead is in the hidden window {name}: `loopness focus {name}` shows it.");
+    say!("{}", panes::wait(&tmux, &lead, &name, cli));
+    // `send` changes `/codereview` into the skill call of the CLI. A skill call such as
+    // `$codereview` in double quotes is a variable of the shell.
+    say!("Send the review with: loopness send {name} \"/codereview …\"");
+    Ok(())
+}
+
+/// Give the review box `pane` of the reviewer `name` its place, and print it. `at`: the window, with its
+/// panes and its layout from before the box.
+fn place_box(
+    tmux: &Tmux,
+    project: &Project,
+    at: (&str, &[PaneInfo], (String, usize, usize)),
+    services: &[&str],
+    pane: &PaneId,
+    name: &str,
+) {
+    let (window, panes, before) = at;
+    let home = services
         .iter()
-        .find_map(|service| pane_of(&panes, service).filter(|pane| !pane.dead));
+        .find_map(|service| pane_of(panes, service).filter(|pane| !pane.dead));
     let placed = match home {
-        Some(home) => below(&tmux, &window, &panes, before, home, &pane).map(|()| {
+        Some(home) => below(tmux, window, panes, before, home, pane).map(|()| {
             format!(
                 "The review box is directly below the pane of {}.",
                 name_of(home)
             )
         }),
-        None => panes::place(&tmux, &project, &window, &panes, before, &pane, &name).map(|()| {
+        None => panes::place(tmux, project, window, panes, before, pane, name).map(|()| {
             format!(
                 "No pane of {} is open: the review box has the place of a new pane.",
-                wanted.join(", ")
+                services.join(", ")
             )
         }),
     };
@@ -354,12 +359,11 @@ pub fn open(cwd: &Path, services: &[String], name: Option<&str>) -> Result<()> {
             ),
         ),
     }
-    say!("The lead is in the hidden window {name}: `loopness focus {name}` shows it.");
-    say!("{}", panes::wait(&tmux, &lead, &name, cli));
-    // `send` changes `/codereview` into the skill call of the CLI. A skill call such as
-    // `$codereview` in double quotes is a variable of the shell.
-    say!("Send the review with: loopness send {name} \"/codereview …\"");
-    Ok(())
+}
+
+/// The note of the reviewer `name` when the window has no space for its box.
+pub fn no_box(name: &str) -> String {
+    format!("{name}: the window has no space for the review box. The review works with no box.")
 }
 
 /// The title of the lead and of the review box: the services of the review and the CLI of the lead.
@@ -418,7 +422,7 @@ pub fn list(cwd: &Path) -> Result<()> {
     let (project, tmux) = session::running(cwd)?;
     let panes = named_panes(&tmux, project.session())?;
     let open_now = reviewers(&tmux, &panes);
-    say!("Reviewers: {} of {}", open_now.len(), limit(&project));
+    say!("Reviewers: {}", open_now.len());
     for reviewer in open_now {
         let pane = reviewer.pane;
         let state = match pane.options.get(1).map(String::as_str) {

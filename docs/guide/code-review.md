@@ -18,8 +18,9 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 
 ## The reviewer
 
-- Each review gets a new reviewer with a clean context: for a review of `api`, the Architect opens `codereview-api`. More reviewers can work at the same time. `[reviewers] limit` in `loopness.toml` sets the most (the default is 3).
+- Each review gets a new reviewer with a clean context: for a review of `api`, the Architect opens `codereview-api`. More reviewers can work at the same time, and there is no limit. A service has 1 reviewer at a time.
 - The review box of the reviewer is directly below the pane of `api`. The reviewer itself works in a hidden window. The box has 1 row for the lead, the gate and each part. A click on a row shows its window, and the back button in its title line shows your panes again. A click on the gate row shows the report of the gate in a popup. The box keeps the height of its rows: when you change its height with the mouse, it gets its height again. To make it small, minimize it. When only a minimized pane is with it in the column, the box fills the column until you open the pane again.
+- When the window has no space for 1 more box, the review works with no box. Ask the Architect to show you the window of the reviewer.
 - The service agent reports `FIXED` to `codereview`, and Loopness gives it to the reviewer of that service.
 - After `REVIEW COMPLETE`, the Architect closes the reviewer. If the reviewer still works, it closes when it is idle.
 
@@ -29,6 +30,19 @@ A review has the gate and 4 parts. In solo mode, the reviewer starts the gate in
 - The commands come from the service profile of the service: [Skills and instruction files](skills.md#the-service-profile) tells how to set them.
 - The CRAP check of the gate gives each changed function a score: CRAP = CC² × (1 − coverage)³ + CC. CC is the cyclomatic complexity, from tree-sitter, for Python, TypeScript, JavaScript, Rust, Go and Java. The coverage comes from the report of the `coverage` command: LCOV, Cobertura XML, JaCoCo XML or the Go profile. A function above `[crap] limit` (the default is 10) gets the mark `!` in the table of `gate.md`. The check never makes the gate red: the reviewer applies the rules. A function with CC above the limit must not be new, and its CC must not grow.
 - The gate is green, red (a problem on a changed line, or a test that fails) or incomplete (a tool stopped). Its report is `gate.md` in the folder of the review.
+
+### The queue of the gates
+
+A full test suite can use much memory. So 2 gates at most run their tests at the same time on your computer, in all your projects. The next gate waits for a free place, and its row in the review box shows `waits for a free place`. The review itself does not wait, and the wait does not count in the time of the gate, of a part or of the reviewer. Change the number in `loopness.toml`:
+
+```toml
+[reviewers]
+gate_limit = 3   # the default is 2, and 0 turns the queue off for the gates of this project
+```
+
+- Each project uses its own `gate_limit`, and it counts the gates of all projects.
+- A gate that runs no tests does not wait, for example when an agent checks only the format of its code.
+- When a sandbox gives the gate no write access to `~/.config/loopness/gates/`, the gate runs with no wait and gives a note.
 
 ## Solo mode and parts mode
 
@@ -46,7 +60,7 @@ When a reviewer is idle for 30 minutes and its review is not complete, the Archi
 idle_minutes = 60   # full minutes; the default is 30, and 0 turns the check off
 ```
 
-The board reads the key again while it runs. In solo mode, the reviewer runs the gate itself, and Loopness does not see it. If your checks take more than 30 minutes, set a longer time.
+The board reads the key again while it runs. In solo mode, the reviewer runs the gate itself, and Loopness sees only the time in which the gate waits for a free place. If your checks take more than 30 minutes, set a longer time.
 
 ## After a stop of the session
 

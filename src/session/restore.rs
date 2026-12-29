@@ -330,7 +330,10 @@ impl<'a> Restore<'a> {
             env: Vec::new(),
         };
         let (_, panes) = agent_window(self.tmux, self.project.session())?;
-        let pane = panes::add(self.tmux, &panes, &empty)?;
+        let Ok(pane) = panes::add(self.tmux, &panes, &empty) else {
+            self.notes.push(reviewer::no_box(&saved.name));
+            return Ok(());
+        };
         let title = self.lead(&saved.name).and_then(|lead| lead.title.as_ref());
         let title = title.map_or("", String::as_str);
         reviewer::set_box_options(self.tmux, &pane, &saved.name, title)?;

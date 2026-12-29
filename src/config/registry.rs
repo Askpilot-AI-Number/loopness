@@ -48,6 +48,11 @@ pub fn model_lists() -> Result<PathBuf> {
     Ok(path()?.with_file_name("model-lists"))
 }
 
+/// The folder of the places of the gates (`src/review/queue.rs`): `gates` in the folder of the registry.
+pub fn gates() -> Result<PathBuf> {
+    Ok(path()?.with_file_name("gates"))
+}
+
 impl Registry {
     /// Read the registry at `path`. With no file, the registry is empty.
     pub fn load(path: &Path) -> Result<Registry> {

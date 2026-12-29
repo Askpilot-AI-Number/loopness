@@ -58,7 +58,7 @@ Give the reviewer all that it needs to start cold:
 
 - **1 reviewer for 1 service, or for services that depend on each other.** For 2 independent services, open 2 reviewers: they run at the same time. For services that depend on each other, open 1 reviewer for all of them: `loopness reviewer open api web`. Its name is `codereview-api-web`, or give a shorter name with `--name`.
 - **A service has 1 reviewer at a time.** `reviewer open` refuses a service that has a reviewer.
-- **The limit.** `[reviewers] limit` in `loopness.toml` is the most reviewers at the same time (the default is 3). At the limit, `reviewer open` refuses. Wait for a REVIEW COMPLETE report, close that reviewer, then open the next one.
+- **The limit.** There is no limit of reviewers. Open a reviewer for each service as soon as its work is reviewable.
 - **FIXED goes to the reviewer.** A service sends FIXED to `codereview`, and `loopness send` gives it to the reviewer of that service.
 - **Close the reviewer after its REVIEW COMPLETE report:** `loopness reviewer close codereview-<service>`. `reviewer close` refuses a reviewer that sent no report. If the reviewer still works (it writes its notes), the close waits until the pane is idle: the output says `Scheduled`. Do not wait for it.
 - **`--force`** closes a reviewer with no report. Use it only when the person tells you to.
