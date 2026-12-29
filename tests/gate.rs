@@ -259,7 +259,7 @@ fn sc322_the_edges_of_the_forms() {
 
 #[cfg(unix)]
 mod unix {
-    use crate::common::{Sandbox, read, write};
+    use crate::common::{Sandbox, UNTIL_GO, WAIT, read, write};
     use loopness::review::crap;
     use std::process::Output;
     use std::time::{Duration, Instant};
@@ -1349,5 +1349,147 @@ mod unix {
         assert_eq!(grew(10, None), "0.");
         assert_eq!(grew(12, Some(11)), "1.");
         assert_eq!(grew(12, Some(12)), "0.");
+    }
+
+    /// Wait until `check` is true.
+    fn until(what: &str, check: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !check() {
+            assert!(start.elapsed() < WAIT, "no {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The project `shop` with a changed file and the tests command [`UNTIL_GO`].
+    fn queue(gate_limit: usize) -> Sandbox {
+        let sandbox = shop(&FILES, &[("lint", "echo ok"), ("tests", UNTIL_GO)]);
+        sandbox.link("sleep");
+        change(&sandbox, "calc.py", "one\n2\n3\n");
+        let extra = format!("[reviewers]\ngate_limit = {gate_limit}\n");
+        sandbox.add_config("shop", &extra);
+        sandbox
+    }
+
+    #[test]
+    fn sc637_a_gate_that_is_killed() {
+        let sandbox = queue(1);
+        let start = |go: &str| sandbox.start_gate("work/shop", &[("GO", go)], &["api"]);
+        let first = start("first");
+        until("the first gate", || sandbox.starts("shop") == 1);
+        let mut second = start("second");
+        let line = "loopness: gate api: waits for a free place. 1 gate runs on this computer.\n";
+        assert_eq!(second.line(), line);
+        std::thread::sleep(Duration::from_secs(2));
+        assert_eq!(sandbox.starts("shop"), 1);
+
+        first.kill();
+
+        // The test process of the first gate still runs: it does not have the place.
+        until("the second gate", || sandbox.starts("shop") == 2);
+        assert!(!sandbox.path("work/shop/first").exists());
+        write(&sandbox.path("work/shop/second"), "");
+        let (code, report, errors) = second.end();
+        assert_eq!((code, errors.as_str()), (0, ""), "{report}");
+        write(&sandbox.path("work/shop/first"), "");
+    }
+
+    #[test]
+    fn sc639_a_gate_that_does_not_wait() {
+        let sandbox = queue(1);
+        sandbox.blog("[reviewers]\ngate_limit = 0\n");
+        let first = sandbox.start_gate("work/shop", &[], &["api"]);
+        until("the first gate", || sandbox.starts("shop") == 1);
+
+        // No check `tests`, and a service with no tests command.
+        let (code, report, errors) = gate(&sandbox, &["api", "--only", "lint"]);
+        assert_eq!((code, errors.as_str()), (0, ""), "{report}");
+        let config = sandbox.path("work/shop/.loopness/loopness.toml");
+        let text = read(&config);
+        let no_tests: Vec<&str> = text
+            .lines()
+            .filter(|l| !l.starts_with("tests = "))
+            .collect();
+        assert_eq!(no_tests.len() + 1, text.lines().count(), "{text}");
+        let no_tests = no_tests.join("\n");
+        // The gate runs a `coverage` command only with its `coverage_report`.
+        let coverage = "[services.checks]\ncoverage = \"exit 1\"";
+        for text in [
+            no_tests.clone(),
+            no_tests.replace("[services.checks]", coverage),
+        ] {
+            write(&config, &text);
+            let (code, report, errors) = gate(&sandbox, &["api"]);
+            assert_eq!((code, errors.as_str()), (0, ""), "{report}");
+            assert!(report.contains("| tests | skip |"), "{report}");
+        }
+        assert_eq!(sandbox.starts("shop"), 1);
+
+        // The limit 0: no wait, but the gate counts.
+        let blog = sandbox.start_gate("work/blog", &[], &["db"]);
+        until("the gate of blog", || sandbox.starts("blog") == 1);
+        write(&config, &text.replace("gate_limit = 1", "gate_limit = 2"));
+        let mut third = sandbox.start_gate("work/shop", &[], &["api"]);
+        let line = "loopness: gate api: waits for a free place. 2 gates run on this computer.\n";
+        assert_eq!(third.line(), line);
+        write(&sandbox.path("work/blog/go"), "");
+        assert_eq!(blog.end().0, 0);
+        until("the third gate", || sandbox.starts("shop") == 2);
+        write(&sandbox.path("work/shop/go"), "");
+        assert_eq!(third.end().0, 0);
+        assert_eq!(first.end().0, 0);
+    }
+
+    #[test]
+    fn sc641_no_lock_folder() {
+        let sandbox = queue(1);
+        write(&sandbox.path("work/shop/go"), "");
+        // A file in the place of the folder: no user can write in it, and root cannot too.
+        write(&sandbox.path("home/.config/loopness/gates"), "");
+
+        let (code, report, errors) = gate(&sandbox, &["api"]);
+
+        assert_eq!(code, 0, "{report}");
+        assert_eq!(sandbox.starts("shop"), 1);
+        assert_eq!(errors.lines().count(), 1, "{errors}");
+        let note = "loopness: gate api: runs with no wait for a free place: ";
+        assert!(errors.starts_with(note), "{errors}");
+        assert!(errors.contains("gates"), "the cause: {errors}");
+    }
+
+    #[test]
+    fn sc644_a_process_keeps_the_lock_of_the_queue() {
+        let sandbox = queue(1);
+        sandbox.blog("[reviewers]\ngate_limit = 0\n");
+        write(&sandbox.path("work/shop/go"), "");
+        write(&sandbox.path("work/blog/go"), "");
+        let folder = sandbox.path("home/.config/loopness/gates");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("turn.lock");
+        let turn = std::fs::File::create(&path).unwrap();
+        turn.lock().unwrap();
+
+        // The lock goes also when a gate blocks: then the test fails and does not hang.
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(8));
+            drop(turn);
+        });
+
+        let mut gate = sandbox.start_gate("work/shop", &[], &["api"]);
+        let blog = sandbox.start_gate("work/blog", &[], &["db"]);
+
+        // No limit: the gate does not need the lock.
+        let (code, report, errors) = blog.end();
+        assert_eq!((code, errors.as_str()), (0, ""), "{report}");
+        assert!(!release.is_finished(), "the gate of blog waited");
+        let line = format!(
+            "loopness: gate api: waits for a free place. A different process has the lock {}.\n",
+            path.display()
+        );
+        assert_eq!(gate.line(), line);
+        assert_eq!(sandbox.starts("shop"), 0);
+        release.join().unwrap();
+        let (code, report, errors) = gate.end();
+        assert_eq!((code, errors.as_str()), (0, ""), "{report}");
+        assert_eq!(sandbox.starts("shop"), 1);
     }
 }

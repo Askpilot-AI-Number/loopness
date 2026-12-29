@@ -23,6 +23,7 @@ The tests are in `tests/gate.rs`. SC200 runs on each system. The other tests run
 - **The verdict:** `red` (exit 3) when a check is `fail`, else `incomplete` (exit 4) when a check is `error`, else `green` (exit 0). When the gate cannot run, the exit code is 2.
 - **The time limit:** 1800 seconds for each check. The checks run at the same time, and a check can wait for a lock of an other check. A test gives a smaller limit with `LOOPNESS_GATE_TIMEOUT`.
 - **After the end of a check,** the gate stops each process that the check left in its process group. It reads the rest of the output for 2 seconds at most.
+- **The queue:** a gate that runs tests can wait before its first check ("The queue of the gates" below).
 - **The limits:**
   - In a container, the time limit stops the `docker` program on this computer, not the process in the container.
   - When a person or a CLI stops the gate, the checks continue to their end.
@@ -296,3 +297,90 @@ Given the service `api` with a coverage report
 When a change has no file with complexity rules
 Then `crap` is `skip` with the cause "no changed file with complexity rules"
 And when the changed file has no function, `crap` passes with no table
+
+## The queue of the gates
+
+More reviews at the same time start more full test suites at the same time, and they can use all the memory of the computer. So the test runs of the gates wait for each other. A review never waits, only its gate. SC637, SC639, SC641 and SC644 have their tests in `tests/gate.rs`, and SC636, SC640, SC642, SC643 and SC644 in `tests/reviewers.rs`. SC638 has its tests in `tests/reviewers.rs`, `tests/board.rs` and `tests/ship.rs`.
+
+- **`[reviewers] gate_limit`** (default 2) is the most gates of the computer that run their tests at the same time. 0: no limit.
+- **Who takes a place:** each `loopness gate` that runs the check `tests`. A gate with `--only` and no `tests`, or a service with no tests command, takes no place.
+- **The count:** the gates of the user account on this computer that have a place, of each project and each session. A gate waits while the count is `gate_limit` of its own project or more. A gate with `gate_limit = 0` does not wait, but it has a place and it counts.
+- **The place** is a lock of the system on a file `place-<n>.lock` in the folder `gates/` beside the project registry. The system releases it at the end of the process, also after `kill -9`. The checks of the gate do not get it. The lock of `turn.lock` lets only 1 gate at a time count and take a place. When a different process has it for more than 1 second, the gate waits as for a place. A gate with `gate_limit = 0` does not use `turn.lock`.
+- **An error of a lock** is not a taken place. Then the gate runs with no wait, as with no lock folder (SC641).
+- **The time of the wait** is before the first check and before the clock of the gate.
+- **The waiting gate** prints 1 line on stderr, and it looks for a free place each second. Which gate gets the place is not fixed when more than 1 gate waits.
+- **In parts mode,** the runner gives the gate a file name in `LOOPNESS_GATE_WAIT`: the file is there while the gate waits. The step `gate` of `state.json` keeps the status `running`, and its `detail` is `waits for a free place`. A new status word would end `review wait-gate` with the exit code 0, as for a green gate.
+- **The end of the wait with no place:** the stop file of the runner (`LOOPNESS_GATE_STOP`), or the end of the pane of the agent that started the gate itself. The gate asks tmux for that pane each second. An error of tmux is no answer, and the gate waits on. After 10 errors in a row, the server is gone, and the wait ends. A gate of the runner uses no pane.
+- **The reviewer that started the gate itself** gets the time of the wait into the pane option `@loopness-gate-waited`, each second. The board reads it (`docs/scenarios/board.md`, "A stuck reviewer").
+
+### SC636 — A third gate waits
+
+Given the default `gate_limit`, and 2 gates that run their tests: 1 in this project and 1 in a different project
+When the gate of a third review starts
+Then it prints 1 line on stderr: `gate api: waits for a free place. 2 gates run on this computer.`
+And the output of `--json` is only JSON
+And the gate row of the review box and `loopness review status` show `waits for a free place`
+And `loopness review wait-gate` says it too, and gives the exit code 5
+And when 1 of the 2 gates ends, the third gate runs and gives its verdict
+
+### SC637 — A gate that is killed
+
+Given `gate_limit = 1`, a gate that runs, and a gate that waits
+When a person kills the process of the first gate with `kill -9`
+Then the second gate runs, with no other step of a person, also while the test process of the first gate still runs
+
+### SC638 — The wait costs no time
+
+Given a gate that waits longer than `part_timeout_minutes` and `idle_minutes`
+When it gets its place and runs
+Then no part of its review has the status `timeout`
+And the Architect got no `REVIEWER IDLE`, in parts mode and in solo mode, and the idle time starts again at the end of the wait
+And the time of the gate in `gate.json` and in the box does not have the wait in it
+
+### SC639 — A gate that does not wait
+
+Given `gate_limit = 1` and a gate that runs its tests
+When `loopness gate api --only lint` starts, or a gate of a project with `gate_limit = 0`, or a gate of a service with no tests command
+Then it runs at once
+And the gate with `gate_limit = 0` counts: a gate of a project with `gate_limit = 2` waits for a place
+
+### SC640 — A stop during the wait
+
+Given a review whose gate waits
+When the reviewer closes, the lead runs `loopness review stop`, or the session stops
+Then the gate ends, no check of it starts, and no process stays
+And a gate that the reviewer started itself in solo mode ends too, when the pane of the reviewer is gone
+
+### SC641 — No lock folder
+
+A sandbox of an AI agent CLI can give no write access to the home folder.
+
+Given a config folder of Loopness in which the gate cannot write
+When a gate starts
+Then it runs with no wait, and it gives 1 note on stderr with the cause
+
+### SC642 — A short error of tmux during the wait
+
+Given a gate that the reviewer started itself, and that waits
+When tmux gives an error for 3 seconds, and then works again
+Then the gate still waits, and the time in `@loopness-gate-waited` goes on
+And when the session stops and its tmux server ends, the gate ends with the exit code 2
+
+### SC643 — A gate of the runner uses no pane
+
+A job of tmux 3.7c has the environment of a session, so the runner has `LOOPNESS_AGENT=architect`.
+
+Given a review in parts mode whose gate waits
+When the pane of the Architect closes
+Then the gate still waits, and the pane of the Architect never had the option `@loopness-gate-waited`
+
+### SC644 — A process keeps the lock of the queue
+
+A process that stopped in the middle of its work, for example after Ctrl-Z, can keep `turn.lock`.
+
+Given a process that has `turn.lock`
+When a gate starts
+Then it prints 1 line on stderr: `gate api: waits for a free place. A different process has the lock <path of turn.lock>.`
+And when the process gives the lock back, the gate runs
+And a gate with `gate_limit = 0` runs at once
+And in parts mode, the step `gate` has the detail `waits for a free place`, and `loopness review stop` ends the gate

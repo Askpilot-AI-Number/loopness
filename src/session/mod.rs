@@ -522,6 +522,9 @@ fn stop(tmux: &Tmux, project: &Project, session: &str, runs: bool) -> Result<u8>
 /// Start the session with no session that runs (`docs/scenarios/workspace.md`): restore the
 /// workspace, or make a new session. `new` forgets the workspace first.
 fn begin(tmux: &Tmux, project: &Project, new: bool) -> Result<()> {
+    if let Some(text) = old_limits(&project.config.reviewers) {
+        result("note", &text);
+    }
     if new {
         workspace::forget(project)?;
     }
@@ -555,6 +558,21 @@ fn begin(tmux: &Tmux, project: &Project, new: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The note about the old keys `limit` and `part_limit` in the config. None: the config does not have
+/// them.
+fn old_limits(reviewers: &config::Reviewers) -> Option<String> {
+    let (keys, end) = match (&reviewers.limit, &reviewers.part_limit) {
+        (None, None) => return None,
+        (Some(_), Some(_)) => (
+            "`limit` and `part_limit`",
+            "have no effect now. You can remove them.",
+        ),
+        (Some(_), None) => ("`limit`", "has no effect now. You can remove it."),
+        (None, Some(_)) => ("`part_limit`", "has no effect now. You can remove it."),
+    };
+    Some(format!("{keys} of [reviewers] in loopness.toml {end}"))
 }
 
 /// Start loopness with the arguments `args` as a job of the tmux server, with the mark of a program

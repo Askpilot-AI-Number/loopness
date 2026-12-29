@@ -595,6 +595,26 @@ fn sc426_a_hidden_model_and_a_catalog_model_stay_valid() {
 }
 
 #[test]
+fn sc633_the_keys_of_the_reviewers() {
+    let path = PathBuf::from("loopness.toml");
+    let reviewers = |keys: &str| {
+        let text = config_with(&format!("[reviewers]\n{keys}"));
+        config::parse(&text, &path).unwrap().reviewers
+    };
+    let error = error_of(&config_with("[reviewers]\nlimits = 3\n"));
+    assert!(error.contains("unknown field `limits`"), "{error}");
+    for value in ["3", "0", "-1", "\"many\"", "[1]", "{ a = 1 }"] {
+        let keys = format!("limit = {value}\npart_limit = {value}\n");
+        assert_eq!(reviewers(&keys).gate_limit, 2, "{keys}");
+    }
+    assert_eq!(reviewers("").gate_limit, 2);
+    assert_eq!(reviewers("gate_limit = 0\n").gate_limit, 0);
+    assert_eq!(reviewers("gate_limit = 5\n").gate_limit, 5);
+    let error = error_of(&config_with("[reviewers]\ngate_limit = -1\n"));
+    assert!(error.contains("gate_limit"), "{error}");
+}
+
+#[test]
 fn sc594_the_minutes_of_an_idle_reviewer() {
     let path = PathBuf::from("loopness.toml");
     let minutes = |keys: &str| {

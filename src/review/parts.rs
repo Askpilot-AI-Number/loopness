@@ -6,7 +6,8 @@
 //!
 //! 1. runs the gate of each service, and at the same time starts the scenarios, tests and security
 //!    parts, each in a hidden window. The correctness part starts after the gate: the gate report
-//!    is part of its input. No more than `part_limit` parts work in the session at the same time.
+//!    is part of its input. A gate can wait for a free place (`src/review/queue.rs`): the time limit of
+//!    each part then stands still.
 //! 2. On a red gate, or a gate that cannot run, it closes the parts that run and tells the lead
 //!    (GATE RED, GATE ERROR). When the tests of the gate did not pass, the tests part stops: a
 //!    mutant needs a suite that passes.
@@ -24,7 +25,7 @@
 
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::start::start_command;
-use crate::agentcli::{AGENT, CLI, STATE, TITLE, WAITING};
+use crate::agentcli::{CLI, STATE, TITLE, WAITING};
 use crate::catalog::{self, Cli};
 use crate::config::{ReviewMode, Reviewers};
 use crate::messaging::log;
@@ -76,6 +77,11 @@ const RESTORED: &str =
 const MESSAGE_TRIES: usize = 20;
 /// The variable that gives the gate its stop file (`src/review/gate.rs`).
 pub const ENV_GATE_STOP: &str = "LOOPNESS_GATE_STOP";
+/// The variable that gives the gate the file that it makes while it waits (`src/review/queue.rs`).
+pub const ENV_GATE_WAIT: &str = "LOOPNESS_GATE_WAIT";
+/// The detail of the step `gate` while a gate of the review waits. The status stays `running`: each other
+/// word ends `wait-gate` with the exit code of a green gate.
+const GATE_WAITS: &str = "waits for a free place";
 /// The lock of the start of a part and of a stop, in the review folder.
 const PARTS_LOCK: &str = ".parts.lock";
 /// The sender of the messages of the runner, in the loop log.
@@ -747,13 +753,14 @@ pub fn status(cwd: &Path, folder: &str) -> Result<()> {
 /// The status of the gate of a review, and 1 line for each service with its report.
 fn gate_text(folder: &Path) -> (String, String) {
     let state = load_state(folder).unwrap_or_default();
-    let Some(step) = state
-        .steps
-        .get("gate")
-        .filter(|step| step.status != "running")
-    else {
-        return ("running".to_string(), "The gate still runs.".to_string());
-    };
+    let step = state.steps.get("gate").cloned().unwrap_or_default();
+    if matches!(step.status.as_str(), "" | "running") {
+        let text = match step.detail.as_str() {
+            "" => "The gate still runs.".to_string(),
+            detail => format!("The gate {detail}."),
+        };
+        return ("running".to_string(), text);
+    }
     let mut lines = vec![format!("gate: {}", step.status)];
     for (name, gate) in &step.services {
         let detail = if gate.detail.is_empty() {
@@ -884,6 +891,12 @@ type Running = BTreeMap<&'static str, (Instant, PaneId)>;
 /// The gate of each service that runs.
 type Gates = Vec<(String, JoinHandle<GateOf>)>;
 
+/// The wait of the gates at the last read of the runner.
+struct GateWait {
+    waits: bool,
+    read: Instant,
+}
+
 struct Runner {
     project: Project,
     tmux: Tmux,
@@ -974,17 +987,62 @@ impl Runner {
         ));
     }
 
+    /// The file that is there while the gate of `service` waits for a free place.
+    fn wait_file(&self, service: &str) -> PathBuf {
+        self.folder.join(format!("gate-{service}.waits"))
+    }
+
+    /// Read which gates wait for a free place. The state gets the start and the end of the wait. The time
+    /// limit of each part in `running` stands still while a gate waits.
+    fn follow_wait(
+        &self,
+        gates: &Gates,
+        running: &mut Running,
+        before: &mut GateWait,
+    ) -> Result<()> {
+        // A gate that a person killed leaves its file.
+        let waits = gates
+            .iter()
+            .any(|(service, gate)| !gate.is_finished() && self.wait_file(service).exists());
+        let read = Instant::now();
+        let passed = read - before.read;
+        if waits || before.waits {
+            // A part that started after the last read gets a full time limit, not more.
+            for (begin, _) in running.values_mut() {
+                *begin = (*begin + passed).min(read);
+            }
+        }
+        if waits != before.waits {
+            set_step(&self.folder, "gate", |step| {
+                step.detail = if waits { GATE_WAITS } else { "" }.to_string();
+                if !waits {
+                    step.started = now();
+                }
+            })?;
+            self.log(match waits {
+                true => "gate: waits for a free place",
+                false => "gate: the wait ended",
+            });
+        }
+        *before = GateWait { waits, read };
+        Ok(())
+    }
+
     /// The gate of 1 service: `loopness gate` writes its report into the review folder. The main
     /// thread of the runner starts it, and a thread waits for its end.
     fn gate(&self, service: &ReviewService) -> JoinHandle<GateOf> {
         let out = self.folder.join(format!("gate-{}", service.name));
         let name = service.name.clone();
+        // The gate of a session that ended hard can leave the file.
+        let wait = self.wait_file(&name);
+        let _ = std::fs::remove_file(&wait);
         let child = std::env::current_exe().and_then(|program| {
             process::start(
                 Command::new(program)
                     .args(["gate", &name, "--base", &self.review.base, "--out"])
                     .arg(&out)
                     .env(ENV_GATE_STOP, self.folder.join(GATE_STOP_FILE))
+                    .env(ENV_GATE_WAIT, &wait)
                     .env(ENV_PROGRAM, MARK)
                     .current_dir(&self.project.root)
                     .stdin(Stdio::null())
@@ -1033,27 +1091,6 @@ impl Runner {
                 }
             }
         })
-    }
-
-    /// The parts that work now in the session: each busy part pane, and each part of this review
-    /// that runs and has no result yet. A complete part waits idle for a re-check: it does not
-    /// count. A part that worked at the stop of the session is idle until its runner tells it to
-    /// continue: it counts.
-    fn working(&self, running: &[String]) -> Result<usize> {
-        Ok(self
-            .tmux
-            .panes(
-                self.project.session(),
-                &[CONTINUE, PART, LEAD, STATE, AGENT],
-            )?
-            .into_iter()
-            .filter(|pane| !pane.options[1].is_empty())
-            .filter(|pane| {
-                (pane.options[2] == self.review.lead && running.contains(&pane.options[1]))
-                    || (pane.options[3] == "busy" && !pane.dead)
-                    || !pane.options[0].is_empty()
-            })
-            .count())
     }
 
     /// Start 1 part: a hidden window with the runtime of `codereview.<part>`, then the part prompt.
@@ -1205,6 +1242,7 @@ impl Runner {
         let started = now();
         set_step(&self.folder, "gate", |step| {
             step.status = "running".to_string();
+            step.detail = String::new();
             step.started = started;
         })?;
         self.log("gate: start, with the parts");
@@ -1238,9 +1276,12 @@ impl Runner {
         mut waiting: Vec<&'static str>,
         mut running: Running,
     ) -> Result<bool> {
-        let limit = self.project.config.reviewers.part_limit.max(1);
         let timeout = self.project.config.reviewers.part_timeout_minutes * 60.0;
         let mut ready = BTreeMap::new();
+        let mut wait = GateWait {
+            waits: false,
+            read: Instant::now(),
+        };
         while !self.halted()? {
             let mut state = load_state(&self.folder).context("no state.json")?;
             state.alive = now();
@@ -1250,6 +1291,7 @@ impl Runner {
             // its result before the end of a red gate keeps it. They also come before
             // `continue_parts`: a part can write its result before the stop of the session.
             let gate_ends = !gate_done && gates.iter().all(|(_, gate)| gate.is_finished());
+            self.follow_wait(gates, &mut running, &mut wait)?;
             self.check_running(&mut running, timeout)?;
             if gate_ends {
                 gate_done = true;
@@ -1260,7 +1302,7 @@ impl Runner {
             if self.restored {
                 self.continue_parts(&mut ready)?;
             }
-            self.start_parts(&mut waiting, &mut running, gate_done, limit)?;
+            self.start_parts(&mut waiting, &mut running, gate_done)?;
             if gate_done && waiting.is_empty() && self.complete(&mut running)? {
                 return Ok(true);
             }
@@ -1451,26 +1493,17 @@ impl Runner {
         Ok(false)
     }
 
-    /// Start the waiting parts while the limit of the session permits it. The correctness part
-    /// waits for the end of the gate.
+    /// Start the waiting parts, one after the other. The correctness part waits for the end of the gate.
     fn start_parts(
         &self,
         waiting: &mut Vec<&'static str>,
         running: &mut Running,
         gate_done: bool,
-        limit: usize,
     ) -> Result<()> {
-        loop {
-            let names: Vec<String> = running.keys().map(|part| part.to_string()).collect();
-            if self.working(&names)? >= limit {
-                break;
-            }
-            let Some(at) = waiting
-                .iter()
-                .position(|part| gate_done || *part != AFTER_GATE)
-            else {
-                break;
-            };
+        while let Some(at) = waiting
+            .iter()
+            .position(|part| gate_done || *part != AFTER_GATE)
+        {
             // A stop during the start of the parts: start no more part.
             if self.stopped() {
                 break;
@@ -1528,7 +1561,7 @@ impl Runner {
                     step.detail = "no result in its time".to_string();
                     step.ended = ended;
                 })?;
-                // Close it: its CLI can still work, and a busy part counts in the limit.
+                // Close it: its CLI can still work.
                 let _ = self.tmux.kill_window(pane);
                 self.log(&format!("{part}: timeout ({})", pane.0));
                 complete.push(*part);

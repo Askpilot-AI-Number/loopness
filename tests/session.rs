@@ -554,3 +554,49 @@ fn sc574_a_stop_directly_after_a_start() {
     success(&run(&["--no-attach"]));
     pane_of(&server, "api");
 }
+
+#[test]
+fn sc632_the_old_limits_of_the_reviewers() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &["api", "web"]);
+    write(&sandbox.path("work/shop/.loopness/state/initialized"), "");
+    let config = sandbox.path("work/shop/.loopness/loopness.toml");
+    let plain = read(&config);
+    sandbox.add_config("shop", "[reviewers]\nlimit = 1\npart_limit = 1\n");
+    let server = TmuxServer::new();
+    let run = |args: &[&str]| success(&sandbox.session(&server, "work/shop", args));
+    let list = || {
+        let args = ["reviewer", "list"];
+        success(&sandbox.session_as(&server, "work/shop", "architect", &args))
+    };
+    let both = "`limit` and `part_limit` of [reviewers] in loopness.toml have no effect now. You can remove them.\n";
+
+    let output = run(&["--no-attach"]);
+
+    assert_eq!(output.matches(both).count(), 1, "{output}");
+    for service in ["api", "web"] {
+        let open = ["reviewer", "open", service];
+        success(&sandbox.session_as(&server, "work/shop", "architect", &open));
+    }
+    for output in [run(&["--no-attach"]), list(), run(&["--stop"])] {
+        assert!(!output.contains("no effect"), "{output}");
+    }
+    // The session comes back.
+    let output = run(&["--no-attach"]);
+    assert!(output.contains("is restored"), "{output}");
+    assert_eq!(output.matches(both).count(), 1, "{output}");
+    run(&["--stop"]);
+
+    for key in ["limit", "part_limit"] {
+        write(&config, &format!("{plain}\n[reviewers]\n{key} = \"x\"\n"));
+        let output = run(&["--no-attach"]);
+        let note = format!(
+            "`{key}` of [reviewers] in loopness.toml has no effect now. You can remove it.\n"
+        );
+        assert_eq!(output.matches(&note).count(), 1, "{output}");
+        run(&["--stop"]);
+    }
+    write(&config, &plain);
+    let output = run(&["--no-attach"]);
+    assert!(!output.contains("no effect"), "{output}");
+}

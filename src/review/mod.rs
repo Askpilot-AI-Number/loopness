@@ -10,3 +10,4 @@ pub mod gate;
 pub mod index;
 pub mod numbers;
 pub mod parts;
+pub mod queue;

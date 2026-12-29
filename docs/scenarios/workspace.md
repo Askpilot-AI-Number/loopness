@@ -361,7 +361,7 @@ And when each part is complete, the lead gets PARTS DONE 1 time
 And a gate that ran at the stop starts again, and a part that waited at the stop starts
 And a gate that is `incomplete` does not start again
 And a part that worked at the stop and whose pane did not come back starts again
-And a part that wrote its result directly before the stop gets no message, and it does not count in `part_limit`
+And a part that wrote its result directly before the stop gets no message
 And the runner tells `tests` and `correctness` 1 time to continue: `REVIEW RESTORED — continue your part. The session stopped and started again.`
 And the time limit of `tests` and of `correctness` starts again at the restore
 
@@ -374,11 +374,12 @@ When the session stops and starts again
 Then the close is scheduled again, and the reviewer closes when its pane is idle
 And the output has no note about its CLI session: the close is not a failed resume
 
-### SC530 — The limit of the reviewers
+### SC530 — Each reviewer comes back
 
-Given a workspace with 3 reviewers, and the limit 3
+Given 3 reviewers in parts mode whose parts worked at the stop
 When the session starts again
-Then the 3 reviewers come back, and `loopness reviewer open web` refuses at the limit
+Then the 3 reviewers and all their parts come back, and each part works again
+And `loopness reviewer open` for 1 more service gives the exit code 0
 
 ### SC531 — The message to a part
 
@@ -420,11 +421,18 @@ And a part comes back only with the name `<reviewer>-<part>`: a part with the na
 And a box or a part whose lead is a pane of a different kind does not come back
 And an option of a review on a pane of a different kind does not come back, for example a scheduled close on the pane of a service
 
-### SC534 — The part limit after a restore
+### SC534 — No part waits for a part of a different review
 
-Given 2 reviewers in parts mode and `part_limit = 1`: a part of `codereview-api` worked at the stop, and a part of `codereview-web` waited
+Given 2 reviewers in parts mode: a part of `codereview-api` worked at the stop, and the correctness part of `codereview-web` waited for its gate
+When the session starts again, and the gate of `codereview-web` ends
+Then the correctness part of `codereview-web` starts, also when the part of `codereview-api` did not get its message yet
+
+### SC635 — A restore with no space for a box
+
+Given a workspace with 2 reviewers in parts mode, and a window with space for 1 box only
 When the session starts again
-Then the part of `codereview-web` does not start before the part of `codereview-api` is complete, also when that part did not get its message yet
+Then the leads and the parts of the 2 reviewers come back
+And the output has 1 note for the reviewer with no box: `codereview-web: the window has no space for the review box. The review works with no box.`
 
 ### SC535 — A review that the restore does not continue
 

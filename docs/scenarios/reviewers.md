@@ -9,7 +9,8 @@ The tests are in `tests/reviewers.rs`. They run on Linux and macOS, with a priva
   - **The lead:** in a hidden window with the name of the reviewer. It runs the AI agent CLI of `codereview` in the folder `.loopness/codereview`, with `LOOPNESS_AGENT` = its name. Its pane option `@loopness-review` has the services of its review. `send`, `capture`, `focus` and the commands of `reviewer` find the lead: they search each window of the session, and they skip a box.
 - A hidden window has a title line with a back button: it shows the window of the agents again. Each new hidden window binds the button again, so a session from before the button has it too. With tmux older than 3.7 (no buttons), the title says: `back: the tmux prefix, then l`.
 - `loopness pane close` refuses the name of a reviewer: it would close the box only.
-- `[reviewers] limit` in `loopness.toml` is the most reviewers of a session at the same time. The default is 3.
+- There is no limit of reviewers and of review parts. `[reviewers] limit` and `part_limit` of an old `loopness.toml` have no effect (SC632).
+- A review needs no space in the window: with no space for its box, the lead and the parts work in their hidden windows (SC634).
 - A service reports FIXED to `codereview`: `send` gives the message to the reviewer of that service.
 - A reviewer reports REVIEW COMPLETE to the Architect: `send` marks the reviewer pane (`@loopness-review-complete`).
 - A fix round of a reviewer goes to the uncommitted work of its review, so it gets no check of uncommitted files. A message of a reviewer to a service outside its review gets the check.
@@ -29,12 +30,31 @@ And `loopness reviewer open web --name second` for a service with no pane gives 
 
 ### SC191 — The refusals of open
 
-Given the session with the pane of `api`, and `[reviewers] limit = 1`
+Given the session with the pane of `api`
 When the Architect runs `loopness reviewer open nope`
 Then the command fails with the exit code 2, and the error names the services
 And `--name Bad_Name` fails, and the error asks for lower case letters, digits and `-`
 And after `loopness reviewer open api`, a second `loopness reviewer open api` fails: `api` has the reviewer `codereview-api`
-And `loopness reviewer open web` fails: the limit of 1 reviewers is reached
+And `loopness reviewer open web --name api` fails: a pane with the name `codereview-api` exists
+And each of them has the exit code 2
+
+### SC630 — 6 reviewers
+
+Given a session with 6 services, and no `[reviewers]` table in `loopness.toml`
+When the Architect runs `loopness reviewer open` for each service
+Then each command gives the exit code 0
+And `loopness reviewer list` starts with `Reviewers: 6`
+
+### SC634 — A reviewer with no space for its box
+
+The lead of a review opens in its hidden window before its box. Before this rule, `reviewer open` then failed, and the lead stayed.
+
+Given a window with no space for 1 more pane
+When the Architect runs `loopness reviewer open api`
+Then the exit code is 0, and the output has the line `codereview-api: the window has no space for the review box. The review works with no box.` in place of the line about the place of the box
+And the reviewer `codereview-api` takes `/codereview`, and `loopness focus codereview-api` shows it
+And `loopness reviewer close` closes it
+And `loopness pane open web` fails: no pane has the space for 1 more pane
 
 ### SC192 — FIXED goes to the reviewer of the service
 
@@ -50,7 +70,7 @@ And when the CLI of the reviewer ended, FIXED fails with the exit code 6, and th
 
 Given the reviewers `codereview-api` and `codereview-web`
 When `codereview-api` sends `[codereview-api] REVIEW COMPLETE — tasks/x/ — codereview-api` to `architect`, with the sign of the `communicate` skill, and `codereview-web` sends `a question` to `architect`
-Then `loopness reviewer list` shows `Reviewers: 2 of 3`, `REVIEW COMPLETE sent` for `codereview-api`, and `review in work` for `codereview-web`
+Then `loopness reviewer list` shows `Reviewers: 2`, `REVIEW COMPLETE sent` for `codereview-api`, and `review in work` for `codereview-web`
 
 ### SC194 — Close a reviewer
 
@@ -94,7 +114,7 @@ And `loopness send codereview-api "/codereview review api"` gives `$codereview r
 - **Parts mode:** the runner, a job of the tmux server, runs the gate of each service and 4 parts at the same time: correctness, scenarios, tests and security.
   - **A part:** the AI agent CLI of `codereview`, in a hidden window `<lead>-<part>`. The runner sends it `/codereview part <name> <folder>`. A part is complete when the last line of `<folder>/part-<name>.md` is `Findings: <n>.`
   - **The start of the parts:** correctness starts after the gate, and the other 3 at the same time as the gate. A part with `--skip` does not run, and the scenarios part does not run with no `scenarios.md` in the bundle.
-  - **`[reviewers] part_limit`** (default 6) is the most parts that work in the session at the same time. **`[reviewers] part_timeout_minutes`** (default 60) is the most time of a part.
+  - **`[reviewers] part_timeout_minutes`** (default 60) is the most time of a part. The time stands still while a gate of the review waits for a free place (`docs/scenarios/gate.md`, "The queue of the gates"). There is no limit of the parts that work at the same time.
   - **The messages:** the runner sends the lead 1 message: `GATE RED`, `GATE ERROR`, `PARTS DONE` or `REVIEW RUNNER ERROR`.
 - **A stop** (`review stop`, `reviewer close`) writes the file `stop` in the folder and closes the part windows. The runner then starts no part, and the gate stops its checks. A lock in the folder keeps the start of a part and a stop apart.
 - **A message to the lead** that `send` cannot type (exit 4: a dialog, or text in the input line) goes again later, up to 20 times.
@@ -179,18 +199,24 @@ Then the parts `scenarios`, `tests` and `security` get the status `running` whil
 And no process of a gate has a pipe of an other command of the runner: a start waits for the end of the start before it, and not for the end of the process
 And when the gate ends and its tests are not `pass`, the runner closes the window of the tests part that works, and the 2 other parts continue
 
-### SC213 — The part limit and the timeout
+### SC213 — The order of the parts and the timeout
 
-Given the reviewer `codereview-api` in parts mode, with `part_limit = 1` and `part_timeout_minutes` of a few seconds
-And a part window of `codereview-web` whose CLI is busy
-When the lead runs `loopness review start api --folder r1 --skip correctness --bundle <bundle>`
-Then no part starts while the part of `codereview-web` is busy: it counts in the limit
-And the first part starts when that part is idle: an idle part does not count
-And the second part starts after the first part is complete: a complete part waits for a re-check, and it does not count
-And a part with no result after its time is `timeout`, and its window closes: its CLI does not work on and does not count in the limit
-And `PARTS DONE` gives `scenarios 0 findings; tests timeout; security timeout`
+Given the reviewer `codereview-api` in parts mode, with `part_timeout_minutes` of a few seconds, and a gate that runs
+When the lead runs `loopness review start api --folder r1 --bundle <bundle>`
+Then `scenarios`, `tests` and `security` start while the gate runs, and `correctness` starts after the end of the gate
+And a part with no result after its time is `timeout`, and its window closes: its CLI does not work on
+And the window of a complete part stays open for a re-check
+And `PARTS DONE` gives `correctness 1 findings; scenarios 0 findings; tests timeout; security timeout`
 And when the CLI of the lead does not submit `PARTS DONE` (exit 3), the runner sends it 1 time
 And the text then waits in the input line
+
+### SC631 — 12 parts at the same time
+
+The test is in `tests/restore.rs`: its helpers make a review for more than 1 service.
+
+Given 3 reviews in parts mode, each with a green gate and 4 parts that work
+When their runners work
+Then the 12 parts have the status `running` at the same time
 
 ### SC214 — wait-gate, status and stop
 
