@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 — 2026-12-29
+## 0.8.0 — 2026-12-30
 
 - A new Codex pane takes its first message. With some models, for example `gpt-6.3-astra`, Codex shows moving dots in its empty input line for about 16 seconds. Before, Loopness read the dots as your text: `loopness send` gave the exit code 4, and a review part got `error: the prompt did not arrive (send exit 4)` (SC612 to SC614).
 - `loopness pane open`, `loopness reviewer open` and the start of a review part say that a CLI is ready only when its input line is empty for the full start time. Before, a text in the input line was ready too (SC615, SC616).

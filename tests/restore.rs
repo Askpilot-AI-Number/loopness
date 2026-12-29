@@ -276,10 +276,24 @@ impl Shop {
 
     /// Wait for the end of the runner of a session that stopped.
     fn runner_ended(&self, folder: &str) {
+        self.runners_ended(folder, 1);
+    }
+
+    /// Wait for the end of the runners of `count` sessions that stopped.
+    fn runners_ended(&self, folder: &str, count: usize) {
         let log = self.folder(folder).join("runner.log");
         self.wait_review(folder, "end of the old runner", || {
-            read(&log).contains("runner: the session ended")
+            read(&log).matches("runner: the session ended").count() == count
         });
+    }
+
+    /// Change the time limit of a part from `old` to `new` minutes. A runner reads it at its start.
+    fn time_limit(&self, old: &str, new: &str) {
+        let config = self.sandbox.path(CONFIG);
+        let line = |minutes: &str| format!("part_timeout_minutes = {minutes}\n");
+        let text = read(&config);
+        assert!(text.contains(&line(old)), "{text}");
+        write(&config, &text.replace(&line(old), &line(new)));
     }
 
     /// Wait up to `WAIT` until `done` is true. A failure gives `runner.log` and `state.json` of the
@@ -604,7 +618,8 @@ fn sc527_a_review_in_parts_mode_that_is_complete() {
 
 #[test]
 fn sc528_a_review_in_parts_mode_that_ran_at_the_stop() {
-    let shop = Shop::parts(&["api"], "part_timeout_minutes = 0.2\n");
+    // A part that must live has a long time limit: on a slow computer, each step can take many seconds.
+    let shop = Shop::parts(&["api"], "part_timeout_minutes = 60\n");
     shop.open_reviewer("api");
     // The message has the order of the windows. With a gate that ends before the first check of the
     // runner, `correctness` opens first. So the gate waits until the other parts run.
@@ -632,13 +647,15 @@ fn sc528_a_review_in_parts_mode_that_ran_at_the_stop() {
     shop.stop();
     shop.runner_ended("r1");
     // The start of each part was long before the stop.
-    let file = shop.folder("r1").join("state.json");
-    let mut state: Value = serde_json::from_str(&read(&file)).unwrap();
-    assert_eq!(state["steps"]["runner"]["status"], "running");
-    for part in working {
-        state["steps"][part]["started"] = json!(1000);
-    }
-    write(&file, &state.to_string());
+    let started_long_ago = |parts: &[&str]| {
+        shop.change_state("r1", |state| {
+            assert_eq!(state["steps"]["runner"]["status"], "running");
+            for part in parts {
+                state["steps"][part]["started"] = json!(1000);
+            }
+        });
+    };
+    started_long_ago(&working);
     let restored = now();
     shop.start();
 
@@ -669,9 +686,28 @@ fn sc528_a_review_in_parts_mode_that_ran_at_the_stop() {
     assert_eq!(shop.step("r1", "scenarios")["findings"], 0);
     assert_eq!(shop.step("r1", "security")["findings"], 3);
     assert_eq!(shop.gate_runs(), ["start"]);
-    // `tests` ends with its result, and `correctness` comes to its time limit of 12 seconds.
+    // `tests` ends with its result.
     assert!(!shop.screen(lead).contains("PARTS DONE"));
     shop.result("r1", "tests", 1);
+    shop.status("r1", "tests", "done");
+    let agent = format!("{lead}-tests");
+    let message = format!("got: {CONTINUE}");
+    assert_eq!(shop.screen(&agent).matches(&message).count(), 1);
+    let no_message = |parts: &[&str]| {
+        for part in parts {
+            let screen = shop.screen(&format!("{lead}-{part}"));
+            assert!(!screen.contains("got:"), "{screen}");
+        }
+    };
+    no_message(&["scenarios", "security"]);
+
+    // After a second restore, only `correctness` works. It comes to its time limit of 12 seconds.
+    shop.stop();
+    shop.runners_ended("r1", 2);
+    started_long_ago(&["correctness"]);
+    shop.time_limit("60", "0.2");
+    let restored = now();
+    shop.start();
     let done = format!(
         "got: PARTS DONE — {} — correctness timeout; scenarios 0 findings; tests 1 findings; security 3 findings.",
         shop.folder("r1").display()
@@ -680,16 +716,13 @@ fn sc528_a_review_in_parts_mode_that_ran_at_the_stop() {
     assert!(now() >= restored + 11, "the time limit starts again");
     sleep(Duration::from_secs(1));
     assert_eq!(shop.screen(lead).matches("got: PARTS DONE").count(), 1);
-    let agent = format!("{lead}-tests");
-    let message = format!("got: {CONTINUE}");
-    assert_eq!(shop.screen(&agent).matches(&message).count(), 1);
-    for part in ["scenarios", "security"] {
-        let screen = shop.screen(&format!("{lead}-{part}"));
-        assert!(!screen.contains("got:"), "{screen}");
-    }
+    let step = shop.step("r1", "correctness");
+    assert!(step["started"].as_u64().unwrap() >= restored, "{step}");
+    no_message(&["scenarios", "security", "tests"]);
 
     // The gate runs at the stop, `correctness` waits for it, and `tests` works.
     shop.run(lead, &["review", "stop", "r1"]);
+    shop.time_limit("0.2", "60");
     write(&shop.sandbox.path("work/shop/wait"), "");
     shop.review("api", "r2", "scenarios,security");
     shop.status("r2", "tests", "running");
