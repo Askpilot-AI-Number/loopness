@@ -895,6 +895,62 @@ fn sc563_each_command_works_with_a_local_list_with_no_default_model() {
     }
 }
 
+#[test]
+fn sc668_a_local_catalog_of_version_0_8_1() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let local = folder.path().join("clis.toml");
+    let load = |text: &str| {
+        write(&local, text);
+        catalog::clis_with(Some(&local)).unwrap()
+    };
+    let codex = |clis: &Clis| -> Vec<String> {
+        let cli = clis.get("codex").unwrap();
+        let text = rules_text(cli, cli.rules.as_ref().unwrap(), false);
+        let lines = text.lines().filter(|line| !line.starts_with('#'));
+        lines.map(str::to_string).collect()
+    };
+    let settings = |clis: &Clis| -> serde_json::Value {
+        let command = start(clis, "claude", "api");
+        let at = command.args.iter().position(|arg| arg == "--settings");
+        serde_json::from_str(&command.args[at.unwrap() + 1]).unwrap()
+    };
+    // The keys of version 0.8.1.
+    let rules =
+        "[[clis]]\nkey = \"codex\"\n[clis.rules]\nfile = \"my.rules\"\nline = \"<words>\"\n";
+
+    // Own lists: exactly these rules, with no tool and no `ask` form.
+    let clis = load(&format!(
+        "[[clis]]\nkey = \"claude\"\n[clis.settings]\npermissions = true\n\
+         allow = [\"Bash(my-tool *)\"]\n\n{rules}ask_line = \"ask <words>\"\nallow = [\"my-tool run\"]\n"
+    ));
+    assert_eq!(
+        settings(&clis)["permissions"],
+        serde_json::json!({ "allow": ["Bash(my-tool *)"] })
+    );
+    assert_eq!(codex(&clis), ["\"my-tool\", \"run\""]);
+
+    // No own list. With no `ask_line`, the file cannot ask before an `ask` form: it has no tool.
+    let clis = load(rules);
+    assert_eq!(codex(&clis).len(), clis.commands.allow.len());
+    assert!(!codex(&clis).contains(&"\"git\"".to_string()));
+    let clis = load(&format!("{rules}ask_line = \"ask <words>\"\n"));
+    assert!(codex(&clis).contains(&"\"git\"".to_string()));
+    assert!(codex(&clis).contains(&"ask \"tmux\", \"kill-server\"".to_string()));
+
+    // A new CLI with no key for the tools gets no tool.
+    let text = common::read(Path::new("assets/catalog/clis.toml"));
+    let claude = text.split("\n[[clis]]\n").nth(1).unwrap();
+    assert!(claude.contains("key = \"claude\"") && claude.contains("tools = \"wide\"\n"));
+    let mine = claude.replace("key = \"claude\"", "key = \"mine\"");
+    let clis = load(&format!(
+        "[[clis]]\n{}",
+        mine.replace("tools = \"wide\"\n", "")
+    ));
+    let mine = clis.get("mine").unwrap();
+    assert_eq!(mine.rules_of(false).len(), clis.commands.allow.len());
+    assert!(mine.asked_tools().is_empty());
+}
+
 /// The start command of the CLI `key` of `clis` for the agent `agent`, with no home folder.
 fn start(clis: &Clis, key: &str, agent: &str) -> StartCommand {
     let cli = clis.get(key).unwrap();
@@ -972,6 +1028,7 @@ fn sc627_a_local_catalog_of_version_0_7_1() {
          [[clis]]\nkey = \"vibe\"\n[clis.start]\ntrust = [\"--trust\"]\n",
     );
     assert!(permissions(&clis, "architect").is_null());
+    // With no `ask_line`, the file has no rule for a tool (SC668).
     assert_eq!(codex(&clis, false).len(), clis.commands.allow.len());
     assert_eq!(start(&clis, "grok", "api").args, ["--no-alt-screen"]);
     let vibe = start(&clis, "vibe", "api");

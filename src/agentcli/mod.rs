@@ -2,11 +2,13 @@
 //! hook files. The facts of each CLI are data in `assets/catalog/clis.toml` (rule 9). This module
 //! has code only for what data cannot describe.
 
+pub mod approval;
 pub mod files;
 pub mod hook;
 pub mod label;
 pub mod model;
 pub mod screen;
+pub mod shell;
 pub mod start;
 pub mod statusline;
 

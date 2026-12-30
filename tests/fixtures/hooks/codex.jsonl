@@ -3,6 +3,7 @@
 {"action":"none","input":{"hook_event_name":"UserPromptSubmit","transcript_path":null}}
 {"action":"busy","input":{"hook_event_name":"PreToolUse","tool_name":"Bash","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
 {"action":"wait","input":{"hook_event_name":"PermissionRequest","tool_name":"Bash","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
+{"action":"wait","input":{"session_id":"01a2c763-b0f8-7db0-97b7-bc7f851becee","turn_id":"01a2c763-dfdb-7c42-aae0-9c0acc211200","transcript_path":"/work/.codex/sessions/rollout.jsonl","cwd":"/work/shop/api","hook_event_name":"PermissionRequest","model":"gpt-6-luna","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"loopness exec sh -c 'echo one\nprintf \"%s\\n\" '\\''two'\\''\necho '\\''three'\\'''","description":"May I run the exact command you provided to test command approval?","sandbox_permissions":"require_escalated"}}}
 {"action":"busy","input":{"hook_event_name":"PostToolUse","tool_name":"Bash","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
 {"action":"idle","input":{"hook_event_name":"Stop","transcript_path":"/work/.codex/sessions/rollout.jsonl"}}
 {"action":"none","input":{"hook_event_name":"Stop","transcript_path":null}}

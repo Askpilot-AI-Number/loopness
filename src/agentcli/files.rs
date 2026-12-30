@@ -23,7 +23,8 @@ const NAME_PREFIX: &str = "loopness-";
 /// The key of the loopness entry in a JSON hook file.
 const ENTRY: &str = "loopness";
 /// The first lines of a rules file.
-const RULES_HEADER: &str = "# The permission rules of loopness: the commands of the loop run with no question.\n\
+const RULES_HEADER: &str = "# The permission rules of loopness: the commands and the tools of the loop\n\
+                            # run with no question.\n\
                             # `loopness update` writes this file again.\n";
 /// The comment before the patterns of loopness in `.git/info/exclude`, also before a rules file. A
 /// new text would add a second comment to the file of each repository.
@@ -134,17 +135,28 @@ fn write(
 }
 
 /// The rules file of loopness: 1 line for each command of `rules`, or of the common lists of `cli`.
-/// The Architect also gets its own commands.
+/// The Architect also gets its own commands. The tools of the common lists come only with the lines
+/// of the commands before which the CLI asks.
 pub fn rules_text(cli: &Cli, rules: &Rules, architect: bool) -> String {
     let mut text = String::from(RULES_HEADER);
-    let common = || cli.commands.allowed(architect);
-    for command in rules.own_commands(architect).unwrap_or_else(common) {
-        let words: Vec<String> = command
-            .split_whitespace()
-            .map(|word| format!("\"{word}\""))
-            .collect();
-        text.push_str(&rules.line.replace("<words>", &words.join(", ")));
-        text.push('\n');
+    let mut add = |line: &str, commands: &[String]| {
+        for command in commands {
+            let words: Vec<String> = command
+                .split_whitespace()
+                .map(|word| format!("\"{word}\""))
+                .collect();
+            text.push_str(&line.replace("<words>", &words.join(", ")));
+            text.push('\n');
+        }
+    };
+    if let Some(own) = rules.own_commands(architect) {
+        add(&rules.line, &own);
+    } else {
+        add(&rules.line, &cli.commands.allowed(architect));
+        if let Some(ask_line) = &rules.ask_line {
+            add(&rules.line, &cli.allowed_tools());
+            add(ask_line, cli.asked_tools());
+        }
     }
     text
 }

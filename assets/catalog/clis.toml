@@ -8,6 +8,11 @@
 #
 # [commands]        The lists of the commands of loopness. A local catalog cannot change them.
 #
+# [tools]           The tools of the loop that run with no question. A local catalog cannot change them.
+#   allow           The tools of a CLI with `tools = "wide"`.
+#   ask             The commands before which such a CLI asks the person. They win over `allow`.
+#   named           The commands of a CLI with `tools = "named"`. None of them covers a command of `ask`.
+#
 # [[features]]      The features that the skills and the AGENTS.md blocks name with a neutral word.
 #   key, title      The CLI table of each AGENTS.md block has 1 row for each feature.
 #
@@ -36,6 +41,9 @@
 #   rule_forms      Optional. The permission rules of 1 command of [commands] that runs with no
 #                   question: a list of texts. <command> is the command. <exact> is the command with
 #                   its last character in brackets, for example `loopness inf[o]`.
+#   tools           Optional. The rules of [tools] that the CLI gets: "wide" for a CLI with a rule that
+#                   asks, or "named" for a CLI with no such rule. With no key, the CLI gets no tool.
+#   no_tools        Optional. The tools of `named` that the CLI does not get.
 #
 # [clis.model_cache]  Optional. The file in which the CLI keeps the model list of the account of the
 #                   person. With 1 listed model or more in it, `init` and the popup of the board offer
@@ -97,20 +105,40 @@
 #   hooks           The hooks of loopness are in it, in the form of Claude Code.
 #   status_line     The status line command of loopness is in it.
 #   trust_key       The key of a list of trusted folders. The folder of the agent goes into it.
-#   permissions     true: `permissions.allow` has the rules of `rule_forms`.
+#   permissions     true: `permissions.allow` has the rules of `rule_forms`, and `permissions.ask` has the
+#                   rules of `ask` of [tools] for a CLI with `tools = "wide"`.
 #   person_settings Optional. The JSON settings file of the person (`~/` is the home folder). The lists
 #                   `allow`, `ask` and `deny` of its `permissions` go into the settings too, before the
 #                   rules of loopness. loopness reads the file at each start, and never writes it.
 #   allow           Optional, from version 0.7.1: own permission rules for each agent, as full texts.
 #   allow_architect Optional: own rules for the Architect only. With 1 of these 2 lists, the settings
-#                   have only the own rules, and no rule of `rule_forms`.
+#                   have only the own rules, and no rule of `rule_forms` or of [tools].
 #
 # [clis.rules]      The file of the permission rules of a CLI that reads them from the agent folder.
 #                   loopness writes it at `loopness update`, and adds it to `.git/info/exclude`.
 #   file            The path of the file in the agent folder.
 #   line            The line of 1 command. <words> is the list of the words, each in quotes.
+#   ask_line        Optional. The line of 1 command before which the CLI asks the person. With no
+#                   `ask_line`, the file has no rule for a tool of [tools].
 #   allow, allow_architect   Optional, from version 0.7.1: own commands, for each agent and for the
-#                   Architect only. With no such list, the file has the commands of [commands].
+#                   Architect only. With no such list, the file has the commands of [commands] and
+#                   the rules of [tools].
+#
+# [clis.approval]   Optional, for a CLI with [clis.rules]. The CLI asks for an approval of a command, and
+#                   it runs a hook before its dialog. When the rules file permits each command of the
+#                   text, the hook answers in place of the person (docs/scenarios/agentcli.md). A key
+#                   of the hook input can be a path, with `.` between the keys.
+#   event           The name of the hook event.
+#   tool            [key, tool]: the tool that runs a command.
+#   command         The key of the text of the command.
+#   not             [key, text]: a question with this start of the text is not about the command.
+#   answer          The text that permits the command.
+#   home            [variable, folder]: the config folder of the CLI. `~` is the home folder.
+#   folders         The folders of the rules files. <home> is the folder of `home`. A relative folder is
+#                   in the agent folder and in each folder above it.
+#   extension       The end of the name of a rules file.
+#   stop            The words of a rule that does not permit a command. A rules file of the person with
+#                   such a word and with the program of a command stops the answer.
 #
 # [clis.capabilities]  How the CLI does each feature of [[features]]: a text for each key. A feature
 #                   with no text is "not available" in the CLI table.
@@ -192,6 +220,33 @@ ask = [
   "loopness pane zoom",
 ]
 
+# The tools of the loop: git, gh, docker, tmux and ps (the maintainer, 2026-12-30). An `ask` form is
+# only the start of a command: it prevents a mistake, and it is not a security border.
+[tools]
+allow = ["git", "gh", "docker", "tmux", "ps"]
+ask = [
+  "docker volume rm", "docker volume prune", "docker system prune", "docker compose down",
+  "gh repo delete", "tmux kill-session", "tmux kill-server",
+]
+named = [
+  "git", "ps",
+  "docker ps", "docker images", "docker logs", "docker inspect", "docker exec", "docker run",
+  "docker build", "docker pull", "docker start", "docker stop", "docker restart", "docker rm",
+  "docker cp", "docker top", "docker stats", "docker port", "docker version", "docker info",
+  "docker volume ls", "docker volume inspect", "docker volume create", "docker network ls",
+  "docker network inspect", "docker system df",
+  "docker compose up", "docker compose ps", "docker compose logs", "docker compose exec",
+  "docker compose run", "docker compose build", "docker compose pull", "docker compose start",
+  "docker compose stop", "docker compose restart", "docker compose config", "docker compose ls",
+  "docker compose images", "docker compose top", "docker compose version",
+  "gh pr", "gh issue", "gh run", "gh workflow", "gh release", "gh api", "gh search", "gh status",
+  "gh label", "gh auth status", "gh repo view", "gh repo list", "gh repo clone",
+  "tmux ls", "tmux list-sessions", "tmux list-windows", "tmux list-panes", "tmux has-session",
+  "tmux capture-pane", "tmux display-message", "tmux show-options", "tmux set-option",
+  "tmux send-keys", "tmux new-session", "tmux new-window", "tmux split-window", "tmux select-pane",
+  "tmux select-window", "tmux kill-pane", "tmux kill-window",
+]
+
 [[features]]
 key = "clear"
 title = "Clear the context"
@@ -241,6 +296,7 @@ paste_wait_ms = [500, 500, 5000]
 # A second Enter on an empty input line changed nothing, idle and busy (docs/cli-checks.md, 2.1.345).
 second_enter = true
 rule_forms = ["Bash(<command> *)"]
+tools = "wide"
 [clis.install]
 script = "curl -fsSL https://claude.ai/install.sh | bash"
 [clis.start]
@@ -314,6 +370,7 @@ default_model = "gpt-6-luna"
 default_effort = "medium"
 skills_dir = ".agents/skills"
 skill_call = "$<skill>"
+tools = "wide"
 # The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
 paste_wait_ms = [500, 500, 5000]
 [clis.install]
@@ -341,6 +398,20 @@ args = ["-c", "features.hooks=true", "-c", "hooks=<hooks-toml>", "-c", "check_fo
 [clis.rules]
 file = ".codex/rules/loopness.rules"
 line = 'prefix_rule(pattern = [<words>], decision = "allow")'
+ask_line = 'prefix_rule(pattern = [<words>], decision = "prompt")'
+# Codex shows its dialog for a command that it cannot read as plain words, also with a rule `allow`:
+# for example a quoted script with an apostrophe. The facts are from the source of 0.179.0 and from a
+# live check (docs/cli-checks.md).
+[clis.approval]
+event = "PermissionRequest"
+tool = ["tool_name", "Bash"]
+command = "tool_input.command"
+not = ["tool_input.description", "network-access"]
+answer = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
+home = ["CODEX_HOME", "~/.codex"]
+folders = ["<home>/rules", "/etc/codex/rules", ".codex/rules"]
+extension = ".rules"
+stop = ["prompt", "forbidden"]
 [clis.capabilities]
 clear = "`/clear`"
 subagents = "the `spawn_agent` tool"
@@ -402,6 +473,8 @@ paste_wait_ms = [500, 500, 5000]
 # Grok Build 1.0.122: `Bash(x *)` does not cover `x` with no argument, and `Bash(x)` is a prefix with no
 # word border (docs/cli-checks.md).
 rule_forms = ["Bash(<command> *)", "Bash(<exact>)"]
+# Grok Build 1.0.122 has `--allow` and `--deny`, but no `--ask`.
+tools = "named"
 [clis.install]
 script = "curl -fsSL https://x.ai/cli/install.sh | bash"
 # Grok Build 1.0.116 (docs/cli-checks.md).
@@ -475,6 +548,10 @@ skill_call = "/<skill>"
 # The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
 paste_wait_ms = [500, 500, 5000]
 rule_forms = ["<command>"]
+# Mistral Vibe 3.2.7 has no list that asks before 1 subcommand. Its own deny list has `tmux`, and it reads
+# that list first.
+tools = "named"
+no_tools = ["tmux"]
 [clis.install]
 script = "curl -LsSf https://mistral.ai/vibe/install.sh | bash"
 # Mistral Vibe 3.2.7 (docs/cli-checks.md). `requires`: the model needs a higher plan, and Vibe
@@ -562,6 +639,8 @@ skill_call = "/<skill>"
 # The value of Claude Code: not measured for this CLI. `send` reports a lost Enter (exit 3).
 paste_wait_ms = [500, 500, 5000]
 rule_forms = ["command(<command>)"]
+# Antigravity CLI 1.6.5: an `ask` rule wins over an `allow` rule (docs/cli-checks.md).
+tools = "wide"
 [clis.install]
 script = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
 # Antigravity CLI 1.6.2 (docs/cli-checks.md). A line is for example `gemini-helium-high`, a tab, then

@@ -87,6 +87,7 @@ pub struct Clis {
     #[serde(default)]
     pub features: Vec<Feature>,
     pub commands: Commands,
+    pub tools: ToolRules,
     pub clis: Vec<Cli>,
 }
 
@@ -108,6 +109,29 @@ impl Commands {
         let own = self.allow_architect.iter().filter(|_| architect);
         self.allow.iter().chain(own).cloned().collect()
     }
+}
+
+/// `[tools]`: the tools of the loop that run with no question, 1 time for all CLIs.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolRules {
+    /// The commands of a CLI with the form [`ToolForm::Wide`].
+    pub allow: Vec<String>,
+    /// The commands before which such a CLI asks the person: they win over `allow`.
+    pub ask: Vec<String>,
+    /// The commands of a CLI with the form [`ToolForm::Named`]: none of them covers a command of
+    /// `ask`.
+    pub named: Vec<String>,
+}
+
+/// The form of the rules for the tools that a CLI gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolForm {
+    /// Each tool, and the CLI asks before a command of `ask`.
+    Wide,
+    /// Only named subcommands: loopness cannot give the CLI a rule that asks before a command.
+    Named,
 }
 
 /// A feature that the skills name with a neutral word.
@@ -149,6 +173,14 @@ pub struct Cli {
     /// The lists of [`Clis::commands`]. The load of the catalog fills them.
     #[serde(skip)]
     pub commands: Commands,
+    /// The table of [`Clis::tools`]. The load of the catalog fills it.
+    #[serde(skip)]
+    pub tool_rules: ToolRules,
+    /// The form of the rules for the tools. None: the CLI gets no rule for a tool.
+    pub tools: Option<ToolForm>,
+    /// The tools of [`ToolForm::Named`] that the CLI does not get.
+    #[serde(default)]
+    pub no_tools: Vec<String>,
     /// The texts of the permission rules of 1 command: `<command>` is the command, and `<exact>` is
     /// the command with its last character in brackets.
     #[serde(default)]
@@ -157,6 +189,8 @@ pub struct Cli {
     pub settings: Option<Settings>,
     /// The rules file of a CLI that reads its permission rules from a file in the agent folder.
     pub rules: Option<Rules>,
+    /// How loopness answers when the CLI asks for an approval. None: the person answers.
+    pub approval: Option<Approval>,
     pub hooks: Hooks,
     pub statusline: Option<StatusLine>,
     pub screen: Screen,
@@ -400,6 +434,9 @@ pub struct Rules {
     pub file: String,
     /// The line of 1 command: `<words>` is the list of its words, each in quotes.
     pub line: String,
+    /// The line of 1 command before which the CLI asks the person, in the form of `line`. None: the
+    /// file gets no rule for a tool.
+    pub ask_line: Option<String>,
     /// Own commands for each agent, in place of the common lists (version 0.7.1).
     pub allow: Option<Vec<String>>,
     /// Own commands for the Architect only.
@@ -411,6 +448,32 @@ impl Rules {
     pub fn own_commands(&self, architect: bool) -> Option<Vec<String>> {
         own_list(&self.allow, &self.allow_architect, architect)
     }
+}
+
+/// `[clis.approval]`: the hook event of a CLI that asks for an approval, and the answer of loopness
+/// (`docs/scenarios/agentcli.md`). A key of the hook input is a path, with `.` between the keys.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approval {
+    /// The name of the event.
+    pub event: String,
+    /// The key of the tool, and the tool that runs a command.
+    pub tool: [String; 2],
+    /// The key of the text of the command.
+    pub command: String,
+    /// A key, and the start of its text in a question that is not about the command.
+    pub not: [String; 2],
+    /// The text that permits the command.
+    pub answer: String,
+    /// The variable with the config folder of the CLI, and its folder when nobody set the variable.
+    pub home: [String; 2],
+    /// The folders of the rules files. `<home>` is the folder of `home`. A relative folder is in the
+    /// agent folder and in each folder above it.
+    pub folders: Vec<String>,
+    /// The end of the name of a rules file.
+    pub extension: String,
+    /// The words of a rule that does not permit a command.
+    pub stop: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -527,10 +590,11 @@ fn rule_min() -> usize {
 }
 
 impl Clis {
-    /// This catalog, with its lists of the commands in each CLI.
+    /// This catalog, with its lists of the commands and of the tools in each CLI.
     fn with_commands(mut self) -> Clis {
         for cli in &mut self.clis {
             cli.commands = self.commands.clone();
+            cli.tool_rules = self.tools.clone();
         }
         self
     }
@@ -750,16 +814,43 @@ impl ModelCommand {
 }
 
 impl Cli {
-    /// The permission rules of the commands that run with no question, in the forms of the CLI. The
-    /// Architect also gets the rules of its own commands.
+    /// The tools that run with no question on this CLI, as commands.
+    pub fn allowed_tools(&self) -> Vec<String> {
+        let gets = |command: &&String| {
+            let program = command.split(' ').next();
+            !self.no_tools.iter().any(|tool| program == Some(tool))
+        };
+        match self.tools {
+            Some(ToolForm::Wide) => self.tool_rules.allow.clone(),
+            Some(ToolForm::Named) => self.tool_rules.named.iter().filter(gets).cloned().collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The commands of the tools before which this CLI asks the person.
+    pub fn asked_tools(&self) -> &[String] {
+        match self.tools {
+            Some(ToolForm::Wide) => &self.tool_rules.ask,
+            _ => &[],
+        }
+    }
+
+    /// The permission rules of the commands and of the tools that run with no question, in the forms
+    /// of the CLI. The Architect also gets the rules of its own commands.
     pub fn rules_of(&self, architect: bool) -> Vec<String> {
+        let commands = [self.commands.allowed(architect), self.allowed_tools()];
+        self.in_forms(&commands.concat())
+    }
+
+    /// The permission rules of `commands` in the forms of the CLI.
+    pub fn in_forms(&self, commands: &[String]) -> Vec<String> {
         let mut rules = Vec::new();
-        for command in self.commands.allowed(architect) {
+        for command in commands {
             let mut exact = command.clone();
             let last = exact.pop().map(|last| format!("[{last}]"));
             exact.extend(last);
             let rule = |form: &String| {
-                form.replace("<command>", &command)
+                form.replace("<command>", command)
                     .replace("<exact>", &exact)
             };
             rules.extend(self.rule_forms.iter().map(rule));
