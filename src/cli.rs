@@ -181,9 +181,9 @@ pub enum SessionCommand {
 pub enum MessageCommand {
     /// Send a message to the pane of an agent, and make sure that its CLI took it.
     ///
-    /// Exit codes: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed:
-    /// the pane waits for a person or its input line has text, 5 = nothing typed: a /teamwork
-    /// message to a service with
+    /// Exit codes: 0 = submitted, 3 = the text is still in the input line, or a dialog came after
+    /// the text and `send` pressed no Enter in it, 4 = nothing typed: the pane waits for a
+    /// person or its input line has text, 5 = nothing typed: a /teamwork message to a service with
     /// uncommitted files, 6 = nothing typed: the CLI of the pane ended, 7 = nothing typed: the
     /// ship rules refuse the message, 2 = an error.
     Send {
@@ -198,8 +198,9 @@ pub enum MessageCommand {
     },
     /// Send a message to each agent pane except your own.
     ///
-    /// Exit codes: 0 = submitted, 3 = a text is still in an input line, 4 = a pane got no text, 7 =
-    /// nothing typed: the ship rules refuse the message, 2 = an error.
+    /// Exit codes: 0 = submitted, 3 = a text is still in an input line, or a dialog came after a
+    /// text and `broadcast` pressed no Enter in it, 4 = a pane got no text, 7 = nothing typed: the
+    /// ship rules refuse the message, 2 = an error.
     Broadcast {
         /// The message.
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]

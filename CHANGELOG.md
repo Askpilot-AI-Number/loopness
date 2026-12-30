@@ -1,8 +1,8 @@
 # Changelog
 
-## Not released
+## 0.8.1 — 2026-12-30
 
-- Loopness does not press Enter in a dialog that comes after the text of a message. Before, `loopness send` looked for a dialog only before the text, and its Enter came up to 5 seconds later: it could approve a command that nobody read. Now Loopness looks again directly before each Enter, also in `loopness broadcast`, in the messages of the board and in the first message of a session. With a dialog, `loopness send` gives the exit code 3, and the message does not count as delivered (SC645 to SC651).
+- Loopness does not press Enter in a dialog that comes after the text of a message. Before, `loopness send` looked for a dialog only before the text, and its Enter came up to 5 seconds later: it could approve a command that nobody read. Now Loopness looks again directly before each Enter, also in `loopness broadcast`, in the messages of the board and in the first message of a session. With a dialog, `loopness send` gives the exit code 3, and the message does not count as delivered (SC645 to SC651). Run `loopness update`: the skills `delegate`, `shiploop` and `communicate` tell the agents the new meaning of the exit code 3.
 - Loopness knows the second sign-in screen of Mistral Vibe, "Switching to Mistral account sign-in", and types nothing into it (SC652).
 
 ## 0.8.0 — 2026-12-30
