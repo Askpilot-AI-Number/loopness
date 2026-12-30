@@ -831,3 +831,265 @@ fn sc622_the_sign_in_screen_of_mistral_vibe() {
     sleep(Duration::from_millis(500));
     assert_eq!(server.tmux.capture(&api).unwrap(), before);
 }
+
+/// The dialog of the tests that comes after the text, as Claude Code draws it: in the place of the
+/// input line.
+const ASK: &str =
+    "\x1b[2J\x1b[HDo you want to proceed?\n❯ 1. Yes\n  2. No\nesc to cancel\nDIALOG SHOWN\n";
+
+/// The pane of `agent` shows the dialog `ask` after it gets a text. Loopness goes on after the text
+/// only when the dialog is on the screen.
+fn asks_after_the_text(sandbox: &Sandbox, server: &TmuxServer, agent: &str, ask: &str) {
+    write(&sandbox.path(&format!("work/shop/{agent}/.fake-ask")), ask);
+    let pane = pane(server, agent).0;
+    let paste = format!("*'send-keys -t {pane} -l '*");
+    sandbox.tmux_shows_after(&paste, &pane, "DIALOG SHOWN");
+}
+
+#[test]
+fn sc645_a_dialog_comes_after_the_text() {
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    asks_after_the_text(&sandbox, &server, "api", ASK);
+
+    let output = architect(&sandbox, &server, &["send", "api", "hello"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(input(&sandbox, "api"), format!("{START}hello{END}"));
+    assert_eq!(exit, 3, "{error}");
+    assert!(
+        error.contains("a dialog came after the text, and loopness pressed no Enter in it"),
+        "{error}"
+    );
+    assert!(error.contains("loopness capture api 30"), "{error}");
+    assert!(!error.contains("Enter presses"), "{error}");
+    let last = log_lines(&sandbox).last().cloned().unwrap_or_default();
+    assert_eq!(last, "architect → api: hello (NOT submitted)");
+}
+
+#[test]
+fn sc646_a_question_that_only_the_hook_tells() {
+    // The hook sets the mark after the text, and the screen still shows the input line.
+    let (sandbox, server) = session(&["api"], &[]);
+    open(&sandbox, &server, &["api"]);
+    let api = pane(&server, "api");
+    let paste = format!("*'send-keys -t {} -l '*", api.0);
+    let hook = format!("tmux set-option -p -t {} @loopness-waiting 1", api.0);
+    sandbox.tmux_after(&paste, &hook);
+
+    let output = architect(&sandbox, &server, &["send", "api", "hello"]);
+
+    assert_eq!(sandbox.enters(&api), 0);
+    // The fake has the paste when it shows the text.
+    wait_for(&server.tmux, &api, "❯ hello");
+    assert_eq!(input(&sandbox, "api"), format!("{START}hello{END}"));
+    assert_eq!(code(&output).0, 3, "{}", code(&output).1);
+
+    // An old mark with an input line on the screen, then an old mark with no input line after the
+    // text.
+    let old_mark = || {
+        let (sandbox, server) = session(&["api"], &[]);
+        open(&sandbox, &server, &["api"]);
+        let api = pane(&server, "api");
+        let tmux = &server.tmux;
+        tmux.set_pane_option(&api, "@loopness-waiting", "1")
+            .unwrap();
+        (sandbox, server)
+    };
+    let (sandbox, server) = old_mark();
+    success(&architect(&sandbox, &server, &["send", "api", "go"]));
+    assert_eq!(input(&sandbox, "api"), format!("{START}go{END}\r"));
+    let (sandbox, server) = old_mark();
+    let unknown = "\x1b[2J\x1b[HA question with no mark\nDIALOG SHOWN\n";
+    asks_after_the_text(&sandbox, &server, "api", unknown);
+    let output = architect(&sandbox, &server, &["send", "api", "go"]);
+    assert_eq!(code(&output).0, 3, "{}", code(&output).1);
+    assert_eq!(input(&sandbox, "api"), format!("{START}go{END}"));
+}
+
+#[test]
+fn sc647_a_dialog_before_the_second_enter() {
+    let (sandbox, server) = session(&["api"], &["api/.fake-slow"]);
+    open(&sandbox, &server, &["api"]);
+    let ask = "Do you want to proceed?\nDIALOG SHOWN\n";
+    write(&sandbox.path("work/shop/api/.fake-ask"), ask);
+    let api = pane(&server, "api").0;
+    let enter = format!("*'send-keys -t {api} Enter'");
+    sandbox.tmux_shows_after(&enter, &api, "DIALOG SHOWN");
+
+    let output = architect(&sandbox, &server, &["send", "api", "hello"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(input(&sandbox, "api"), format!("{START}hello{END}\r"));
+    assert_eq!(exit, 3, "{error}");
+    assert!(error.contains("a dialog came after the text"), "{error}");
+}
+
+/// After an Enter in the pane of `agent`, Loopness goes on only when the fake took the text.
+fn submits_before_the_check(sandbox: &Sandbox, server: &TmuxServer, agent: &str) {
+    let pane = pane(server, agent).0;
+    let enter = format!("*'send-keys -t {pane} Enter'");
+    sandbox.tmux_shows_after(&enter, &pane, "got: ");
+}
+
+/// The recorded screens of Codex: a dialog in the place of the input line. Its selected option
+/// starts with the prompt mark of Codex. Each message quotes the options and the footer.
+#[test]
+fn sc648_a_message_that_quotes_a_dialog_of_codex() {
+    let trust = include_str!("fixtures/screens/codex/trust.txt").trim_end();
+    let approval = include_str!("fixtures/screens/codex/approval.txt").trim_end();
+    // With a longer reason, the question is not in the last 8 rows.
+    let rows = "\n  The reason has\n  more than 1 row\n  in a narrow pane\n  and goes on";
+    let long = approval.replace("Environment: local", &format!("Environment: local{rows}"));
+    for screen in [trust, long.as_str()] {
+        let quote = screen.rsplit_once("› ").unwrap().1;
+        for asks in [true, false] {
+            let (sandbox, server) = session(&["api"], &["api/.fake-form"]);
+            sandbox.service_cli("api", "codex");
+            server.raw(&["resize-window", "-t", "=shop:agents", "-x", "400"]);
+            open(&sandbox, &server, &["api"]);
+            if asks {
+                let ask = format!("\x1b[2J\x1b[H{screen}\nDIALOG SHOWN\n");
+                asks_after_the_text(&sandbox, &server, "api", &ask);
+            } else {
+                submits_before_the_check(&sandbox, &server, "api");
+            }
+
+            let output = architect(&sandbox, &server, &["send", "api", quote]);
+
+            let (exit, error) = code(&output);
+            let (wanted, enter) = if asks { (3, "") } else { (0, "\r") };
+            let typed = format!("{START}{}{END}{enter}", quote.replace('\n', "\r"));
+            assert_eq!(input(&sandbox, "api"), typed, "{asks}: {error}");
+            assert_eq!(exit, wanted, "{asks}: {error}");
+        }
+    }
+}
+
+#[test]
+fn sc648_a_blank_first_row_before_the_words_of_a_dialog() {
+    for (cli, text) in [
+        ("claude", "\nesc to cancel"),
+        ("codex", "\n\nHooks need review"),
+    ] {
+        let (sandbox, server) = session(&["api"], &["api/.fake-form"]);
+        if cli == "codex" {
+            sandbox.service_cli("api", cli);
+        }
+        open(&sandbox, &server, &["api"]);
+        submits_before_the_check(&sandbox, &server, "api");
+
+        let output = architect(&sandbox, &server, &["send", "api", text]);
+
+        assert_eq!(code(&output).0, 0, "{cli}: {}", code(&output).1);
+        let typed = format!("{START}{}{END}\r", text.replace('\n', "\r"));
+        assert_eq!(input(&sandbox, "api"), typed, "{cli}");
+    }
+}
+
+#[test]
+fn sc648_a_message_with_the_words_of_a_dialog() {
+    let clis = loopness::catalog::clis().unwrap();
+    let keys: Vec<&str> = clis.clis.iter().map(|cli| cli.key.as_str()).collect();
+    for asks in [false, true] {
+        let files: Vec<String> = keys.iter().map(|key| format!("{key}/.fake-form")).collect();
+        let files: Vec<&str> = files.iter().map(String::as_str).collect();
+        let (sandbox, server) = session(&keys, &files);
+        for key in keys.iter().filter(|key| **key != "claude") {
+            sandbox.service_cli(key, key);
+        }
+        let close = ["board", "pane", "close"];
+        success(&architect(&sandbox, &server, &close));
+        server.raw(&["resize-window", "-t", "=shop:agents", "-x", "400"]);
+        open(&sandbox, &server, &keys);
+        for cli in &clis.clis {
+            let key = cli.key.as_str();
+            let marks = &cli.screen.dialog_marks;
+            // A first line that is longer than the pane, then each mark on its own line.
+            let text = format!("{}\n{}", "a long line ".repeat(30), marks.join("\n"));
+            if asks {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/screens");
+                let ask = read(std::path::Path::new(&format!(
+                    "{folder}/{key}/approval.txt"
+                )));
+                let ask = format!("{}\nDIALOG SHOWN\n", ask.trim_end());
+                asks_after_the_text(&sandbox, &server, key, &ask);
+            } else {
+                submits_before_the_check(&sandbox, &server, key);
+            }
+
+            let output = architect(&sandbox, &server, &["send", key, &text]);
+
+            let (exit, error) = code(&output);
+            let (wanted, enter) = if asks { (3, "") } else { (0, "\r") };
+            let typed = format!("{START}{}{END}{enter}", text.replace('\n', "\r"));
+            assert_eq!(input(&sandbox, key), typed, "{key} {asks}: {error}");
+            assert_eq!(exit, wanted, "{key} {asks}: {error}");
+        }
+    }
+
+    // Such a text that the CLI does not take is not delivered.
+    let (sandbox, server) = session(&["api"], &["api/.fake-stuck", "api/.fake-form"]);
+    open(&sandbox, &server, &["api"]);
+    let output = architect(&sandbox, &server, &["send", "api", "Push esc to cancel"]);
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 3, "{error}");
+    assert!(error.contains("after 3 Enter presses"), "{error}");
+
+    // The same for a text that the CLI draws in a different form: with no `.fake-form`, the fake
+    // draws each new row as `|`.
+    let (sandbox, server) = session(&["api"], &["api/.fake-stuck"]);
+    open(&sandbox, &server, &["api"]);
+    let output = architect(&sandbox, &server, &["send", "api", "one\ntwo"]);
+    wait_for(&server.tmux, &pane(&server, "api"), "❯ one|two");
+    let (exit, error) = code(&output);
+    assert_eq!(exit, 3, "{error}");
+    assert!(error.contains("after 3 Enter presses"), "{error}");
+}
+
+#[test]
+fn sc649_broadcast_with_a_dialog_after_the_text() {
+    let (sandbox, server) = session(&["api", "web"], &[]);
+    open(&sandbox, &server, &["api", "web"]);
+    asks_after_the_text(&sandbox, &server, "web", ASK);
+
+    let output = architect(&sandbox, &server, &["broadcast", "Stop now"]);
+
+    let (exit, error) = code(&output);
+    assert_eq!(input(&sandbox, "web"), format!("{START}Stop now{END}"));
+    assert_eq!(input(&sandbox, "api"), format!("{START}Stop now{END}\r"));
+    assert_eq!(exit, 3, "{error}");
+    assert!(
+        error.contains("a dialog came after the text in web"),
+        "{error}"
+    );
+    assert!(!error.contains("did not submit in"), "{error}");
+}
+
+/// The screen comes only after an Enter in the first sign-in screen, and nobody may press that
+/// Enter. So the fixture is made from the recorded facts (`docs/cli-checks.md`), not from a
+/// recorded screen.
+#[test]
+fn sc652_the_second_sign_in_screen_of_mistral_vibe() {
+    let (sandbox, server) = session(&["api"], &[]);
+    sandbox.service_cli("api", "vibe");
+    let screen = include_str!("fixtures/screens-extra/vibe-sign-in-open.txt");
+    write(&sandbox.path("work/shop/api/.fake-screen"), screen);
+    // The screen has 148 columns.
+    server.raw(&["resize-window", "-t", "=shop:agents", "-x", "400"]);
+    success(&architect(&sandbox, &server, &["pane", "open", "api"]));
+    let api = pane(&server, "api");
+    wait_for(&server.tmux, &api, "Enter open  c copy  Esc cancel");
+    let real = loopness::detect::program::find("tmux").unwrap();
+    sandbox.recorder("tmux", &format!("exec '{}' \"$@\"", real.display()));
+
+    let output = architect(&sandbox, &server, &["send", "api", "secret"]);
+
+    let (exit, error) = code(&output);
+    let calls = sandbox.calls("tmux");
+    assert!(calls.iter().any(|call| call.contains("capture-pane")));
+    let keys: Vec<&String> = calls.iter().filter(|c| c.contains("send-keys")).collect();
+    assert!(keys.is_empty(), "{keys:?}");
+    assert_eq!(exit, 4, "{error}");
+    assert!(error.contains("a dialog"), "{error}");
+}

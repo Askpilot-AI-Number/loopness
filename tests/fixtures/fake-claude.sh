@@ -28,6 +28,11 @@
 # never go away (docs/cli-checks.md).
 # With a file `.fake-draft`, its input line is empty for 1 second. Then it has a text for 1.5 seconds,
 # or for the full time with the word `stay` in the file.
+# With a file `.fake-ask`, it shows the text of that file as a dialog 1 time, directly after a text is in
+# its input line. With `.fake-slow` too, the dialog comes after the first Enter. The dialog gets each key:
+# `y` closes it, and the text is in the input line again.
+# With a file `.fake-form`, it draws its input line in the form of the CLI of its pane, each CR of the
+# text starts a new row, and a text that changes is drawn at the same place.
 #
 # No fake stays after its test (docs/quality.md, "A process that stays after its test"):
 # - A write to the terminal that fails ends the fake: each such write uses `say`.
@@ -83,9 +88,21 @@ end=$(printf '\033[201~')
 cr=$(printf '\r')
 eot=$(printf '\004')
 dots() { [ "$LOOPNESS_CLI" = codex ] && [ -f .fake-dots ]; }
+# The text with each `|` as a new row that starts with `$2`.
+rows() { printf '%s' "$1" | START=$2 /usr/bin/perl -pe 's/\|/\n$ENV{START}/g'; }
+form() {
+  case "$LOOPNESS_CLI" in
+    codex) say '› %s\n\n  a model · a folder\n' "$(rows "$1" '  ')" ;;
+    grok) say '  ╭%s\n  │ ❯ %s\n  ╰%s\n' "$rule" "$(rows "$1" '  │   ')" "$rule" ;;
+    vibe | antigravity) say '%s\n> %s\n%s\n' "$rule" "$(rows "$1" '  ')" "$rule" ;;
+    *) say '%s\n❯ %s\n%s\n' "$rule" "$(rows "$1" '  ')" "$rule" ;;
+  esac
+}
 box() {
   if dots; then
     say '› %s   ⠈  ⠂\n' "$1"
+  elif [ -f .fake-form ]; then
+    form "$1"
   else
     say '%s\n❯ %s\n%s\n' "$rule" "$1" "$rule"
   fi
@@ -150,6 +167,18 @@ while :; do
   [ -z "$chunk" ] && exit 0
   printf '%s' "$chunk" >> .fake-input
   [ "$chunk" = "$eot" ] && exit 0
+  if [ -n "$asks" ]; then
+    case "$chunk" in
+      y)
+        asks=''
+        say '\033[2J\033[H'
+        box "$(text_of "$buffer")"
+        ;;
+      "$cr") say 'the dialog got Enter\n' ;;
+      *) buffer="$buffer$chunk" ;;
+    esac
+    continue
+  fi
   buffer="$buffer$chunk"
   # A paste that is open: its last start marker has no end marker after it.
   open=''
@@ -186,5 +215,11 @@ while :; do
       fi
       ;;
   esac
+  [ ! -f .fake-form ] || say '\033[2J\033[H'
   box "$(text_of "$buffer")"
+  if [ -f .fake-ask ] && [ -z "$open$asked" ] && { [ ! -f .fake-slow ] || [ -n "$slowed" ]; }; then
+    asks=1
+    asked=1
+    /bin/cat .fake-ask || exit 1
+  fi
 done

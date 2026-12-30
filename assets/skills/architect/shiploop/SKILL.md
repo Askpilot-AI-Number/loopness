@@ -46,7 +46,7 @@ loopness send <service> "/shiploop tasks/<bundle>/"
 | Exit code | Meaning | What to do |
 |---|---|---|
 | 0 | The CLI took the message. The tool set each `ship` task of the service to `pr`. | Wait for the messages (section 3). |
-| 3 | The text is still in the input line. | Run `loopness capture <service> 30`. If the CLI took the message, run `loopness board set <id> pr`. |
+| 3 | The text is still in the input line, or a dialog came after the text: `send` pressed no Enter in it. | Run `loopness capture <service> 30`. If the CLI took the message, run `loopness board set <id> pr`. With a dialog, press no key and tell the person. |
 | 7 | Nothing typed: the ship rules refuse the message. | Read the cause in the error, and tell the person. Do not send a different text. |
 
 The other codes are in the table of the `delegate` skill.

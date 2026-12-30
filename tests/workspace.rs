@@ -2112,3 +2112,150 @@ fn sc609_the_temporary_file_of_the_workspace() {
     let panes = saved["panes"].as_array().unwrap();
     assert!(panes.iter().any(|pane| pane["name"] == "web"), "{saved}");
 }
+
+/// The session of `shop` whose agent `api` worked, for a run of the hidden command `restored`: the
+/// sandbox, the server, and the panes of the Architect and of `api`.
+fn worked() -> (Sandbox, TmuxServer, PaneId, PaneId) {
+    let sandbox = shop();
+    let server = TmuxServer::new();
+    success(&person(&sandbox, &server, &["--no-attach"]));
+    success(&architect(&sandbox, &server, &["pane", "open", "api"]));
+    let api = pane_of(&server, "shop", "api");
+    let tmux = &server.tmux;
+    tmux.set_pane_option(&api, "@loopness-worked", "1").unwrap();
+    let pane = pane_of(&server, "shop", "architect");
+    (sandbox, server, pane, api)
+}
+
+/// Run `restored` with the text `RESTORED late` and the time limit `limit` in seconds.
+fn restore_late(sandbox: &Sandbox, server: &TmuxServer, pane: &PaneId, limit: &str) {
+    let state = sandbox.path("work/shop/.loopness/state");
+    let state = state.display().to_string();
+    let mut args = vec!["restored", "--pane", &pane.0, "--cli", "claude"];
+    args.extend(["--state", &state, "RESTORED late"]);
+    let mut command = command(sandbox, server, "work/shop", "", &args);
+    command.env(PROGRAM.0, PROGRAM.1);
+    command.env("LOOPNESS_FIRST_RUN_TIMEOUT", limit);
+    success(&process::output(&mut command).unwrap());
+}
+
+/// The mark of `api`, and the number of the log lines of the delivery.
+fn delivered(sandbox: &Sandbox, server: &TmuxServer, api: &PaneId) -> (Option<String>, usize) {
+    let mark = server.tmux.pane_option(api, "@loopness-worked").unwrap();
+    let line = "RESTORED late The text went to the Architect.";
+    (mark, log_lines(sandbox, line))
+}
+
+/// The message `RESTORED`. The first run is in `tests/session.rs`.
+#[test]
+fn sc651_a_dialog_after_the_text_of_a_restore() {
+    // The person answers the dialog, or the dialog stays for the full time.
+    for (answers, limit) in [(true, "60"), (false, "4")] {
+        let (sandbox, server, pane, api) = worked();
+        let ask = "\x1b[2J\x1b[HDo you want to proceed?\nesc to cancel\nDIALOG SHOWN\n";
+        write(&sandbox.path(&format!("{ARCHITECT}/.fake-ask")), ask);
+        let typed = format!("*'send-keys -t {} -l '*", pane.0);
+        sandbox.tmux_shows_after(&typed, &pane.0, "DIALOG SHOWN");
+        let input = || read(&sandbox.path(&format!("{ARCHITECT}/.fake-input")));
+
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| restore_late(&sandbox, &server, &pane, limit));
+            sandbox.wait_for_looks(&pane, 2);
+            assert_eq!(sandbox.enters(&pane), 0);
+            assert_eq!(input(), "RESTORED late");
+            if answers {
+                server.raw(&["send-keys", "-t", &pane.0, "-l", "y"]);
+            }
+            run.join().unwrap();
+        });
+
+        let (mark, lines) = delivered(&sandbox, &server, &api);
+        if answers {
+            wait_for(&server.tmux, &pane, "got: RESTORED late");
+            assert_eq!(input(), "RESTORED latey\r");
+            assert_eq!((mark, lines), (None, 1));
+        } else {
+            assert_eq!(sandbox.enters(&pane), 0);
+            assert_eq!(input(), "RESTORED late");
+            assert_eq!((mark.as_deref(), lines), (Some("1"), 0));
+        }
+    }
+}
+
+/// The hook sets the waiting mark after the text, the input line keeps the text, and the mark
+/// stays.
+#[test]
+fn sc651_a_mark_of_the_hook_that_stays() {
+    let (sandbox, server, pane, api) = worked();
+    let typed = format!("*'send-keys -t {} -l '*", pane.0);
+    let hook = format!("tmux set-option -p -t {} @loopness-waiting 1", pane.0);
+    sandbox.tmux_after(&typed, &hook);
+
+    restore_late(&sandbox, &server, &pane, "4");
+
+    assert_eq!(sandbox.enters(&pane), 0);
+    let (mark, lines) = delivered(&sandbox, &server, &api);
+    assert_eq!((mark.as_deref(), lines), (Some("1"), 0));
+}
+
+/// The screens that Loopness reads after the text, 1 for each look. The last one stays. No look has
+/// the full text alone in the input line in the time limit.
+#[test]
+fn sc651_the_screen_directly_before_the_enter() {
+    const RULE: &str = "────────────";
+    let input_line = |text: &str| format!("{RULE}\n❯ {text}\n{RULE}\n");
+    let dialog = "Do you want to proceed?\n".to_string();
+    let (whole, part) = (input_line("RESTORED late"), input_line("RESTORED"));
+    // The name, the screens, and the seconds that a look after the first one takes.
+    let cases = [
+        ("a part", vec![dialog.clone(), part.clone()], 0),
+        ("no text", vec![dialog.clone(), input_line("")], 0),
+        (
+            "an extra row",
+            vec![dialog.clone(), input_line("RESTORED late\n  extra")],
+            0,
+        ),
+        (
+            "a second dialog",
+            vec![dialog.clone(), part, format!("{whole}{dialog}")],
+            0,
+        ),
+        ("a slow look", vec![dialog, whole], 4),
+    ];
+    std::thread::scope(|scope| {
+        for (name, screens, slow) in &cases {
+            scope.spawn(move || {
+                let (sandbox, server, pane, api) = worked();
+                for (index, screen) in screens.iter().enumerate() {
+                    write(&sandbox.path(&format!("look-{index}")), screen);
+                }
+                let last = screens.len() - 1;
+                let real = loopness::detect::program::find("tmux").unwrap();
+                let id = &pane.0;
+                let folder = sandbox.path("");
+                // The file `looks` is there after the text. It has the number of the looks.
+                sandbox.recorder(
+                    "tmux",
+                    &format!(
+                        "cd '{folder}'\ncase \"$*\" in\n\
+                         *'send-keys -t {id} -l '*) '{real}' \"$@\" || exit; echo 0 > looks; exit 0 ;;\n\
+                         *'capture-pane -e -p -t {id}') if [ -e looks ]; then\n\
+                         read -r n < looks; echo $((n + 1)) > looks\n\
+                         [ $n = 0 ] || /bin/sleep {slow}\n[ $n -le {last} ] || n={last}\n\
+                         exec /bin/cat look-$n\nfi ;;\nesac\nexec '{real}' \"$@\"",
+                        folder = folder.display(),
+                        real = real.display(),
+                    ),
+                );
+
+                restore_late(&sandbox, &server, &pane, "4");
+
+                let looks: usize = read(&sandbox.path("looks")).trim().parse().unwrap();
+                assert!(looks > last, "{name}: {looks} looks");
+                assert_eq!(sandbox.enters(&pane), 0, "{name}");
+                let (mark, lines) = delivered(&sandbox, &server, &api);
+                assert_eq!((mark.as_deref(), lines), (Some("1"), 0), "{name}");
+            });
+        }
+    });
+}

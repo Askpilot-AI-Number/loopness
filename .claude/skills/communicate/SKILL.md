@@ -41,16 +41,16 @@ $LOOPNESS_CLI     # the key of your AI agent CLI
 ```
 
 - Do not send a message to yourself.
-- Sign your messages, so the recipient knows the sender: `loopness send architect "[$LOOPNESS_AGENT] Which task bundle is this work in?"`.
-- `loopness where "$LOOPNESS_AGENT"` gives your folder.
+- Sign your messages, so the recipient knows the sender: `loopness send architect "[<your agent name>] Which task bundle is this work in?"`. Write the name itself, not `$LOOPNESS_AGENT`: with a variable in the command, the CLI can ask the person, or the command can fail in the sandbox.
+- `loopness where <your agent name>` gives your folder.
 
 If `$LOOPNESS_AGENT` has no value, this session is not in a loopness session. Then no agent can send work to you, and you send no message.
 
 ## Send 1 message
 
 ```bash
-loopness send architect "[$LOOPNESS_AGENT] Which task bundle is this work in?"
-loopness send codereview "[$LOOPNESS_AGENT] I have a question about finding F3. Details in .communication.md."
+loopness send architect "[<your agent name>] Which task bundle is this work in?"
+loopness send codereview "[<your agent name>] I have a question about finding F3. Details in .communication.md."
 ```
 
 `loopness send` types your text into the pane of the recipient as 1 paste, then it presses Enter. Then it reads the screen, and it makes sure that the CLI took the message. Your text becomes the next prompt of that agent: write it as a message to a colleague, with full sentences, the context first and the question last.

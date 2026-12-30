@@ -194,6 +194,20 @@ And after 1 more stop and start with no question, the Architect gets the message
 And when the time limit of the message ends before the end of the question, `api` keeps its mark, and the loop log has no line
 And when the question goes away, loopness waits for `settle_ms` again before it types
 
+### SC651 — A dialog after the first text of a session
+
+`first-run` and `restored` run in the background with a time limit. So they wait for the end of the dialog, and they never type the text a second time. The test of `first-run` is in `tests/session.rs`.
+
+Given the hidden command `first-run` or `restored`, and the CLI of the Architect shows a dialog after it gets the text
+When the dialog shows
+Then the pane gets no Enter
+And when the person answers the dialog and the input line has the text, the pane gets 1 Enter, and the text is there 1 time
+And when the answer removes or changes the text, the pane gets no Enter
+And the last screen before the Enter shows the full text and no dialog: a second dialog also stops the Enter
+And when the dialog stays for the full time of the command, the pane gets no Enter, the marks of the agents that worked stay, and the loop log has no line "The text went to the Architect."
+And a waiting mark that the hook sets after the text stops the Enter until the hook clears it
+And no Enter comes after the time limit, also when a look at the screen is slow
+
 ### SC487 — A workspace with wrong values
 
 A repository can have a `workspace.json` that a person added.

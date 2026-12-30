@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released
+
+- Loopness does not press Enter in a dialog that comes after the text of a message. Before, `loopness send` looked for a dialog only before the text, and its Enter came up to 5 seconds later: it could approve a command that nobody read. Now Loopness looks again directly before each Enter, also in `loopness broadcast`, in the messages of the board and in the first message of a session. With a dialog, `loopness send` gives the exit code 3, and the message does not count as delivered (SC645 to SC651).
+- Loopness knows the second sign-in screen of Mistral Vibe, "Switching to Mistral account sign-in", and types nothing into it (SC652).
+
 ## 0.8.0 — 2026-12-30
 
 - A new Codex pane takes its first message. With some models, for example `gpt-6.3-astra`, Codex shows moving dots in its empty input line for about 16 seconds. Before, Loopness read the dots as your text: `loopness send` gave the exit code 4, and a review part got `error: the prompt did not arrive (send exit 4)` (SC612 to SC614).

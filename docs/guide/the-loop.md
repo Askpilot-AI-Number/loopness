@@ -124,7 +124,7 @@ A conflict stops the loop: the task goes to you. If you merge the pull request y
 
 The agents send work and reports to each other. Loopness makes sure that the CLI of the other pane took each message, and it tells the result to the sender.
 
-Loopness never types into a pane that waits for a person. If an agent asks you a question, its cell in the board turns red. Answer it in its pane.
+Loopness never types into a pane that waits for a person. If a question comes after the text of a message, Loopness does not press Enter: the text stays in the pane, and the sender learns that the message did not arrive. If an agent asks you a question, its cell in the board turns red. Answer it in its pane.
 
 | Message | From | To | It means |
 |---|---|---|---|

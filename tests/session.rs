@@ -600,3 +600,42 @@ fn sc632_the_old_limits_of_the_reviewers() {
     let output = run(&["--no-attach"]);
     assert!(!output.contains("no effect"), "{output}");
 }
+
+/// The first run. The message `RESTORED` is in `tests/workspace.rs`.
+#[test]
+fn sc651_a_dialog_after_the_text_of_the_first_run() {
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &[]);
+    let folder = "work/shop/.loopness/the-architect";
+    let ask = "\x1b[2J\x1b[HDo you want to proceed?\nesc to cancel\nDIALOG SHOWN\n";
+    write(&sandbox.path(&format!("{folder}/.fake-ask")), ask);
+    let server = TmuxServer::new();
+    let first = "=shop:agents.0";
+    sandbox.tmux_shows_after("*'send-keys '*/loopness-init*", first, "DIALOG SHOWN");
+
+    success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+
+    let pane = architect(&server, "shop");
+    // 2 looks at the dialog before the answer of the person.
+    sandbox.wait_for_looks(&pane, 2);
+    assert_eq!(sandbox.enters(&pane), 0);
+    let input = || read(&sandbox.path(&format!("{folder}/.fake-input")));
+    assert_eq!(input(), "/loopness-init");
+    server.raw(&["send-keys", "-t", &pane.0, "-l", "y"]);
+    wait_for(&server.tmux, &pane, "got: /loopness-init");
+    assert_eq!(input(), "/loopness-inity\r");
+
+    // The hook tells a question after the text, and the input line stays. The Enter comes only when
+    // the hook clears the mark.
+    let sandbox = Sandbox::complete();
+    sandbox.project("shop", &[]);
+    let server = TmuxServer::new();
+    let hook = format!("tmux set-option -p -t {first} @loopness-waiting 1");
+    sandbox.tmux_after("*'send-keys '*/loopness-init*", &hook);
+    success(&sandbox.session(&server, "work/shop", &["--no-attach"]));
+    let pane = architect(&server, "shop");
+    sandbox.wait_for_looks(&pane, 3);
+    assert_eq!(sandbox.enters(&pane), 0);
+    server.raw(&["set-option", "-p", "-u", "-t", &pane.0, "@loopness-waiting"]);
+    wait_for(&server.tmux, &pane, "got: /loopness-init");
+}

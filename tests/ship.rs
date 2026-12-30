@@ -3498,3 +3498,46 @@ fn sc605_no_message_and_no_cost() {
     assert!(calls[2].len() <= 44, "{:#?}", calls[2]);
     assert!(calls[3].len() <= 6, "{:#?}", calls[3]);
 }
+
+/// The dialog that comes after the text, in the place of the input line.
+const ASK: &str = "\x1b[2J\x1b[HDo you want to proceed?\nesc to cancel\nDIALOG SHOWN\n";
+
+/// A dialog comes after the text of a ship dispatch, and after a message of the board. The report
+/// of a reviewer is in `tests/reviewers.rs`.
+#[test]
+fn sc650_what_follows_a_message_with_no_enter() {
+    let sandbox = project(&["api"], "ask");
+    board(&sandbox, &["add", "api", "Login", "-s", "ship"]);
+    let server = send_session(&sandbox);
+    write(&sandbox.path(&format!("{API}/.fake-ask")), ASK);
+    let api = pane(&server, "@loopness-agent", "api").0;
+    let paste = |pane: &str| format!("*'send-keys -t {pane} -l '*");
+    sandbox.tmux_shows_after(&paste(&api), &api, "DIALOG SHOWN");
+
+    let output = architect(&sandbox, &server, &["send", "api", "/shiploop tasks/x/"]);
+
+    assert_eq!(code(&output).0, 3, "{}", code(&output).1);
+    let typed = "\x1b[200~/shiploop tasks/x/\x1b[201~";
+    assert_eq!(input(&sandbox, API), typed);
+    assert_eq!(statuses(&sandbox), [Status::Ship]);
+
+    let (sandbox, server, head) = watched("120");
+    let folder = "work/shop/.loopness/the-architect";
+    write(&sandbox.path(&format!("{folder}/.fake-ask")), ASK);
+    let architect = cli_pane(&server, "architect");
+    wait_for(&server.tmux, &architect, "❯");
+    sandbox.tmux_shows_after(&paste(&architect.0), &architect.0, "DIALOG SHOWN");
+    Pull::new(&head, &[("tests", "pass")]).show(&sandbox);
+
+    let line = format!("board → architect: {PASSED} (NOT submitted)");
+    until(&line, || logged(&sandbox, &line) == 1);
+
+    sleep(TWO_TRIES);
+    assert_eq!(
+        to_architect(&sandbox),
+        format!("\x1b[200~{PASSED}\x1b[201~")
+    );
+    // The popup of the pull request reads this end: "its CLI did not take it".
+    let ends: Vec<_> = saved(&sandbox).messages.iter().map(|m| m.end).collect();
+    assert_eq!(ends, [Some(loopness::board::messages::End::Stays)]);
+}

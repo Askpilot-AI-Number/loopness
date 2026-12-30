@@ -528,7 +528,8 @@ prompt_mark = ">"
 busy_marks = ["to interrupt)"]
 trust_marks = ["Trust this folder?"]
 # "Enter sign in": the screen "Sign in with your Mistral account" of 3.2.7 (docs/cli-checks.md).
-dialog_marks = ["Enter select", "Esc reject", "Trust this folder?", "↑↓/jk navigate", "Enter sign in"]
+# "Enter open": the screen after it, "Switching to Mistral account sign-in".
+dialog_marks = ["Enter select", "Esc reject", "Trust this folder?", "↑↓/jk navigate", "Enter sign in", "Enter open"]
 # Mistral Vibe 3.2.7: `session_id` in each hook input. A subagent has its own ID, and
 # `parent_session_id` is null only in the main session. A resume refuses `--model` and `--thinking`
 # ("--model only applies to a new session"). An unknown ID shows an error in the TUI, and the CLI

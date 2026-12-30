@@ -129,6 +129,10 @@ These rules apply to each change of code.
 - Use the style of the file that you change.
 - Remove the imports, variables and functions that your change made unused. Do not remove other unused code: write it in your report.
 
+### Run a `loopness` command
+
+Run a `loopness` command alone in its call: no pipe, no redirect, no `cd` before it, no variable before it or in it, and no loop. The rule of your CLI covers only this form. With a different form, the CLI asks the person, or the command fails in the sandbox. A pipe, a redirect or a variable inside the single quotes of `loopness exec sh -c '...'` is correct.
+
 ### The AI agent CLI of each pane
 
 The skills name some features with a neutral word. This table tells how each CLI does each feature. `$LOOPNESS_CLI` is the key of your CLI. "not available" means that your CLI does not have the feature: then do the step as the skill says for that case. If the skill says nothing for that case, ask the person. A CLI that is not in the table comes from the local catalog of a person: ask the person how it does a feature.
@@ -141,7 +145,7 @@ The skills name some features with a neutral word. This table tells how each CLI
 | Ask the person a question | the `AskUserQuestion` tool | not available | the `ask_user_question` tool | the `ask_user_question` tool | the `ask_question` tool |
 | Subagents | the `Agent` tool | the `spawn_agent` tool | the `spawn_subagent` tool | the `task` tool | the `invoke_subagent` tool |
 | A background command | the `Bash` tool with `run_in_background: true` | `exec_command` with a short `yield_time_ms`, then `write_stdin` for its output | `run_terminal_command` with a short `block_until_ms`, then `get_command_or_subagent_output` | not available | `run_command` with a short `WaitMsBeforeAsync`, then `manage_task` |
-| A command outside the sandbox | the `Bash` tool with `dangerouslyDisableSandbox: true` | `exec_command` with `sandbox_permissions: "require_escalated"` and a `justification` | not available | not available | `run_command` with `BypassSandbox: true` |
+| A command outside the sandbox | the `Bash` tool with `dangerouslyDisableSandbox: true` | `exec_command` with `sandbox_permissions: "require_escalated"` and a `justification` | not necessary: the CLI has no sandbox by default | not necessary: the CLI has no sandbox by default | `run_command` with `BypassSandbox: true`. Set it for each `loopness` command. |
 
 ### Simplified Technical English (ASD-STE100)
 

@@ -85,13 +85,111 @@ fn is_border(screen: &Screen, row: &str, start: &str) -> bool {
         && clean(row).trim_start().starts_with(start)
 }
 
-/// The text of the input box: the last row with the prompt mark under a top border, and the rows
-/// down to the bottom border.
+/// The first row of the input line. A box: the last row with the prompt mark under a top border. A
+/// line: the last row that starts with the prompt mark.
+fn input_row(screen: &Screen, rows: &[&str]) -> Option<usize> {
+    match screen.input {
+        Input::Box => (1..rows.len()).rev().find(|&i| {
+            rows[i].contains(&screen.prompt_mark) && is_border(screen, rows[i - 1], &screen.box_top)
+        }),
+        Input::Line => rows
+            .iter()
+            .rposition(|row| clean(row).starts_with(&screen.prompt_mark)),
+    }
+}
+
+/// True when the screen shows an input line of the CLI, with or with no text.
+pub fn shows_input_line(screen: &Screen, text: &str) -> bool {
+    input_row(screen, &text.lines().collect::<Vec<_>>()).is_some()
+}
+
+/// The characters of `text` that a CLI draws as they are: no space, no border and no decoration.
+fn bare(screen: &Screen, text: &str) -> String {
+    let border = screen.border.as_deref().unwrap_or_default();
+    clean(text)
+        .chars()
+        .filter(|c| !c.is_whitespace() && !border.contains(*c) && !screen.decoration.contains(*c))
+        .collect()
+}
+
+/// A text that loopness typed into the empty input line of a CLI.
+pub struct Typed {
+    pub text: String,
+    /// The first row with text below the input line, directly before the text. It is `bare`.
+    below: Option<String>,
+}
+
+impl Typed {
+    /// `before` is the screen directly before the text.
+    pub fn new(screen: &Screen, before: &str, text: String) -> Typed {
+        let rows: Vec<&str> = before.lines().collect();
+        let below = input_row(screen, &rows).and_then(|at| {
+            let mut below = rows[at + 1..].iter().map(|row| bare(screen, row));
+            below.find(|row| !row.is_empty())
+        });
+        Typed { text, below }
+    }
+
+    /// True when `row` closes the input line: the bottom border of a box, or the row that was below
+    /// the line before the text. A dialog in the place of the input line does not have this row.
+    fn closed_by(&self, screen: &Screen, row: &str) -> bool {
+        match screen.input {
+            Input::Box => is_border(screen, row, &screen.box_bottom),
+            Input::Line => self.below.as_ref() == Some(&bare(screen, row)),
+        }
+    }
+
+    /// The rows of the input line that hold the text: the first row, the row after the last one,
+    /// and true for the full text. The rows together must be the start of the text, and the next
+    /// row with text must close the input line. So a row of a dialog does not count, also when it
+    /// has the prompt mark of the CLI and the text quotes it. None: the input line has a different
+    /// text, or no text.
+    fn rows(&self, screen: &Screen, rows: &[&str]) -> Option<(usize, usize, bool)> {
+        let at = input_row(screen, rows)?;
+        let (_, first) = rows[at].split_once(&screen.prompt_mark)?;
+        let text = bare(screen, &self.text);
+        let mut shown = String::new();
+        let mut end = at;
+        for row in std::iter::once(&first).chain(&rows[at + 1..]) {
+            let more = format!("{shown}{}", bare(screen, row));
+            if !text.starts_with(&more) {
+                break;
+            }
+            shown = more;
+            end += 1;
+        }
+        let closed = rows.get(end).is_some_and(|row| self.closed_by(screen, row));
+        (closed && !shown.is_empty()).then(|| (at, end, shown == text))
+    }
+}
+
+/// True when the input line holds the text `typed`, or the start of it.
+pub fn holds_typed(screen: &Screen, text: &str, typed: &Typed) -> bool {
+    let rows: Vec<&str> = text.lines().collect();
+    typed.rows(screen, &rows).is_some()
+}
+
+/// True when the input line holds the full text `typed` and no other text.
+pub fn holds_whole(screen: &Screen, text: &str, typed: &Typed) -> bool {
+    let rows: Vec<&str> = text.lines().collect();
+    typed.rows(screen, &rows).is_some_and(|(_, _, whole)| whole)
+}
+
+/// `shows_dialog` after loopness typed `typed`: a mark of a dialog in this text in the input line
+/// is not a dialog. The input line counts as 1 row with no text, so the check reads the same rows
+/// as the check before the text.
+pub fn shows_dialog_beside(screen: &Screen, text: &str, typed: &Typed) -> bool {
+    let mut rows: Vec<&str> = text.lines().collect();
+    if let Some((at, end, _)) = typed.rows(screen, &rows) {
+        rows.splice(at..end, [screen.prompt_mark.as_str()]);
+    }
+    shows_dialog(screen, &rows.join("\n"))
+}
+
+/// The text of the input box: the row of the prompt mark, and the rows down to the bottom border.
 fn box_content(screen: &Screen, text: &str) -> Option<String> {
     let rows: Vec<&str> = text.lines().collect();
-    let at = (1..rows.len()).rev().find(|&i| {
-        rows[i].contains(&screen.prompt_mark) && is_border(screen, rows[i - 1], &screen.box_top)
-    })?;
+    let at = input_row(screen, &rows)?;
     let row = rows[at];
     let mut content = row[row.find(&screen.prompt_mark)? + screen.prompt_mark.len()..].to_string();
     for row in &rows[at + 1..] {
@@ -106,11 +204,8 @@ fn box_content(screen: &Screen, text: &str) -> Option<String> {
 
 /// The text of the input line: the last row that starts with the prompt mark.
 fn line_content(screen: &Screen, text: &str) -> Option<String> {
-    let row = drawn_rows(text)
-        .into_iter()
-        .rev()
-        .map(clean)
-        .find(|row| row.starts_with(&screen.prompt_mark))?;
+    let rows: Vec<&str> = text.lines().collect();
+    let row = clean(rows[input_row(screen, &rows)?]);
     Some(row[screen.prompt_mark.len()..].to_string())
 }
 
