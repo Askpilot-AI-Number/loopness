@@ -781,6 +781,69 @@ esac"#;
             );
         }
 
+        /// Put a `tmux` into `bin/` that runs the real tmux. After the first call whose arguments
+        /// match the shell pattern `glob`, it runs the shell script `after`. Only then the caller
+        /// goes on, so a slow computer does not change the order of the steps. In the script,
+        /// `tmux` is the real tmux on the server of `LOOPNESS_TMUX_SOCKET`. From that call on,
+        /// `calls("tmux")` has each call that ended.
+        pub fn tmux_after(&self, glob: &str, after: &str) {
+            let real = program::find("tmux").expect("the tests need tmux on the PATH");
+            let (marker, log) = (self.path("tmux-after.done"), self.path("calls/tmux.log"));
+            let _ = fs::remove_file(&marker);
+            write(&log, "");
+            self.fake(
+                "tmux",
+                &format!(
+                    "tmux() {{ '{real}' -L \"$LOOPNESS_TMUX_SOCKET\" -f /dev/null \"$@\"; }}\n\
+                     case \"$*\" in\n{glob})\n  if [ ! -e '{marker}' ]; then\n    : > '{marker}'\n    \
+                     '{real}' \"$@\" || exit\n    {after}\n    printf '%s\\n' \"$*\" > '{log}'\n    exit 0\n  \
+                     fi ;;\nesac\n'{real}' \"$@\"\ncode=$?\nprintf '%s\\n' \"$*\" >> '{log}'\nexit $code",
+                    marker = marker.display(),
+                    log = log.display(),
+                    real = real.display(),
+                ),
+            );
+        }
+
+        /// [`Sandbox::tmux_after`] that waits until the pane `pane` shows `text`. After
+        /// [`WAIT`](super::WAIT), the call of tmux fails, and its error names the text. The wait
+        /// also ends when the sandbox is gone.
+        pub fn tmux_shows_after(&self, glob: &str, pane: &str, text: &str) {
+            let tries = super::WAIT.as_millis() / 50;
+            self.tmux_after(
+                glob,
+                &format!(
+                    "n=0\n    until case \"$(tmux capture-pane -p -t '{pane}')\" in *'{text}'*) true ;; *) false ;; esac\n    \
+                     do\n      [ -e \"$0\" ] || exit 1\n      n=$((n + 1))\n      if [ $n -gt {tries} ]; then\n        \
+                     echo 'the test: no `{text}` on the screen of {pane}' >&2\n        exit 1\n      fi\n      \
+                     /bin/sleep 0.05\n    done"
+                ),
+            );
+        }
+
+        /// The number of Enter presses in the pane `pane` after the fixed point of
+        /// [`Sandbox::tmux_after`].
+        pub fn enters(&self, pane: &PaneId) -> usize {
+            let enter = format!("send-keys -t {} Enter", pane.0);
+            let calls = self.calls("tmux");
+            calls.iter().filter(|call| call.ends_with(&enter)).count()
+        }
+
+        /// Wait until loopness read the screen of `pane` `count` times after the fixed point of
+        /// [`Sandbox::tmux_after`], or until it pressed Enter there.
+        pub fn wait_for_looks(&self, pane: &PaneId, count: usize) {
+            let look = format!("capture-pane -e -p -t {}", pane.0);
+            let looks = || {
+                let calls = self.calls("tmux");
+                calls.iter().filter(|call| call.ends_with(&look)).count()
+            };
+            let start = Instant::now();
+            while looks() < count && self.enters(pane) == 0 {
+                assert!(start.elapsed() < super::WAIT, "no look at {}", pane.0);
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+
         /// Put a `tmux` into `bin/` that runs the real tmux. The answer of the first call whose
         /// arguments match the shell pattern `glob` comes only after [`Sandbox::tmux_goes_on`]: the
         /// caller stops between 2 calls until then. The wait ends when the sandbox is gone: a test that

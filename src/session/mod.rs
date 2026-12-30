@@ -15,7 +15,7 @@ pub mod workspace;
 
 use crate::access::{ENV_PROGRAM, MARK};
 use crate::agentcli::label::pane_label;
-use crate::agentcli::screen::{InputState, input_state_escaped, plain};
+use crate::agentcli::screen::{InputState, Typed, input_state_escaped, plain};
 use crate::agentcli::start::{StartCommand, resume_command, start_command};
 use crate::agentcli::{AGENT, CLI, MODEL, TITLE};
 use crate::catalog::{self, Cli, Clis};
@@ -23,7 +23,7 @@ use crate::config::registry::{self, Registry};
 use crate::config::{self, Config, Ship};
 use crate::detect::program::version_at_least;
 use crate::init::ask;
-use crate::messaging::log;
+use crate::messaging::{log, send};
 use crate::mux::{Mux, PaneId, PaneInfo, PaneSpec, Scope, Tmux};
 use crate::output::{self, result};
 use crate::project::agent_folder;
@@ -707,7 +707,7 @@ pub(crate) fn settled(cli: &Cli, escaped: &str, since: &mut Option<Instant>) -> 
 /// Wait until the input line of the CLI `cli` of `pane` shows, then type `text`, or the call of
 /// `/loopness-init` with no `text`. Type nothing while a dialog shows. After its input line, a CLI
 /// can still ask a question for `settle_ms` of its screen: type only after that time. Stop when the
-/// pane ends. True when it typed the text.
+/// pane ends. True when it typed the text and pressed Enter.
 fn type_when_ready(pane: &str, cli: &str, text: Option<&str>) -> Result<bool> {
     let tmux = Tmux::loopness();
     let clis = catalog::clis()?;
@@ -728,13 +728,42 @@ fn type_when_ready(pane: &str, cli: &str, text: Option<&str>) -> Result<bool> {
             return Ok(false);
         };
         if settled(entry, &escaped, &mut since) {
+            let old_mark = send::waits(&tmux, &pane)?;
             tmux.send_text(&pane, &text)?;
-            std::thread::sleep(Duration::from_millis(300));
-            tmux.send_enter(&pane)?;
-            return Ok(true);
+            let typed = Typed::new(&entry.screen, &plain(&escaped, false), text);
+            let left = || limit - start.elapsed().as_secs_f64();
+            return enter_when_free(&tmux, &pane, entry, &typed, old_mark, left);
         }
     }
     Ok(false)
+}
+
+/// Press Enter after the text `typed` in the pane `pane`. While the pane waits for a person, press
+/// nothing and look again, as long as `left` gives a time in seconds. After a dialog, the input
+/// line must have the full text and no other text: the person can change it. `old_mark`: the pane
+/// had the waiting mark before the text. True when it pressed Enter.
+fn enter_when_free(
+    tmux: &Tmux,
+    pane: &PaneId,
+    cli: &Cli,
+    typed: &Typed,
+    old_mark: bool,
+    left: impl Fn() -> f64,
+) -> Result<bool> {
+    let mut asked = false;
+    loop {
+        std::thread::sleep(Duration::from_secs_f64(left().clamp(0.0, 0.3)));
+        let look = send::look(tmux, pane, cli, typed, old_mark)?;
+        // Also after a slow look: no Enter comes after the time limit.
+        if left() <= 0.0 {
+            return Ok(false);
+        }
+        if !look.stops && (!asked || look.whole) {
+            tmux.send_enter(pane)?;
+            return Ok(true);
+        }
+        asked = true;
+    }
 }
 
 /// The pane option of the board pane (`docs/scenarios/board.md`).

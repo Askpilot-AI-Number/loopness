@@ -235,6 +235,7 @@ The check of the sign-in screen on 2026-12-29, with the installed version.
 | Fact | Source |
 |---|---|
 | After the first reply, Vibe can show "Sign in with your Mistral account" in place of its input box, with the footer "Enter sign in  Ctrl+C quit". An Enter there starts the sign-in. The mark of the dialog is `Enter sign in` (`tests/fixtures/screens-extra/vibe-sign-in.txt`). | live |
+| An Enter in that screen gives the screen "Switching to Mistral account sign-in", with the footer "Enter open  c copy  Esc cancel". The mark of the dialog is `Enter open`. Nobody may press Enter there again, so `tests/fixtures/screens-extra/vibe-sign-in-open.txt` is made from these facts: it is not a recorded screen. | live (the 2 texts), program text of `vibe/_bin/vibe-rs` (the title only: the program does not have the footer as 1 text) |
 
 ## Mistral Vibe 3.1.5
 
@@ -317,7 +318,7 @@ The live check of SC623 used the built program and a temporary project, with 1 a
 
 - **Claude Code:** the start command had `--strict-mcp-config` too, because the home folder of the check has an `.mcp.json` file and Claude Code asked about it.
 - **Mistral Vibe:** the variable was in the environment of its pane, with the 14 commands. The 2 commands ran with `-p`, not in the pane: the pane showed the sign-in screen before the first turn. `~/.vibe/config.toml` of the check has the entry `loopness`, so this run does not prove the effect of the variable. The first table does.
-- **Mistral Vibe, the sign-in screen:** it can also come directly after the start. In 1 run, it came between the look of `loopness send` at the screen and the Enter. Then Enter started the sign-in, with the screen "Switching to Mistral account sign-in" and the footer "Enter open  c copy  Esc cancel".
+- **Mistral Vibe, the sign-in screen:** it can also come directly after the start. In 1 run, it came between the look of `loopness send` at the screen and the Enter. Then Enter started the sign-in, with the screen "Switching to Mistral account sign-in" and the footer "Enter open  c copy  Esc cancel". Now `loopness send` looks again directly before each Enter (SC645), and `Enter open` is a mark of a dialog (SC652).
 - **Codex, a variable in an argument:** `loopness capture "$LOOPNESS_AGENT" 3` got no rule, and the sandbox blocked the tmux socket ("Operation not permitted"). `loopness capture codexsvc 3` passed. So the skills write the name of the agent in the command.
 
 ## Instruction files, skills and features (2026-12-12)

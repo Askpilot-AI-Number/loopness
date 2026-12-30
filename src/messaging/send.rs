@@ -1,12 +1,15 @@
 //! `loopness send`, `broadcast`, `capture` and `focus` (`docs/scenarios/messaging.md`).
 //!
-//! A message goes into the pane of an agent as a bracketed paste, then Enter. Before the text,
-//! the pane must not wait for a person: in each CLI, a key or a text in a dialog can approve a
-//! command. After Enter, the prompt count of the hook (S3) or the screen of the input line tells
-//! whether the CLI took the message.
+//! A message goes into the pane of an agent as a bracketed paste, then Enter. Before the text, and
+//! again directly before each Enter, the pane must not wait for a person: in each CLI, a key or a
+//! text in a dialog can approve a command. After Enter, the prompt count of the hook (S3) or the
+//! screen of the input line tells whether the CLI took the message.
 
-use crate::agentcli::PROMPTS;
-use crate::agentcli::screen::{InputState, input_state_escaped, plain, shows_dialog};
+use crate::agentcli::screen::{
+    InputState, Typed, holds_typed, holds_whole, input_state_escaped, plain, shows_dialog,
+    shows_dialog_beside, shows_input_line,
+};
+use crate::agentcli::{PROMPTS, WAITING};
 use crate::catalog::{self, Cli, Clis};
 use crate::messaging::{log, ship};
 use crate::mux::{Mux, PaneId, PaneInfo, Tmux};
@@ -68,14 +71,26 @@ pub const WAITS_FOR_PERSON: &str = "the pane waits for a person";
 pub const NO_PANE: &str = "no pane";
 const NO_INPUT_LINE: &str = "the pane shows no input line";
 
-/// The result of a message after Enter.
+/// The result of a message after its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Delivery {
     Submitted,
     Pending,
+    /// A dialog came after the text: loopness pressed no Enter in it.
+    Dialog,
     /// No input line of the CLI on the screen: the result cannot be checked.
     Unknown,
 }
+
+impl Delivery {
+    /// False when the CLI did not take the message.
+    fn arrived(self) -> bool {
+        matches!(self, Delivery::Submitted | Delivery::Unknown)
+    }
+}
+
+/// A pane that got the text of a message: the pane, its CLI, and the text.
+type Target<'a> = (&'a PaneInfo, &'a Cli, Typed);
 
 /// The positions of the pane options of `named_panes`.
 const AGENT_AT: usize = 0;
@@ -154,29 +169,75 @@ fn prompts(tmux: &Tmux, pane: &PaneId) -> Option<u64> {
         .and_then(|value| value.parse().ok())
 }
 
-fn delivery(tmux: &Tmux, pane: &PaneId, cli: &Cli, before: Option<u64>) -> Delivery {
-    let now = prompts(tmux, pane);
+fn delivery(tmux: &Tmux, (pane, cli, typed): &Target, before: Option<u64>) -> Delivery {
+    let now = prompts(tmux, &pane.id);
     if now.is_some() && now > before {
         return Delivery::Submitted;
     }
-    match tmux
-        .capture_escaped(pane)
-        .map(|screen| input_state_escaped(&cli.screen, &screen))
-    {
-        Ok(InputState::Submitted) => Delivery::Submitted,
-        Ok(InputState::Pending) => Delivery::Pending,
+    // A pane that is gone has an empty screen: no input line.
+    let escaped = tmux.capture_escaped(&pane.id).unwrap_or_default();
+    // The text can have the words of a dialog, so it comes before the state of the input line.
+    if holds_typed(&cli.screen, &plain(&escaped, false), typed) {
+        return Delivery::Pending;
+    }
+    match input_state_escaped(&cli.screen, &escaped) {
+        InputState::Submitted => Delivery::Submitted,
+        InputState::Pending => Delivery::Pending,
         _ => Delivery::Unknown,
     }
 }
 
-/// Press Enter in each pane, and check the result. A pane gets 1 more Enter only when the text
-/// stays in its input line and its CLI has `second_enter`. The result: the delivery of each pane
-/// and the number of Enter rounds.
-fn submit(tmux: &Tmux, panes: &[(PaneId, &Cli)], length: usize) -> Result<(Vec<Delivery>, usize)> {
-    let before: Vec<Option<u64>> = panes.iter().map(|(pane, _)| prompts(tmux, pane)).collect();
+/// True when the pane has the waiting mark of the hook.
+pub(crate) fn waits(tmux: &Tmux, pane: &PaneId) -> Result<bool> {
+    Ok(tmux.pane_option(pane, WAITING)?.as_deref() == Some("1"))
+}
+
+/// The facts of 1 screen directly before an Enter, after the text.
+pub(crate) struct Look {
+    /// The pane waits for a person: it must get no Enter.
+    pub stops: bool,
+    /// The input line has the full text and no other text.
+    pub whole: bool,
+}
+
+/// The look directly before an Enter, after the text `typed`. The hook can set the waiting mark
+/// before the CLI draws its question, so a new mark counts alone. With `old_mark`, the mark was
+/// there before the text: it counts only when the screen shows no input line, as in the check
+/// before the text.
+pub(crate) fn look(
+    tmux: &Tmux,
+    pane: &PaneId,
+    cli: &Cli,
+    typed: &Typed,
+    old_mark: bool,
+) -> Result<Look> {
+    let screen = plain(&tmux.capture_escaped(pane)?, false);
+    let old_mark = old_mark && shows_input_line(&cli.screen, &screen);
+    Ok(Look {
+        stops: shows_dialog_beside(&cli.screen, &screen, typed)
+            || (waits(tmux, pane)? && !old_mark),
+        whole: holds_whole(&cli.screen, &screen, typed),
+    })
+}
+
+/// Type `text` into the pane as 1 paste. The result keeps the text and the screen before it.
+fn paste(tmux: &Tmux, pane: &PaneId, cli: &Cli, text: String) -> Result<Typed> {
+    let before = plain(&tmux.capture_escaped(pane)?, false);
+    tmux.send_text(pane, &format!("{PASTE_START}{text}{PASTE_END}"))?;
+    Ok(Typed::new(&cli.screen, &before, text))
+}
+
+/// Press Enter in each pane that does not wait for a person, and check the result. A pane gets 1
+/// more Enter only when the text stays in its input line and its CLI has `second_enter`. The
+/// result: the delivery of each pane and the number of Enter rounds.
+fn submit(tmux: &Tmux, panes: &[Target]) -> Result<(Vec<Delivery>, usize)> {
+    let before: Vec<Option<u64>> = panes
+        .iter()
+        .map(|(pane, ..)| prompts(tmux, &pane.id))
+        .collect();
     let wait = panes
         .iter()
-        .map(|(_, cli)| paste_wait(cli, length))
+        .map(|(_, cli, typed)| paste_wait(cli, typed.text.chars().count()))
         .max()
         .unwrap_or_default();
     sleep(wait);
@@ -185,16 +246,27 @@ fn submit(tmux: &Tmux, panes: &[(PaneId, &Cli)], length: usize) -> Result<(Vec<D
     let mut rounds = 0;
     let mut settle = FIRST_SETTLE;
     while !pending.is_empty() && rounds < MAX_ENTERS {
-        for index in &pending {
-            tmux.send_enter(&panes[*index].0)?;
+        let mut pressed = Vec::new();
+        for index in pending {
+            let (pane, cli, typed) = &panes[index];
+            let old_mark = pane.options[WAITING_AT] == "1";
+            if look(tmux, &pane.id, cli, typed, old_mark)?.stops {
+                results[index] = Delivery::Dialog;
+            } else {
+                tmux.send_enter(&pane.id)?;
+                pressed.push(index);
+            }
+        }
+        if pressed.is_empty() {
+            break;
         }
         rounds += 1;
         sleep(settle);
         let mut still = Vec::new();
-        for index in pending {
-            let (pane, cli) = &panes[index];
-            let result = delivery(tmux, pane, cli, before[index]);
-            if result == Delivery::Pending && cli.second_enter && rounds < MAX_ENTERS {
+        for index in pressed {
+            let result = delivery(tmux, &panes[index], before[index]);
+            let second_enter = panes[index].1.second_enter;
+            if result == Delivery::Pending && second_enter && rounds < MAX_ENTERS {
                 still.push(index);
             }
             results[index] = result;
@@ -308,9 +380,9 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
         return Ok(code);
     }
     let typed = typed(&project, &clis, agent, &text, cli);
-    tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
-    let (results, rounds) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
-    if results[0] != Delivery::Pending {
+    let typed = paste(&tmux, &pane.id, cli, typed)?;
+    let (results, rounds) = submit(&tmux, &[(pane, cli, typed)])?;
+    if results[0].arrived() {
         if report {
             reviewer::mark_report(&project, &tmux, &panes, &sender, &text)?;
         }
@@ -326,7 +398,7 @@ pub fn send(cwd: &Path, agent: &str, words: &[String], allow_dirty: bool) -> Res
 pub enum Told {
     /// The CLI took the message (the exit code 0 of `send`).
     Got,
-    /// The text stays in the input line (the exit code 3): a second message would type it again.
+    /// The CLI did not take the typed text (the exit code 3): a second message would type it again.
     Stays,
     /// Nothing was typed, with the cause (the exit codes 2, 4 and 6).
     Refused(String),
@@ -361,11 +433,12 @@ fn try_tell(project: &Project, agent: &str, text: &str, again: bool) -> Result<T
         return Ok(Told::Refused(cause.to_string()));
     }
     let typed = typed(project, &clis, agent, text, cli);
-    tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
-    let (results, _) = submit(&tmux, &[(pane.id.clone(), cli)], typed.chars().count())?;
-    Ok(match results[0] {
-        Delivery::Pending => Told::Stays,
-        Delivery::Submitted | Delivery::Unknown => Told::Got,
+    let typed = paste(&tmux, &pane.id, cli, typed)?;
+    let (results, _) = submit(&tmux, &[(pane, cli, typed)])?;
+    Ok(if results[0].arrived() {
+        Told::Got
+    } else {
+        Told::Stays
     })
 }
 
@@ -460,6 +533,16 @@ fn delivery_code(
             );
             PENDING
         }
+        Delivery::Dialog => {
+            log::message(&project.state(), sender, agent, text, "(NOT submitted)");
+            error(
+                "fail",
+                &format!(
+                    "`{agent}` did not get the message: a dialog came after the text, and loopness pressed no Enter in it. A person must answer the dialog.\n  See it with: loopness capture {agent} 30"
+                ),
+            );
+            PENDING
+        }
         Delivery::Unknown => {
             log::message(&project.state(), sender, agent, text, "");
             error(
@@ -508,17 +591,24 @@ pub fn broadcast(cwd: &Path, words: &[String]) -> Result<u8> {
     };
     log::message(&project.state(), &sender, "all", &text, &note);
     say!("Broadcast to {} panes:", ready.len());
-    for (pane, _, typed) in &ready {
+    let mut targets = Vec::new();
+    for (pane, cli, typed) in ready {
         say!("  {} ({})", pane.options[AGENT_AT], pane.id.0);
-        tmux.send_text(&pane.id, &format!("{PASTE_START}{typed}{PASTE_END}"))?;
+        targets.push((pane, cli, paste(&tmux, &pane.id, cli, typed)?));
     }
-    let (failed, unknown) = submit_ready(&tmux, &ready)?;
-    Ok(broadcast_code(&failed, &unknown, &skipped))
+    let results = submit_ready(&tmux, &targets)?;
+    Ok(broadcast_code(&results, &skipped))
 }
 
-/// The exit code of a broadcast, after its errors: the agents whose text did not submit, the agents
-/// with no input line to check, and the agents that got no text.
-fn broadcast_code(failed: &[&str], unknown: &[&str], skipped: &[&str]) -> u8 {
+/// The exit code of a broadcast, after its errors: `results` has the agents that got the text, and
+/// `skipped` the agents that got no text.
+fn broadcast_code(results: &[(&str, Delivery)], skipped: &[&str]) -> u8 {
+    let with = |wanted: Delivery| -> Vec<&str> {
+        let found = results.iter().filter(|(_, result)| *result == wanted);
+        found.map(|(agent, _)| *agent).collect()
+    };
+    let (failed, asked) = (with(Delivery::Pending), with(Delivery::Dialog));
+    let unknown = with(Delivery::Unknown);
     if !unknown.is_empty() {
         error(
             "note",
@@ -545,39 +635,29 @@ fn broadcast_code(failed: &[&str], unknown: &[&str], skipped: &[&str]) -> u8 {
                 failed.join(", ")
             ),
         );
+    }
+    if !asked.is_empty() {
+        error(
+            "fail",
+            &format!(
+                "a dialog came after the text in {}: loopness pressed no Enter in it. A person must answer the dialog.",
+                asked.join(", ")
+            ),
+        );
+    }
+    if !failed.is_empty() || !asked.is_empty() {
         return PENDING;
     }
     if skipped.is_empty() { 0 } else { WAITS }
 }
 
-/// Push Enter in each pane of `ready`. The result is the agents whose text did not submit, then
-/// the agents with no input line to check.
-fn submit_ready<'a>(
-    tmux: &Tmux,
-    ready: &[(&'a PaneInfo, &Cli, String)],
-) -> Result<(Vec<&'a str>, Vec<&'a str>)> {
-    let mut failed = Vec::new();
-    let mut unknown = Vec::new();
-    if !ready.is_empty() {
-        let length = ready
-            .iter()
-            .map(|(_, _, typed)| typed.chars().count())
-            .max()
-            .unwrap_or(0);
-        let targets: Vec<(PaneId, &Cli)> = ready
-            .iter()
-            .map(|(pane, cli, _)| (pane.id.clone(), *cli))
-            .collect();
-        let (results, _) = submit(tmux, &targets, length)?;
-        for ((pane, _, _), result) in ready.iter().zip(results) {
-            match result {
-                Delivery::Submitted => {}
-                Delivery::Pending => failed.push(pane.options[AGENT_AT].as_str()),
-                Delivery::Unknown => unknown.push(pane.options[AGENT_AT].as_str()),
-            }
-        }
-    }
-    Ok((failed, unknown))
+/// Push Enter in each pane of `targets`. The result is the delivery of each agent.
+fn submit_ready<'a>(tmux: &Tmux, targets: &[Target<'a>]) -> Result<Vec<(&'a str, Delivery)>> {
+    let (results, _) = submit(tmux, targets)?;
+    let agents = targets
+        .iter()
+        .map(|(pane, ..)| pane.options[AGENT_AT].as_str());
+    Ok(agents.zip(results).collect())
 }
 
 /// `loopness capture AGENT [LINES]`: the last lines of the pane. It types nothing.

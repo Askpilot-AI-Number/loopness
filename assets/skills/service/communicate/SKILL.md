@@ -66,7 +66,7 @@ loopness send codereview "[<your agent name>] I have a question about finding F3
 | 0 | The CLI took the message. A note "needed N Enter presses" is not a problem. | Nothing. |
 | 0, with "the screen shows no input line of its CLI" | `send` could not check the delivery. | Run `loopness capture <agent> 30`, and look. |
 | 2 | An error, for example the agent has no pane. | Read the message. Tell the person when the pane of the recipient is missing. |
-| 3 | The text is still in the input line of the recipient. | Run `loopness capture <agent> 30`. If your text is in the transcript and the input line is empty, the CLI took it: do nothing. If the text is still in the input line, tell the person. |
+| 3 | The text is still in the input line, or a dialog came after the text: `send` pressed no Enter in it. | Run `loopness capture <agent> 30`. If your text is in the transcript and the input line is empty, the CLI took it: do nothing. If the text is still in the input line, tell the person. If the pane shows a dialog, press no key, and tell the person. |
 | 4 | Nothing typed: the pane shows a dialog or a question, or its input line has text. | Do not press a key in that pane. Send the message again later. If it stays, tell the person. |
 | 6 | Nothing typed: the CLI of the pane ended. | Tell the person. |
 

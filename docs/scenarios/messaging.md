@@ -1,14 +1,15 @@
 # Scenarios: the messages and the loop log
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/messaging.rs` (Linux and macOS). SC140 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system. SC439 to SC445, SC459, SC462 and SC577 are in `tests/ship.rs`.
+The tests are in `tests/messaging.rs` (Linux and macOS). SC140 uses no tmux: its test is in `tests/dialog.rs`, and it runs on each system. SC439 to SC445, SC459, SC462, SC577 and SC650 are in `tests/ship.rs`. The report of SC650 is in `tests/reviewers.rs`.
 
-- `loopness send AGENT TEXT` types a message into the pane of an agent, and it makes sure that the CLI took it. The exit code tells the result: 0 = submitted, 3 = the text is still in the input line, 4 = nothing typed because the pane waits for a person or its input line has text, 5 = nothing typed because a `/teamwork` message, in the form of each CLI (SC576), goes to a service with uncommitted files, 6 = nothing typed because the CLI of the pane ended, 7 = nothing typed because the ship rules refuse the message (SC439 to SC445 and SC462, and SC459 for `broadcast`), 2 = an error (for example no pane of the agent).
+- `loopness send AGENT TEXT` types a message into the pane of an agent, and it makes sure that the CLI took it. The exit code tells the result: 0 = submitted, 3 = the text is still in the input line, or a dialog came after the text and `send` pressed no Enter in it (SC645), 4 = nothing typed because the pane waits for a person or its input line has text, 5 = nothing typed because a `/teamwork` message, in the form of each CLI (SC576), goes to a service with uncommitted files, 6 = nothing typed because the CLI of the pane ended, 7 = nothing typed because the ship rules refuse the message (SC439 to SC445 and SC462, and SC459 for `broadcast`), 2 = an error (for example no pane of the agent).
 - The text goes as a bracketed paste (`ESC[200~` text `ESC[201~`), as a terminal app sends a paste. Each newline of the text goes as CR: in a paste, Claude Code 2.1.345 drops an LF and keeps a CR (`docs/cli-checks.md`), and `tmux paste-buffer` also sends CR.
+- Loopness looks at the pane again directly before each Enter. Some milliseconds stay between the look and the Enter: no CLI gives a way to make that time 0.
 - A second Enter comes only for a CLI with `second_enter = true` in its catalog entry. In the other CLIs, a second Enter can change or stop the running turn.
 - 1 `send` or `broadcast` at a time types into the panes of a session: the others wait for the lock `.loopness/state/send.lock`.
 - The loop log is `.loopness/state/loop.log`: 1 line for each step of the loop, with the time in UTC.
-- The fake AI agent CLI of `docs/scenarios/session.md` reads the keys as a terminal app does. It keeps each byte that it gets in the file `.fake-input` of its folder. A paste shows in its input line, and Enter submits it: then it shows `got: <text>`. With a file `.fake-stuck` in its folder, Enter does not submit.
+- The fake AI agent CLI of `docs/scenarios/session.md` reads the keys as a terminal app does. It keeps each byte that it gets in the file `.fake-input` of its folder. A paste shows in its input line, and Enter submits it: then it shows `got: <text>`. With a file `.fake-stuck` in its folder, Enter does not submit. With a file `.fake-ask`, it shows the text of that file as a dialog after it gets a text.
 
 ## Scenarios
 
@@ -292,3 +293,63 @@ After a reply, Mistral Vibe 3.2.7 can show "Sign in with your Mistral account" i
 Given the CLI Mistral Vibe of `api` with that screen (`tests/fixtures/screens-extra/vibe-sign-in.txt`)
 When the Architect sends a message to `api`
 Then the screen shows a dialog, nothing is typed, and the exit code is 4
+
+### SC645 — A dialog comes after the text
+
+In the live check of 2026-12-29, the sign-in screen of Mistral Vibe came between the look of `loopness send` and its Enter (`docs/cli-checks.md`). An agent that works can also ask for a permission in that time.
+
+Given the pane of `api` with an empty input line, and its CLI shows a dialog after it gets the text
+When the Architect sends a message to `api`
+Then the pane gets the text and no Enter
+And the exit code is 3, and the error says that a dialog came and that loopness pressed no Enter
+And the loop log line of the message ends with `(NOT submitted)`
+
+### SC646 — A question that only the hook tells
+
+The hook can set the waiting mark before the CLI draws its question. So a mark that was not there before the text stops the Enter alone.
+
+Given the pane of `api` with no waiting mark, and the hook of its CLI sets `@loopness-waiting = 1` after the text
+When the Architect sends a message to `api`
+Then the pane gets the text and no Enter, and the exit code is 3
+And with an old waiting mark from before the text and an input line on the screen, the message goes, and the exit code is 0
+And with an old waiting mark and no input line on the screen after the text, the pane gets no Enter
+
+### SC647 — A dialog before the second Enter
+
+Given a CLI with `second_enter = true` that does not submit at its first Enter, and then shows a dialog
+When the Architect sends a message to it
+Then the pane gets 1 Enter and no more, and the exit code is 3
+
+### SC648 — A message with the words of a dialog
+
+A mark of a dialog counts only outside the text of the input line. The text is the rows from the prompt mark that are the start of the message, when the next row closes the input line: the bottom border of a box, or the row that was below the line before the text. A dialog in the place of the input line does not have this row, so a message that quotes the dialog does not hide it.
+
+Given a pane with an empty input line, for each CLI of the catalog
+When the Architect sends a message of more than 1 row whose text has each dialog mark of that CLI
+Then the CLI gets the text and the Enter, and the exit code is 0
+And when a dialog comes after such a text, the pane gets no Enter, also when the text quotes the options and the footer of the dialog
+And a text with a blank first row before the words of a dialog goes too
+And when such a text stays in the input line, the exit code is 3
+And when a text stays that the CLI draws in a different form, the exit code is 3 too
+
+### SC649 — Broadcast with a dialog after the text
+
+Given the panes of `api` and `web`, and the CLI of `web` shows a dialog after it gets the text
+When the Architect runs `loopness broadcast "Stop now"`
+Then `api` gets the message with 1 Enter, and `web` gets the text and no Enter
+And the exit code is 3, and the error names `web`
+
+### SC650 — What follows a message with no Enter
+
+Given a dialog that comes after the text, as in SC645
+When the Architect sends a ship dispatch to `api`, Then the task of `api` stays `ship`
+When a reviewer sends its report REVIEW COMPLETE to the Architect, Then `loopness reviewer close` still says that the reviewer sent no report
+When the board sends `CHECKS PASSED` to the Architect, Then the Architect gets the text 1 time and no Enter, and the board shows that its CLI did not take the message
+
+### SC652 — The second sign-in screen of Mistral Vibe
+
+An Enter in the screen of SC622 gives the screen "Switching to Mistral account sign-in", with the footer `Enter open  c copy  Esc cancel`. Nobody may press that Enter, so the test uses a screen that is made from the recorded facts (`docs/cli-checks.md`).
+
+Given the CLI Mistral Vibe of `api` with that screen (`tests/fixtures/screens-extra/vibe-sign-in-open.txt`)
+When the Architect sends a message to `api`
+Then nothing is typed, and the exit code is 4

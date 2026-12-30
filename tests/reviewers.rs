@@ -3861,3 +3861,29 @@ fn sc644_the_stop_of_a_gate_that_waits_for_the_lock_of_the_queue() {
     assert_eq!(sandbox.starts("shop"), 0, "no check started");
     drop(turn);
 }
+
+/// A dialog comes after the text of the report of a reviewer. The other cases are in
+/// `tests/ship.rs`.
+#[test]
+fn sc650_a_report_with_no_enter() {
+    let (sandbox, server) = session(&["api"], "");
+    reviewer(&sandbox, &server, "api");
+    let ask = "\x1b[2J\x1b[HDo you want to proceed?\nDIALOG SHOWN\n";
+    let folder = "work/shop/.loopness/the-architect";
+    write(&sandbox.path(&format!("{folder}/.fake-ask")), ask);
+    let architect = pane(&server, "architect").0;
+    let paste = format!("*'send-keys -t {architect} -l '*");
+    sandbox.tmux_shows_after(&paste, &architect, "DIALOG SHOWN");
+
+    let text = "REVIEW COMPLETE — tasks/x/ — api";
+    let args = ["send", "architect", text];
+    let (code, error) = failure(&run(&sandbox, &server, "codereview-api", &args));
+
+    assert_eq!(code, 3, "{error}");
+    let typed = format!("\x1b[200~{text}\x1b[201~");
+    assert_eq!(read(&sandbox.path(&format!("{folder}/.fake-input"))), typed);
+    let close = ["reviewer", "close", "codereview-api"];
+    let (code, error) = failure(&run(&sandbox, &server, "architect", &close));
+    assert_eq!(code, 2, "{error}");
+    assert!(error.contains("sent no REVIEW COMPLETE report"), "{error}");
+}
