@@ -1061,8 +1061,27 @@ fn sc90_loopness_model() {
     assert_eq!(common::read(&path), text);
 }
 
-/// The lines of a Codex rules file for `commands`.
+/// The tools of the loop on a CLI with a rule that asks.
+const TOOLS: [&str; 5] = ["git", "gh", "docker", "tmux", "ps"];
+/// The commands before which such a CLI asks.
+const ASK: [&str; 7] = [
+    "docker volume rm",
+    "docker volume prune",
+    "docker system prune",
+    "docker compose down",
+    "gh repo delete",
+    "tmux kill-session",
+    "tmux kill-server",
+];
+
+/// The lines of a Codex rules file for the loopness commands `commands`, with the tools.
 fn codex_rules(commands: &[String]) -> Vec<String> {
+    let mut lines = codex_lines(&with_tools("codex", commands), "allow");
+    lines.extend(codex_lines(&ASK.map(str::to_string), "prompt"));
+    lines
+}
+
+fn codex_lines(commands: &[String], decision: &str) -> Vec<String> {
     commands
         .iter()
         .map(|command| {
@@ -1071,7 +1090,7 @@ fn codex_rules(commands: &[String]) -> Vec<String> {
                 .map(|word| format!("\"{word}\""))
                 .collect();
             format!(
-                "prefix_rule(pattern = [{}], decision = \"allow\")",
+                "prefix_rule(pattern = [{}], decision = \"{decision}\")",
                 words.join(", ")
             )
         })
@@ -1527,6 +1546,37 @@ fn rules(key: &str, command: &StartCommand) -> Vec<String> {
     }
 }
 
+/// The loopness commands `commands`, then the tools that the CLI `key` gets.
+fn with_tools(key: &str, commands: &[String]) -> Vec<String> {
+    let named = |name: &str, subcommands: &str| -> Vec<String> {
+        let list = subcommands.split(", ");
+        list.map(|it| format!("{name} {it}")).collect()
+    };
+    let compose = "up, ps, logs, exec, run, build, pull, start, stop, restart, config, ls, images, top, version";
+    let docker = "ps, images, logs, inspect, exec, run, build, pull, start, stop, restart, rm, cp, top, stats, \
+                  port, version, info, volume ls, volume inspect, volume create, network ls, network inspect, \
+                  system df";
+    let gh = "pr, issue, run, workflow, release, api, search, status, label, auth status, repo view, \
+              repo list, repo clone";
+    let tmux = "ls, list-sessions, list-windows, list-panes, has-session, capture-pane, display-message, \
+                show-options, set-option, send-keys, new-session, new-window, split-window, select-pane, \
+                select-window, kill-pane, kill-window";
+    let mut tools = match key {
+        "grok" | "vibe" => [
+            vec!["git".to_string(), "ps".to_string()],
+            named("docker", docker),
+            named("docker compose", compose),
+            named("gh", gh),
+        ]
+        .concat(),
+        _ => TOOLS.map(str::to_string).to_vec(),
+    };
+    if key == "grok" {
+        tools.extend(named("tmux", tmux));
+    }
+    [commands.to_vec(), tools].concat()
+}
+
 /// The rules of `commands` in the form of the CLI `key`.
 fn rules_for(key: &str, commands: &[String]) -> Vec<String> {
     let forms = |command: &String| match key {
@@ -1563,7 +1613,7 @@ fn sc623_the_same_commands_on_each_cli() {
         ("codereview-api-tests", &each),
     ] {
         for key in ["claude", "grok", "vibe", "antigravity"] {
-            let wanted = rules_for(key, commands);
+            let wanted = rules_for(key, &with_tools(key, commands));
             let start = start_of(key, agent, None);
             assert_eq!(rules(key, &start), wanted, "{key} {agent}");
             let resume = resume_of(key, agent, None, folder).unwrap();
@@ -1654,8 +1704,12 @@ fn sc626_the_rules_of_the_person_in_antigravity_cli() {
         let command = start_of("antigravity", "api", Some(home.path()));
         settings(&command)["permissions"].clone()
     };
-    let own = rules_for("antigravity", &clis().commands.allow);
-    let only_own = serde_json::json!({ "allow": own });
+    let own = rules_for(
+        "antigravity",
+        &with_tools("antigravity", &clis().commands.allow),
+    );
+    let ask = rules_for("antigravity", &ASK.map(str::to_string));
+    let only_own = serde_json::json!({ "allow": own, "ask": ask });
     assert_eq!(permissions(), only_own, "no file");
 
     let with_own = |theirs: &[&str]| {
@@ -1668,7 +1722,7 @@ fn sc626_the_rules_of_the_person_in_antigravity_cli() {
         permissions(),
         serde_json::json!({
             "allow": with_own(&["command(git fetch)"]),
-            "ask": ["command(git push)"],
+            "ask": ([&["command(git push)".to_string()][..], &ask].concat()),
             "deny": ["command(rm)"],
         })
     );
@@ -1687,7 +1741,10 @@ fn sc626_the_rules_of_the_person_in_antigravity_cli() {
         .iter()
         .rposition(|rule| rule == "command(loopness send)");
     allow.remove(second.unwrap());
-    assert_eq!(permissions(), serde_json::json!({ "allow": allow }));
+    assert_eq!(
+        permissions(),
+        serde_json::json!({ "allow": allow, "ask": ask })
+    );
 
     // The text of a rule does not change, at a start and at a resume.
     let theirs = [
@@ -1697,7 +1754,7 @@ fn sc626_the_rules_of_the_person_in_antigravity_cli() {
     ];
     let text = serde_json::json!({ "permissions": { "allow": theirs, "deny": theirs } });
     common::write(&file, &text.to_string());
-    let wanted = serde_json::json!({ "allow": with_own(&theirs), "deny": theirs });
+    let wanted = serde_json::json!({ "allow": with_own(&theirs), "ask": ask, "deny": theirs });
     assert_eq!(permissions(), wanted);
     let folder = Path::new("/work/shop/api");
     let resumed = resume_of("antigravity", "api", Some(home.path()), folder).unwrap();
@@ -1708,4 +1765,128 @@ fn sc626_the_rules_of_the_person_in_antigravity_cli() {
         assert_eq!(permissions(), only_own, "{text}");
         assert_eq!(common::read(&file), text);
     }
+}
+
+/// The hook command of Codex in its start command. Codex keeps a hash of each trusted hook: with a
+/// different text, it asks each person for a review again. The text is from version 0.8.1.
+#[test]
+fn sc664_the_hooks_of_codex_do_not_change() {
+    let hook = "[{hooks=[{type=\"command\",command=\"loopness hook codex\"}]}]";
+    let events = [
+        "Interrupt",
+        "PermissionRequest",
+        "PostToolUse",
+        "PreToolUse",
+        "SessionEnd",
+        "SessionStart",
+        "Stop",
+        "UserPromptSubmit",
+    ];
+    let events: Vec<String> = events.map(|event| format!("{event}={hook}")).to_vec();
+    let wanted = format!("hooks={{{}}}", events.join(","));
+
+    let resumed = resume("codex", None, Path::new("/work/shop/api")).unwrap();
+    for command in [start("codex"), resumed] {
+        assert!(command.args.contains(&wanted), "{:?}", command.args);
+    }
+}
+
+/// The lists of the rules are in SC623 and SC276, with `with_tools` and `codex_rules`.
+#[test]
+fn sc666_the_tools_on_each_cli() {
+    let folder = Path::new("/work/shop/api");
+    for agent in [
+        "architect",
+        "codereview",
+        "api",
+        "codereview-api",
+        "codereview-api-tests",
+    ] {
+        for key in ["claude", "grok", "vibe", "antigravity"] {
+            let commands = [
+                start_of(key, agent, None),
+                resume_of(key, agent, None, folder).unwrap(),
+            ];
+            for command in commands {
+                let place = format!("{key} {agent}");
+                let rules = rules(key, &command);
+                for tool in ["git", "ps"] {
+                    let tool = rules_for(key, &[tool.to_string()]);
+                    assert!(tool.iter().all(|rule| rules.contains(rule)), "{place}");
+                }
+                let all = rules.join("\n");
+                for name in ["npm", "curl", "python3"] {
+                    assert!(!all.contains(name), "{place}: {name}");
+                }
+                assert_eq!(all.contains("tmux"), key != "vibe", "{place}");
+                // Only a CLI with a rule that asks gets the `ask` forms, and no loopness command.
+                let ask = match key {
+                    "claude" | "antigravity" => settings(&command)["permissions"]["ask"].clone(),
+                    _ => continue,
+                };
+                let wanted = rules_for(key, &ASK.map(str::to_string));
+                assert_eq!(ask, serde_json::json!(wanted), "{place}");
+            }
+        }
+    }
+}
+
+#[test]
+fn sc667_no_entry_covers_an_ask_form() {
+    let covered = |key: &str, command: &str| {
+        rules(key, &start_of(key, "architect", None))
+            .iter()
+            .any(|rule| match rule.strip_prefix("Bash(") {
+                // Grok Build 1.0.122: a rule is a prefix with no word border, or a glob.
+                Some(rule) => {
+                    let pattern = rule.strip_suffix(')').unwrap();
+                    command.starts_with(pattern) || glob(pattern, command)
+                }
+                // Mistral Vibe 3.2.7: the same command, or its start and a space.
+                None => command == rule || command.starts_with(&format!("{rule} ")),
+            })
+    };
+    for key in ["grok", "vibe"] {
+        for form in ASK {
+            for command in [form.to_string(), format!("{form} x")] {
+                assert!(!covered(key, &command), "{key}: {command}");
+            }
+        }
+        for command in [
+            "docker ps",
+            "docker compose up -d",
+            "gh pr view 1",
+            "git push",
+            "ps -ax",
+        ] {
+            assert!(covered(key, command), "{key}: {command}");
+        }
+    }
+}
+
+#[test]
+fn sc668_the_rules_of_the_person_stay() {
+    let home = tempfile::TempDir::new().unwrap();
+    common::write(
+        &home.path().join(".gemini/antigravity-cli/settings.json"),
+        r#"{"permissions": {"ask": ["command(git push)", "command(gh repo delete)"], "deny": ["command(docker)"]}}"#,
+    );
+
+    let command = start_of("antigravity", "api", Some(home.path()));
+
+    let permissions = &settings(&command)["permissions"];
+    assert_eq!(permissions["deny"], serde_json::json!(["command(docker)"]));
+    assert_eq!(
+        permissions["ask"],
+        serde_json::json!([
+            "command(git push)",
+            "command(gh repo delete)",
+            "command(docker volume rm)",
+            "command(docker volume prune)",
+            "command(docker system prune)",
+            "command(docker compose down)",
+            "command(tmux kill-session)",
+            "command(tmux kill-server)",
+        ])
+    );
 }

@@ -276,7 +276,7 @@ And a line with only an effort does not count
 Given a local `clis.toml` that gives `claude` its own `[clis.settings]` with `allow` and `allow_architect`, and `codex` its own `[clis.rules]` with `allow` and `allow_architect`
 When Loopness loads the catalog and makes the rules of the 2 CLIs
 Then there is no error
-And the 2 CLIs have exactly the rules of the local lists, and no rule of the common list
+And the 2 CLIs have exactly the rules of the local lists, and no rule of the common list or of the tools (SC668 in [agentcli.md](agentcli.md))
 And a local table `settings` or `start` with no key for the rules gives no rules, and a local `[clis.rules]` with no list uses the common list
 And a local `[commands]` gives the error of an unknown key
 

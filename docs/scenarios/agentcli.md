@@ -1,7 +1,7 @@
 # Scenarios: the AI agent CLIs
 
 Each scenario has 1 test. The name of the test starts with the ID of the scenario in lower case.
-The tests are in `tests/agentcli.rs`. The tests with tmux run on Linux and macOS.
+The tests are in `tests/agentcli.rs`. SC653 to SC664 are in `tests/approval.rs`, and the reader of a command has its tests in `tests/shell.rs`. The tests with tmux run on Linux and macOS.
 
 - `docs/cli-checks.md` has the facts of each CLI, with its version and the date of the check.
 - `tests/fixtures/hooks/<cli>.jsonl` has the hook events of each CLI from the checks, each with the action that Loopness takes.
@@ -135,6 +135,7 @@ Given a project with the Architect and `api` on Codex, and `api` in a git reposi
 When `loopness update` runs
 Then the folder of the Architect and the folder of `api` have the file `.codex/rules/loopness.rules`, with 1 `prefix_rule` with `decision = "allow"` for each command of the loop
 And the commands are the lists of `[commands]` of the catalog, also `loopness exec`, and only the file of the Architect has the commands of the Architect
+And after them, the file has the tools of SC666
 And `.git/info/exclude` of the repository of `api` has the path of the file
 And a second `loopness update` changes nothing
 
@@ -267,3 +268,177 @@ And the command that resumes a CLI session of `api` has the same `permissions`
 And in tmux, a pane, its resume, a reviewer and a part of a review get the rules of the person
 And the file of the person does not change
 And with no file, with no `permissions` in it, or with a file that is not valid JSON, `permissions` has only the rules of Loopness
+
+## The answer to a question of Codex
+
+Codex 0.179.0 uses an `allow` rule only when it can read each word of a command as plain text. An agent writes an apostrophe in a quoted script as `'\''`, and Codex cannot read that. So it shows its dialog for a `loopness` command with a rule, the agent waits, and the loop stops. Before the dialog, Codex runs the hook of the event `PermissionRequest`, and the hook can answer. `[clis.approval]` of the catalog has the facts of Codex.
+
+The words:
+
+- **The answer** is this text on stdout, and nothing else: `{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}`.
+- **No answer** is an empty stdout. Codex then shows its dialog.
+- **The rules file** is `.codex/rules/loopness.rules` of the agent folder.
+- **The tools** are `git`, `gh`, `docker`, `tmux` and `ps`.
+- **The `ask` forms** are `docker volume rm`, `docker volume prune`, `docker system prune`, `docker compose down`, `gh repo delete`, `tmux kill-session` and `tmux kill-server`.
+
+The rules:
+
+- The hook answers only when each command has an `allow` rule and none has a `prompt` rule.
+- The hook gives no answer to a form that it cannot read with certainty. It never answers `deny`. A wrong `allow` is worse than a question.
+- A rule of the person wins.
+
+The reader (`src/agentcli/shell.rs`) accepts these forms. Each other form gives no answer:
+
+- **Commands** with `&&`, `||`, `;`, `|` or a new line between them. 1 new line after `&&`, `||` or `|` is permitted, and a `;` or a new line at the end too. An empty command, an empty line between 2 commands (also after `&&`, `||` or `|`), and an operator at the start or at the end give no answer.
+- **Unquoted characters:** ASCII letters, digits and `_ - . / : , @ % + =`. Spaces and tabs separate words. A word gives no answer when it starts with an unquoted `=`, also after an empty text: zsh reads `''=git` as the path of `git`.
+- **The first word** of a command has only unquoted characters, and no `=`.
+- **Single quotes:** each character up to the next `'` is text.
+- **Double quotes:** `\$`, `` \` ``, `\"` and `\\` give the second character. `\` and a new line give nothing. `\` before a different character stays. A `$` that does not start `$(`, and a backtick, give no answer.
+- **`\` outside quotes:** the next character is text. `\` and a new line give nothing.
+- **A heredoc:** `<<'WORD'` or `<<"WORD"` after a command, where WORD has letters, digits and `_`. 1 heredoc for each line. Its text starts on the next line and ends with a line that is exactly WORD. A quoted new line after `<<'WORD'` on the same line gives no answer. `2<<'WORD'` gives no answer too: the shells read the `2` as the number of the input.
+- **`"$( … )"`** in double quotes only, 1 level deep, with the same forms. Its commands need the rules too. A text of only `cat` and 1 heredoc needs no `allow` rule, but a rule that asks before `cat` counts, because the shell runs `cat`.
+- **A heredoc in `"$( … )"`:** bash 3.2 (`sh` and `bash` of macOS) looks for the `)` in the text of the heredoc too. With the text `a ) "; curl x; "`, it runs `curl x`. So the text gives no answer when bash 3.2 can find a different end: for example with a `)` that has no `(`, a `"` with no pair, or `$(`. Pairs of parentheses, quotes and backticks are correct. 1 apostrophe with no pair is correct when no other apostrophe comes after it: bash 3.2 gives a syntax error and runs nothing.
+- A NUL character gives no answer, and outside quotes each control character other than a tab and a new line.
+
+### SC653 — An apostrophe in a script
+
+Given an agent pane on Codex, and a rules file with the rule for `loopness exec`
+When the event `PermissionRequest` comes with `tool_name` = `Bash` and the command `loopness exec sh -c '…'\''…'\''…'`, with 3 lines in the script
+Then stdout has the answer, and the exit code is 0
+And the reader gives the words of each accepted form
+
+### SC654 — A different form around it
+
+Given the pane and the command of SC653
+When the text also has 1 of these outside the quotes: `; rm -rf x`, `$(curl x)`, a backtick, `> file`, `$X`, `& `, a glob, a comment, `X=1` before the command, or a `for` loop
+Then there is no answer, and the exit code is 0
+And the pane has `@loopness-waiting`
+And each form that the reader does not accept gives no command
+And `sh`, `bash` and `zsh` read each accepted form with the same words, and they run no other program
+
+### SC655 — A message in a heredoc
+
+Given a rules file with the rules for `git` and `gh`
+When the command is `git commit -m "$(cat <<'EOF'`, some lines with `'`, `"`, `$X` and a backtick, `EOF`, `)"`
+Then stdout has the answer
+And `gh pr create --head "$(git branch --show-current)" --title "x"` gets the answer too
+And with `$(curl x)` in the place of `$(cat …)` or of `$(git branch --show-current)`, there is no answer
+And with `$(cat file)`, there is no answer
+And a text that bash 3.2 can read in a different way gives no answer
+And with a `prompt` or a `forbidden` rule of the person for `cat`, or a `prompt` rule for `cat` in the rules file, there is no answer
+
+### SC656 — The `ask` forms
+
+Given the rules file that `loopness update` writes
+When the command is 1 of the 7 `ask` forms: alone, after `git status && `, in `"$( … )"`, or with `'a'\''b'` as its last argument
+Then there is no answer
+
+### SC657 — An unknown word
+
+For the shell, `docker "$(printf volume)" rm x` is `docker volume rm x`. So a word with `$( … )` is no word of an `allow` rule, and it is each word of a `prompt` rule.
+
+Given the rules file that `loopness update` writes
+When the command is `docker "$(git branch --show-current)" rm x`
+Then there is no answer
+And `git log "$(git branch --show-current)"` gets the answer: no `prompt` rule starts with `git`
+
+### SC658 — The Architect and a service
+
+Given the Architect and the service `api` on Codex, each with its own rules file
+When the command is `loopness board add api 'it'\''s'`
+Then the hook answers in the pane of the Architect
+And there is no answer in the pane of `api`
+
+### SC659 — An other folder
+
+The `cwd` of the input is the folder of the tool call. The agent selects it. So the agent folder is `#{pane_start_path}` of the pane.
+
+Given `cwd` of the input, and the folder of the hook process, are a folder with its own `.codex/rules/loopness.rules` that permits `curl`
+When the command is `curl x`
+Then there is no answer: only the file of the agent folder counts
+And when the rules file, or a folder in `.codex/rules` of the agent folder, is a link, there is no answer: it can be the file of a different agent
+And when the start path of the pane is not absolute, there is no answer
+
+### SC660 — A rule of the person
+
+Codex reads the `*.rules` files of each config folder. An answer `allow` wins over a `prompt` rule there. So Loopness looks at these files too: `$CODEX_HOME/rules` (else `~/.codex/rules`), `/etc/codex/rules`, and `.codex/rules` of the agent folder and of each folder above it. A file stops the answer when it has the text `prompt` or `forbidden`, and also the program of 1 of the commands in quotes.
+
+Given `prefix_rule(pattern = ["git", "push"], decision = "prompt")` in `~/.codex/rules/default.rules`
+When the command is `git push origin 'a'\''b'`
+Then there is no answer
+And the command of SC653 still gets the answer
+And the same applies to a file with `forbidden`, to `$CODEX_HOME/rules`, and to a different file in `.codex/rules` of the agent folder or of a folder above it
+And a file of the person that has only `allow` rules changes nothing: it gives no `allow` to the hook, and it stops no answer
+And a rules file that Loopness cannot read gives no answer
+And when the start path of the pane is a link, the folders above the link and above the real folder both count
+And a `$CODEX_HOME` that is not absolute gives no answer
+And the rules file of Loopness in a folder above stops no answer: a service can be the root of the project, and the folder of the Architect is in it
+
+### SC661 — A network question
+
+Codex sends a network question with `tool_name` = `Bash`, the command, and the description `network-access <target>`. That question is about a host, not about the command.
+
+Given the command of SC653, and `tool_input.description` = `network-access https://example.com:443`
+When the event comes
+Then there is no answer
+And a different `tool_name`, for example `apply_patch` or `write_stdin`, gets no answer too
+And an input that has the text of a path as 1 key, for example `"tool_input.command"`, gets no answer: it has 2 meanings
+And a description that is not a text gets no answer
+
+### SC662 — No waiting mark
+
+Given the pane of SC653 with the state `busy`
+When the hook answers
+Then the pane has no `@loopness-waiting`, its state is `busy`, and it has the ID of the CLI session
+
+### SC663 — An input that is not usable
+
+Given 1 of these: an input that is not JSON, no command in the input, no rules file, a rules file of Loopness or of the person that is not a regular file (for example a named pipe), a rules file with a line that is not a comment and not a rule in the form of Loopness, no agent pane, no home folder, or an error of tmux
+When `loopness hook codex` runs
+Then there is no output, and the exit code is 0
+And the hook ends: it does not read a named pipe
+
+### SC664 — The other events and the other CLIs
+
+Antigravity CLI stops a tool when a hook prints `{}`. Codex keeps a hash of each trusted hook: with a different text of the hook command, it asks each person for a review again.
+
+Given each recorded hook input of `tests/fixtures/hooks/`
+When `loopness hook <cli>` runs with it
+Then stdout is empty, except for the event of SC653
+And the text of `-c hooks=…` in the start command of Codex is the same as in version 0.8.1
+
+### SC665 — A long command
+
+Given commands of 250,000 characters, for example 1 long quoted word, many short commands with `;`, only `'`, only `\`, and only `"$(`
+When the reader reads each of them
+Then the time is less than 1 second for each one, and no stack overflow occurs
+
+## The rules for the tools
+
+`[tools]` of `clis.toml` has the lists 1 time for all CLIs. A CLI with a rule that asks gets the wide form (`tools = "wide"`): 1 `allow` rule for each tool, and 1 rule that asks for each `ask` form. A CLI with no such rule gets only named subcommands (`tools = "named"`).
+
+### SC666 — The tools on each CLI
+
+Given the Architect, `codereview` and `api`, each of them on each of the 5 CLIs
+When `loopness update` runs, and Loopness makes the start command, also for a resume, a reviewer and a review part
+Then Claude Code and Antigravity CLI have an `allow` rule for each of the 5 tools, and an `ask` rule for each of the 7 `ask` forms, in `--settings`
+And the rules file of Codex has a line with `decision = "allow"` for each tool, and a line with `decision = "prompt"` for each `ask` form
+And Grok Build has `git`, `ps` and the named subcommands of `docker`, `gh` and `tmux`
+And Mistral Vibe has `git`, `ps` and the named subcommands of `docker` and `gh`, and no entry for `tmux`
+And no CLI has a rule for `npm`, `curl` or `python3`
+And no CLI has an explicit `ask` rule for a `loopness` command
+
+### SC667 — No entry covers an `ask` form
+
+Given the rules of Grok Build and of Mistral Vibe
+When each `ask` form, alone and with the argument `x`, matches the rules in the way of the CLI
+Then no rule covers it
+And `docker ps`, `docker compose up -d`, `gh pr view 1`, `git push` and `ps -ax` are covered
+
+### SC668 — The rules of the person stay
+
+Given a home folder whose `.gemini/antigravity-cli/settings.json` has `ask = ["command(git push)"]` and `deny = ["command(docker)"]`
+When Loopness makes the start command of `api` on Antigravity CLI
+Then the lists `ask` and `deny` of `--settings` have these rules, and `ask` has the 7 `ask` forms after them, with no rule 2 times
+And a CLI with own `allow` lists in a local catalog has exactly its own rules: no rule for a tool, and no `ask` form (`tests/catalog.rs`)
+And a local catalog of version 0.8.1 gives no error. A local `[clis.rules]` with no `ask_line` and no own list gets no tool: its file cannot ask before an `ask` form

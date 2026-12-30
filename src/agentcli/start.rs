@@ -184,9 +184,10 @@ fn settings(cli: &Cli, folder: &str, agent: &str, home: Option<&Path>) -> String
     Value::Object(map).to_string()
 }
 
-/// The lists of `permissions` in the settings: the rules of the person, then in `allow` the rules
-/// of loopness, with no rule 2 times. An empty list is not there. Claude Code 2.1.346 adds the rules
-/// of its settings to the rules of the person (docs/cli-checks.md).
+/// The lists of `permissions` in the settings: the rules of the person, then in `allow` and `ask` the
+/// rules of loopness, with no rule 2 times. The own rules of `[clis.settings]` replace both lists of
+/// loopness. An empty list is not there. Claude Code 2.1.346 adds the rules of its settings to the
+/// rules of the person (docs/cli-checks.md).
 fn permissions(
     cli: &Cli,
     settings: &Settings,
@@ -194,12 +195,13 @@ fn permissions(
     home: Option<&Path>,
 ) -> Map<String, Value> {
     let common = || match settings.permissions {
-        true => cli.rules_of(architect),
-        false => Vec::new(),
+        true => (cli.rules_of(architect), cli.in_forms(cli.asked_tools())),
+        false => Default::default(),
     };
-    let own = settings.own_rules(architect).unwrap_or_else(common);
+    let own = settings.own_rules(architect);
+    let (allow, ask) = own.map_or_else(common, |allow| (allow, Vec::new()));
     let mut lists = Map::new();
-    for (name, own) in [("allow", own), ("ask", Vec::new()), ("deny", Vec::new())] {
+    for (name, own) in [("allow", allow), ("ask", ask), ("deny", Vec::new())] {
         let mut rules: Vec<String> = Vec::new();
         for rule in settings.person_rules(home, name).into_iter().chain(own) {
             if !rules.contains(&rule) {

@@ -3,17 +3,24 @@
 //! The CLI runs it at its hook events, with the event as JSON on the input. The action of the event
 //! changes the pane options of the pane (`docs/scenarios/agentcli.md`), and the pane keeps the ID of
 //! the CLI session (`docs/scenarios/workspace.md`). The command runs on each tool
-//! call of the CLI, so it loads no project config, and it makes 1 tmux call (rule 11). It prints
-//! nothing, and its exit code is always 0: a failure here must not show in the CLI or stop a tool.
+//! call of the CLI, so it loads no project config, and it makes 1 tmux call (rule 11). Only a question
+//! of a CLI with `[clis.approval]` can need a second call.
+//!
+//! It prints only the answer that permits a command with an `allow` rule
+//! (`src/agentcli/approval.rs`). In each other case it prints nothing. Its exit code is always 0: a
+//! failure here must not show in the CLI or stop a tool.
 
+use crate::agentcli::approval;
 use crate::agentcli::statusline::text_at;
 use crate::agentcli::{CLI_SESSION, ENV_CLI, IDLE_SINCE, PROMPTS, STATE, WAITING, is_cli_session};
 use crate::catalog::{self, Action, Cli, Hooks};
 use crate::mux::{Mux, PaneId, PaneOption, Tmux};
+use crate::output;
 use crate::review::parts::now;
 use serde_json::{Map, Value};
 use std::env;
 use std::io::Read;
+use std::path::PathBuf;
 
 /// The tmux format of the number of prompts plus 1.
 const NEXT_PROMPT: &str = "#{e|+:#{?@loopness-prompts,#{@loopness-prompts},0},1}";
@@ -116,10 +123,25 @@ pub fn run(cli: Option<&str>) {
     let Ok(value) = serde_json::from_str::<Value>(&input) else {
         return;
     };
-    let mut changes = changes(action(&entry.hooks, &value));
+    let tmux = Tmux::current();
+    // The folder of the agent, not the folder of the tool call: the agent selects that one.
+    let folder = || {
+        let folder = tmux.display(&pane.0, "#{pane_start_path}").ok();
+        folder.filter(|path| !path.is_empty()).map(PathBuf::from)
+    };
+    let answer = match value.as_object() {
+        Some(data) if !ignored(&entry.hooks, data) => approval::answer(&entry, &value, folder),
+        _ => None,
+    };
+    // With an answer, the CLI does not wait for a person: it goes on with the tool.
+    let action = answer.map_or_else(|| action(&entry.hooks, &value), |_| Action::Busy);
+    let mut changes = changes(action);
     // The same tmux call keeps the ID of the CLI session (rule 11).
     if let Some(id) = session_id(&entry, &value) {
         changes.push(PaneOption::Set(CLI_SESSION, id));
     }
-    let _ = Tmux::current().update_pane_options(&pane, &changes);
+    let changed = tmux.update_pane_options(&pane, &changes);
+    if let (Some(answer), Ok(())) = (answer, changed) {
+        output::say(answer);
+    }
 }

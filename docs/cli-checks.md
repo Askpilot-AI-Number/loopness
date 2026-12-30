@@ -321,6 +321,45 @@ The live check of SC623 used the built program and a temporary project, with 1 a
 - **Mistral Vibe, the sign-in screen:** it can also come directly after the start. In 1 run, it came between the look of `loopness send` at the screen and the Enter. Then Enter started the sign-in, with the screen "Switching to Mistral account sign-in" and the footer "Enter open  c copy  Esc cancel". Now `loopness send` looks again directly before each Enter (SC645), and `Enter open` is a mark of a dialog (SC652).
 - **Codex, a variable in an argument:** `loopness capture "$LOOPNESS_AGENT" 3` got no rule, and the sandbox blocked the tmux socket ("Operation not permitted"). `loopness capture codexsvc 3` passed. So the skills write the name of the agent in the command.
 
+## The questions of Codex and the tools (2026-12-30)
+
+The checks ran on macOS with tmux 3.7c, on private tmux servers and in a temporary project. "source" is the source of Codex 0.179.0 (`rust-v0.179.0`).
+
+| CLI | Fact | Source |
+|---|---|---|
+| Codex 0.179.0 | It uses a `prefix_rule` only when it can read each word of the command as plain text. It cannot read a `\` outside quotes or an escape in double quotes. So `loopness exec sh -c '…'\''…'\''…'` with `require_escalated` gave the dialog "Would you like to run the following command?", also with a rule `allow` (Loopness 0.8.1). | `try_parse_word_only_commands_sequence` in `codex-rs/shell-command/src/bash.rs`, live |
+| Codex 0.179.0 | In a word, it refuses these unquoted characters: `{ } * ? [ ] \ ~ ^ # $` and the backtick, and `=` at the start. | `is_literal_word_or_number` in `bash.rs` |
+| Codex 0.179.0 | The input of `PermissionRequest`: `tool_name` is `Bash`, `tool_input.command` is the raw text, `tool_input.description` is the justification of the model, and `tool_input.sandbox_permissions` is `require_escalated`. `tests/fixtures/hooks/codex.jsonl` has a recorded input. | `permission_request_payload` in `codex-rs/core/src/tools/approvals.rs`, live |
+| Codex 0.179.0 | A network question also has `Bash`, with the description `network-access <target>`. | the same function |
+| Codex 0.179.0 | A hook of `-c hooks=…` can answer `allow`: the command ran with no dialog. Any `deny` wins, and the exit code 2 with a text on stderr is a `deny`. | `codex-rs/hooks/src/events/permission_request.rs`, live |
+| Codex 0.179.0 | An `allow` of the hook wins over a rule `prompt` of the person. So Loopness looks at the rules files of the person before it answers. Codex reads the `*.rules` files of each config folder. | `policy_files` and the approval code in `codex-rs/core/src/exec_policy.rs` |
+| Codex 0.179.0 | A rule looks at the first words only: `docker compose -f x.yml down` and `tmux -L x kill-server` match `allow`. The 7 `ask` forms give `prompt`. | `codex execpolicy check` |
+| Codex 0.179.0 | The model can select the shell of a command, and the hook input does not tell the shell. LIMIT: if PowerShell is on macOS or Linux, it reads quotes in a different way than the reader of Loopness. We accept this: an agent can already run each program with `loopness exec`. | source |
+| Antigravity CLI 1.6.5 | With `allow = ["command(ps)"]` and `ask = ["command(ps -p)"]`, `ps -x` ran and `ps -p 1` needed a permission. So an `ask` rule wins over an `allow` rule. | live |
+| Grok Build 1.0.122 | It has `--allow` and `--deny`, and no `--ask`. `GROK_CONFIG` ignores `permission`. `[permission]` of `~/.grok/config.toml` has the lists `deny`, `ask` and `allow`, and they win in this order. | `05-configuration.md` and `22-permissions-and-safety.md` of its guide, live |
+| Mistral Vibe 3.2.7 | Its own deny list has `tmux`, and it reads the deny list first. | `_get_default_denylist` in `vibe/core/tools/builtins/bash.py` |
+| Mistral Vibe 3.2.7 | `sensitive_patterns` of its `bash` tool (default `["sudo"]`) asks before a command, and it wins over the allow list. It compares only the first word: `docker` works, and `git push` has no effect. An own `sensitive_patterns` or `denylist` replaces the default list. | `_is_sensitive` and `_is_unconditionally_allowed` in `bash.py`, and a run of this code |
+| tmux 3.7c | `#{pane_start_path}` is the folder of `-c`, also after `respawn-pane -c`. When this folder is a link, the text is the path of the link, and `#{pane_current_path}` is the real folder. For a pane that does not exist, the text is empty and the exit code is 0. | live |
+
+How the shells read a command (the reader of `src/agentcli/shell.rs`), checked with programs that only print their arguments:
+
+| Shell | Fact |
+|---|---|
+| bash 3.2.57 (`sh` and `bash` of macOS) | It knows no heredoc in a `$( … )`. It counts the parentheses and the quotes of the text to find the `)`. With the text `a ) "; curl x; "` or `one ) two`, then `curl x` in backticks, it ran `curl x`. With 1 apostrophe that has no pair, it gave a syntax error and ran nothing. |
+| zsh 5.9 | It reads `=git` and `''=git` as the path of `git`. |
+| bash 3.2.57, zsh 5.9 and dash | `git log x 2<<'E' rm` gives the words `log`, `x` and `rm`: the `2` is the number of the input. |
+| bash 3.2.57 and 5.2.37, zsh 5.9 and dash | In 13,500 runs of random texts that the reader accepts, no shell ran a command that the reader did not give. |
+
+The live check used the built program:
+
+| CLI | The commands | Result |
+|---|---|---|
+| Codex 0.179.0 | the command of SC653, and `git commit` with a heredoc | no dialog, and the hook answered |
+| Codex 0.179.0 | `docker volume rm <no such name> 'a'\''b'` | the dialog, answered with Esc |
+| Claude Code (`-p --permission-mode default`, with the start arguments of Loopness) | `git status`, `docker ps` | no refusal |
+| Grok Build 1.0.122 and Antigravity CLI 1.6.5, in their panes | `git status`, `docker ps` | no question |
+| Mistral Vibe 3.2.7 (`-p --approval-policy ask`, with the variable of Loopness; its pane showed the sign-in screen) | `git status`, `docker ps` | both ran. With no variable, Vibe refused `docker ps` |
+
 ## Instruction files, skills and features (2026-12-12)
 
 Session S7a checked these facts with the installed versions: Claude Code 2.1.346, Codex 0.172.0, Grok Build 1.0.106, Mistral Vibe 3.1.5, Antigravity CLI 1.5.29. The live checks ran in the print mode of each CLI, in a probe folder with an `AGENTS.md`, a 1-line `CLAUDE.md` (`@AGENTS.md`), a skill in `.claude/skills`, and the link `.agents/skills` → `../.claude/skills`. A prompt asked for a word of `AGENTS.md` and for the skills, with no tool.
